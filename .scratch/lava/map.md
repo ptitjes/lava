@@ -17,6 +17,7 @@ A comprehensive Technical Specification for Lava's headless core engine, specify
 <!-- the index: one line per closed ticket, enough to judge relevance, then zoom the link for the detail the ticket holds -->
 
 - [Rich Text and Span CRDT Architecture](issues/01-rich-text-spans-crdt-model.md): Phased model adopting raw-text Fugue for the MVP and graduating to polymorphic Fugue with style anchors for production-grade rich text and LD spans.
+- [Document Tree Organization and Addressing Scheme](issues/02-document-tree-organization-and-naming.md): Isolated per-root MovableTree instances with companion LWW metadata registries, lightweight DocRef leaves, immutable canonical URLs (lava:doc:<docId>), dynamic path aliases, and multi-target fragment resolution.
 
 ## Not yet specified
 
