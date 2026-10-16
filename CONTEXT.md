@@ -43,3 +43,23 @@ _Avoid_: File URL, path link, slug
 **Fragment**:
 A sub-document target in `<docid>#<fragment>` resolved in deterministic priority order across Linked Data entity IRIs, heading slugs, or CRDT span anchor identifiers.
 _Avoid_: Hash tag, sub-anchor, section ref
+
+**User Master Identity**:
+The permanent, root cryptographic identity of a user represented by a long-lived Ed25519 public key.
+_Avoid_: Account name, username, user UUID
+
+**Device Key**:
+A local cryptographic keypair generated and held exclusively by a single physical device for signing and encryption.
+_Avoid_: User key, session token, client secret
+
+**Device Certificate**:
+A cryptographic attestation signed by the User Master Identity delegating authoring and replication authority to a specific Device Key.
+_Avoid_: API token, bearer token, auth header
+
+**Peer Keyring**:
+A local, decentralized registry of trusted user master public keys and verified contact cards stored on each peer.
+_Avoid_: User directory, contacts database, address book
+
+**Pairing QR**:
+An ephemeral, high-utility QR code containing a short-lived rendezvous token and public key used to enroll secondary devices.
+_Avoid_: Login barcode, auth code, sync link

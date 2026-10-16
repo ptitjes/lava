@@ -2,7 +2,7 @@
 
 Type: grilling
 Status: unclaimed
-Blocked by: 02, 03
+Blocked by: 
 
 ## Question
 
