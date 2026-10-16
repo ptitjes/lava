@@ -1,0 +1,20 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:TreeDropOperations.kt:public suspend fun executeTreeDrop</ID>
+    <ID>CyclomaticComplexMethod:TreeItemRowView.kt:@Composable public fun TreeItemRowView</ID>
+    <ID>CyclomaticComplexMethod:TreeNavigatorModel.kt:public fun projectLinearizedTree: List&lt;TreeItemRow&gt;</ID>
+    <ID>CyclomaticComplexMethod:TreeNavigatorPresenter.kt:TreeNavigatorPresenter$@Composable override fun present: TreeNavigatorScreen.State</ID>
+    <ID>CyclomaticComplexMethod:TreeNavigatorUi.kt:@CircuitInject(TreeNavigatorScreen::class, AppScope::class) @Composable public fun TreeNavigatorUi</ID>
+    <ID>ForbiddenImport:TreeItemRowView.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>ForbiddenImport:TreeNavigatorUi.kt:import androidx.compose.ui.platform.testTag</ID>
+    <ID>LongMethod:TreeItemRowView.kt:@Composable public fun TreeItemRowView</ID>
+    <ID>LongMethod:TreeNavigatorModel.kt:fun traverseChildren</ID>
+    <ID>LongMethod:TreeNavigatorModel.kt:public fun projectLinearizedTree: List&lt;TreeItemRow&gt;</ID>
+    <ID>LongMethod:TreeNavigatorPresenter.kt:TreeNavigatorPresenter$@Composable override fun present: TreeNavigatorScreen.State</ID>
+    <ID>LongMethod:TreeNavigatorUi.kt:@CircuitInject(TreeNavigatorScreen::class, AppScope::class) @Composable public fun TreeNavigatorUi</ID>
+    <ID>LongMethod:TreeNavigatorUi.kt:@Composable private fun JoinSharedRootDialog</ID>
+    <ID>LongMethod:TreeNavigatorUi.kt:@Composable private fun TreeNavigatorHeaderActions</ID>
+  </CurrentIssues>
+</SmellBaseline>

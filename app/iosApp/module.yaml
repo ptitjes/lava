@@ -1,0 +1,10 @@
+product: ios/app
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
+
+dependencies:
+  - //core-runtime
+  - //ui-app
+  - $compose.ui

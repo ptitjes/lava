@@ -1,0 +1,116 @@
+package io.github.ptitjes.lava.ui.di
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.foundation.storage.DurableStore
+import io.github.ptitjes.lava.core.foundation.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.foundation.storage.ProfileDirectoryResolver
+import io.github.ptitjes.lava.core.foundation.storage.SqliteDurableStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.runtime.CoreGraph
+import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
+import io.github.ptitjes.lava.net.NwPlatformLoom
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.WebSockets
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.PlyId
+import us.tractat.kuilt.core.composite.CompositeLoom
+
+private class CloseableCompositeLoom(
+    private val plies: List<Pair<PlyId, Loom>>,
+    private val httpClient: HttpClient,
+) : Loom by CompositeLoom(plies = plies), AutoCloseable {
+    override fun close() {
+        for ((_, ply) in plies) {
+            if (ply is AutoCloseable) {
+                val _ = runCatching { ply.close() }
+            }
+        }
+        val _ = runCatching { httpClient.close() }
+    }
+}
+
+public object JvmAppGraphs {
+    public fun createDefaultLoom(
+        peerId: String,
+        httpClient: HttpClient = HttpClient {
+            install(WebSockets)
+        },
+    ): Loom {
+        val sessionSuffix = java.util.UUID.randomUUID().toString().take(8)
+        val selfPeerId = PeerId("$peerId-$sessionSuffix")
+        val plies = mutableListOf<Pair<PlyId, Loom>>()
+        val mdnsLoom = MdnsWebSocketMeshLoom(selfPeerId = selfPeerId, httpClient = httpClient)
+        plies.add(PlyId("mdns") to mdnsLoom)
+        if (NwPlatformLoom.isAvailable()) {
+            plies.add(PlyId("nw") to NwPlatformLoom(selfPeerId = selfPeerId))
+        }
+        return CloseableCompositeLoom(plies = plies, httpClient = httpClient)
+    }
+
+    @Suppress("UnusedParameter")
+    public fun create(
+        args: Array<String> = emptyArray(),
+        dataDir: String =
+            ProfileDirectoryResolver(System.getProperty("user.home") + "/.lava")
+                .resolve(profile = "default"),
+        loom: Loom? = null,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ): Pair<CoreGraph, AppGraph> {
+        val dirPath = Path(dataDir)
+        SystemFileSystem.createDirectories(dirPath)
+        val dbPath = Path(dirPath, "lava.db")
+
+        val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
+        val store = SqliteDurableStore(driver)
+
+        // Read persisted peerId if available; do not auto-generate a User Master Identity before
+        // onboarding
+        val peerId =
+            runBlocking {
+                IdentityStore.getPersistedPeerId(store)
+            } ?: "peer-${java.util.UUID.randomUUID().toString().take(8)}"
+        val createdDefaultLoom = if (loom == null) createDefaultLoom(peerId) else null
+        val activeLoom = loom ?: createdDefaultLoom!!
+
+        val coreGraph =
+            createGraphFactory<CoreGraph.Factory>()
+                .create(
+                    store = store,
+                    projectionDriver = driver,
+                    peerId = peerId,
+                    loom = activeLoom,
+                    dispatcher = dispatcher,
+                )
+        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        return coreGraph to appGraph
+    }
+
+    public fun createInMemory(
+        peerId: String = "peer-jvm-1",
+        store: DurableStore = InMemoryDurableStore(),
+        driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY),
+        loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ): Pair<CoreGraph, AppGraph> {
+        val coreGraph =
+            createGraphFactory<CoreGraph.Factory>()
+                .create(
+                    store = store,
+                    projectionDriver = driver,
+                    peerId = peerId,
+                    loom = loom,
+                    dispatcher = dispatcher,
+                )
+        val appGraph = createGraphFactory<AppGraph.Factory>().create(coreGraph = coreGraph)
+        return coreGraph to appGraph
+    }
+}

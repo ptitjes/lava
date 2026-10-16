@@ -1,0 +1,56 @@
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  ComplexCondition:
+    active: false
+  NestedBlockDepth:
+    active: false
+
+naming:
+  FunctionNaming:
+    functionPattern: '([A-Za-z][A-Za-z0-9]*)|([A-Z][A-Za-z0-9]*)'
+  FunctionParameterNaming:
+    parameterPattern: '(`object`|[a-z][A-Za-z0-9]*)'
+  InvalidPackageDeclaration:
+    active: false
+  VariableNaming:
+    variablePattern: '(`object`|(_)?[a-z][A-Za-z0-9]*)'
+    privateVariablePattern: '(_)?[a-z][A-Za-z0-9]*'
+
+style:
+  ForbiddenImport:
+    active: true
+    forbiddenImports:
+      - value: 'androidx.compose.material3.*'
+        reason: 'Use LavaUiKit / LavaTheme instead of importing Material 3 primitives directly.'
+      - value: 'androidx.compose.ui.platform.testTag'
+        reason: 'Accept Modifier from callers instead of applying testTag directly in production UI.'
+    excludes:
+      - '**/ui/kit/**'
+      - '**/ui/theme/**'
+      - '**/test/**'
+      - '**/test@*/**'
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - value: 'androidx.compose.ui.platform.testTag'
+        reason: 'Accept Modifier from callers instead of applying testTag directly in production UI.'
+    excludes:
+      - '**/test/**'
+      - '**/test@*/**'
+  LoopWithTooManyJumpStatements:
+    active: false
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    maxLineLength: 120
+    excludePackageStatements: true
+    excludeImportStatements: true
+    excludeCommentStatements: true
+    excludeRawStrings: true
+  ReturnCount:
+    active: false
+  UnnecessaryFullyQualifiedName:
+    active: true

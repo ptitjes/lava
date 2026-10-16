@@ -1,0 +1,17 @@
+settings:
+  kotlin:
+    version: 2.5.0-RC2
+    freeCompilerArgs:
+      - "-XXLanguage:+UnnamedLocalVariables"
+
+plugins:
+  detekt:
+    enabled: true
+    configFile: detekt/detekt.yml
+    buildUponDefaultConfig: true
+  ktfmt:
+    enabled: true
+    style: kotlinlang
+    maxWidth: 120
+    removeUnusedImports: true
+    manageTrailingCommas: true

@@ -1,0 +1,36 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/testing.module-template.yaml
+
+dependencies:
+  - //core-foundation: exported
+  - //core-identity: exported
+  - //core-settings: exported
+  - //core-text: exported
+  - //core-format: exported
+  - //core-document: exported
+  - //core-tree: exported
+  - //core-sync: exported
+  - //core-editor: exported
+  - $libs.kuilt.core: exported
+  - $libs.kuilt.crdt: exported
+  - $libs.sqldelight.runtime
+  - $libs.kotlinx.coroutines.core
+  - $libs.metro.runtime
+
+settings:
+  kotlin:
+    compilerPlugins:
+      - id: dev.zacsweers.metro.compiler
+        dependency: $libs.metro.compiler.plugin
+
+test-dependencies:
+  - $libs.kuilt.session.test
+
+test-dependencies@jvm:
+  - $libs.sqldelight.sqlite.driver
+  - $libs.sqlite.jdbc

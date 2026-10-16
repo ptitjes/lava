@@ -1,0 +1,78 @@
+package io.github.ptitjes.lava.core.editor.style
+
+import io.github.ptitjes.lava.core.foundation.IntRangeAsPairSerializer
+import io.github.ptitjes.lava.core.text.TextRope
+import io.github.ptitjes.lava.core.text.base.BlockRange
+import io.github.ptitjes.lava.core.text.base.SpanId
+import io.github.ptitjes.lava.core.text.md.BlockWrapperProjection
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.text.mdld.MdLdSemanticRole
+import kotlinx.serialization.Serializable
+
+/**
+ * Inline formatting run within a single block's local character coordinates
+ * (`0..blockText.length`).
+ */
+@Serializable
+public data class InlineStyleRun(
+    @Serializable(with = IntRangeAsPairSerializer::class) public val localRange: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class)
+    public val docRange: IntRange = localRange,
+    public val spanId: SpanId? = null,
+    public val bold: Boolean = false,
+    public val italic: Boolean = false,
+    public val underline: Boolean = false,
+    public val strikethrough: Boolean = false,
+    public val inlineCode: Boolean = false,
+    public val linkUrl: String? = null,
+    public val linkTitle: String = "",
+    public val semanticRole: MdLdSemanticRole? = null,
+)
+
+/**
+ * Zero-offset Semantic Pill canvas decoration for a single `MdLdSpan.Semantic` span within a block.
+ */
+@Serializable
+public data class SemanticPillDecoration(
+    public val spanId: SpanId,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val localRange: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val docRange: IntRange,
+    public val role: MdLdSemanticRole,
+    public val payload: MdLdPayload,
+)
+
+/**
+ * Block-local styled runs, syntax tokens, semantic pill decorations, and wrapper chrome produced by
+ * a [BlockStyleProvider] for a single visible block.
+ */
+@Serializable
+public data class BlockStyledRuns(
+    public val blockKind: MdBlockKind = MdBlockKind.Paragraph,
+    public val wrapperProjection: BlockWrapperProjection? = null,
+    public val orderedItemNumber: Int? = null,
+    public val inlineRuns: List<InlineStyleRun> = emptyList(),
+    public val syntaxTokens: List<io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenRange> =
+        emptyList(),
+    public val semanticPills: List<SemanticPillDecoration> = emptyList(),
+    public val blockLdPayload: MdLdPayload? = null,
+    public val blockPrefixDeclaration: Pair<String, String>? = null,
+) {
+    public companion object {
+        public val EMPTY: BlockStyledRuns = BlockStyledRuns()
+    }
+}
+
+/**
+ * Pluggable block styling strategy bridging `TextRope` (`Stage 1`) and `RichTextRope` (`Stages 2 &
+ * 3`) in the shared virtualized block layout pipeline.
+ */
+public fun interface BlockStyleProvider<in R : TextRope<*>, in B : BlockRange<*>> {
+    public fun provideStyledRuns(rope: R, block: B): BlockStyledRuns
+}
+
+/** Default [BlockStyleProvider] for plain-text documents (`Stage 1`), producing unstyled runs. */
+public object PlainTextStyleProvider : BlockStyleProvider<TextRope<Unit>, BlockRange<Unit>> {
+    override fun provideStyledRuns(rope: TextRope<Unit>, block: BlockRange<Unit>): BlockStyledRuns =
+        BlockStyledRuns.EMPTY
+}

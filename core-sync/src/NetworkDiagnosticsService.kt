@@ -1,0 +1,26 @@
+package io.github.ptitjes.lava.core.sync
+
+import io.github.ptitjes.lava.core.foundation.RootId
+import kotlinx.coroutines.flow.StateFlow
+import us.tractat.kuilt.crdt.ReplicaId
+
+/**
+ * Service exposing live network topology, channel sync states, and peer metrics across the service
+ * DAG.
+ */
+public interface NetworkDiagnosticsService : AutoCloseable {
+    public val syncState: StateFlow<NetworkSyncState>
+    public val peerMetrics: StateFlow<Map<ReplicaId, PeerMetricsState>>
+
+    public suspend fun forceResync(rootId: RootId? = null)
+
+    public suspend fun triggerAntiEntropyResync(rootId: RootId)
+
+    public suspend fun updatePeerMetrics(peerId: ReplicaId, metrics: PeerMetricsState)
+
+    public suspend fun removePeerMetrics(peerId: ReplicaId)
+
+    public suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>)
+
+    override fun close() {}
+}

@@ -1,0 +1,31 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/testing.module-template.yaml
+
+dependencies:
+  - //core-foundation: exported
+  - $libs.cryptography.core
+  - $libs.cryptography.provider.optimal
+  - $libs.kotlinx.coroutines.core
+  - $libs.kotlinx.serialization.core
+  - $libs.kotlinx.serialization.json
+  - $libs.kotlinx.serialization.cbor
+  - $libs.kotlinx.io.core
+  - $libs.metro.runtime
+
+settings:
+  kotlin:
+    serialization: enabled
+    optIns:
+      - kotlinx.serialization.ExperimentalSerializationApi
+    compilerPlugins:
+      - id: dev.zacsweers.metro.compiler
+        dependency: $libs.metro.compiler.plugin
+
+test-dependencies@jvm:
+  - $libs.sqldelight.sqlite.driver
+  - $libs.sqlite.jdbc

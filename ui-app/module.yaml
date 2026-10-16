@@ -1,0 +1,85 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
+  - //config/testing.module-template.yaml
+
+repositories:
+  - https://www.jetbrains.com/intellij-repository/releases
+  - https://www.jetbrains.com/intellij-repository/snapshots
+
+dependencies:
+  - //core-runtime
+  - //ui-contracts: exported
+  - //ui-editor: exported
+  - //ui-grid: exported
+  - //ui-icons
+  - //ui-identity: exported
+  - //ui-kit: exported
+  - //ui-tree: exported
+  - //ui-settings: exported
+  - //ui-workbench: exported
+  - $libs.ktor.client.core
+  - $libs.ktor.client.websockets
+  - $libs.kotlinx.io.core
+  - $libs.sqldelight.runtime
+  - $compose.runtime
+  - $compose.foundation
+  - $compose.ui
+  - $compose.preview
+  - $compose.hotReload.runtimeApi
+  - $libs.androidx.lifecycle.viewmodel.compose
+  - $libs.androidx.lifecycle.runtime.compose
+  - $libs.metro.runtime
+  - $libs.circuit.foundation: exported
+  - $libs.circuit.codegen.annotations
+  - $libs.circuit.overlay
+  - $libs.circuit.serialization
+  - $libs.kotlinx.serialization.json
+
+dependencies@jvm:
+  - $libs.sqldelight.sqlite.driver
+  - $libs.sqlite.jdbc
+  - $compose.uiTooling
+  - $libs.kuilt.mdns
+  - $libs.jmdns
+  - $libs.kuilt.nw
+  - $libs.ktor.server.core
+  - $libs.ktor.server.cio
+  - $libs.ktor.server.websockets
+
+dependencies@android:
+  - $compose.uiTooling
+  - $libs.kuilt.nearby
+
+dependencies@iosArm64:
+  - $libs.kuilt.nw
+
+dependencies@iosSimulatorArm64:
+  - $libs.kuilt.nw
+
+settings:
+  kotlin:
+    serialization: enabled
+    freeCompilerArgs:
+      - "-Xcompiler-plugin-order=dev.zacsweers.metro.compiler>androidx.compose.compiler.plugins.kotlin"
+    compilerPlugins:
+      - id: dev.zacsweers.metro.compiler
+        dependency: $libs.metro.compiler.plugin
+        options:
+          enable-circuit-codegen: true
+  compose:
+    version: 1.13.0-rc01
+    enabled: true
+
+test-dependencies:
+  - $libs.circuit.test
+  - $compose.uiTest
+
+test-dependencies@jvm:
+  - $compose.desktop.currentOs
+  - $libs.jewel.foundation
+  - $libs.jewel.ui

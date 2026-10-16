@@ -1,0 +1,87 @@
+[versions]
+logback = "1.6.2"
+slf4j = "2.0.18"
+androidx-activity-compose = "1.13.0"
+androidx-lifecycle = "2.11.0"
+kotlinx-coroutines = "1.11.0"
+kotlinx-collections-immutable = "0.5.2"
+kotlinx-serialization = "1.11.0"
+kotlinx-io = "0.9.1"
+kuilt = "0.7.3"
+cryptography = "0.6.0"
+sqldelight = "2.4.1"
+testBalloon = "1.2.0"
+mokkery = "3.6.0"
+metro = "1.5.2"
+ktor = "3.5.2"
+circuit = "0.39.0"
+markdown = "0.7.18"
+detekt = "2.0.0-alpha.6"
+ktfmt = "0.65"
+nucleus = "3.0.0-dev-202611222143"
+jewel = "0.42.0-263.7307.200"
+
+[libraries]
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
+ktor-client-websockets = { module = "io.ktor:ktor-client-websockets", version.ref = "ktor" }
+ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
+ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+ktor-server-websockets = { module = "io.ktor:ktor-server-websockets", version.ref = "ktor" }
+metro-runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }
+metro-compiler-plugin = { module = "dev.zacsweers.metro:compiler", version.ref = "metro" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity-compose" }
+androidx-lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
+androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
+kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "kotlinx-serialization" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+kotlinx-serialization-cbor = { module = "org.jetbrains.kotlinx:kotlinx-serialization-cbor", version.ref = "kotlinx-serialization" }
+kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinx-io" }
+kotlinx-collections-immutable = { module = "org.jetbrains.kotlinx:kotlinx-collections-immutable", version.ref = "kotlinx-collections-immutable" }
+kuilt-core = { module = "us.tractat.kuilt:kuilt-core", version.ref = "kuilt" }
+kuilt-crdt = { module = "us.tractat.kuilt:kuilt-crdt", version.ref = "kuilt" }
+kuilt-liveness = { module = "us.tractat.kuilt:kuilt-liveness", version.ref = "kuilt" }
+kuilt-quilter = { module = "us.tractat.kuilt:kuilt-quilter", version.ref = "kuilt" }
+kuilt-session = { module = "us.tractat.kuilt:kuilt-session", version.ref = "kuilt" }
+kuilt-session-test = { module = "us.tractat.kuilt:kuilt-session-test", version.ref = "kuilt" }
+kuilt-bolt = { module = "us.tractat.kuilt:kuilt-bolt", version.ref = "kuilt" }
+kuilt-nw = { module = "us.tractat.kuilt:kuilt-nw", version.ref = "kuilt" }
+kuilt-mdns = { module = "us.tractat.kuilt:kuilt-mdns", version.ref = "kuilt" }
+jmdns = { module = "org.jmdns:jmdns", version = "3.6.3" }
+kuilt-websocket = { module = "us.tractat.kuilt:kuilt-websocket", version.ref = "kuilt" }
+kuilt-nearby = { module = "us.tractat.kuilt:kuilt-nearby", version.ref = "kuilt" }
+cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version.ref = "cryptography" }
+cryptography-provider-optimal = { module = "dev.whyoleg.cryptography:cryptography-provider-optimal", version.ref = "cryptography" }
+cryptography-provider-jdk = { module = "dev.whyoleg.cryptography:cryptography-provider-jdk", version.ref = "cryptography" }
+sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sqldelight" }
+sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version = "3.53.4.0" }
+testBalloon-framework-core = { module = "de.infix.testBalloon:testBalloon-framework-core", version.ref = "testBalloon" }
+testBalloon-compiler-plugin = { module = "de.infix.testBalloon:testBalloon-compiler-plugin", version.ref = "testBalloon" }
+testBalloon-integration-kotest-assertions = { module = "de.infix.testBalloon:testBalloon-integration-kotest-assertions", version.ref = "testBalloon" }
+mokkery-runtime = { module = "dev.mokkery:mokkery-runtime", version.ref = "mokkery" }
+mokkery-plugin = { module = "dev.mokkery:mokkery-plugin", version.ref = "mokkery" }
+circuit-foundation = { module = "com.slack.circuit:circuit-foundation", version.ref = "circuit" }
+circuit-codegen-annotations = { module = "com.slack.circuit:circuit-codegen-annotations", version.ref = "circuit" }
+circuit-overlay = { module = "com.slack.circuit:circuit-overlay", version.ref = "circuit" }
+circuit-serialization = { module = "com.slack.circuit:circuit-serialization", version.ref = "circuit" }
+circuit-test = { module = "com.slack.circuit:circuit-test", version.ref = "circuit" }
+circuit-serialization-reflect = { module = "com.slack.circuit:circuit-serialization-reflect", version.ref = "circuit" }
+jetbrains-markdown = { module = "org.jetbrains:markdown", version.ref = "markdown" }
+detekt-cli = { module = "dev.detekt:detekt-cli", version.ref = "detekt" }
+detekt-tooling = { module = "dev.detekt:detekt-tooling", version.ref = "detekt" }
+ktfmt = { module = "org.jetbrains.kotlinx:ktfmt", version.ref = "ktfmt" }
+nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
+nucleus-decorated-window-core = { module = "dev.nucleusframework:nucleus.decorated-window-core", version.ref = "nucleus" }
+nucleus-decorated-window-tao = { module = "dev.nucleusframework:nucleus.decorated-window-tao", version.ref = "nucleus" }
+nucleus-decorated-window-jewel = { module = "dev.nucleusframework:nucleus.decorated-window-jewel", version.ref = "nucleus" }
+nucleus-darkmode-detector = { module = "dev.nucleusframework:nucleus.darkmode-detector", version.ref = "nucleus" }
+jewel-foundation = { module = "org.jetbrains.jewel:jewel-foundation", version.ref = "jewel" }
+jewel-ui = { module = "org.jetbrains.jewel:jewel-ui", version.ref = "jewel" }
+jewel-int-ui-standalone = { module = "org.jetbrains.jewel:jewel-int-ui-standalone", version.ref = "jewel" }
+intellij-platform-icons = { module = "com.jetbrains.intellij.platform:icons", version = "263.7307.200" }

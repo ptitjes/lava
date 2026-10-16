@@ -1,0 +1,417 @@
+package io.github.ptitjes.lava.core.sync
+
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.foundation.sync.CausalWatermark
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import io.kotest.assertions.nondeterministic.until
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.cbor.Cbor
+import us.tractat.kuilt.core.CloseReason
+import us.tractat.kuilt.core.MuxSeam
+import us.tractat.kuilt.core.Pattern
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.Rendezvous
+import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.core.SeamState
+import us.tractat.kuilt.core.Swatch
+import us.tractat.kuilt.crdt.Quilted
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.quilter.CutFrontier
+
+@Serializable
+private data class TestSetState(
+    val items: Set<String> = emptySet(),
+    val delivered: Map<String, Long> = emptyMap(),
+) : Quilted<TestSetState> {
+    override fun piece(other: TestSetState): TestSetState {
+        val mergedItems = items + other.items
+        val mergedDelivered = delivered.toMutableMap()
+        for ((k, v) in other.delivered) {
+            val prev = mergedDelivered[k] ?: 0L
+            if (v > prev) mergedDelivered[k] = v
+        }
+        return TestSetState(mergedItems, mergedDelivered)
+    }
+
+    fun toWatermark(): CausalWatermark =
+        CausalWatermark(
+            delivered = VersionVector(delivered.mapKeys { ReplicaId(it.key) }),
+        )
+
+    fun stateRoot(): Long {
+        var h = 0L
+        for (item in items) {
+            h = h xor item.hashCode().toLong()
+        }
+        return h
+    }
+}
+
+private class TestEntityStore(
+    private val priorities: Map<String, Int> = emptyMap(),
+    private val onMerge: ((String) -> Unit)? = null,
+    private val onCompact: ((String, CutFrontier) -> ByteArray?)? = null,
+) : KeyedEntityProvider<String> {
+    val states = mutableMapOf<String, TestSetState>()
+    val compactedCuts = mutableListOf<Pair<String, CutFrontier>>()
+
+    fun get(key: String): TestSetState = states[key] ?: TestSetState()
+
+    fun putLocal(key: String, item: String, replica: ReplicaId, seq: Long): ByteArray {
+        val prev = get(key)
+        val delta = TestSetState(setOf(item), mapOf(replica.value to seq))
+        states[key] = prev.piece(delta)
+        return DefaultKeyedQuiltCbor.encodeToByteArray(TestSetState.serializer(), delta)
+    }
+
+    override fun listSummaries(): Map<String, EntitySyncSummary> =
+        states.mapValues { (k, s) ->
+            EntitySyncSummary(
+                priority = priorities[k] ?: 2,
+                watermark = s.toWatermark(),
+                stateRoot = s.stateRoot(),
+            )
+        }
+
+    override suspend fun openBinding(key: String): EntityBinding =
+        TypedEntityBinding(
+            serializer = TestSetState.serializer(),
+            getState = { get(key) },
+            mergeState = { incoming ->
+                val prev = get(key)
+                val merged = prev.piece(incoming)
+                states[key] = merged
+                onMerge?.invoke(key)
+                merged != prev
+            },
+            computeSummary = { s ->
+                EntitySyncSummary(
+                    priority = priorities[key] ?: 2,
+                    watermark = s.toWatermark(),
+                    stateRoot = s.stateRoot(),
+                )
+            },
+            compactState = { _, cut ->
+                compactedCuts.add(key to cut)
+                val bytes = onCompact?.invoke(key, cut)
+                if (bytes != null) {
+                    DefaultKeyedQuiltCbor.decodeFromByteArray(TestSetState.serializer(), bytes)
+                } else {
+                    null
+                }
+            },
+        )
+}
+
+private suspend fun awaitUntil(timeoutMs: Long = 10_000L, condition: () -> Boolean) {
+    until(timeoutMs.milliseconds) {
+        condition()
+    }
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+val KeyedQuilterTest by testSuite {
+    testSuite("KeyedQuiltMessage CBOR serialization") {
+        test("roundtrips all message variants cleanly in CBOR.") {
+            val cbor = DefaultKeyedQuiltCbor
+            val serializer = KeyedQuiltMessage.serializer(String.serializer())
+            val replica = ReplicaId("r1")
+            val vv = VersionVector(mapOf(replica to 3L))
+            val summary = EntitySyncSummary(priority = 1, watermark = CausalWatermark(delivered = vv), stateRoot = 42L)
+
+            val messages: List<KeyedQuiltMessage<String>> =
+                listOf(
+                    KeyedQuiltMessage.Delta("doc:1", replica, 1L, byteArrayOf(1, 2, 3)),
+                    KeyedQuiltMessage.AckBatch(listOf(KeySeqAck("doc:1", replica, 1L))),
+                    KeyedQuiltMessage.Resend("doc:1", replica, 1L),
+                    KeyedQuiltMessage.CollectionDigest(12345L, mapOf("tree" to summary)),
+                    KeyedQuiltMessage.KeyDigestRequest(listOf("doc:1")),
+                    KeyedQuiltMessage.KeyDigest(mapOf("doc:1" to summary)),
+                    KeyedQuiltMessage.SyncRequest("doc:1", 2, CausalWatermark(delivered = vv)),
+                    KeyedQuiltMessage.SyncResponse("doc:1", 2, byteArrayOf(4, 5), isFullState = true),
+                    KeyedQuiltMessage.Delivered(mapOf("doc:1" to vv)),
+                    KeyedQuiltMessage.DeliveredRequest(listOf("doc:1")),
+                )
+
+            for (msg in messages) {
+                val bytes = cbor.encodeToByteArray(serializer, msg)
+                val decoded = cbor.decodeFromByteArray(serializer, bytes)
+                assertEquals(msg, decoded)
+            }
+        }
+    }
+
+    testSuite("KeyedQuilter replication") {
+        test("converges concurrent multi-peer mutations over InMemoryMeshLoom and MuxSeam.") {
+            InMemoryMeshLoom.reset()
+            val scope = CoroutineScope(SupervisorJob())
+            try {
+                val loomA = InMemoryMeshLoom(PeerId("peer-a"))
+                val loomB = InMemoryMeshLoom(PeerId("peer-b"))
+                val pattern = Pattern("test-room", roomKey = "room-1")
+                val muxA = MuxSeam(loomA.weave(Rendezvous.New(pattern)), scope)
+                val muxB = MuxSeam(loomB.weave(Rendezvous.New(pattern)), scope)
+
+                val storeA = TestEntityStore()
+                val storeB = TestEntityStore()
+                val config = KeyedQuilterConfig(antiEntropyInterval = 100.milliseconds)
+
+                val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
+                val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
+
+                val dA1 = storeA.putLocal("doc:1", "alpha", ReplicaId("a"), 1L)
+                val dB1 = storeB.putLocal("doc:1", "beta", ReplicaId("b"), 1L)
+                val dA2 = storeA.putLocal("doc:2", "gamma", ReplicaId("a"), 1L)
+
+                qA.apply("doc:1", dA1)
+                qB.apply("doc:1", dB1)
+                qA.apply("doc:2", dA2)
+
+                awaitUntil {
+                    storeA.get("doc:1").items == setOf("alpha", "beta") &&
+                        storeB.get("doc:1").items == setOf("alpha", "beta") &&
+                        storeB.get("doc:2").items == setOf("gamma")
+                }
+
+                assertEquals(qA.currentCollectionRoot(), qB.currentCollectionRoot())
+                qA.close()
+                qB.close()
+            } finally {
+                scope.cancel()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("heals packet loss gaps per (ReplicaId, K) without cross-key head-of-line blocking.") {
+            InMemoryMeshLoom.reset()
+            val scope = CoroutineScope(SupervisorJob())
+            try {
+                val loomA = InMemoryMeshLoom(PeerId("peer-a"))
+                val loomB = InMemoryMeshLoom(PeerId("peer-b"))
+                val pattern = Pattern("test-room", roomKey = "room-gap")
+                val rawA = loomA.weave(Rendezvous.New(pattern))
+                val rawB = loomB.weave(Rendezvous.New(pattern))
+
+                // Wrap rawA to drop the very first Delta for doc:1 (seq=1) once
+                var droppedFirstDoc1 = false
+                val droppingA =
+                    object : Seam by rawA {
+                        override suspend fun broadcast(payload: ByteArray) {
+                            if (!droppedFirstDoc1 && payload.isNotEmpty() && payload[0] == 0x00.toByte()) {
+                                val msg =
+                                    DefaultKeyedQuiltCbor.decodeFromByteArray(
+                                        KeyedQuiltMessage.serializer(String.serializer()),
+                                        payload.copyOfRange(1, payload.size),
+                                    )
+                                if (msg is KeyedQuiltMessage.Delta && msg.key == "doc:1" && msg.seq == 1L) {
+                                    droppedFirstDoc1 = true
+                                    return
+                                }
+                            }
+                            rawA.broadcast(payload)
+                        }
+                    }
+
+                val muxA = MuxSeam(droppingA, scope)
+                val muxB = MuxSeam(rawB, scope)
+
+                val storeA = TestEntityStore()
+                val storeB = TestEntityStore()
+                val config = KeyedQuilterConfig(antiEntropyInterval = 5.seconds)
+
+                val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
+                val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
+
+                // Emit doc:1 seq 1 (dropped), doc:2 seq 1 (delivered immediately), doc:1 seq 2 (triggers Resend(1))
+                qA.apply("doc:1", storeA.putLocal("doc:1", "one", ReplicaId("a"), 1L))
+                qA.apply("doc:2", storeA.putLocal("doc:2", "two-immediately", ReplicaId("a"), 1L))
+
+                awaitUntil { storeB.get("doc:2").items == setOf("two-immediately") }
+
+                // Now send doc:1 seq 2; peer B should buffer it, send Resend(doc:1, 1), and heal both 1 & 2
+                qA.apply("doc:1", storeA.putLocal("doc:1", "two", ReplicaId("a"), 2L))
+
+                awaitUntil { storeB.get("doc:1").items == setOf("one", "two") }
+
+                qA.close()
+                qB.close()
+            } finally {
+                scope.cancel()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("falls back to SyncResponse when Resend hits an evicted pendingDeltas sequence.") {
+            InMemoryMeshLoom.reset()
+            val scope = CoroutineScope(SupervisorJob())
+            try {
+                val loomA = InMemoryMeshLoom(PeerId("peer-a"))
+                val loomB = InMemoryMeshLoom(PeerId("peer-b"))
+                val pattern = Pattern("test-room", roomKey = "room-evict")
+                val rawA = loomA.weave(Rendezvous.New(pattern))
+                val rawB = loomB.weave(Rendezvous.New(pattern))
+
+                var dropSeq1To3 = true
+                val filteringA =
+                    object : Seam by rawA {
+                        override suspend fun broadcast(payload: ByteArray) {
+                            if (dropSeq1To3 && payload.isNotEmpty() && payload[0] == 0x00.toByte()) {
+                                val msg =
+                                    DefaultKeyedQuiltCbor.decodeFromByteArray(
+                                        KeyedQuiltMessage.serializer(String.serializer()),
+                                        payload.copyOfRange(1, payload.size),
+                                    )
+                                if (msg is KeyedQuiltMessage.Delta && msg.seq <= 3L) {
+                                    return
+                                }
+                            }
+                            rawA.broadcast(payload)
+                        }
+                    }
+
+                val muxA = MuxSeam(filteringA, scope)
+                val muxB = MuxSeam(rawB, scope)
+
+                val storeA = TestEntityStore()
+                val storeB = TestEntityStore()
+                val config =
+                    KeyedQuilterConfig(
+                        maxPendingDeltaEntries = 2,
+                        antiEntropyInterval = 5.seconds,
+                    )
+
+                val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
+                val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
+
+                // Send 4 deltas; 1..3 are dropped on wire, and 1..2 are evicted from pendingDeltas
+                for (i in 1..4) {
+                    if (i == 4) dropSeq1To3 = false
+                    qA.apply("doc:1", storeA.putLocal("doc:1", "item-$i", ReplicaId("a"), i.toLong()))
+                }
+
+                awaitUntil {
+                    storeB.get("doc:1").items == setOf("item-1", "item-2", "item-3", "item-4")
+                }
+
+                qA.close()
+                qB.close()
+            } finally {
+                scope.cancel()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("catches up Priority 0 and 1 singletons before Priority 2 documents via CollectionDigest.") {
+            InMemoryMeshLoom.reset()
+            val scope = CoroutineScope(SupervisorJob())
+            try {
+                val loomA = InMemoryMeshLoom(PeerId("peer-a"))
+                val loomB = InMemoryMeshLoom(PeerId("peer-b"))
+                val pattern = Pattern("test-room", roomKey = "room-prio")
+                val muxA = MuxSeam(loomA.weave(Rendezvous.New(pattern)), scope)
+                val muxB = MuxSeam(loomB.weave(Rendezvous.New(pattern)), scope)
+
+                val priorities = mapOf("access" to 0, "tree" to 1, "doc:1" to 2)
+                val mergeOrder = mutableListOf<String>()
+                val storeA = TestEntityStore(priorities = priorities)
+                val storeB =
+                    TestEntityStore(
+                        priorities = priorities,
+                        onMerge = { key ->
+                            if (key !in mergeOrder) mergeOrder.add(key)
+                        },
+                    )
+
+                storeA.putLocal("doc:1", "d1", ReplicaId("a"), 1L)
+                storeA.putLocal("tree", "t1", ReplicaId("a"), 1L)
+                storeA.putLocal("access", "a1", ReplicaId("a"), 1L)
+
+                val config =
+                    KeyedQuilterConfig(
+                        antiEntropyInterval = 50.milliseconds,
+                        maxConcurrentInboundSyncs = 1,
+                        maxConcurrentOutboundSyncs = 1,
+                    )
+
+                val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
+                val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
+
+                awaitUntil {
+                    storeB.get("access").items == setOf("a1") &&
+                        storeB.get("tree").items == setOf("t1") &&
+                        storeB.get("doc:1").items == setOf("d1")
+                }
+
+                assertTrue(mergeOrder.indexOf("access") < mergeOrder.indexOf("doc:1"))
+                assertTrue(mergeOrder.indexOf("tree") < mergeOrder.indexOf("doc:1"))
+
+                qA.close()
+                qB.close()
+            } finally {
+                scope.cancel()
+                InMemoryMeshLoom.reset()
+            }
+        }
+
+        test("drives CutFrontier compaction via dirty-batch Delivered gossip and DeliveredRequest.") {
+            InMemoryMeshLoom.reset()
+            val scope = CoroutineScope(SupervisorJob())
+            try {
+                val loomA = InMemoryMeshLoom(PeerId("peer-a"))
+                val loomB = InMemoryMeshLoom(PeerId("peer-b"))
+                val pattern = Pattern("test-room", roomKey = "room-gc")
+                val muxA = MuxSeam(loomA.weave(Rendezvous.New(pattern)), scope)
+                val muxB = MuxSeam(loomB.weave(Rendezvous.New(pattern)), scope)
+
+                val storeA = TestEntityStore()
+                val storeB = TestEntityStore()
+                val config = KeyedQuilterConfig(deliveredGossipInterval = 50.milliseconds)
+
+                val qA = KeyedQuilter(ReplicaId("a"), muxA, String.serializer(), storeA, scope = scope, config = config)
+                val qB = KeyedQuilter(ReplicaId("b"), muxB, String.serializer(), storeB, scope = scope, config = config)
+                delay(20.milliseconds)
+
+                qA.apply("doc:1", storeA.putLocal("doc:1", "v1", ReplicaId("a"), 1L))
+                awaitUntil { storeB.get("doc:1").items == setOf("v1") }
+
+                // Cold-peer DeliveredRequest lookup + gossip should advance CutFrontier on both peers
+                qA.requestDelivered(PeerId("peer-b"), listOf("doc:1"))
+                qB.triggerDeliveredGossip()
+
+                awaitUntil {
+                    storeA.compactedCuts.any { (k, cut) ->
+                        k == "doc:1" && cut.stableCut[ReplicaId("a")] >= 1L
+                    }
+                }
+
+                qA.close()
+                qB.close()
+            } finally {
+                scope.cancel()
+                InMemoryMeshLoom.reset()
+            }
+        }
+    }
+}

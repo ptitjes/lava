@@ -1,0 +1,43 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
+  - //config/testing.module-template.yaml
+
+repositories:
+  - https://www.jetbrains.com/intellij-repository/releases
+  - https://www.jetbrains.com/intellij-repository/snapshots
+
+dependencies:
+  - //core-foundation: exported
+  - //ui-icons: exported
+  - $compose.runtime: exported
+  - $compose.foundation: exported
+  - "org.jetbrains.compose.material3:material3:1.13.0-rc01"
+  - $compose.ui: exported
+  - $compose.components.resources: exported
+  - $libs.circuit.foundation: exported
+
+dependencies@jvm:
+  - $libs.jewel.foundation
+  - $libs.jewel.ui
+  - $libs.jewel.int.ui.standalone
+  - $libs.intellij.platform.icons
+
+settings:
+  compose:
+    version: 1.13.0-rc01
+    enabled: true
+    resources:
+      packageName: io.github.ptitjes.lava.resources
+      exposedAccessors: true
+
+test-dependencies:
+  - $libs.circuit.test
+  - $compose.uiTest
+
+test-dependencies@jvm:
+  - $compose.desktop.currentOs

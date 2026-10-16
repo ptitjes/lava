@@ -1,0 +1,30 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:FragmentResolver.kt:public fun MdLdRichTextRope.resolveEntity: MdLdEntityLocation?</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$private fun isCurieOrPropertyToken: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun formatAttributes: String</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun parseAttributes: MdLdPayload?</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$internal fun serializeMdLdInlineSpans: String</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdBlockAndInlines: Triple&lt;MdLdPayload?, String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdInlineNodes: Pair&lt;String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:QuadExtractor$private fun computeSingleTargetQuads: List&lt;Quad&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:QuadExtractor$public fun extractQuads: List&lt;Quad&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt:QuadExtractor$public fun extractQuadsForTarget: List&lt;Quad&gt;</ID>
+    <ID>CyclomaticComplexMethod:MarkdownCodec.kt:MarkdownCodec$internal fun &lt;B, S&gt; parseRichBlocks: List&lt;ParsedRichBlock&lt;B, S&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MarkdownCodec.kt:MarkdownSerializer$internal fun &lt;B, S&gt; serializeRichTextRope: String</ID>
+    <ID>LongMethod:FragmentResolver.kt:FragmentResolver$public fun resolve: FragmentResolution?</ID>
+    <ID>LongMethod:MDLDCodec.kt:MDLDAttributeGrammar$public fun parseAttributes: MdLdPayload?</ID>
+    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$fun walk</ID>
+    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$internal fun serializeMdLdInlineSpans: String</ID>
+    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$private fun extractMdLdBlockAndInlines: Triple&lt;MdLdPayload?, String, List&lt;ParsedMdLdInlineSpan&gt;&gt;</ID>
+    <ID>LongMethod:MDLDCodec.kt:MDLDCodec$public fun parseMdLdBlocks: List&lt;ParsedMdLdBlock&gt;</ID>
+    <ID>LongMethod:MDLDCodec.kt:QuadExtractor$fun processPayload</ID>
+    <ID>LongMethod:MDLDCodec.kt:QuadExtractor$private fun computeSingleTargetQuads: List&lt;Quad&gt;</ID>
+    <ID>LongMethod:MDLDCodec.kt:QuadExtractor$public fun extractQuadsForTarget: List&lt;Quad&gt;</ID>
+    <ID>LongMethod:MarkdownCodec.kt:MarkdownCodec$fun visitBlockNode</ID>
+    <ID>LongMethod:MarkdownCodec.kt:MarkdownSerializer$internal fun &lt;B, S&gt; serializeRichTextRope: String</ID>
+    <ID>TooManyFunctions:MarkdownCodec.kt:MarkdownCodec</ID>
+  </CurrentIssues>
+</SmellBaseline>

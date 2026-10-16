@@ -1,0 +1,138 @@
+package io.github.ptitjes.lava.ui.workbench
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.kit.LavaText
+import io.github.ptitjes.lava.ui.screens.workbench.ChevronRightIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ExplorerIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ToolWindow
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+
+@Composable
+public fun PrimarySidebar(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+    content: (@Composable () -> Unit)? = null,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+
+    val title =
+        when (state.activeActivity) {
+            ActivityItem.EXPLORER -> "EXPLORER"
+            ActivityItem.SEARCH -> "SEARCH"
+            ActivityItem.KEYRING -> "KEYRING & PEERS"
+            ActivityItem.BACKLINKS -> "BACKLINKS"
+        }
+
+    ToolWindow(
+        width = state.sidebarWidthDp.dp,
+        onClose = { state.eventSink(WorkbenchScreen.Event.ToggleSidebar) },
+        headerContent = {
+            LavaText(
+                text = title,
+                style = typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = colors.textSecondary,
+            )
+        },
+        modifier = modifier,
+    ) {
+        if (content != null) {
+            content()
+        } else {
+            DefaultSidebarContent(state = state)
+        }
+    }
+}
+
+@Composable
+private fun DefaultSidebarContent(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        when (state.activeActivity) {
+            ActivityItem.EXPLORER -> {
+                LavaText(
+                    text = "ROOTS",
+                    style = typography.labelSmall,
+                    color = colors.textMuted,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.accentMuted)
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                ) {
+                    ExplorerIcon(tint = colors.accentPrimary, size = 14.dp)
+                    LavaText(
+                        text = state.activeRootId ?: "Default Root",
+                        style = typography.bodySmall,
+                        color = colors.textPrimary,
+                    )
+                }
+                state.activeDocId?.let { docId ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        modifier =
+                            Modifier.fillMaxWidth().padding(start = spacing.lg, top = spacing.xxs),
+                    ) {
+                        ChevronRightIcon(tint = colors.textMuted, size = 10.dp)
+                        LavaText(
+                            text = docId,
+                            style = typography.bodySmall,
+                            color = colors.accentPrimary,
+                        )
+                    }
+                }
+            }
+            ActivityItem.SEARCH -> {
+                LavaText(
+                    text = "Find in Root",
+                    style = typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+            ActivityItem.KEYRING -> {
+                LavaText(
+                    text = "Local Peer & Trusted Keys",
+                    style = typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+            ActivityItem.BACKLINKS -> {
+                LavaText(
+                    text = "Linked References",
+                    style = typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+    }
+}

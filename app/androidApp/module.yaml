@@ -1,0 +1,22 @@
+product: android/app
+
+apply:
+  - //config/common.module-template.yaml
+  - //config/compose.module-template.yaml
+
+dependencies:
+  - //core-runtime
+  - //ui-app
+  - $libs.androidx.activity.compose
+  - $compose.preview
+  - $compose.uiTooling
+
+settings:
+  android:
+    namespace: io.github.ptitjes.lava
+    applicationId: io.github.ptitjes.lava
+    compileSdk:
+      apiLevel: 37
+      minorApiLevel: 1
+    desugaring:
+      enabled: true

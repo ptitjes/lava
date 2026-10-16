@@ -1,0 +1,31 @@
+modules:
+  - app/androidApp
+  - app/desktopApp
+  - app/iosApp
+  - app/webApp
+  - build-logic/detekt
+  - build-logic/ktfmt
+  - core-document
+  - core-editor
+  - core-format
+  - core-foundation
+  - core-identity
+  - core-runtime
+  - core-settings
+  - core-sync
+  - core-text
+  - core-tree
+  - ui-app
+  - ui-contracts
+  - ui-editor
+  - ui-grid
+  - ui-icons
+  - ui-identity
+  - ui-kit
+  - ui-settings
+  - ui-tree
+  - ui-workbench
+
+plugins:
+  - //build-logic/detekt
+  - //build-logic/ktfmt

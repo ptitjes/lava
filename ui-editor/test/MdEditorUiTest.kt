@@ -1,0 +1,191 @@
+package io.github.ptitjes.lava.ui.editor
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.v2.runComposeUiTest
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.editor.controller.MdEditorController
+import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.core.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.text.md.MdSpanStyle
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+val MdEditorUiTest by testSuite {
+
+    testSuite("Stage 2 MdEditorView rich blocks, toolbars, popovers, and View mode gating") {
+        test("renders headings, callouts, task lists, code blocks, language picker, slash menu, and enforces read-only task checkboxes in View mode.") {
+            val md = """
+                # Architecture Overview
+
+                - [ ] Implement Stage 2 UI
+
+                > [!TIP]
+                > Multi-block callout line 1
+                >
+                > Multi-block callout line 2
+
+                ```kotlin
+                val x = 10
+                ```
+            """.trimIndent()
+
+            val doc = MarkdownCodec.parse("peer-a", md)
+            val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        MdEditorView(controller = ctrl)
+                    }
+                }
+
+                waitForIdle()
+                onNodeWithText("Architecture Overview").assertExists()
+                onNodeWithText("Implement Stage 2 UI").assertExists()
+                onNodeWithText("Multi-block callout line 1").assertExists()
+                onNodeWithText("Multi-block callout line 2").assertExists()
+
+                // Callout header banner is only rendered once for the 2-block Callout container!
+                onNodeWithTag("callout_header_tip").assertExists()
+
+                // Task checkbox toggles in Edit mode
+                val taskBlock = ctrl.rope.value.blockByIndex(1)
+                onNodeWithTag("task_checkbox_${taskBlock.id.id}").performClick()
+                waitForIdle()
+                val checkedInEdit = (ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as MdBlockWrapper.ListItem).checked
+                assertEquals(true, checkedInEdit)
+
+                // CodeBlock language badge opens CodeLanguagePickerPopover in Edit mode
+                val codeBlock = ctrl.rope.value.blocks.first { it.attributes.kind is MdBlockKind.CodeBlock }
+                onNodeWithTag("code_language_badge_${codeBlock.id.id}").performClick()
+                waitForIdle()
+                onNodeWithTag("code_language_picker_popover").assertExists()
+                onNodeWithTag("code_lang_option_python").performScrollTo().performClick()
+                waitForIdle()
+                assertEquals(MdBlockKind.CodeBlock("python"), ctrl.rope.value.blockById(codeBlock.id)?.attributes?.kind)
+
+                // Formatting toolbar Bold button formats selected range
+                ctrl.setSelection(0, 12, triggerInlineBarSettle = false)
+                onNodeWithTag("toolbar_bold").performClick()
+                waitForIdle()
+                assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold })
+
+                // Switch to View mode -> task checkbox is strictly read-only and language badge is static!
+                onNodeWithTag("toolbar_mode_view", useUnmergedTree = true).performClick()
+                waitForIdle()
+                assertEquals(EditorMode.View, ctrl.mode.value)
+                onNodeWithTag("code_language_static_${codeBlock.id.id}").assertExists()
+                onNodeWithTag("code_copy_button_${codeBlock.id.id}").assertExists()
+
+                onNodeWithTag("task_checkbox_${taskBlock.id.id}").performClick()
+                waitForIdle()
+                val checkedAfterViewClick = (ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as MdBlockWrapper.ListItem).checked
+                assertEquals(true, checkedAfterViewClick)
+            }
+
+            ctrl.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
+            val doc = MarkdownCodec.parse("peer-a", "Initial")
+            val ctrl = MdEditorController(document = doc)
+
+            runComposeUiTest {
+                setContent { LavaTheme { MdEditorView(controller = ctrl) } }
+
+                waitForIdle()
+
+                // Keyboard input works immediately without clicking the viewport
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    keyDown(Key.A)
+                    keyUp(Key.A)
+                }
+                waitForIdle()
+
+                assertTrue(ctrl.rope.value.text().startsWith("a", ignoreCase = true))
+            }
+
+            ctrl.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("restores focus to editor viewport after toolbar formatting buttons and inline action bar clicks.") {
+            val doc = MarkdownCodec.parse("peer-a", "Markdown text")
+            val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+
+            runComposeUiTest {
+                setContent { LavaTheme { MdEditorView(controller = ctrl) } }
+
+                waitForIdle()
+                onNodeWithTag("md_editor_viewport").performClick()
+                waitForIdle()
+
+                // Select text and click bold in toolbar
+                ctrl.setSelection(0, 8, triggerInlineBarSettle = false)
+                onNodeWithTag("toolbar_bold").performClick()
+                waitForIdle()
+
+                // Viewport should retain/restore focus and accept typing directly
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    keyDown(Key.A)
+                    keyUp(Key.A)
+                }
+                waitForIdle()
+                assertTrue(ctrl.rope.value.text().startsWith("a") || ctrl.rope.value.text().startsWith("A"))
+
+                // Inline action bar clear formatting
+                ctrl.setSelection(0, 5, triggerInlineBarSettle = false)
+                ctrl.showInlineActionBar()
+                waitForIdle()
+                onNodeWithTag("inline_clear").performClick()
+                waitForIdle()
+
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    keyDown(Key.Z)
+                    keyUp(Key.Z)
+                }
+                waitForIdle()
+                assertTrue(ctrl.rope.value.text().startsWith("z") || ctrl.rope.value.text().startsWith("Z"))
+            }
+
+            ctrl.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("MdEditorPreview renders the absurd kitchen appliance document with full Markdown CRDT formatting.") {
+            runComposeUiTest {
+                setContent {
+                    MdEditorPreview()
+                }
+
+                waitForIdle()
+                onNodeWithText("Hyper-Quantum Bagel Defabricator 9000™").assertExists()
+                onNodeWithText("Technical Specifications").assertExists()
+                onNodeWithText("Operating Instructions").assertExists()
+                onNodeWithText("Pre-Toast Safety Checklist").assertExists()
+                onNodeWithTag("callout_header_warning").assertExists()
+            }
+
+            runComposeUiTest {
+                setContent {
+                    MdEditorPreview(initialFirstVisibleItemIndex = 12)
+                }
+
+                waitForIdle()
+                onNodeWithTag("callout_header_tip").assertExists()
+                onNodeWithTag("callout_header_note").assertExists()
+            }
+        }
+    }
+}

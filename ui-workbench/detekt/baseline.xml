@@ -1,0 +1,31 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:OmnisearchUi.kt:@CircuitInject(OmnisearchScreen::class, AppScope::class) @Composable public fun OmnisearchUi</ID>
+    <ID>CyclomaticComplexMethod:SecondaryInspectorPanel.kt:@Composable public fun BacklinksAndLinkedDataContent</ID>
+    <ID>CyclomaticComplexMethod:SecondaryInspectorPresenter.kt:SecondaryInspectorPresenter$@Composable public fun produce: State</ID>
+    <ID>CyclomaticComplexMethod:WorkbenchGeometry.kt:public fun PaneNode.dockTab: PaneNode</ID>
+    <ID>CyclomaticComplexMethod:WorkbenchPresenter.kt:WorkbenchPresenter$@Composable override fun present: WorkbenchScreen.State</ID>
+    <ID>LongMethod:NetworkDiagnosticsUi.kt:@Composable private fun ChannelMetricRow</ID>
+    <ID>LongMethod:NetworkDiagnosticsUi.kt:@Composable private fun PeerMetricCard</ID>
+    <ID>LongMethod:NetworkDiagnosticsUi.kt:@Composable private fun SelfHealingActionsSection</ID>
+    <ID>LongMethod:OmnisearchPresenter.kt:OmnisearchPresenter$@Composable override fun present: OmnisearchScreen.State</ID>
+    <ID>LongMethod:OmnisearchUi.kt:@CircuitInject(OmnisearchScreen::class, AppScope::class) @Composable public fun OmnisearchUi</ID>
+    <ID>LongMethod:OmnisearchUi.kt:@Composable private fun CommandItemRow</ID>
+    <ID>LongMethod:OmnisearchUi.kt:@Composable private fun SearchResultItemRow</ID>
+    <ID>LongMethod:PrimarySidebar.kt:@Composable private fun DefaultSidebarContent</ID>
+    <ID>LongMethod:SecondaryInspectorPanel.kt:@Composable private fun BacklinkGroupView</ID>
+    <ID>LongMethod:SecondaryInspectorPanel.kt:@Composable private fun DefaultInspectorContent</ID>
+    <ID>LongMethod:SecondaryInspectorPanel.kt:@Composable private fun SemanticAssertionGroupView</ID>
+    <ID>LongMethod:SecondaryInspectorPanel.kt:@Composable public fun BacklinksAndLinkedDataContent</ID>
+    <ID>LongMethod:SecondaryInspectorPresenter.kt:SecondaryInspectorPresenter$@Composable public fun produce: State</ID>
+    <ID>LongMethod:StatusBar.kt:@Composable public fun StatusBar</ID>
+    <ID>LongMethod:WorkbenchGeometry.kt:public fun PaneNode.dockTab: PaneNode</ID>
+    <ID>LongMethod:WorkbenchPresenter.kt:WorkbenchPresenter$@Composable override fun present: WorkbenchScreen.State</ID>
+    <ID>LongMethod:WorkbenchUi.kt:@Composable private fun ExpandedWorkbenchShell</ID>
+    <ID>LongMethod:WorkbenchUi.kt:@Composable public fun WorkbenchUi</ID>
+    <ID>MaxLineLength:NetworkDiagnosticsUi.kt:"${peer.peerId.value.take(12)}... • ${peer.activeChannels.size} channels active • Watermark: $watermark"</ID>
+    <ID>TooManyFunctions:WorkbenchGeometry.kt:io.github.ptitjes.lava.ui.workbench.WorkbenchGeometry.kt</ID>
+  </CurrentIssues>
+</SmellBaseline>

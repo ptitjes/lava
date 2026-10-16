@@ -1,0 +1,8 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongMethod:DesktopWorkbenchShellHost.kt:DesktopWorkbenchShellHost$@Composable override fun OverlayHost</ID>
+    <ID>LongMethod:LavaDesktopApp.kt:@Composable private fun NucleusApplicationScope.MainWorkbenchWindow</ID>
+  </CurrentIssues>
+</SmellBaseline>
