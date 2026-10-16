@@ -16,6 +16,8 @@ A comprehensive Technical Specification for Lava's headless core engine, specify
 
 <!-- the index: one line per closed ticket, enough to judge relevance, then zoom the link for the detail the ticket holds -->
 
+- [Rich Text and Span CRDT Architecture](issues/01-rich-text-spans-crdt-model.md): Phased model adopting raw-text Fugue for the MVP and graduating to polymorphic Fugue with style anchors for production-grade rich text and LD spans.
+
 ## Not yet specified
 
 <!-- see "Fog of war": in-scope fog you can't ticket yet; graduates as the frontier advances -->
@@ -23,7 +25,6 @@ A comprehensive Technical Specification for Lava's headless core engine, specify
 - Relay-assisted mesh fallback across symmetric NATs and firewalls (deferred to secondary network phase).
 - Local semantic vector search embedding generation model and cross-platform runtime.
 - Multi-user conflict resolution when concurrently publishing diverging doc tree roots.
-- Rich-text undo/redo model over Fugue span layers across distributed editing sessions.
 - Cryptographic key rotation and device revocation protocol in partition-tolerant environments.
 
 ## Out of scope
