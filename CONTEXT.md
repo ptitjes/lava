@@ -63,3 +63,19 @@ _Avoid_: User directory, contacts database, address book
 **Pairing QR**:
 An ephemeral, high-utility QR code containing a short-lived rendezvous token and public key used to enroll secondary devices.
 _Avoid_: Login barcode, auth code, sync link
+
+**Sync Room**:
+A Kuilt `Room` instance bound to a peer connection cluster, managing admission, liveness, and multiplexed sub-channels for workspace replication and collaboration.
+_Avoid_: Sync socket, collaboration session, network hub
+
+**Content Channel**:
+A durable sub-channel within a Sync Room replicating `Fugue` document mutations or `MovableTree` structural changes via `Quilter` with causal stability and Merkle anti-entropy.
+_Avoid_: Data stream, CRDT channel, sync pipe
+
+**Presence Channel**:
+An ephemeral, high-frequency sub-channel within a Sync Room replicating volatile collaborator awareness (cursor positions, selection ranges, viewports) via `EphemeralMap`.
+_Avoid_: Cursor socket, awareness channel, UI stream
+
+**Pinned Node**:
+A Folder or Root explicitly designated by a user for eager, continuous offline replication across personal devices.
+_Avoid_: Downloaded folder, cached item, offline favorite

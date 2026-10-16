@@ -19,6 +19,7 @@ A comprehensive Technical Specification for Lava's headless core engine, specify
 - [Rich Text and Span CRDT Architecture](issues/01-rich-text-spans-crdt-model.md): Phased model adopting raw-text Fugue for the MVP and graduating to polymorphic Fugue with style anchors for production-grade rich text and LD spans.
 - [Document Tree Organization and Addressing Scheme](issues/02-document-tree-organization-and-naming.md): Isolated per-root MovableTree instances with companion LWW metadata registries, lightweight DocRef leaves, immutable canonical URLs (lava:doc:<docId>), dynamic path aliases, and multi-target fragment resolution.
 - [Cryptographic Identity and Device Pairing Protocol](issues/03-cryptographic-identity-and-pairing.md): Delegated Ed25519/X25519 device key hierarchy via cryptography-kotlin, interactive ephemeral QR pairing handshakes, decentralized peer keyring trust, and phased compact-to-JSON-LD QR payloads.
+- [Kuilt Fabric Topology and Session Room Architecture](issues/04-kuilt-fabric-topology-and-session-rooms.md): Unified multiplexed Room per peer cluster, deterministic late host election (min(PeerId)), adaptive heartbeats, eager tree and lazy document sync with pinned nodes, and decoupled ephemeral presence channels.
 
 ## Not yet specified
 
