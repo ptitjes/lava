@@ -9,7 +9,7 @@ A comprehensive Technical Specification for Lava's headless core engine, specify
 - Domain: P2P offline-first collaborative document editor and document tree management.
 - Frameworks and libraries: Kuilt (`us.tractat.kuilt:kuilt-crdt`, `kuilt-session`, `kuilt-core`), Kotlin Multiplatform.
 - Key reference tools: Klibs MCP server (`https://api.klibs.io/mcp`), Kotlin Lib MCP server (`/opt/mcp-tools/kotlin-lib-mcp-server-0.7.0/bin/server`), and Kuilt's `llms.txt`.
-- Key reference research: [Research: MD-LD and Rich Text CRDTs in Literature](../../docs/research/01-mdld-and-rich-text-crdts.md).
+- Key reference research: [Research: MD-LD and Rich Text CRDTs in Literature](../../docs/research/01-mdld-and-rich-text-crdts.md), [Research: Kuilt Networking Primitives and Session Rooms](../../docs/research/02-kuilt-networking-and-session-primitives.md).
 - Standing preferences: Prioritize local-first direct P2P connections first; optimize for high utility, robust convergence, and minimal coordination friction; headless core verification first before UI integration.
 
 ## Decisions so far
