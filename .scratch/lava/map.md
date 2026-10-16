@@ -1,0 +1,35 @@
+# Lava Technical Specification Map
+
+## Destination
+
+A comprehensive Technical Specification for Lava's headless core engine, specifying P2P multi-device personal synchronization and multi-user collaborative workspaces built on Kuilt.
+
+## Notes
+
+- Domain: P2P offline-first collaborative document editor and document tree management.
+- Frameworks and libraries: Kuilt (`us.tractat.kuilt:kuilt-crdt`, `kuilt-session`, `kuilt-core`), Kotlin Multiplatform.
+- Key reference tools: Klibs MCP server (`https://api.klibs.io/mcp`), Kotlin Lib MCP server (`/opt/mcp-tools/kotlin-lib-mcp-server-0.7.0/bin/server`), and Kuilt's `llms.txt`.
+- Key reference research: [Research: MD-LD and Rich Text CRDTs in Literature](../../docs/research/01-mdld-and-rich-text-crdts.md).
+- Standing preferences: Prioritize local-first direct P2P connections first; optimize for high utility, robust convergence, and minimal coordination friction; headless core verification first before UI integration.
+
+## Decisions so far
+
+<!-- the index: one line per closed ticket, enough to judge relevance, then zoom the link for the detail the ticket holds -->
+
+## Not yet specified
+
+<!-- see "Fog of war": in-scope fog you can't ticket yet; graduates as the frontier advances -->
+
+- Relay-assisted mesh fallback across symmetric NATs and firewalls (deferred to secondary network phase).
+- Local semantic vector search embedding generation model and cross-platform runtime.
+- Multi-user conflict resolution when concurrently publishing diverging doc tree roots.
+- Rich-text undo/redo model over Fugue span layers across distributed editing sessions.
+- Cryptographic key rotation and device revocation protocol in partition-tolerant environments.
+
+## Out of scope
+
+<!-- see "Out of scope": work ruled beyond the destination; closed, never graduates -->
+
+- Desktop GUI component and theme implementations (Jewel / Nucleus desktop UI specifics, Circuit presenters) — scope is the headless core technical specification.
+- Mobile platform hardware drivers and OS camera capture implementation details for QR codes.
+- Centralized user account servers, proprietary cloud relays, or hosted sync coordinators.
