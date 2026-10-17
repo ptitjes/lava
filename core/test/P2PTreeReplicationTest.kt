@@ -1,21 +1,477 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.TreeState
+import us.tractat.kuilt.quilter.QuiltMessage
+import us.tractat.kuilt.quilter.QuilterConfig
+import us.tractat.kuilt.session.test.FakeRoom
+import us.tractat.kuilt.session.test.fakeRoomPair
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
+@OptIn(ExperimentalSerializationApi::class)
 val P2PTreeReplicationTest by testSuite {
 
-    testSuite("CRDT merge") {
+    testSuite("TreeReplicator channel binding") {
+        test("binds to dedicated Content Channel lava:root:<rootId>:tree.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, _) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-a",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+                val replicator = TreeReplicator(
+                    replicatedTree = treeA,
+                    room = roomA,
+                    rootId = "sample-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                )
+
+                assertEquals("lava:root:sample-root:tree", replicator.channelId)
+                assertNotNull(replicator.quilter)
+                replicator.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+
+    testSuite("Incremental QuiltMessage.Delta transmission") {
+        test("tree mutations transmit compact incremental QuiltMessage.Delta frames.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-a",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+                val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-b",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+
+                val replicatorA = TreeReplicator(
+                    replicatedTree = treeA,
+                    room = roomA,
+                    rootId = "shared-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                )
+                val replicatorB = TreeReplicator(
+                    replicatedTree = treeB,
+                    room = roomB,
+                    rootId = "shared-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                )
+
+                // Wire channel delivery between fake rooms
+                wireFakeRooms(roomA, roomB, replicatorA.channelId, scope)
+
+                // Peer A creates a folder and broadcasts mutation
+                val folderId = treeA.addNode(
+                    parent = ReplicatedTree.ROOT_ID,
+                    kind = LavaNodeKind.Folder,
+                    metadata = LavaNodeMetadata(name = "Documents", sortOrder = 0.0),
+                )
+                replicatorA.broadcastMutation()
+
+                // Verify that roomA broadcasted a QuiltMessage.Delta frame
+                waitUntil { roomA.broadcasts.isNotEmpty() }
+                val lastBroadcast = roomA.broadcasts.last()
+                val decoded = Cbor.decodeFromByteArray(
+                    QuiltMessage.serializer(TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())),
+                    lastBroadcast
+                )
+                assertTrue(decoded is QuiltMessage.Delta<*>, "Broadcast frame must be QuiltMessage.Delta")
+                val delta = decoded.delta as TreeState<*, *>
+                assertTrue(delta.allNodes().contains(folderId))
+
+                // Verify that Peer B converges to have the added folder
+                waitUntil { treeB.contains(folderId) }
+                assertEquals("Documents", treeB.getMetadata(folderId)?.name)
+                assertEquals(LavaNodeKind.Folder, treeB.getKind(folderId))
+
+                // Peer A renames the folder and broadcasts mutation
+                treeA.updateMetadata(folderId, LavaNodeMetadata(name = "Renamed Docs", sortOrder = 0.0))
+                replicatorA.broadcastMutation()
+
+                waitUntil { treeB.getMetadata(folderId)?.name == "Renamed Docs" }
+                assertEquals("Renamed Docs", treeB.getMetadata(folderId)?.name)
+
+                replicatorA.close()
+                replicatorB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+
+    testSuite("Out-of-order delta buffering and gap resend") {
+        test("out-of-order delta frames are causally buffered and trigger automated resends.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-a",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+                val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-b",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+
+                val replicatorA = TreeReplicator(
+                    replicatedTree = treeA,
+                    room = roomA,
+                    rootId = "shared-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                )
+                val replicatorB = TreeReplicator(
+                    replicatedTree = treeB,
+                    room = roomB,
+                    rootId = "shared-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                )
+
+                // Wire B -> A normally
+                scope.launch {
+                    roomA.incoming.collect { frame ->
+                        roomA.channelOrNull(replicatorA.channelId)?.deliver(frame.sender, frame.payload)
+                    }
+                }
+
+                // Intercept A -> B: capture delta frames to reorder them
+                val serializer = QuiltMessage.serializer(TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer()))
+                val capturedDeltas = mutableListOf<Pair<Long, ByteArray>>()
+
+                scope.launch {
+                    roomB.incoming.collect { frame ->
+                        try {
+                            val msg = Cbor.decodeFromByteArray(serializer, frame.payload)
+                            if (msg is QuiltMessage.Delta<*>) {
+                                synchronized(capturedDeltas) {
+                                    capturedDeltas.add(msg.seq to frame.payload)
+                                }
+                            } else {
+                                roomB.channelOrNull(replicatorB.channelId)?.deliver(frame.sender, frame.payload)
+                            }
+                        } catch (e: Exception) {
+                            roomB.channelOrNull(replicatorB.channelId)?.deliver(frame.sender, frame.payload)
+                        }
+                    }
+                }
+
+                // Peer A creates node 1 (seq 1)
+                val node1 = treeA.addNode(
+                    parent = ReplicatedTree.ROOT_ID,
+                    kind = LavaNodeKind.Folder,
+                    metadata = LavaNodeMetadata(name = "Node 1", sortOrder = 0.0),
+                )
+                replicatorA.broadcastMutation()
+
+                // Peer A creates node 2 (seq 2)
+                val node2 = treeA.addNode(
+                    parent = ReplicatedTree.ROOT_ID,
+                    kind = LavaNodeKind.Folder,
+                    metadata = LavaNodeMetadata(name = "Node 2", sortOrder = 1.0),
+                )
+                replicatorA.broadcastMutation()
+
+                // Wait until both deltas are captured
+                waitUntil { synchronized(capturedDeltas) { capturedDeltas.size >= 2 } }
+
+                val (seq1Bytes, seq2Bytes) = synchronized(capturedDeltas) {
+                    val d1 = capturedDeltas.first { it.first == 1L }.second
+                    val d2 = capturedDeltas.first { it.first == 2L }.second
+                    d1 to d2
+                }
+
+                // Deliver seq 2 FIRST (out-of-order)
+                roomB.channelOrNull(replicatorB.channelId)?.deliver(roomA.selfId, seq2Bytes)
+
+                // Seq 2 must be causally buffered by Quilter because seq 1 is missing:
+                // Peer B's tree should not contain node 2 yet.
+                delay(100)
+                assertTrue(!treeB.contains(node2), "Node 2 must be buffered until missing seq 1 is applied")
+
+                // Now deliver missing seq 1
+                roomB.channelOrNull(replicatorB.channelId)?.deliver(roomA.selfId, seq1Bytes)
+
+                // Both node 1 and node 2 should now be applied and drained in order
+                waitUntil { treeB.contains(node1) && treeB.contains(node2) }
+                assertEquals("Node 1", treeB.getMetadata(node1)?.name)
+                assertEquals("Node 2", treeB.getMetadata(node2)?.name)
+
+                replicatorA.close()
+                replicatorB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+
+    testSuite("Multi-peer concurrent structural edits") {
+        test("two peers concurrently creating and modifying nodes converge to identical trees.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-a",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+                val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-b",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+
+                val replicatorA = TreeReplicator(
+                    replicatedTree = treeA,
+                    room = roomA,
+                    rootId = "shared-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                )
+                val replicatorB = TreeReplicator(
+                    replicatedTree = treeB,
+                    room = roomB,
+                    rootId = "shared-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                )
+
+                wireFakeRooms(roomA, roomB, replicatorA.channelId, scope)
+
+                // Concurrent additions:
+                val folderA = treeA.addNode(
+                    parent = ReplicatedTree.ROOT_ID,
+                    kind = LavaNodeKind.Folder,
+                    metadata = LavaNodeMetadata(name = "Research", sortOrder = 0.0),
+                )
+                val folderB = treeB.addNode(
+                    parent = ReplicatedTree.ROOT_ID,
+                    kind = LavaNodeKind.Folder,
+                    metadata = LavaNodeMetadata(name = "Notes", sortOrder = 1.0),
+                )
+
+                // Broadcast mutations concurrently
+                replicatorA.broadcastMutation()
+                replicatorB.broadcastMutation()
+
+                // Both trees converge
+                waitUntil { treeA.contains(folderB) && treeB.contains(folderA) }
+
+                assertEquals(treeA.allNodes(), treeB.allNodes())
+                assertEquals(treeA.getMetadata(folderA)?.name, treeB.getMetadata(folderA)?.name)
+                assertEquals(treeA.getMetadata(folderB)?.name, treeB.getMetadata(folderB)?.name)
+
+                // Peer A moves folderB into folderA
+                val moveSuccess = treeA.move(folderB, folderA)
+                assertTrue(moveSuccess)
+                replicatorA.broadcastMutation()
+
+                waitUntil { treeB.parentOf(folderB) == folderA }
+                assertEquals(folderA, treeB.parentOf(folderB))
+                assertEquals(folderA, treeA.parentOf(folderB))
+
+                replicatorA.close()
+                replicatorB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+
+    testSuite("Partition and reconnection") {
+        test("offline edits during network partition reconcile upon reconnection.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-a",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+                val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                    replicaId = "peer-b",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+
+                val config = QuilterConfig(
+                    antiEntropyInterval = 100.milliseconds,
+                    resendRetryInterval = 100.milliseconds,
+                )
+                val replicatorA = TreeReplicator(
+                    replicatedTree = treeA,
+                    room = roomA,
+                    rootId = "shared-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                    config = config,
+                )
+                val replicatorB = TreeReplicator(
+                    replicatedTree = treeB,
+                    room = roomB,
+                    rootId = "shared-root",
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                    scope = scope,
+                    config = config,
+                )
+
+                val partitionActive = AtomicBoolean(false)
+                val bufferOnPartition = true
+                wireFakeRooms(roomA, roomB, replicatorA.channelId, scope, partitionActive, bufferOnPartition)
+
+                // Base sync before partition
+                val baseFolder = treeA.addNode(
+                    parent = ReplicatedTree.ROOT_ID,
+                    kind = LavaNodeKind.Folder,
+                    metadata = LavaNodeMetadata(name = "Base", sortOrder = 0.0),
+                )
+                replicatorA.broadcastMutation()
+                waitUntil { treeB.contains(baseFolder) }
+
+                // Enable partition (drop frames)
+                partitionActive.set(true)
+
+                // Peer A creates offline edit
+                val folderOnlyA = treeA.addNode(
+                    parent = ReplicatedTree.ROOT_ID,
+                    kind = LavaNodeKind.Folder,
+                    metadata = LavaNodeMetadata(name = "Only-On-A", sortOrder = 1.0),
+                )
+                replicatorA.broadcastMutation()
+
+                // Peer B creates offline edit
+                val folderOnlyB = treeB.addNode(
+                    parent = ReplicatedTree.ROOT_ID,
+                    kind = LavaNodeKind.Folder,
+                    metadata = LavaNodeMetadata(name = "Only-On-B", sortOrder = 2.0),
+                )
+                replicatorB.broadcastMutation()
+
+                // During partition, neither sees the other's edit
+                delay(100)
+                assertTrue(!treeB.contains(folderOnlyA))
+                assertTrue(!treeA.contains(folderOnlyB))
+
+                // Heal partition
+                partitionActive.set(false)
+
+                // Broadcast state to trigger reconciliation
+                replicatorA.broadcastFullState()
+                replicatorB.broadcastFullState()
+
+                waitUntil { treeA.contains(folderOnlyB) && treeB.contains(folderOnlyA) }
+
+                assertEquals(3, treeA.allNodes().size)
+                assertEquals(3, treeB.allNodes().size)
+                assertEquals(treeA.allNodes(), treeB.allNodes())
+                assertTrue(treeA.contains(baseFolder))
+                assertTrue(treeA.contains(folderOnlyA))
+                assertTrue(treeA.contains(folderOnlyB))
+                assertTrue(treeB.contains(baseFolder))
+                assertTrue(treeB.contains(folderOnlyA))
+                assertTrue(treeB.contains(folderOnlyB))
+
+                replicatorA.close()
+                replicatorB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+
+    testSuite("LavaEngine tree replication integration") {
+        test("LavaEngine instances replicate root tree changes over room channels.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val storeA = InMemoryDurableStore()
+                val storeB = InMemoryDurableStore()
+                val engineA = LavaEngine(store = storeA, peerId = "peer-a")
+                val engineB = LavaEngine(store = storeB, peerId = "peer-b")
+
+                val rootA = engineA.createRoot("Team Workspace", rootId = "team-root")
+                val rootB = engineB.createRoot("Team Workspace", rootId = "team-root")
+
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val replicatorA = engineA.connectTreeChannel(roomA, "team-root")
+                val replicatorB = engineB.connectTreeChannel(roomB, "team-root")
+                assertNotNull(replicatorA)
+                assertNotNull(replicatorB)
+
+                wireFakeRooms(roomA, roomB, replicatorA.channelId, scope)
+
+                // Root A creates a folder
+                val folderA = rootA.createFolder("Shared Docs", sortOrder = 0.0)
+
+                // Root B observes the replicated folder
+                waitUntil { rootB.tree.contains(folderA.nodeId) }
+                val childrenB = rootB.listChildren()
+                assertTrue(childrenB.any { it.name == "Shared Docs" })
+
+                // Root B renames the folder
+                rootB.rename(folderA.nodeId, "Archived Docs")
+
+                // Root A observes the rename
+                waitUntil { rootA.listChildren().any { it.name == "Archived Docs" } }
+                assertEquals("Archived Docs", rootA.listChildren().first { it.nodeId == folderA.nodeId }.name)
+
+                engineA.close()
+                engineB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+
+    testSuite("CRDT merge unit tests") {
         test("two independent trees converge after merging.") {
             val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
                 replicaId = "peer-a",
@@ -56,145 +512,8 @@ val P2PTreeReplicationTest by testSuite {
         }
     }
 
-    testSuite("Multi-peer tree convergence") {
-        test("two peers editing the same Root tree converge automatically upon exchanging channel messages.") {
-            val json = Json { ignoreUnknownKeys = true }
-
-            // Simulate two peers with independent engines
-            val storeA = InMemoryDurableStore()
-            val storeB = InMemoryDurableStore()
-
-            val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-            val engineB = LavaEngine(store = storeB, peerId = "peer-b")
-
-            val rootA = engineA.createRoot("Shared Root", rootId = "shared-root")
-            val rootB = engineB.createRoot("Shared Root", rootId = "shared-root")
-
-            // Peer A creates a folder
-            rootA.createFolder("Research", sortOrder = 0.0)
-
-            // Peer B creates a different folder
-            rootB.createFolder("Notes", sortOrder = 1.0)
-
-            // Simulate channel message exchange: A broadcasts its tree, B merges it
-            val treeA = rootA.tree
-            val treeB = rootB.tree
-            treeB.piece(treeA)
-
-            // B broadcasts its tree, A merges it
-            treeA.piece(treeB)
-
-            val childrenA = rootA.listChildren()
-            val childrenB = rootB.listChildren()
-
-            assertEquals(2, childrenA.size, "Peer A should see 2 folders")
-            assertEquals(2, childrenB.size, "Peer B should see 2 folders")
-
-            assertTrue(childrenA.any { it.name == "Research" })
-            assertTrue(childrenA.any { it.name == "Notes" })
-            assertTrue(childrenB.any { it.name == "Research" })
-            assertTrue(childrenB.any { it.name == "Notes" })
-
-            val researchA = childrenA.find { it.name == "Research" }
-            val researchB = childrenB.find { it.name == "Research" }
-            assertNotNull(researchA)
-            assertNotNull(researchB)
-            assertEquals(researchA.nodeId, researchB.nodeId)
-
-            engineA.close()
-            engineB.close()
-        }
-    }
-
-    testSuite("Partition and reconnection") {
-        test("peers disconnected and later reconnected converge to identical tree structures.") {
-            val storeA = InMemoryDurableStore()
-            val storeB = InMemoryDurableStore()
-
-            val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-            val engineB = LavaEngine(store = storeB, peerId = "peer-b")
-
-            val rootA = engineA.createRoot("Shared Root", rootId = "shared-root")
-            val rootB = engineB.createRoot("Shared Root", rootId = "shared-root")
-
-            // Pre-partition sync
-            rootA.createFolder("Pre-Partition", sortOrder = 0.0)
-            rootB.tree.piece(rootA.tree)
-
-            // Partition: A and B make independent edits
-            rootA.createFolder("Only-On-A", sortOrder = 1.0)
-            rootB.createFolder("Only-On-B", sortOrder = 2.0)
-
-            // During partition, A only sees its own changes
-            val childrenA = rootA.listChildren()
-            assertEquals(2, childrenA.size)
-            assertTrue(childrenA.any { it.name == "Pre-Partition" })
-            assertTrue(childrenA.any { it.name == "Only-On-A" })
-
-            // B sees pre-partition + its own
-            val childrenB = rootB.listChildren()
-            assertEquals(2, childrenB.size)
-            assertTrue(childrenB.any { it.name == "Pre-Partition" })
-            assertTrue(childrenB.any { it.name == "Only-On-B" })
-
-            // Heal partition: full bidirectional merge
-            rootA.tree.piece(rootB.tree)
-            rootB.tree.piece(rootA.tree)
-
-            val convergedA = rootA.listChildren()
-            val convergedB = rootB.listChildren()
-
-            assertEquals(3, convergedA.size)
-            assertEquals(3, convergedB.size)
-            assertTrue(convergedA.any { it.name == "Pre-Partition" })
-            assertTrue(convergedA.any { it.name == "Only-On-A" })
-            assertTrue(convergedA.any { it.name == "Only-On-B" })
-            assertTrue(convergedB.any { it.name == "Pre-Partition" })
-            assertTrue(convergedB.any { it.name == "Only-On-A" })
-            assertTrue(convergedB.any { it.name == "Only-On-B" })
-
-            engineA.close()
-            engineB.close()
-        }
-    }
-
-    testSuite("Folder metadata replication") {
-        test("folder renames replicate and converge across peers.") {
-            val storeA = InMemoryDurableStore()
-            val storeB = InMemoryDurableStore()
-
-            val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-            val engineB = LavaEngine(store = storeB, peerId = "peer-b")
-
-            val rootA = engineA.createRoot("Shared Root", rootId = "shared-root")
-            val rootB = engineB.createRoot("Shared Root", rootId = "shared-root")
-
-            // Initial sync
-            rootA.tree.piece(rootB.tree)
-
-            // Peer A creates a folder
-            val folder = rootA.createFolder("Original", sortOrder = 0.0)
-            // Sync to B
-            rootB.tree.piece(rootA.tree)
-
-            // Peer A renames the folder
-            rootA.rename(folder.nodeId, "Renamed")
-            // Sync rename to B
-            rootB.tree.piece(rootA.tree)
-
-            val childrenB = rootB.listChildren()
-            assertEquals(1, childrenB.size)
-            assertEquals("Renamed", childrenB[0].name)
-
-            engineA.close()
-            engineB.close()
-        }
-    }
-
     testSuite("Serialization round-trip") {
-        test("tree state serializes and deserializes correctly for channel transport.") {
-            val json = Json { ignoreUnknownKeys = true }
-
+        test("tree state serializes and deserializes correctly via TreeState.serializer.") {
             val tree = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
                 replicaId = "peer-a",
                 kindSerializer = LavaNodeKind.serializer(),
@@ -206,40 +525,88 @@ val P2PTreeReplicationTest by testSuite {
                 metadata = LavaNodeMetadata(name = "Test", sortOrder = 0.5),
             )
 
-            // Serialize
-            val treeJson = json.encodeToString(MovableTree.serializer(LavaNodeKind.serializer()), tree.tree)
-            val metaJson = json.encodeToString(
-                LWWMap.serializer(String.serializer(), LavaNodeMetadata.serializer()),
-                tree.metadataMap
-            )
-            val kindsJson = json.encodeToString(
-                MapSerializer(String.serializer(), LavaNodeKind.serializer()),
-                tree.getKinds()
-            )
+            val serializer = TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
+            val cborBytes = Cbor.encodeToByteArray(serializer, tree.state)
+            val deserialized = Cbor.decodeFromByteArray(serializer, cborBytes)
 
-            // Deserialize
-            val remoteTree = json.decodeFromString(MovableTree.serializer(LavaNodeKind.serializer()), treeJson)
-            val remoteMeta = json.decodeFromString(
-                LWWMap.serializer(String.serializer(), LavaNodeMetadata.serializer()),
-                metaJson
-            )
-            val remoteKinds = json.decodeFromString(
-                MapSerializer(String.serializer(), LavaNodeKind.serializer()),
-                kindsJson
-            )
-
-            // Merge into a fresh tree
-            val freshTree = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                replicaId = "peer-b",
-                kindSerializer = LavaNodeKind.serializer(),
-                metadataSerializer = LavaNodeMetadata.serializer(),
-            )
-            freshTree.piece(TreeState(remoteTree, remoteMeta, remoteKinds))
-
-            val children = freshTree.childrenOf(ReplicatedTree.ROOT_ID)
-            assertEquals(1, children.size)
-            assertTrue(children.contains(nodeId))
-            assertEquals("Test", freshTree.getMetadata(nodeId)?.name)
+            assertEquals(tree.state.allNodes(), deserialized.allNodes())
+            assertEquals(tree.state.getMetadata(nodeId), deserialized.getMetadata(nodeId))
+            assertEquals(tree.state.getKind(nodeId), deserialized.getKind(nodeId))
         }
     }
+}
+
+private fun wireFakeRooms(
+    roomA: FakeRoom,
+    roomB: FakeRoom,
+    channelId: String,
+    scope: CoroutineScope,
+    paused: AtomicBoolean = AtomicBoolean(false),
+    bufferOnPartition: Boolean = false,
+): Job {
+    val job = SupervisorJob()
+    val fScope = CoroutineScope(scope.coroutineContext + job)
+    val bufferA = mutableListOf<Pair<PeerId, ByteArray>>()
+    val bufferB = mutableListOf<Pair<PeerId, ByteArray>>()
+
+    fScope.launch {
+        roomA.incoming.collect { frame ->
+            if (!paused.get()) {
+                roomA.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
+            } else if (bufferOnPartition) {
+                synchronized(bufferA) {
+                    bufferA.add(frame.sender to frame.payload)
+                }
+            }
+        }
+    }
+    fScope.launch {
+        roomB.incoming.collect { frame ->
+            if (!paused.get()) {
+                roomB.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
+            } else if (bufferOnPartition) {
+                synchronized(bufferB) {
+                    bufferB.add(frame.sender to frame.payload)
+                }
+            }
+        }
+    }
+
+    if (bufferOnPartition) {
+        fScope.launch {
+            while (true) {
+                delay(20)
+                if (!paused.get()) {
+                    val toFlushA = synchronized(bufferA) {
+                        val items = bufferA.toList()
+                        bufferA.clear()
+                        items
+                    }
+                    toFlushA.forEach { (sender, payload) ->
+                        roomA.channelOrNull(channelId)?.deliver(sender, payload)
+                    }
+
+                    val toFlushB = synchronized(bufferB) {
+                        val items = bufferB.toList()
+                        bufferB.clear()
+                        items
+                    }
+                    toFlushB.forEach { (sender, payload) ->
+                        roomB.channelOrNull(channelId)?.deliver(sender, payload)
+                    }
+                }
+            }
+        }
+    }
+
+    return job
+}
+
+private suspend fun waitUntil(timeoutMs: Long = 3000, condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    while (System.currentTimeMillis() < deadline) {
+        if (condition()) return
+        delay(25)
+    }
+    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

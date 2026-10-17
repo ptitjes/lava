@@ -1,104 +1,72 @@
 package io.github.ptitjes.lava.core
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.jsonObject
-import us.tractat.kuilt.crdt.LWWMap
-import us.tractat.kuilt.crdt.MovableTree
+import kotlinx.coroutines.plus
+import kotlinx.serialization.KSerializer
+import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.TreeState
+import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
+import us.tractat.kuilt.session.RoomReplicator
 
 /**
  * Replicates a [ReplicatedTree] (MovableTree + LWWMap metadata + kinds) over a
- * [Room] using the channel namespace `"lava:root:<rootId>:tree"`.
+ * [Room] using the dedicated Content Channel `"lava:root:<rootId>:tree"`.
  *
- * On construction, the replicator broadcasts the full local state so that late
- * joiners converge immediately.  Subsequent local mutations trigger incremental
- * broadcasts.  Incoming frames from peers are merged into the local CRDT state,
- * ensuring deterministic convergence even after network partitions.
+ * Uses Kuilt's [RoomReplicator] and [Quilter] to replicate causal CRDT deltas,
+ * buffer out-of-order frames, handle gap resends, and reconcile diverging partitions
+ * via Merkle anti-entropy digests.
  */
 public class TreeReplicator<K, M>(
     private val replicatedTree: ReplicatedTree<K, M>,
     private val room: Room,
     private val rootId: String,
-    private val kindSerializer: kotlinx.serialization.KSerializer<K>,
-    private val metadataSerializer: kotlinx.serialization.KSerializer<M>,
+    private val kindSerializer: KSerializer<K>,
+    private val metadataSerializer: KSerializer<M>,
     scope: CoroutineScope,
+    config: QuilterConfig = QuilterConfig(),
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
+    public val channelId: String = "lava:root:$rootId:tree"
+
+    private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
+    private val replicatorScope = scope + replicatorJob
+
+    private val _quilter: Quilter<TreeState<K, M>> = RoomReplicator(
+        room = room,
+        id = channelId,
+        initial = replicatedTree.state,
+        stateSerializer = TreeState.serializer(kindSerializer, metadataSerializer),
+        scope = replicatorScope,
+        config = config,
+    )
+
+    public val quilter: Quilter<TreeState<K, M>> get() = _quilter
 
     init {
-        // Listen for incoming tree state frames from peers.
-        room.incoming
-            .onEach { frame ->
-                try {
-                    val text = frame.payload.decodeToString()
-                    val element = json.decodeFromString(JsonElement.serializer(), text)
-                    val obj = element.jsonObject
-
-                    val treeJson = obj["treeJson"]?.toString()?.stripQuotes() ?: return@onEach
-                    val metaJson = obj["metaJson"]?.toString()?.stripQuotes() ?: return@onEach
-                    val kindsJson = obj["kindsJson"]?.toString()?.stripQuotes() ?: return@onEach
-
-                    val remoteTree = json.decodeFromString(MovableTree.serializer(kindSerializer), treeJson)
-                    val remoteMeta = json.decodeFromString(
-                        LWWMap.serializer(String.serializer(), metadataSerializer),
-                        metaJson
-                    )
-                    val remoteKinds = json.decodeFromString(
-                        MapSerializer(String.serializer(), kindSerializer),
-                        kindsJson
-                    )
-                    val remoteState = TreeState(remoteTree, remoteMeta, remoteKinds)
-                    replicatedTree.piece(remoteState)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+        // Observe Quilter state updates (applied from remote peers) and piece into replicatedTree
+        _quilter.state
+            .onEach { remoteState ->
+                replicatedTree.piece(remoteState)
             }
-            .launchIn(scope)
-
-        // Broadcast initial full state so late joiners converge immediately.
-        scope.launch {
-            broadcastFullState()
-        }
-    }
-
-    public suspend fun broadcastFullState() {
-        val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), replicatedTree.state.tree)
-        val metaJson = json.encodeToString(
-            LWWMap.serializer(String.serializer(), metadataSerializer),
-            replicatedTree.state.metadata
-        )
-        val kindsJson = json.encodeToString(
-            MapSerializer(String.serializer(), kindSerializer),
-            replicatedTree.state.kinds
-        )
-        // Build JSON envelope manually to avoid serializer module issues
-        val envelope = "{\"treeJson\":${json.encodeToJsonElement(String.serializer(), treeJson)},\"metaJson\":${json.encodeToJsonElement(String.serializer(), metaJson)},\"kindsJson\":${json.encodeToJsonElement(String.serializer(), kindsJson)}}"
-        room.broadcast(envelope.encodeToByteArray())
+            .launchIn(replicatorScope)
     }
 
     public suspend fun broadcastMutation() {
-        broadcastFullState()
+        _quilter.apply(Patch(replicatedTree.state))
+    }
+
+    public suspend fun broadcastFullState() {
+        _quilter.apply(Patch(replicatedTree.state))
     }
 
     public fun close() {
-        // No explicit cleanup needed; the coroutine scope handles cancellation.
+        _quilter.close()
+        replicatorJob.cancel()
     }
-}
-
-// Strip surrounding quotes from a JSON string value
-private fun String.stripQuotes(): String {
-    if (length >= 2 && startsWith("\"") && endsWith("\"")) {
-        return substring(1, length - 1).replace("\\\"", "\"").replace("\\\\", "\\")
-    }
-    return this
 }

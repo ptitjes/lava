@@ -23,6 +23,7 @@ test-dependencies:
 test-dependencies@jvm:
   - $libs.sqldelight.sqlite.driver
   - $libs.sqlite.jdbc
+  - $libs.logback.classic
 
 test-settings:
   kotlin:
