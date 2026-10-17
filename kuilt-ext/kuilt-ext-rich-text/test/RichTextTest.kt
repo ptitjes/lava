@@ -1,14 +1,21 @@
 package us.tractat.kuilt.ext.richtext
 
 import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.Fugue
+import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.FugueSide
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** A simple anchor payload for testing formatting styles. */
+@Serializable
 data class StylePayload(val style: String)
 
 /** A mergeable anchor payload for testing CRDT merge semantics. */
+@Serializable
 data class MergeablePayload(
     val tags: Set<String> = emptySet(),
     val label: String = "",
@@ -503,6 +510,201 @@ val RichTextTest by testSuite {
             val endAnchor = anchors.first { it.type == AnchorType.End }
             assertEquals(AnchorType.Start, startAnchor.type)
             assertEquals(AnchorType.End, endAnchor.type)
+        }
+    }
+
+    testSuite("Wire serialization and deserialization") {
+        test("round-trips empty sequence.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            val bytes = RichText.encode(rt.fugue, StylePayload.serializer())
+            assertTrue(bytes.isNotEmpty())
+
+            val restoredFugue = RichText.decode(bytes, StylePayload.serializer())
+            val restored = RichText("peer1", restoredFugue)
+            assertEquals("", restored.text())
+            assertEquals(0, restored.entityLength())
+            assertEquals(emptyList(), restored.allItems())
+        }
+
+        test("round-trips arbitrary sequence with interleaved insertions, concurrent deletions, and span anchors.") {
+            val peerA = RichText<MergeablePayload>(replicaId = "peer-a")
+            val peerB = RichText<MergeablePayload>(replicaId = "peer-b")
+
+            // Base text: "Hello Beautiful World"
+            for (ch in "Hello Beautiful World") {
+                peerA.insertChar(peerA.unicodeLength(), ch)
+            }
+
+            // Add formatting span on "Hello" (0..5) and semantic entity span on "World" (16..21)
+            peerA.insertAnchorPair(
+                spanId = "span-greeting",
+                startUnicode = 0,
+                endUnicode = 5,
+                payload = MergeablePayload(tags = setOf("style:bold"), label = "Greeting"),
+                expand = ExpandBehavior.Both,
+            )
+            peerA.insertAnchorPair(
+                spanId = "span-entity",
+                startUnicode = 16,
+                endUnicode = 21,
+                payload = MergeablePayload(tags = setOf("entity:Concept"), label = "WorldEntity"),
+                expand = ExpandBehavior.None,
+            )
+
+            // Replicate base state to peerB
+            peerB.merge(peerA.fugue)
+
+            // Interleaved concurrent edits:
+            // Peer A removes "Beautiful " (from index 6 to 15) and appends "!"
+            for (i in 0 until 10) {
+                peerA.removeChar(6)
+            }
+            peerA.insertChar(peerA.unicodeLength(), '!')
+
+            // Peer B concurrently edits: inserts "Cruel " at index 6 and tombstones the greeting span
+            for ((idx, ch) in "Cruel ".withIndex()) {
+                peerB.insertChar(6 + idx, ch)
+            }
+            peerB.removeAnchorPair("span-greeting")
+
+            // Merge both peers
+            peerA.merge(peerB.fugue)
+            peerB.merge(peerA.fugue)
+
+            assertEquals(peerA.text(), peerB.text())
+            assertEquals(peerA.allItems(), peerB.allItems())
+
+            // Serialize Peer A's complex Fugue sequence to binary CBOR
+            val bytes = RichText.encode(peerA.fugue, MergeablePayload.serializer())
+            assertTrue(bytes.isNotEmpty())
+
+            // Decode from bytes and reconstruct a fresh RichText instance
+            val restoredFugue = RichText.decode(bytes, MergeablePayload.serializer())
+            val restored = RichText.fromBytes("peer-c", bytes, MergeablePayload.serializer())
+
+            // Verify visible character output is identical
+            assertEquals(peerA.text(), restored.text())
+            assertEquals(peerA.unicodeLength(), restored.unicodeLength())
+
+            // Verify exact internal sequence topology including span anchors and tombstones
+            assertEquals(peerA.entityLength(), restored.entityLength())
+            assertEquals(peerA.allItems(), restored.allItems())
+            assertEquals(peerA.fugue, restored.fugue)
+
+            // Verify span anchors retain exact provenance and metadata
+            val originalAnchors = peerA.allItems().filterIsInstance<RichTextItem.Anchor<MergeablePayload>>()
+            val restoredAnchors = restored.allItems().filterIsInstance<RichTextItem.Anchor<MergeablePayload>>()
+            assertEquals(originalAnchors.size, restoredAnchors.size)
+            for (i in originalAnchors.indices) {
+                val orig = originalAnchors[i]
+                val rest = restoredAnchors[i]
+                assertEquals(orig.spanId, rest.spanId)
+                assertEquals(orig.type, rest.type)
+                assertEquals(orig.payload, rest.payload)
+                assertEquals(orig.expand, rest.expand)
+                assertEquals(orig.lamport, rest.lamport)
+                assertEquals(orig.peerId, rest.peerId)
+            }
+        }
+
+        test("round-trips discrete FugueOp Insert, Remove, and Compact mutations.") {
+            val payload = StylePayload("italic")
+            val serializer = StylePayload.serializer()
+
+            // 1. FugueOp.Insert with Text
+            val textOp = FugueOp.Insert(
+                id = us.tractat.kuilt.crdt.FugueId(10L, us.tractat.kuilt.crdt.ReplicaId("peer-1"), 1L),
+                value = RichTextItem.Text('X'),
+                parent = us.tractat.kuilt.crdt.FugueId.HEAD,
+                side = FugueSide.Right,
+                rightOrigin = null,
+            )
+            val textOpBytes = RichText.encodeOp(textOp, serializer)
+            val restoredTextOp = RichText.decodeOp(textOpBytes, serializer)
+            assertEquals(textOp, restoredTextOp)
+
+            // 2. FugueOp.Insert with Anchor
+            val anchorOp = FugueOp.Insert(
+                id = us.tractat.kuilt.crdt.FugueId(20L, us.tractat.kuilt.crdt.ReplicaId("peer-2"), 2L),
+                value = RichTextItem.Anchor(
+                    spanId = "span-1",
+                    type = AnchorType.Start,
+                    payload = payload,
+                    expand = ExpandBehavior.Before,
+                    lamport = 20L,
+                    peerId = "peer-2",
+                ),
+                parent = textOp.id,
+                side = FugueSide.Left,
+                rightOrigin = textOp.id,
+            )
+            val anchorOpBytes = RichText.encodeOp(anchorOp, serializer)
+            val restoredAnchorOp = RichText.decodeOp(anchorOpBytes, serializer)
+            assertEquals(anchorOp, restoredAnchorOp)
+
+            // 3. FugueOp.Remove
+            val removeOp = FugueOp.Remove<RichTextItem<StylePayload>>(id = textOp.id)
+            val removeOpBytes = RichText.encodeOp(removeOp, serializer)
+            val restoredRemoveOp = RichText.decodeOp(removeOpBytes, serializer)
+            assertEquals(removeOp, restoredRemoveOp)
+
+            // 4. FugueOp.Compact
+            val compactOp = FugueOp.Compact(
+                positions = mapOf(textOp.id to us.tractat.kuilt.crdt.FugueId.HEAD),
+            )
+            val compactOpBytes = RichText.encodeOp(compactOp, serializer)
+            val restoredCompactOp = RichText.decodeOp(compactOpBytes, serializer)
+            assertEquals(compactOp, restoredCompactOp)
+        }
+
+        test("applying deserialized discrete FugueOps converges replica state.") {
+            val replica = RichText<StylePayload>(replicaId = "replica-peer")
+            val serializer = StylePayload.serializer()
+
+            val peerId = us.tractat.kuilt.crdt.ReplicaId("origin-peer")
+            var fugue = Fugue.empty<RichTextItem<StylePayload>>()
+            val ops = mutableListOf<FugueOp<RichTextItem<StylePayload>>>()
+
+            val (f1, op1) = fugue.insertAt(peerId, 0, RichTextItem.Text('A'))
+            fugue = f1
+            ops.add(op1)
+
+            val (f2, op2) = fugue.insertAt(peerId, 1, RichTextItem.Text('B'))
+            fugue = f2
+            ops.add(op2)
+
+            val (f3, op3) = fugue.insertAt(
+                peerId,
+                1,
+                RichTextItem.Anchor(
+                    spanId = "s1",
+                    type = AnchorType.Start,
+                    payload = StylePayload("code"),
+                    expand = ExpandBehavior.Both,
+                    lamport = 1L,
+                    peerId = "origin-peer",
+                ),
+            )
+            fugue = f3
+            ops.add(op3)
+
+            val removePair = fugue.removeAt(0)
+            assertNotNull(removePair)
+            fugue = removePair.first
+            ops.add(removePair.second)
+
+            val origin = RichText("origin-peer", fugue)
+
+            // Stream all ops from origin to replica via serialized binary ops
+            for (op in ops) {
+                val encodedBytes = RichText.encodeOp(op, serializer)
+                val decodedOp = RichText.decodeOp(encodedBytes, serializer)
+                replica.apply(decodedOp)
+            }
+
+            assertEquals(origin.text(), replica.text())
+            assertEquals(origin.allItems(), replica.allItems())
+            assertEquals(origin.fugue, replica.fugue)
         }
     }
 }

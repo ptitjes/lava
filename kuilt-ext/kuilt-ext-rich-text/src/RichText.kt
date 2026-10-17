@@ -1,7 +1,22 @@
 package us.tractat.kuilt.ext.richtext
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.cbor.Cbor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.encoding.decodeStructure
+import kotlinx.serialization.encoding.encodeStructure
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
+import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.ReplicaId
 
 /**
@@ -34,6 +49,7 @@ public interface Mergeable {
  * of a formatting style or entity annotation, and the [End] anchor marks the
  * right boundary.
  */
+@Serializable
 public enum class AnchorType {
     /** Left boundary of a span — inserted before the first enclosed character. */
     Start,
@@ -48,6 +64,7 @@ public enum class AnchorType {
  * expand naturally to new typing, while entity annotations maintain strict
  * non-expanding boundaries to protect semantic graph assertions.
  */
+@Serializable
 public enum class ExpandBehavior {
     /** Expand only when typing immediately before the anchor (left side). */
     Before,
@@ -58,6 +75,94 @@ public enum class ExpandBehavior {
     /** Never expand — entity annotations use this to prevent adjacent prose
      * from being swallowed into links or semantic tags. */
     None,
+}
+
+/**
+ * Custom [KSerializer] for [RichTextItem]<[T]>.
+ *
+ * Deterministically encodes either [RichTextItem.Text] or [RichTextItem.Anchor]
+ * using a compact type discriminator tag.
+ */
+public class RichTextItemSerializer<T>(
+    private val payloadSerializer: KSerializer<T>,
+) : KSerializer<RichTextItem<T>> {
+
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("us.tractat.kuilt.ext.richtext.RichTextItem") {
+        element<Int>("t")
+        element("char", Char.serializer().descriptor, isOptional = true)
+        element<String>("spanId", isOptional = true)
+        element("type", AnchorType.serializer().descriptor, isOptional = true)
+        element("payload", payloadSerializer.descriptor, isOptional = true)
+        element("expand", ExpandBehavior.serializer().descriptor, isOptional = true)
+        element<Long>("lamport", isOptional = true)
+        element<String>("peerId", isOptional = true)
+    }
+
+    override fun serialize(encoder: Encoder, value: RichTextItem<T>) {
+        encoder.encodeStructure(descriptor) {
+            when (value) {
+                is RichTextItem.Text -> {
+                    encodeIntElement(descriptor, 0, TYPE_TEXT)
+                    encodeSerializableElement(descriptor, 1, Char.serializer(), value.char)
+                }
+                is RichTextItem.Anchor -> {
+                    encodeIntElement(descriptor, 0, TYPE_ANCHOR)
+                    encodeStringElement(descriptor, 2, value.spanId)
+                    encodeSerializableElement(descriptor, 3, AnchorType.serializer(), value.type)
+                    encodeSerializableElement(descriptor, 4, payloadSerializer, value.payload)
+                    encodeSerializableElement(descriptor, 5, ExpandBehavior.serializer(), value.expand)
+                    encodeLongElement(descriptor, 6, value.lamport)
+                    encodeStringElement(descriptor, 7, value.peerId)
+                }
+            }
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): RichTextItem<T> {
+        return decoder.decodeStructure(descriptor) {
+            var type: Int? = null
+            var char: Char? = null
+            var spanId: String? = null
+            var anchorType: AnchorType? = null
+            var payload: T? = null
+            var expand: ExpandBehavior? = null
+            var lamport: Long? = null
+            var peerId: String? = null
+
+            while (true) {
+                when (val index = decodeElementIndex(descriptor)) {
+                    CompositeDecoder.DECODE_DONE -> break
+                    0 -> type = decodeIntElement(descriptor, 0)
+                    1 -> char = decodeSerializableElement(descriptor, 1, Char.serializer())
+                    2 -> spanId = decodeStringElement(descriptor, 2)
+                    3 -> anchorType = decodeSerializableElement(descriptor, 3, AnchorType.serializer())
+                    4 -> payload = decodeSerializableElement(descriptor, 4, payloadSerializer)
+                    5 -> expand = decodeSerializableElement(descriptor, 5, ExpandBehavior.serializer())
+                    6 -> lamport = decodeLongElement(descriptor, 6)
+                    7 -> peerId = decodeStringElement(descriptor, 7)
+                    else -> throw SerializationException("Unknown index: $index")
+                }
+            }
+
+            when (type) {
+                TYPE_TEXT -> RichTextItem.Text(char ?: throw SerializationException("Missing char for Text"))
+                TYPE_ANCHOR -> RichTextItem.Anchor(
+                    spanId = spanId ?: throw SerializationException("Missing spanId for Anchor"),
+                    type = anchorType ?: throw SerializationException("Missing type for Anchor"),
+                    payload = payload ?: throw SerializationException("Missing payload for Anchor"),
+                    expand = expand ?: throw SerializationException("Missing expand for Anchor"),
+                    lamport = lamport ?: throw SerializationException("Missing lamport for Anchor"),
+                    peerId = peerId ?: throw SerializationException("Missing peerId for Anchor"),
+                )
+                else -> throw SerializationException("Unknown RichTextItem type discriminator: $type")
+            }
+        }
+    }
+
+    public companion object {
+        private const val TYPE_TEXT = 0
+        private const val TYPE_ANCHOR = 1
+    }
 }
 
 /**
@@ -74,6 +179,11 @@ public enum class ExpandBehavior {
  * a CRDT data structure that resolves concurrent attribute mutations.
  */
 public sealed interface RichTextItem<out T> {
+
+    public companion object {
+        public fun <T> serializer(payloadSerializer: KSerializer<T>): KSerializer<RichTextItem<T>> =
+            RichTextItemSerializer(payloadSerializer)
+    }
 
     /**
      * A single visible character in the rich-text sequence.
@@ -563,5 +673,83 @@ public class RichText<T : Any>(
         // Since we insert at the entity index derived from unicodeToEntityIndex,
         // the character lands at the correct position relative to anchors.
         // The key invariant is that ExpandBehavior.None anchors are treated as hard boundaries.
+    }
+
+    /**
+     * Apply a discrete remote [FugueOp] mutation operation to this rich-text sequence.
+     *
+     * @param op the mutation operation to apply
+     * @return true if the sequence state changed
+     */
+    public fun apply(op: FugueOp<RichTextItem<T>>): Boolean {
+        val updated = fugue.apply(op)
+        val changed = updated !== fugue
+        fugue = updated
+        return changed
+    }
+
+    /**
+     * Encode this rich-text sequence to deterministic binary CBOR bytes.
+     *
+     * @param tSerializer the serializer for the anchor payload type [T]
+     * @return binary CBOR representation of the full sequence
+     */
+    public fun encode(tSerializer: KSerializer<T>): ByteArray =
+        encode(fugue, tSerializer)
+
+    public companion object {
+        /**
+         * Returns a first-class [KSerializer] for [Fugue]`<RichTextItem<T>>` using
+         * Kuilt's [Fugue.wireSerializer].
+         */
+        public fun <T : Any> wireSerializer(tSerializer: KSerializer<T>): KSerializer<Fugue<RichTextItem<T>>> =
+            Fugue.wireSerializer(RichTextItem.serializer(tSerializer))
+
+        /**
+         * Returns a first-class [KSerializer] for [FugueOp]`<RichTextItem<T>>` using
+         * Kuilt's [Fugue.opSerializer].
+         */
+        public fun <T : Any> opSerializer(tSerializer: KSerializer<T>): KSerializer<FugueOp<RichTextItem<T>>> =
+            Fugue.opSerializer(RichTextItem.serializer(tSerializer))
+
+        /**
+         * Encode a complete [Fugue]`<RichTextItem<T>>` sequence to deterministic binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun <T : Any> encode(fugue: Fugue<RichTextItem<T>>, tSerializer: KSerializer<T>): ByteArray =
+            Cbor.encodeToByteArray(wireSerializer(tSerializer), fugue)
+
+        /**
+         * Decode a complete [Fugue]`<RichTextItem<T>>` sequence from binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun <T : Any> decode(bytes: ByteArray, tSerializer: KSerializer<T>): Fugue<RichTextItem<T>> =
+            Cbor.decodeFromByteArray(wireSerializer(tSerializer), bytes)
+
+        /**
+         * Encode a discrete [FugueOp]`<RichTextItem<T>>` mutation operation to deterministic binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun <T : Any> encodeOp(op: FugueOp<RichTextItem<T>>, tSerializer: KSerializer<T>): ByteArray =
+            Cbor.encodeToByteArray(opSerializer(tSerializer), op)
+
+        /**
+         * Decode a discrete [FugueOp]`<RichTextItem<T>>` mutation operation from binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun <T : Any> decodeOp(bytes: ByteArray, tSerializer: KSerializer<T>): FugueOp<RichTextItem<T>> =
+            Cbor.decodeFromByteArray(opSerializer(tSerializer), bytes)
+
+        /**
+         * Reconstruct a [RichText] sequence from binary CBOR bytes.
+         */
+        public fun <T : Any> fromBytes(
+            replicaId: String,
+            bytes: ByteArray,
+            tSerializer: KSerializer<T>,
+        ): RichText<T> = RichText(
+            replicaId = replicaId,
+            initialFugue = decode(bytes, tSerializer),
+        )
     }
 }
