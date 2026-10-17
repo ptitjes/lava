@@ -1,7 +1,9 @@
 package io.github.ptitjes.lava.core
 
+import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import kotlinx.serialization.Serializable
+import kotlin.time.Clock
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 
 /**
@@ -62,6 +64,49 @@ public class TreeProjection(
     }
 
     // -- Tree node projection (write-only, using string interpolation for simplicity) --
+
+    /**
+     * Check whether a node has already been projected at the given Lamport timestamp.
+     * Returns true if the watermark indicates the node was already projected at this
+     * timestamp or higher, meaning the upsert can be skipped (idempotency guard).
+     */
+    public fun isAlreadyProjected(nodeId: String, lamportTimestamp: Long): Boolean {
+        val sql = "SELECT watermark_lamport FROM projection_watermarks WHERE entity_id = '${esc(nodeId)}'"
+        var storedLamport: Long? = null
+        driver.executeQuery(
+            identifier = 0,
+            sql = sql,
+            mapper = { cur ->
+                if (cur.next() == app.cash.sqldelight.db.QueryResult.Value(true)) {
+                    storedLamport = cur.getLong(0)
+                }
+                app.cash.sqldelight.db.QueryResult.Value(Unit)
+            },
+            parameters = 0,
+        )
+        return (storedLamport ?: 0L) >= lamportTimestamp
+    }
+
+    /**
+     * Record a projection watermark for the given entity.
+     * This tracks the highest Lamport timestamp and a state hash to prevent
+     * duplicate or out-of-order projection writes during multi-peer sync.
+     */
+    public fun upsertWatermark(
+        entityId: String,
+        lamportTimestamp: Long,
+        stateHash: String,
+    ) {
+        val sql = """
+            INSERT INTO projection_watermarks (entity_id, watermark_lamport, watermark_hash, projected_at)
+            VALUES ('${esc(entityId)}', $lamportTimestamp, '${esc(stateHash)}', ${Clock.System.now().toEpochMilliseconds()})
+            ON CONFLICT(entity_id) DO UPDATE SET
+                watermark_lamport = MAX(excluded.watermark_lamport, projection_watermarks.watermark_lamport),
+                watermark_hash = excluded.watermark_hash,
+                projected_at = excluded.projected_at
+        """.trimIndent()
+        driver.execute(identifier = 0, sql = sql, parameters = 0)
+    }
 
     public fun upsertNode(
         nodeId: String,

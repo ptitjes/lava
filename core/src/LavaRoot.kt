@@ -175,6 +175,16 @@ public class LavaRoot internal constructor(
         val parent = tree.parentOf(nodeId)
         val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
 
+        // Compute state hash for watermark tracking
+        val stateContent = "${parent}:${meta.name}:${meta.sortOrder}:${kind}"
+        val stateHash = stateContent.hashCode().toString()
+        val lamportTimestamp = tree.lamportClock
+
+        // Skip projection if already projected at this timestamp or higher
+        if (projection.isAlreadyProjected(nodeId, lamportTimestamp)) {
+            return
+        }
+
         when (kind) {
             is LavaNodeKind.Folder -> {
                 projection.upsertNode(
@@ -213,5 +223,8 @@ public class LavaRoot internal constructor(
                 )
             }
         }
+
+        // Record watermark after successful projection
+        projection.upsertWatermark(nodeId, lamportTimestamp, stateHash)
     }
 }
