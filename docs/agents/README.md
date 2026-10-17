@@ -9,7 +9,7 @@ This directory contains the operational execution playbook for autonomous coding
 | **Workflow** | [`workflow.md`](workflow.md) | Picking up a ticket, transitioning states, verifying completion criteria, and updating tracking maps. |
 | **Git** | [`git.md`](git.md) | Staging changes, drafting Conventional Commits, formatting module scopes, and structuring trailers. |
 | **Engineering** | [`crdt-engineering.md`](crdt-engineering.md) | Writing Kuilt CRDT data structures, maintaining domain isolation, handling Lamport causality, and anchoring spans. |
-| **Testing** | [`testing.md`](testing.md) | Writing in-memory virtual peer simulations, persistence restart tests, and executing test suites. |
+| **Testing** | [`testing.md`](testing.md) | Authoring TestBalloon suites and names, writing peer simulations or persistence checks, and running test commands. |
 | **Tracker** | [`issue-tracker.md`](issue-tracker.md) | Reference for `.scratch/` file layouts and wayfinder operations. |
 
 ## External Sources of Truth

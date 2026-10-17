@@ -1,6 +1,66 @@
 # Testing & Empirical Convergence
 
-Verification standards, simulation patterns, and testing command hierarchies for autonomous coding agents.
+Verification standards, TestBalloon DSL conventions, simulation patterns, and testing command hierarchies for autonomous coding agents.
+
+## Test Framework & TestBalloon DSL
+
+All test suites in this repository use [TestBalloon](https://github.com/infix-de/testBalloon) rather than legacy `kotlin.test` annotations (`@Test`) or coroutine test runners (`runTest`).
+
+### 1. Amper Module Configuration (`module.yaml`)
+To maximize build cache efficiency and maintain strict dependency isolation, configure TestBalloon cleanly:
+- **Test Dependencies**: Declare `$libs.testBalloon.framework.core` strictly under `test-dependencies`.
+- **Compiler Plugin**: Declare `$libs.testBalloon.compiler.plugin` strictly under `test-settings.kotlin.compilerPlugins`.
+- **JVM Discovery Filter**: Set `TESTBALLOON_INCLUDE_PATTERNS: "*"` under `test-settings.jvm.environmentVariables` to enable engine discovery across all multiplatform test targets.
+
+```yaml
+test-dependencies:
+  - $libs.testBalloon.framework.core
+
+test-settings:
+  kotlin:
+    compilerPlugins:
+      - $libs.testBalloon.compiler.plugin
+  jvm:
+    environmentVariables:
+      TESTBALLOON_INCLUDE_PATTERNS: "*"
+```
+
+### 2. Suite Structure & Native Suspension
+- **Top-Level Suites**: Declare each test file's root suite using property delegation:
+  ```kotlin
+  val LavaEngineTest by testSuite {
+      // Nested suites and tests
+  }
+  ```
+- **Direct Coroutine Execution**: Individual `test("...") { ... }` blocks natively provide coroutine scopes. Call suspending APIs directly without wrapping blocks in `runTest`.
+
+### 3. Test Naming & Context Hierarchy
+Descriptive test trees maximize diagnostic utility during failures and minimize agent debugging loops:
+- **Natural Language Names**: Exploit String names in TestBalloon to write natural language sentences with proper spaces, capitalization, and trailing punctuation (e.g., `test("restores roots across restarts with zero data loss.")`).
+- **Specific and Short**: Keep test names concise and focused on the expected invariant or outcome, omitting vague phrasing and boilerplate prefixes.
+- **Inner Suites for Context**: Group related scenarios using inner `testSuite("...")` blocks (e.g., `testSuite("Roots")`, `testSuite("Durable store")`). The enclosing suite provides the architectural context, allowing individual test names to remain short and focused strictly on the behavior under test.
+
+```kotlin
+val ReplicatedTreeTest by testSuite {
+    testSuite("Tree hierarchy") {
+        test("adds and queries nested child nodes.") {
+            // Test implementation
+        }
+
+        test("prevents cycles when moving ancestor nodes.") {
+            // Test implementation
+        }
+    }
+
+    testSuite("Persistence") {
+        test("saves and restores hierarchy and metadata across sessions.") {
+            // Test implementation
+        }
+    }
+}
+```
+
+---
 
 ## Multi-Peer Empirical Convergence
 
