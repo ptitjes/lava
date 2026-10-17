@@ -6,4 +6,5 @@ modules:
   - app/webApp
   - core
   - kuilt-ext/kuilt-ext-tree
+  - kuilt-ext/kuilt-ext-identity
   - server

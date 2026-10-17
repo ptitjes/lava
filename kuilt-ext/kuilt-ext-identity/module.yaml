@@ -1,0 +1,28 @@
+product:
+  type: kmp/lib
+  platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+dependencies:
+  - $libs.cryptography.core
+  - $libs.kotlinx.serialization.core
+  - $libs.kotlinx.serialization.json
+
+test-dependencies@jvm:
+  - $libs.cryptography.provider.jdk
+
+test-dependencies:
+  - $libs.testBalloon.framework.core
+
+test-settings:
+  kotlin:
+    compilerPlugins:
+      - id: de.infix.testBalloon
+        dependency: $libs.testBalloon.compiler.plugin
+  jvm:
+    test:
+      extraEnvironment:
+        TESTBALLOON_INCLUDE_PATTERNS: "*"
+
+settings:
+  kotlin:
+    serialization: json
