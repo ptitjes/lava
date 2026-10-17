@@ -410,15 +410,15 @@ val RichTextTest by testSuite {
             // Shared base: Peer A types "Hi", then syncs to Peer B
             peerA.insertChar(0, 'H')
             peerA.insertChar(1, 'i')
-            peerB.merge(peerA.fugue)
+            peerB.piece(peerA.fugue)
 
             // Now peers diverge (partition)
             peerA.insertChar(2, '!')
             peerB.insertChar(2, '?')
 
             // Heal partition: sync both directions
-            peerB.merge(peerA.fugue)
-            peerA.merge(peerB.fugue)
+            peerB.piece(peerA.fugue)
+            peerA.piece(peerB.fugue)
 
             // Both should converge to identical text
             assertEquals(peerA.text(), peerB.text())
@@ -433,15 +433,15 @@ val RichTextTest by testSuite {
             for (ch in "Hello") {
                 peerA.insertChar(peerA.unicodeLength(), ch)
             }
-            peerB.merge(peerA.fugue)
+            peerB.piece(peerA.fugue)
 
             // Peers diverge: concurrent anchor insertions
             peerA.insertAnchorPair("bold-a", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
             peerB.insertAnchorPair("italic-b", 2, 5, StylePayload("italic"), ExpandBehavior.Both)
 
             // Sync both directions
-            peerB.merge(peerA.fugue)
-            peerA.merge(peerB.fugue)
+            peerB.piece(peerA.fugue)
+            peerA.piece(peerB.fugue)
 
             // Both should have identical text
             assertEquals(peerA.text(), peerB.text())
@@ -459,7 +459,7 @@ val RichTextTest by testSuite {
             for (ch in "Hi") {
                 peerA.insertChar(peerA.unicodeLength(), ch)
             }
-            peerB.merge(peerA.fugue)
+            peerB.piece(peerA.fugue)
 
             // Partition: peers diverge
             peerA.insertChar(2, 'A') // Peer A types "A"
@@ -469,8 +469,8 @@ val RichTextTest by testSuite {
             peerA.insertAnchorPair("span-a", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
 
             // Heal partition: sync both directions
-            peerB.merge(peerA.fugue)
-            peerA.merge(peerB.fugue)
+            peerB.piece(peerA.fugue)
+            peerA.piece(peerB.fugue)
 
             // Both converge
             assertEquals(peerA.text(), peerB.text())
@@ -486,8 +486,8 @@ val RichTextTest by testSuite {
             for (ch in "Test") {
                 peerA.insertChar(peerA.unicodeLength(), ch)
             }
-            peerB.merge(peerA.fugue)
-            peerC.merge(peerA.fugue)
+            peerB.piece(peerA.fugue)
+            peerC.piece(peerA.fugue)
 
             // Each peer makes a concurrent edit
             peerA.insertChar(4, '1')
@@ -496,16 +496,16 @@ val RichTextTest by testSuite {
 
             // Merge in different orders
             // A receives B then C
-            peerA.merge(peerB.fugue)
-            peerA.merge(peerC.fugue)
+            peerA.piece(peerB.fugue)
+            peerA.piece(peerC.fugue)
 
             // B receives C then A
-            peerB.merge(peerC.fugue)
-            peerB.merge(peerA.fugue)
+            peerB.piece(peerC.fugue)
+            peerB.piece(peerA.fugue)
 
             // C receives A then B
-            peerC.merge(peerA.fugue)
-            peerC.merge(peerB.fugue)
+            peerC.piece(peerA.fugue)
+            peerC.piece(peerB.fugue)
 
             // All three should converge
             assertEquals(peerA.text(), peerB.text())
@@ -520,14 +520,14 @@ val RichTextTest by testSuite {
             for (ch in "Hello") {
                 peerA.insertChar(peerA.unicodeLength(), ch)
             }
-            peerB.merge(peerA.fugue)
+            peerB.piece(peerA.fugue)
 
             // Peer A adds and removes a span
             peerA.insertAnchorPair("s1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
             peerA.removeAnchorPair("s1")
 
             // Sync
-            peerB.merge(peerA.fugue)
+            peerB.piece(peerA.fugue)
 
             // Both should have identical state
             assertEquals(peerA.text(), peerB.text())
