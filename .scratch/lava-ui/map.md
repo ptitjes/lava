@@ -24,6 +24,8 @@ A comprehensive User Interface and interaction specification for Lava, establish
 
 <!-- the index: one line per closed ticket, enough to judge relevance, then zoom the link for the detail the ticket holds -->
 
+- [UI Architecture, Circuit Presentation, and Reactive CRDT State Binding](issues/01-ui-architecture-and-crdt-state-binding.md): Domain repository abstraction between Circuit Presenters and Kuilt stores, unidirectional Circuit UDF contracts, tiered reactive state coalescing with frame-paced presence, off-main-thread intent dispatch, and reference-counted multi-window document session scoping.
+
 ## Not yet specified
 
 <!-- see "Fog of war": in-scope fog you can't ticket yet; graduates as the frontier advances -->

@@ -171,3 +171,15 @@ _Avoid_: Permission manager, ACL module, authz service
 **kuilt-ext-projector**:
 The independent Kuilt extension module providing a causal watermark-tracked, debounced event pipeline from Kuilt CRDT stores to abstract secondary projection sinks.
 _Avoid_: Indexer, sync queue, database writer
+
+**Domain Repository**:
+An architectural boundary in `core` decoupling Circuit Presenters from low-level Kuilt CRDT stores and SQLite projections, exposing read-optimized `StateFlow` streams and non-blocking mutation methods.
+_Avoid_: UseCase, Interactor, Gateway
+
+**Document Session**:
+A reference-counted, lifecycle-managed runtime container binding an active document CRDT instance, presence channel, and local undo stack.
+_Avoid_: Document controller, editor instance, document handle
+
+**Frame-Paced Presence Flow**:
+A conflated state flow for volatile collaborator presence updates aligned with display vsync (16ms) to prevent recomposition thrashing.
+_Avoid_: Raw cursor stream, presence polling, unthrottled presence
