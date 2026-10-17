@@ -113,7 +113,11 @@ public class ReplicatedTree<K, M>(
      * @param other the remote replicated tree
      * @return true if any changes were applied
      */
-    public fun piece(other: ReplicatedTree<K, M>): Boolean = piece(other.state)
+    public fun piece(other: ReplicatedTree<K, M>): Boolean {
+        val changed = piece(other.state)
+        lamportClock = maxOf(lamportClock, other.lamportClock)
+        return changed
+    }
 
     /**
      * Merge remote CRDT state into this instance.
