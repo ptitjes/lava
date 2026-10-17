@@ -1,0 +1,45 @@
+# Lava UI Architecture and Interaction Specification Map
+
+## Destination
+
+A comprehensive User Interface and interaction specification for Lava, establishing the Compose Multiplatform UI architecture (Circuit presenters, reactive CRDT state binding, and screen topology), desktop-first design system integration (Jewel/Nucleus shell), rich-text collaborative editor UX, hierarchical document tree navigation, and cryptographic pairing/collaboration workflows.
+
+## Notes
+
+- Domain: Local-first, peer-to-peer collaborative knowledge workspace and rich-text editing UI.
+- Frameworks and libraries: Compose Multiplatform (`$compose.*`), Slack Circuit (`com.slack.circuit:circuit-foundation`), Kotlin Coroutines/Flows, Kuilt (`kuilt-ext-rich-text`, `kuilt-ext-tree`, `kuilt-ext-identity`, `kuilt-ext-access`, `kuilt-ext-projector`), Jewel / Nucleus desktop workbench components, SQLDelight / SQLite reactive query extensions.
+- Key reference ADRs & architecture:
+  - [ADR 0001: Document Tree CRDT and Addressing Scheme](../../docs/adr/0001-document-tree-crdt-and-addressing.md)
+  - [ADR 0002: Cryptographic Identity and Pairing Protocol](../../docs/adr/0002-cryptographic-identity-and-pairing.md)
+  - [ADR 0003: Kuilt Session Topology and Sync Channels](../../docs/adr/0003-kuilt-session-topology-and-sync-channels.md)
+  - [ADR 0004: Access Control and Group Sharing Model](../../docs/adr/0004-access-control-and-group-sharing.md)
+  - [ADR 0005: Local Storage Engine and Incremental Projection](../../docs/adr/0005-local-storage-and-incremental-projection.md)
+  - [ADR 0006: Collaborative Rich Text Undo/Redo Model](../../docs/adr/0006-collaborative-rich-text-undo-redo-model.md)
+  - [ADR 0007: Kuilt Extension Modules and Dual-CRDT Extensibility](../../docs/adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md)
+  - Headless core specification map at [.scratch/lava/map.md](../lava/map.md)
+  - Domain glossary in [CONTEXT.md](../../CONTEXT.md)
+- Standing preferences: Optimize for maximum user productivity and aggregate utility: prioritize keyboard-centric, distraction-free desktop workflows; decouple UI rendering from CRDT replication via unidirectional Circuit architectures; maintain deterministic, lag-free UI reactivity; minimize cognitive friction for collaborative awareness and cryptographic identity management.
+
+## Decisions so far
+
+<!-- the index: one line per closed ticket, enough to judge relevance, then zoom the link for the detail the ticket holds -->
+
+## Not yet specified
+
+<!-- see "Fog of war": in-scope fog you can't ticket yet; graduates as the frontier advances -->
+
+- Canvas / infinite whiteboard visual editor (`lava:type:canvas`) for spatial diagramming and visual knowledge mapping.
+- Local vector embedding generation models and semantic search result ranking UI.
+- Interactive force-directed Linked Data graph visualization component.
+- Mobile-optimized gesture navigation, touch-friendly floating action sheets, and camera-integrated attachment capture.
+- Structural merge inspection and interactive resolution UI for concurrent diverging tree roots.
+- Audio recording, transcription, and rich media streaming cache indicators.
+
+## Out of scope
+
+<!-- see "Out of scope": work ruled beyond the destination; closed, never graduates -->
+
+- Centralized cloud account login portals, web billing, or SaaS user management dashboards (Lava is strictly local-first and peer-to-peer).
+- Proprietary hosted cloud relay infrastructure or vendor lock-in sync services.
+- Native mobile system home-screen widgets and watch companion apps (scope is focused on the core application workbench across Desktop, Tablet/Mobile, and Web).
+- Custom native OS window frame decoration hacks outside Compose Multiplatform capabilities.
