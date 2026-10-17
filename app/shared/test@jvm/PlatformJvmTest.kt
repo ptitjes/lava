@@ -1,11 +1,10 @@
 package io.github.ptitjes.lava
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertTrue
 
-class PlatformJvmTest {
-    @Test
-    fun `platform name is reported`() {
+val PlatformJvmTest by testSuite {
+    test("reports a non-blank platform name.") {
         assertTrue(getPlatform().name.isNotBlank())
     }
 }

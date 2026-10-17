@@ -13,3 +13,14 @@ settings:
 
 test-dependencies:
   - $ktor.server.testHost
+  - $libs.testBalloon.framework.core
+
+test-settings:
+  kotlin:
+    compilerPlugins:
+      - id: de.infix.testBalloon
+        dependency: $libs.testBalloon.compiler.plugin
+  jvm:
+    test:
+      extraEnvironment:
+        TESTBALLOON_INCLUDE_PATTERNS: "*"

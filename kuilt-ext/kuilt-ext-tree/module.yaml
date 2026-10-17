@@ -10,8 +10,18 @@ dependencies:
   - $libs.kotlinx.serialization.json
 
 test-dependencies:
-  - $libs.kotlinx.coroutines.test
+  - $libs.testBalloon.framework.core
 
 settings:
   kotlin:
     serialization: json
+
+test-settings:
+  kotlin:
+    compilerPlugins:
+      - id: de.infix.testBalloon
+        dependency: $libs.testBalloon.compiler.plugin
+  jvm:
+    test:
+      extraEnvironment:
+        TESTBALLOON_INCLUDE_PATTERNS: "*"

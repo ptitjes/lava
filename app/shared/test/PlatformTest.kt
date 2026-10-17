@@ -1,17 +1,19 @@
 package io.github.ptitjes.lava
 
-import kotlin.test.Test
+import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class PlatformTest {
-    @Test
-    fun `platform name is reported`() {
-        assertTrue(getPlatform().name.isNotBlank())
+val PlatformTest by testSuite {
+    testSuite("Platform") {
+        test("reports a non-blank name.") {
+            assertTrue(getPlatform().name.isNotBlank())
+        }
     }
 
-    @Test
-    fun `greeting is built from the platform name`() {
-        assertEquals("Hello, ${getPlatform().name}!", Greeting().greet())
+    testSuite("Greeting") {
+        test("interpolates the platform name.") {
+            assertEquals("Hello, ${getPlatform().name}!", Greeting().greet())
+        }
     }
 }
