@@ -7,4 +7,5 @@ modules:
   - core
   - kuilt-ext/kuilt-ext-tree
   - kuilt-ext/kuilt-ext-identity
+  - kuilt-ext/kuilt-ext-access
   - server
