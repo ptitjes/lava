@@ -79,3 +79,23 @@ _Avoid_: Cursor socket, awareness channel, UI stream
 **Pinned Node**:
 A Folder or Root explicitly designated by a user for eager, continuous offline replication across personal devices.
 _Avoid_: Downloaded folder, cached item, offline favorite
+
+**Shared Root**:
+A Root explicitly configured with multi-peer access permissions and encrypted with a shared root content key.
+_Avoid_: Shared folder, shared vault, collaborative workspace
+
+**Root Access Policy**:
+A root-level replicated access control declaration defining authorized User Master Identities and their assigned roles (Owner, Editor, Viewer).
+_Avoid_: Permission list, ACL table, role config
+
+**Root Content Key**:
+A symmetric encryption key protecting all CRDT data streams and attachments within a specific Root.
+_Avoid_: Workspace key, folder secret, document key
+
+**Key Epoch**:
+A monotonically increasing generation number for a Root Content Key, rotated upon collaborator revocation to guarantee forward secrecy for subsequent edits.
+_Avoid_: Key version, ratchet stage, crypto generation
+
+**Encrypted Key Box**:
+An X25519-encapsulated symmetric payload distributing the active Root Content Key to an authorized collaborator's User Master Public Key.
+_Avoid_: Key envelope, secret locker, crypto payload
