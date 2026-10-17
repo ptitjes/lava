@@ -26,7 +26,7 @@ val FTS5SearchProjectionTest by testSuite {
 
             engine.createRoot("Workspace", rootId = "ws-1")
             val docSeq = engine.openDocument("doc-1", "ws-1")
-            docSeq.insertText("The quick brown fox jumps over the lazy dog")
+            docSeq.appendText("The quick brown fox jumps over the lazy dog")
 
             engine.indexDocumentText("doc-1", "ws-1", "Quick Brown Fox")
             engine.flushSearchIndex()
@@ -45,11 +45,11 @@ val FTS5SearchProjectionTest by testSuite {
             engine.createRoot("Workspace", rootId = "ws-1")
 
             val doc1 = engine.openDocument("doc-kotlin", "ws-1")
-            doc1.insertText("Kotlin is a great programming language. Kotlin is concise and safe.")
+            doc1.appendText("Kotlin is a great programming language. Kotlin is concise and safe.")
             engine.indexDocumentText("doc-kotlin", "ws-1", "Kotlin Programming")
 
             val doc2 = engine.openDocument("doc-java", "ws-1")
-            doc2.insertText("Java and Kotlin can interoperate seamlessly.")
+            doc2.appendText("Java and Kotlin can interoperate seamlessly.")
             engine.indexDocumentText("doc-java", "ws-1", "Java Interop")
 
             engine.flushSearchIndex()
@@ -67,7 +67,7 @@ val FTS5SearchProjectionTest by testSuite {
 
             engine.createRoot("Workspace", rootId = "ws-1")
             val doc = engine.openDocument("doc-1", "ws-1")
-            doc.insertText("Hello world")
+            doc.appendText("Hello world")
             engine.indexDocumentText("doc-1", "ws-1", "Hello")
             engine.flushSearchIndex()
 
@@ -173,7 +173,7 @@ val FTS5SearchProjectionTest by testSuite {
 
             for ((docId, title, content) in docs) {
                 val docSeq = engine.openDocument(docId, "ws-1")
-                docSeq.insertText(content)
+                docSeq.appendText(content)
                 engine.indexDocumentText(docId, "ws-1", title)
             }
             engine.flushSearchIndex()
