@@ -99,3 +99,27 @@ _Avoid_: Key version, ratchet stage, crypto generation
 **Encrypted Key Box**:
 An X25519-encapsulated symmetric payload distributing the active Root Content Key to an authorized collaborator's User Master Public Key.
 _Avoid_: Key envelope, secret locker, crypto payload
+
+**Durable Store**:
+The crash-safe local key-to-bytes storage layer (`kuilt-store`) providing atomic, non-volatile persistence for authoritative CRDT snapshots, root keys, and device identities.
+_Avoid_: Document database, app storage, local cache
+
+**Derived Projection**:
+A secondary, non-authoritative relational or search index (maintained in SQLite via SQLDelight) continuously reconstructed from authoritative CRDT streams.
+_Avoid_: Source of truth, persistent state, master record
+
+**Projection Pipeline**:
+An asynchronous, backpressured event processing pipeline that debounces CRDT mutations and incrementally updates SQLite full-text, graph, and vector indices.
+_Avoid_: Background sync, batch exporter, indexing script
+
+**FTS Index**:
+A SQLite FTS5 full-text virtual table maintaining tokenized, BM25-ranked prose representations of documents for instant search and snippet generation.
+_Avoid_: Search cache, text dump, keyword catalog
+
+**Quad Store**:
+A local relational SQLite table indexing Linked Data subjects, predicates, objects, and graph identifiers extracted from MD-LD value carriers or style anchors.
+_Avoid_: Graph database, RDF file, triple cache
+
+**Projection Watermark**:
+A deterministic causal tracking record storing the highest Lamport timestamp and state hash projected for an entity, preventing duplicate or out-of-order re-indexing.
+_Avoid_: Sync cursor, database timestamp, checkpoint flag
