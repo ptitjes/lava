@@ -1,0 +1,14 @@
+# Agent Instructions
+
+Operational guidelines and conventions for agents working in this repository.
+
+## Context Pointers
+
+- **Tickets & Workflow**: [`docs/agents/workflow.md`](docs/agents/workflow.md) — Read before claiming, implementing, verifying, or resolving any issue in `.scratch/lava/issues/`.
+- **Git & Commits**: [`docs/agents/git.md`](docs/agents/git.md) — Read before staging changes, drafting commit messages, applying module scopes, or structuring trailers.
+- **CRDT & Architecture**: [`docs/agents/crdt-engineering.md`](docs/agents/crdt-engineering.md) — Read when implementing Kuilt extension modules (`kuilt-ext-*`), CRDT mutations, paired anchors, or domain coordination in `core`.
+- **Testing & Convergence**: [`docs/agents/testing.md`](docs/agents/testing.md) — Read before writing multi-peer simulation tests, persistence restart checks, or verifying completion criteria.
+- **Issue Tracker Reference**: [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md) — Reference for `.scratch/` directory conventions and wayfinding operations.
+- **Domain Vocabulary**: [`CONTEXT.md`](CONTEXT.md) — Authoritative domain terminology and explicit forbidden terms.
+- **Architectural Decisions**: [`docs/adr/`](docs/adr/) — Authoritative decision records (`0001` through `0007`).
+- **Technical Specification**: [`.scratch/lava/spec.md`](.scratch/lava/spec.md) and [`.scratch/lava/map.md`](.scratch/lava/map.md) — Headless core specification and active effort map.
