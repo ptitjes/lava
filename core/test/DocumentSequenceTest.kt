@@ -1,10 +1,18 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.coroutines.yield
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.Fugue
+import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.FugueSide
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import us.tractat.kuilt.ext.tree.StoreKey
+import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 val DocumentSequenceTest by testSuite {
 
@@ -29,24 +37,114 @@ val DocumentSequenceTest by testSuite {
 
             assertEquals(seqA.text(), seqB.text())
         }
+
+        test("applying discrete FugueOp updates sequence correctly.") {
+            val seq = DocumentSequence(replicaId = "peer-a")
+            seq.appendText("Hello")
+            val (newFugue, op) = seq.fugue.insertAt(ReplicaId("peer-a"), seq.length(), '!')
+            val changed = seq.apply(op)
+            assertTrue(changed)
+            assertEquals("Hello!", seq.text())
+        }
     }
 
-    testSuite("Persistence") {
-        test("saves and restores document existence across sessions.") {
+    testSuite("Persistence and CRDT provenance") {
+        test("saves and restores document state with full CRDT provenance across sessions.") {
             val store = InMemoryDurableStore()
-            val docId = "doc-1"
+            val docId = "doc-provenance"
 
-            val seq = DocumentSequence(replicaId = "peer-a")
-            seq.save(store, docId)
+            val seqA = DocumentSequence(replicaId = "peer-a")
+            seqA.appendText("The Quick Brown Fox")
 
+            // Remove "Quick " (5 chars starting at index 4) to create tombstones
+            for (i in 0 until 6) {
+                seqA.removeAt(4)
+            }
+            // Insert "Slow " at index 4
+            for ((idx, ch) in "Slow ".withIndex()) {
+                seqA.insertAt(4 + idx, ch)
+            }
+            assertEquals("The Slow Brown Fox", seqA.text())
+
+            // Persist to DurableStore
+            seqA.save(store, docId)
+
+            // Reconstruct in a new DocumentSequence session
             val restored = DocumentSequence.load(store, docId, replicaId = "peer-b")
             assertNotNull(restored)
+            assertEquals(seqA.text(), restored.text())
+            assertEquals(seqA.length(), restored.length())
+
+            // Verify bit-for-bit CRDT equality (tombstones, Lamport clocks, Fugue IDs, origin anchors)
+            assertEquals(seqA.fugue, restored.fugue)
+
+            // Prove causal continuity and zero data loss through subsequent concurrent edits
+            seqA.appendText("!")
+            restored.appendText("?")
+            seqA.merge(restored.fugue)
+            restored.merge(seqA.fugue)
+
+            assertEquals(seqA.text(), restored.text())
+            assertEquals(seqA.fugue, restored.fugue)
+        }
+
+        test("falls back to content.txt if content.crdt is absent.") {
+            val store = InMemoryDurableStore()
+            val docId = "doc-legacy"
+            store.write(StoreKey("docs/$docId/content.txt"), "Legacy Content".encodeToByteArray())
+
+            val loaded = DocumentSequence.load(store, docId, replicaId = "peer-a")
+            assertNotNull(loaded)
+            assertEquals("Legacy Content", loaded.text())
         }
 
         test("returns null for unknown document.") {
             val store = InMemoryDurableStore()
             val result = DocumentSequence.load(store, "nonexistent", replicaId = "peer-a")
             assertEquals(null, result)
+        }
+    }
+
+    testSuite("Wire and Op serialization") {
+        test("encodes and decodes complete Fugue<Char> sequence.") {
+            val seq = DocumentSequence(replicaId = "peer-a")
+            seq.appendText("Binary Fugue Wire")
+            seq.removeAt(0) // tombstone 'B'
+
+            val bytes = DocumentSequence.encode(seq.fugue)
+            assertTrue(bytes.isNotEmpty())
+
+            val decoded = DocumentSequence.decode(bytes)
+            assertEquals(seq.fugue, decoded)
+
+            val fromBytesSeq = DocumentSequence.fromBytes("peer-b", bytes)
+            assertEquals(seq.text(), fromBytesSeq.text())
+            assertEquals(seq.fugue, fromBytesSeq.fugue)
+        }
+
+        test("encodes and decodes discrete FugueOp mutations.") {
+            val insertOp = FugueOp.Insert(
+                id = us.tractat.kuilt.crdt.FugueId(15L, ReplicaId("peer-a"), 1L),
+                value = 'Z',
+                parent = us.tractat.kuilt.crdt.FugueId.HEAD,
+                side = FugueSide.Right,
+                rightOrigin = null,
+            )
+            val insertBytes = DocumentSequence.encodeOp(insertOp)
+            val decodedInsert = DocumentSequence.decodeOp(insertBytes)
+            assertEquals(insertOp, decodedInsert)
+
+            val removeOp = FugueOp.Remove<Char>(id = insertOp.id)
+            val removeBytes = DocumentSequence.encodeOp(removeOp)
+            val decodedRemove = DocumentSequence.decodeOp(removeBytes)
+            assertEquals(removeOp, decodedRemove)
+
+            val compactOp = FugueOp.Compact(
+                positions = mapOf(insertOp.id to us.tractat.kuilt.crdt.FugueId.HEAD),
+            )
+            val compactBytes = DocumentSequence.encodeOp(compactOp)
+            val decodedCompact = DocumentSequence.decodeOp(compactBytes)
+            assertEquals(compactOp, decodedCompact)
         }
     }
 
@@ -109,11 +207,60 @@ val DocumentSequenceTest by testSuite {
     }
 
     testSuite("Document replicator") {
-        test("document replicator broadcasts fugue state representation.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            // The fugue state is broadcast as a string representation
-            val state = seq.fugue.toString()
-            assertNotNull(state)
+        test("document replicator broadcasts binary state and converges peer.") {
+            val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+            val seqA = DocumentSequence(replicaId = "peer-a")
+            seqA.appendText("Replicated Document Content")
+            seqA.removeAt(0) // tombstone 'R'
+
+            val seqB = DocumentSequence(replicaId = "peer-b")
+            val repA = DocumentReplicator(seqA, roomA, this)
+            val repB = DocumentReplicator(seqB, roomB, this)
+
+            repA.broadcast()
+
+            // Verify broadcast frames use TAG_FULL binary CBOR prefix rather than toString()
+            assertTrue(roomA.broadcasts.isNotEmpty())
+            assertEquals(DocumentReplicator.TAG_FULL, roomA.broadcasts.first()[0])
+
+            yield()
+            yield()
+
+            assertEquals(seqA.text(), seqB.text())
+            assertEquals(seqA.fugue, seqB.fugue)
+
+            repA.close()
+            repB.close()
+        }
+
+        test("document replicator broadcasts and applies discrete mutation ops.") {
+            val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+            val seqA = DocumentSequence(replicaId = "peer-a")
+            val seqB = DocumentSequence(replicaId = "peer-b")
+            val repA = DocumentReplicator(seqA, roomA, this)
+            val repB = DocumentReplicator(seqB, roomB, this)
+
+            // Initial text
+            seqA.appendText("Base")
+            repA.broadcast()
+
+            yield()
+            yield()
+            assertEquals("Base", seqB.text())
+
+            // Mutate with discrete op
+            val (newFugue, op) = seqA.fugue.insertAt(ReplicaId("peer-a"), seqA.length(), '!')
+            seqA.apply(op)
+            repA.broadcastOp(op)
+
+            yield()
+            yield()
+
+            assertEquals("Base!", seqB.text())
+            assertEquals(seqA.fugue, seqB.fugue)
+
+            repA.close()
+            repB.close()
         }
     }
 }

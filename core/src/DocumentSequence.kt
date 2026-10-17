@@ -1,7 +1,12 @@
 package io.github.ptitjes.lava.core
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
+import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.StoreKey
@@ -201,8 +206,27 @@ public class DocumentSequence(
     }
 
     /**
+     * Apply a discrete remote [FugueOp] mutation operation to this document sequence.
+     *
+     * @param op the mutation operation to apply
+     * @return true if the sequence state changed
+     */
+    public fun apply(op: FugueOp<Char>): Boolean {
+        val updated = fugue.apply(op)
+        val changed = updated !== fugue
+        fugue = updated
+        return changed
+    }
+
+    /**
+     * Encode this document sequence to deterministic binary CBOR bytes.
+     */
+    public fun encode(): ByteArray =
+        encode(fugue)
+
+    /**
      * Persist the current sequence state to [store].
-     * Stores the Fugue CRDT state for later merge-based recovery.
+     * Stores the Fugue CRDT state as deterministic binary CBOR for zero-data-loss recovery.
      */
     public suspend fun save(store: DurableStore, docId: String) {
         val textContent = text()
@@ -210,14 +234,65 @@ public class DocumentSequence(
             StoreKey("docs/$docId/content.txt"),
             textContent.encodeToByteArray(),
         )
-        val fugueState = fugue.toString()
+        val binaryCrdt = encode()
         store.write(
             StoreKey("docs/$docId/content.crdt"),
-            fugueState.encodeToByteArray(),
+            binaryCrdt,
         )
     }
 
     public companion object {
+        /**
+         * Returns a first-class [KSerializer] for [Fugue]`<Char>` using
+         * Kuilt's [Fugue.wireSerializer].
+         */
+        public fun wireSerializer(): KSerializer<Fugue<Char>> =
+            Fugue.wireSerializer(Char.serializer())
+
+        /**
+         * Returns a first-class [KSerializer] for [FugueOp]`<Char>` using
+         * Kuilt's [Fugue.opSerializer].
+         */
+        public fun opSerializer(): KSerializer<FugueOp<Char>> =
+            Fugue.opSerializer(Char.serializer())
+
+        /**
+         * Encode a complete [Fugue]`<Char>` sequence to deterministic binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun encode(fugue: Fugue<Char>): ByteArray =
+            Cbor.encodeToByteArray(wireSerializer(), fugue)
+
+        /**
+         * Decode a complete [Fugue]`<Char>` sequence from binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun decode(bytes: ByteArray): Fugue<Char> =
+            Cbor.decodeFromByteArray(wireSerializer(), bytes)
+
+        /**
+         * Encode a discrete [FugueOp]`<Char>` mutation operation to deterministic binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun encodeOp(op: FugueOp<Char>): ByteArray =
+            Cbor.encodeToByteArray(opSerializer(), op)
+
+        /**
+         * Decode a discrete [FugueOp]`<Char>` mutation operation from binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun decodeOp(bytes: ByteArray): FugueOp<Char> =
+            Cbor.decodeFromByteArray(opSerializer(), bytes)
+
+        /**
+         * Reconstruct a [DocumentSequence] from binary CBOR bytes.
+         */
+        public fun fromBytes(replicaId: String, bytes: ByteArray): DocumentSequence =
+            DocumentSequence(
+                replicaId = replicaId,
+                initialFugue = decode(bytes),
+            )
+
         /**
          * Load a previously persisted [DocumentSequence] from [store].
          * Returns null if no data is found for the given [docId].
@@ -227,13 +302,20 @@ public class DocumentSequence(
             docId: String,
             replicaId: String,
         ): DocumentSequence? {
+            val crdtBytes = store.read(StoreKey("docs/$docId/content.crdt"))
+            if (crdtBytes != null) {
+                return DocumentSequence(
+                    replicaId = replicaId,
+                    initialFugue = decode(crdtBytes),
+                )
+            }
+
             val textBytes = store.read(StoreKey("docs/$docId/content.txt"))
                 ?: return null
 
-            return DocumentSequence(
-                replicaId = replicaId,
-                initialFugue = Fugue.empty(),
-            )
+            val doc = DocumentSequence(replicaId = replicaId)
+            doc.appendText(textBytes.decodeToString())
+            return doc
         }
     }
 }
