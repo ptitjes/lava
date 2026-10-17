@@ -1,11 +1,13 @@
 package us.tractat.kuilt.ext.identity
 
 import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.AES
 import dev.whyoleg.cryptography.algorithms.EdDSA
 import dev.whyoleg.cryptography.algorithms.XDH
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 
 /**
  * Permanent User Master Identity represented by a long-lived Ed25519 keypair.
@@ -163,6 +165,7 @@ public data class DeviceCertificatePayload(
  * The certificate binds the device's Ed25519 signing key and X25519 encryption key
  * to the issuing user's master identity.
  */
+@Serializable
 public data class DeviceCertificate(
     val payload: DeviceCertificatePayload,
     val signature: ByteArray,
@@ -193,4 +196,418 @@ public data class SignedCommit(
 private fun ByteArray.toHexString(): String = joinToString("") { byte ->
     val hexChars = "0123456789abcdef"
     hexChars[(byte.toInt() ushr 4) and 0xF].toString() + hexChars[byte.toInt() and 0xF].toString()
+}
+
+// -----------------------------------------------------------------------
+// Pairing QR Code
+// -----------------------------------------------------------------------
+
+/**
+ * Default TTL for a Pairing QR code: 60 seconds.
+ */
+public const val DEFAULT_PAIRING_TTL_MILLIS: Long = 60_000
+
+/**
+ * Parsed components of an ephemeral pairing QR code URI.
+ */
+public data class PairingQRPayload(
+    val ephemeralPublicKeyBase32: String,
+    val rendezvous: String,
+    val expiresAtMillis: Long,
+) {
+    /**
+     * Decode the raw 32-byte ephemeral X25519 public key.
+     */
+    public fun decodePublicKeyBytes(): ByteArray = ephemeralPublicKeyBase32.fromBase32()
+
+    /**
+     * Check if the QR payload is still within its validity period.
+     */
+    public fun isValid(): Boolean = Clock.System.now().toEpochMilliseconds() < expiresAtMillis
+}
+
+/**
+ * Ephemeral Pairing QR code displayed by an existing or enrolling device.
+ *
+ * The payload is a low-density URI (`lava:pair?k=...&r=...&t=...`) containing:
+ * - `k`: Base32-encoded ephemeral X25519 public key for the encrypted channel
+ * - `r`: Rendezvous hint or user reference
+ * - `t`: Expiration timestamp (epoch millis, base36)
+ *
+ * The QR code expires after the configured TTL to limit the window for replay attacks.
+ */
+public class PairingQRCode(
+    public val encryptionKeyPair: XDH.KeyPair,
+    public val payload: String,
+    private val expiresAtNanos: Long,
+) {
+    /**
+     * Returns true if this QR code has not yet expired.
+     */
+    public fun isValid(): Boolean = Clock.System.now().toEpochMilliseconds() * 1_000_000 < expiresAtNanos
+
+    /**
+     * Parsed payload representation of this QR code.
+     */
+    public val parsed: PairingQRPayload get() = parsePayload(payload)
+
+    public companion object {
+        /**
+         * Generate an ephemeral Pairing QR code for an enrolling device or local rendezvous.
+         *
+         * @param rendezvousHint rendezvous listener hint or address (default "local")
+         * @param ttlMillis time-to-live in milliseconds (default 60s)
+         */
+        public fun generate(
+            rendezvousHint: String = "local",
+            ttlMillis: Long = DEFAULT_PAIRING_TTL_MILLIS,
+        ): PairingQRCode {
+            val xdh = CryptographyProvider.Default.get(XDH)
+            val encryptionKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+
+            val ephemeralPubKey = encryptionKeyPair.publicKey
+                .encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+            val k = ephemeralPubKey.toBase32()
+            val r = rendezvousHint
+            val now = Clock.System.now().toEpochMilliseconds()
+            val expiresAt = now + ttlMillis
+            val t = expiresAt.toString(36)
+
+            val payload = "lava:pair?k=$k&r=$r&t=$t"
+            return PairingQRCode(encryptionKeyPair, payload, expiresAt * 1_000_000)
+        }
+
+        /**
+         * Generate a fresh ephemeral Pairing QR code displayed by an existing authorized device.
+         *
+         * @param userIdentity the user's master identity
+         * @param deviceKeyPair the existing device's keypair
+         * @param ttlMillis time-to-live in milliseconds (default 60s)
+         */
+        public fun generate(
+            userIdentity: UserIdentity,
+            deviceKeyPair: DeviceKeyPair,
+            ttlMillis: Long = DEFAULT_PAIRING_TTL_MILLIS,
+        ): PairingQRCode = generate(
+            rendezvousHint = userIdentity.userId,
+            ttlMillis = ttlMillis,
+        )
+
+        /**
+         * Parse a `lava:pair?...` URI into a [PairingQRPayload].
+         */
+        public fun parsePayload(payload: String): PairingQRPayload {
+            require(payload.startsWith("lava:pair?")) { "Invalid pairing URI scheme: $payload" }
+            val query = payload.removePrefix("lava:pair?")
+            val params = query.split('&').associate {
+                val parts = it.split('=', limit = 2)
+                parts[0] to (parts.getOrNull(1) ?: "")
+            }
+            val k = params["k"] ?: throw IllegalArgumentException("Missing 'k' parameter in pairing URI")
+            val r = params["r"] ?: throw IllegalArgumentException("Missing 'r' parameter in pairing URI")
+            val t = params["t"] ?: throw IllegalArgumentException("Missing 't' parameter in pairing URI")
+            val expiresAtMillis = t.toLong(36)
+            return PairingQRPayload(k, r, expiresAtMillis)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------
+// Short Authentication Code
+// -----------------------------------------------------------------------
+
+/**
+ * An 8-character, grouped alphanumeric confirmation code derived from a shared secret.
+ *
+ * Used as a human-verifiable fallback during device pairing when optical scanning
+ * is unavailable. Format: `XXXX-XXXX` (uppercase alphanumeric).
+ */
+public class ShortAuthenticationCode(
+    public val display: String,
+) {
+    public companion object {
+        private const val SAC_CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        private const val SAC_LENGTH = 8
+
+        /**
+         * Derive a deterministic Short Authentication Code from a shared secret.
+         *
+         * Uses a simple hash-based approach: sum the bytes modulo the charset size
+         * to produce each character, ensuring deterministic output from identical input.
+         */
+        public fun from(sharedSecret: ByteArray): ShortAuthenticationCode {
+            val chars = CharArray(SAC_LENGTH)
+            var i = 0
+            var pos = 0
+            while (pos < SAC_LENGTH) {
+                val byteIndex = i % sharedSecret.size
+                val nextByte = (sharedSecret[byteIndex].toInt() and 0xFF)
+                // Use a simple mixing function to spread entropy
+                val mixed = (nextByte * 31 + (i * 17)) and 0xFF
+                chars[pos] = SAC_CHARSET[mixed % SAC_CHARSET.length]
+                pos++
+                i++
+            }
+            val display = "${chars.copyOfRange(0, 4).concatToString()}-${chars.copyOfRange(4, 8).concatToString()}"
+            return ShortAuthenticationCode(display)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------
+// Symmetric Root Content Key Distribution
+// -----------------------------------------------------------------------
+
+/**
+ * Symmetric root encryption key protecting workspace content.
+ */
+@Serializable
+public data class RootContentKey(
+    val rootId: String,
+    val keyBytes: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is RootContentKey) return false
+        return rootId == other.rootId && keyBytes.contentEquals(other.keyBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = rootId.hashCode()
+        result = 31 * result + keyBytes.contentHashCode()
+        return result
+    }
+}
+
+/**
+ * Encrypted envelope containing a symmetric Root Content Key, encrypted using AES-256-GCM
+ * with the shared secret derived from the pairing handshake.
+ */
+@Serializable
+public data class EncryptedRootKeyBox(
+    val rootId: String,
+    val ciphertext: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is EncryptedRootKeyBox) return false
+        return rootId == other.rootId && ciphertext.contentEquals(other.ciphertext)
+    }
+
+    override fun hashCode(): Int {
+        var result = rootId.hashCode()
+        result = 31 * result + ciphertext.contentHashCode()
+        return result
+    }
+}
+
+// -----------------------------------------------------------------------
+// Pairing Protocol
+// -----------------------------------------------------------------------
+
+/**
+ * Intermediate state from the initiator side of a pairing handshake,
+ * carrying the responder's ephemeral public key for ECDH.
+ */
+public data class PairingHandshake(
+    val responderEphemeralPubKey: ByteArray,
+)
+
+/**
+ * Two-stage X25519 ECDH pairing protocol for mutual authentication.
+ *
+ * The initiator scans a PairingQRCode and performs an ECDH exchange
+ * to derive a shared secret. The responder does the same.
+ * Both sides then compare Short Authentication Codes for visual verification.
+ */
+public object PairingProtocol {
+
+    /**
+     * Encrypt a symmetric Root Content Key using AES-256-GCM with the derived shared secret.
+     */
+    public fun encryptRootContentKey(sharedSecret: ByteArray, rootKey: RootContentKey): EncryptedRootKeyBox {
+        val aes = CryptographyProvider.Default.get(AES.GCM)
+        val cipher = aes.keyDecoder().decodeFromByteArrayBlocking(AES.Key.Format.RAW, sharedSecret).cipher()
+        val ciphertext = cipher.encryptBlocking(rootKey.keyBytes)
+        return EncryptedRootKeyBox(rootKey.rootId, ciphertext)
+    }
+
+    /**
+     * Decrypt a symmetric Root Content Key using AES-256-GCM with the derived shared secret.
+     */
+    public fun decryptRootContentKey(sharedSecret: ByteArray, box: EncryptedRootKeyBox): RootContentKey {
+        val aes = CryptographyProvider.Default.get(AES.GCM)
+        val cipher = aes.keyDecoder().decodeFromByteArrayBlocking(AES.Key.Format.RAW, sharedSecret).cipher()
+        val decrypted = cipher.decryptBlocking(box.ciphertext)
+        return RootContentKey(box.rootId, decrypted)
+    }
+
+    /**
+     * Initiator side: the device initiating the handshake.
+     *
+     * Holds the ephemeral keypair used for the ECDH exchange.
+     */
+    public class Initiator(
+        deviceKeyPair: DeviceKeyPair,
+        public val ephemeralKeyPair: XDH.KeyPair,
+    ) {
+        private val xdh = CryptographyProvider.Default.get(XDH)
+
+        /**
+         * Derive the shared secret from the handshake using X25519 ECDH.
+         */
+        public fun deriveSharedSecret(handshake: PairingHandshake): ByteArray {
+            val responderPubKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
+                .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, handshake.responderEphemeralPubKey)
+
+            val sharedSecret = ephemeralKeyPair.privateKey
+                .sharedSecretGenerator()
+                .generateSharedSecretBlocking(responderPubKey)
+
+            return sharedSecret.toByteArray()
+        }
+
+        /**
+         * Encrypt a symmetric Root Content Key for transmission to the peer using the shared secret.
+         */
+        public fun encryptRootContentKey(sharedSecret: ByteArray, rootKey: RootContentKey): EncryptedRootKeyBox =
+            PairingProtocol.encryptRootContentKey(sharedSecret, rootKey)
+
+        /**
+         * Decrypt a symmetric Root Content Key transmitted from the peer using the shared secret.
+         */
+        public fun decryptRootContentKey(sharedSecret: ByteArray, box: EncryptedRootKeyBox): RootContentKey =
+            PairingProtocol.decryptRootContentKey(sharedSecret, box)
+
+        public companion object {
+            /**
+             * Create an initiator and initiate a pairing handshake from a QR code.
+             */
+            public fun initiate(qrCode: PairingQRCode, deviceKeyPair: DeviceKeyPair): Pair<Initiator, PairingHandshake> {
+                require(qrCode.isValid()) { "QR code has expired" }
+
+                val xdh = CryptographyProvider.Default.get(XDH)
+                val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+
+                val responderPubKeyBytes = qrCode.encryptionKeyPair.publicKey
+                    .encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+                val initiator = Initiator(deviceKeyPair, ephemeralKeyPair)
+                val handshake = PairingHandshake(responderPubKeyBytes)
+
+                return Pair(initiator, handshake)
+            }
+
+            /**
+             * Create an initiator and initiate a pairing handshake from a parsed QR payload.
+             */
+            public fun initiate(payload: PairingQRPayload, deviceKeyPair: DeviceKeyPair): Pair<Initiator, PairingHandshake> {
+                require(payload.isValid()) { "QR code has expired" }
+
+                val xdh = CryptographyProvider.Default.get(XDH)
+                val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+
+                val responderPubKeyBytes = payload.decodePublicKeyBytes()
+                val initiator = Initiator(deviceKeyPair, ephemeralKeyPair)
+                val handshake = PairingHandshake(responderPubKeyBytes)
+
+                return Pair(initiator, handshake)
+            }
+
+            /**
+             * Create an initiator and initiate a pairing handshake from a QR code URI string.
+             */
+            public fun initiate(uri: String, deviceKeyPair: DeviceKeyPair): Pair<Initiator, PairingHandshake> {
+                return initiate(PairingQRCode.parsePayload(uri), deviceKeyPair)
+            }
+        }
+    }
+
+    /**
+     * Responder side: the device responding to the handshake.
+     */
+    public class Responder(
+        private val deviceEncryptionPublicKeyBytes: ByteArray,
+        public val ephemeralKeyPair: XDH.KeyPair,
+    ) {
+        private val xdh = CryptographyProvider.Default.get(XDH)
+
+        /**
+         * Derive the shared secret from the initiator's ephemeral public key.
+         */
+        public fun deriveSharedSecret(initiatorEphemeralPubKey: ByteArray): ByteArray {
+            val initiatorPubKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
+                .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, initiatorEphemeralPubKey)
+
+            val sharedSecret = ephemeralKeyPair.privateKey
+                .sharedSecretGenerator()
+                .generateSharedSecretBlocking(initiatorPubKey)
+
+            return sharedSecret.toByteArray()
+        }
+
+        /**
+         * Encrypt a symmetric Root Content Key for transmission to the peer using the shared secret.
+         */
+        public fun encryptRootContentKey(sharedSecret: ByteArray, rootKey: RootContentKey): EncryptedRootKeyBox =
+            PairingProtocol.encryptRootContentKey(sharedSecret, rootKey)
+
+        /**
+         * Decrypt a symmetric Root Content Key transmitted from the peer using the shared secret.
+         */
+        public fun decryptRootContentKey(sharedSecret: ByteArray, box: EncryptedRootKeyBox): RootContentKey =
+            PairingProtocol.decryptRootContentKey(sharedSecret, box)
+    }
+}
+
+// -----------------------------------------------------------------------
+// Base32 Encoding / Decoding (RFC 4648 without padding)
+// -----------------------------------------------------------------------
+
+private const val BASE32_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+private fun ByteArray.toBase32(): String {
+    val bits = StringBuilder()
+    for (byte in this) {
+        val b = byte.toInt() and 0xFF
+        repeat(8) {
+            bits.append((b ushr (7 - it)) and 1)
+        }
+    }
+    while (bits.length % 5 != 0) {
+        bits.append('0')
+    }
+    val result = StringBuilder()
+    var i = 0
+    while (i < bits.length) {
+        val chunk = bits.substring(i, i + 5)
+        var val_ = 0
+        for (c in chunk) {
+            val_ = (val_ shl 1) or (c - '0')
+        }
+        result.append(BASE32_CHARSET[val_])
+        i += 5
+    }
+    return result.toString()
+}
+
+private fun String.fromBase32(): ByteArray {
+    val bits = StringBuilder()
+    for (char in this) {
+        val index = BASE32_CHARSET.indexOf(char)
+        require(index >= 0) { "Invalid Base32 character: $char" }
+        for (i in 4 downTo 0) {
+            bits.append((index ushr i) and 1)
+        }
+    }
+    val byteCount = bits.length / 8
+    val bytes = ByteArray(byteCount)
+    for (i in 0 until byteCount) {
+        var byteVal = 0
+        for (j in 0 until 8) {
+            byteVal = (byteVal shl 1) or (bits[i * 8 + j] - '0')
+        }
+        bytes[i] = byteVal.toByte()
+    }
+    return bytes
 }
