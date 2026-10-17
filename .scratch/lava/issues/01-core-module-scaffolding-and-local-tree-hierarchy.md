@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** closed
 
-- [ ] Project build configuration is updated with Kuilt, cryptography, and persistence dependencies without breaking existing modules.
-- [ ] `kuilt-ext-tree` is scaffolded and provides hierarchical tree manipulation wrapping `MovableTree` backed by `DurableStore`.
-- [ ] `LavaEngine` facade provides APIs to create and open independent Roots.
-- [ ] Users can create nested Folders within a Root and list their direct children in deterministic order.
-- [ ] Restarting the engine restores all created Roots and Folder hierarchies from durable storage with zero data loss.
+- [x] Project build configuration is updated with Kuilt, cryptography, and persistence dependencies without breaking existing modules.
+- [x] `kuilt-ext-tree` is scaffolded and provides hierarchical tree manipulation wrapping `MovableTree` backed by `DurableStore`.
+- [x] `LavaEngine` facade provides APIs to create and open independent Roots.
+- [x] Users can create nested Folders within a Root and list their direct children in deterministic order.
+- [x] Restarting the engine restores all created Roots and Folder hierarchies from durable storage with zero data loss.

@@ -5,4 +5,5 @@ modules:
   - app/shared
   - app/webApp
   - core
+  - kuilt-ext/kuilt-ext-tree
   - server

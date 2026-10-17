@@ -1,3 +1,20 @@
 product:
   type: kmp/lib
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+dependencies:
+  - //kuilt-ext/kuilt-ext-tree
+  - $libs.kuilt.core
+  - $libs.kuilt.crdt
+  - $libs.cryptography.core
+  - $libs.sqldelight.runtime
+  - $libs.kotlinx.coroutines.core
+  - $libs.kotlinx.serialization.core
+  - $libs.kotlinx.serialization.json
+
+test-dependencies:
+  - $libs.kotlinx.coroutines.test
+
+settings:
+  kotlin:
+    serialization: json
