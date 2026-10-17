@@ -1,0 +1,184 @@
+package io.github.ptitjes.lava.core
+
+import de.infix.testBalloon.framework.core.testSuite
+import us.tractat.kuilt.ext.richtext.ExpandBehavior
+import us.tractat.kuilt.ext.richtext.RichText
+import us.tractat.kuilt.ext.tree.ReplicatedTree
+import us.tractat.kuilt.ext.tree.TreeState
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+val MultiPeerQuiltedConvergenceTest by testSuite {
+
+    testSuite("Unified Quilted convergence across tree hierarchy, metadata, and rich text") {
+        test("concurrent mutations across tree hierarchy, metadata, and rich text spans converge without data loss.") {
+            // Peers A, B, and C
+            val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                replicaId = "peer-a",
+                kindSerializer = LavaNodeKind.serializer(),
+                metadataSerializer = LavaNodeMetadata.serializer(),
+            )
+            val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                replicaId = "peer-b",
+                kindSerializer = LavaNodeKind.serializer(),
+                metadataSerializer = LavaNodeMetadata.serializer(),
+            )
+            val treeC = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+                replicaId = "peer-c",
+                kindSerializer = LavaNodeKind.serializer(),
+                metadataSerializer = LavaNodeMetadata.serializer(),
+            )
+
+            // 1. Initial shared structure created by Peer A
+            val folder1 = treeA.addNode(
+                parent = ReplicatedTree.ROOT_ID,
+                kind = LavaNodeKind.Folder,
+                metadata = LavaNodeMetadata(name = "Workspace", sortOrder = 0.0),
+            )
+            val docRef = treeA.addNode(
+                parent = folder1,
+                kind = LavaNodeKind.DocRef("doc-1", "lava:type:markdown-ld"),
+                metadata = LavaNodeMetadata(name = "Design Doc", sortOrder = 0.0),
+            )
+
+            // Initial sync to B and C
+            treeB.piece(treeA)
+            treeC.piece(treeA)
+
+            // 2. Concurrent tree and metadata operations:
+            // Peer A adds a subfolder and moves docRef into it
+            val subfolderA = treeA.addNode(
+                parent = folder1,
+                kind = LavaNodeKind.Folder,
+                metadata = LavaNodeMetadata(name = "Architecture", sortOrder = 1.0),
+            )
+            treeA.move(docRef, subfolderA)
+
+            // Peer B concurrently updates metadata on folder1 and adds an archive folder
+            treeB.updateMetadata(folder1, LavaNodeMetadata(name = "Workspace (Updated by B)", sortOrder = 0.5))
+            val subfolderB = treeB.addNode(
+                parent = folder1,
+                kind = LavaNodeKind.Folder,
+                metadata = LavaNodeMetadata(name = "Archive", sortOrder = 2.0),
+            )
+
+            // Peer C concurrently renames docRef and updates its sort order
+            treeC.updateMetadata(docRef, LavaNodeMetadata(name = "Design Doc v2", sortOrder = 3.0))
+
+            // 3. Concurrent rich text document operations on doc-1:
+            val richTextA = RichText<MDLDPayload>(replicaId = "peer-a")
+            val richTextB = RichText<MDLDPayload>(replicaId = "peer-b")
+            val richTextC = RichText<MDLDPayload>(replicaId = "peer-c")
+
+            // Shared initial text
+            val initialText = "Lava CRDT Core"
+            for (ch in initialText) {
+                richTextA.insertChar(richTextA.unicodeLength(), ch)
+            }
+            richTextA.insertAnchorPair(
+                spanId = "span-entity",
+                startUnicode = 5,
+                endUnicode = 9,
+                payload = MDLDPayload(
+                    iri = "http://example.org/CRDT",
+                    classes = setOf("schema:Concept"),
+                    label = "Conflict-free Replicated Data Type",
+                ),
+                expand = ExpandBehavior.None,
+            )
+
+            richTextB.piece(richTextA.fugue)
+            richTextC.piece(richTextA.fugue)
+
+            // Concurrent rich-text mutations during partition:
+            // Peer A appends text and adds a new predicate to the entity span
+            val textToAppendA = " with Quilted"
+            for (ch in textToAppendA) {
+                richTextA.insertChar(richTextA.unicodeLength(), ch)
+            }
+            richTextA.updateAnchorPayload(
+                "span-entity",
+                MDLDPayload(
+                    iri = "http://example.org/CRDT",
+                    predicates = listOf(MDLDPredicate("http://schema.org/category", "System")),
+                    classes = setOf("schema:Concept", "schema:CRDT"),
+                )
+            )
+
+            // Peer B prepends text and adds another class and predicate
+            richTextB.insertChar(0, '#')
+            richTextB.insertChar(1, ' ')
+            richTextB.updateAnchorPayload(
+                "span-entity",
+                MDLDPayload(
+                    iri = "http://example.org/CRDT",
+                    predicates = listOf(MDLDPredicate("http://schema.org/status", "Active")),
+                    classes = setOf("schema:Semilattice"),
+                )
+            )
+
+            // Peer C inserts a separate annotation span around "Core"
+            // Note: in initialText "Lava CRDT Core", "Core" was at 10..14
+            richTextC.insertAnchorPair(
+                spanId = "span-core",
+                startUnicode = 10,
+                endUnicode = 14,
+                payload = MDLDPayload(iri = "http://example.org/Core", label = "Core Engine"),
+                expand = ExpandBehavior.Both,
+            )
+
+            // 4. Heal partitions across all peers via pairwise piece exchange:
+            // Sync tree state: A -> B, B -> C, C -> A, and verify full mesh convergence
+            treeB.piece(treeA)
+            treeC.piece(treeB)
+            treeA.piece(treeC)
+            treeB.piece(treeA)
+
+            assertEquals(treeA.state, treeB.state)
+            assertEquals(treeB.state, treeC.state)
+
+            // Verify tree convergence properties without data loss:
+            assertTrue(treeA.contains(folder1))
+            assertTrue(treeA.contains(docRef))
+            assertTrue(treeA.contains(subfolderA))
+            assertTrue(treeA.contains(subfolderB))
+            assertEquals(subfolderA, treeA.parentOf(docRef))
+            assertEquals("Workspace (Updated by B)", treeA.getMetadata(folder1)?.name)
+            assertEquals("Design Doc v2", treeA.getMetadata(docRef)?.name)
+
+            // Sync rich text state: A -> B, B -> C, C -> A, and back
+            richTextB.piece(richTextA.fugue)
+            richTextC.piece(richTextB.fugue)
+            richTextA.piece(richTextC.fugue)
+            richTextB.piece(richTextA.fugue)
+
+            // Verify rich text convergence properties without data loss:
+            assertEquals(richTextA.text(), richTextB.text())
+            assertEquals(richTextB.text(), richTextC.text())
+            assertTrue(richTextA.text().contains("CRDT"))
+            assertTrue(richTextA.text().contains("with Quilted"))
+            assertTrue(richTextA.text().startsWith("# "))
+
+            val spansA = richTextA.getSpans().associateBy { it.spanId }
+            val spansB = richTextB.getSpans().associateBy { it.spanId }
+            val spansC = richTextC.getSpans().associateBy { it.spanId }
+
+            assertEquals(spansA.keys, spansB.keys)
+            assertEquals(spansB.keys, spansC.keys)
+            assertTrue(spansA.containsKey("span-entity"))
+            assertTrue(spansA.containsKey("span-core"))
+
+            val entityPayloadA = spansA["span-entity"]!!.payload
+            val entityPayloadB = spansB["span-entity"]!!.payload
+            assertEquals(entityPayloadA, entityPayloadB)
+
+            // Attributes from A and B were merged deterministically via Quilted:
+            assertEquals("http://example.org/CRDT", entityPayloadA.iri)
+            assertTrue(entityPayloadA.classes.contains("schema:Concept"))
+            assertTrue(entityPayloadA.classes.contains("schema:CRDT"))
+            assertTrue(entityPayloadA.classes.contains("schema:Semilattice"))
+            assertEquals(2, entityPayloadA.predicates.size)
+        }
+    }
+}

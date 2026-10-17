@@ -8,6 +8,7 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
+import us.tractat.kuilt.ext.tree.TreeState
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -38,8 +39,8 @@ val P2PTreeReplicationTest by testSuite {
                 metadata = LavaNodeMetadata(name = "Notes", sortOrder = 1.0),
             )
 
-            treeA.merge(treeB.tree, treeB.metadataMap, treeB.getKinds())
-            treeB.merge(treeA.tree, treeA.metadataMap, treeA.getKinds())
+            treeA.piece(treeB)
+            treeB.piece(treeA)
 
             val childrenA = treeA.childrenOf(ReplicatedTree.ROOT_ID)
             val childrenB = treeB.childrenOf(ReplicatedTree.ROOT_ID)
@@ -78,10 +79,10 @@ val P2PTreeReplicationTest by testSuite {
             // Simulate channel message exchange: A broadcasts its tree, B merges it
             val treeA = rootA.tree
             val treeB = rootB.tree
-            treeB.merge(treeA.tree, treeA.metadataMap, treeA.getKinds())
+            treeB.piece(treeA)
 
             // B broadcasts its tree, A merges it
-            treeA.merge(treeB.tree, treeB.metadataMap, treeB.getKinds())
+            treeA.piece(treeB)
 
             val childrenA = rootA.listChildren()
             val childrenB = rootB.listChildren()
@@ -118,7 +119,7 @@ val P2PTreeReplicationTest by testSuite {
 
             // Pre-partition sync
             rootA.createFolder("Pre-Partition", sortOrder = 0.0)
-            rootB.tree.merge(rootA.tree.tree, rootA.tree.metadataMap, rootA.tree.getKinds())
+            rootB.tree.piece(rootA.tree)
 
             // Partition: A and B make independent edits
             rootA.createFolder("Only-On-A", sortOrder = 1.0)
@@ -137,8 +138,8 @@ val P2PTreeReplicationTest by testSuite {
             assertTrue(childrenB.any { it.name == "Only-On-B" })
 
             // Heal partition: full bidirectional merge
-            rootA.tree.merge(rootB.tree.tree, rootB.tree.metadataMap, rootB.tree.getKinds())
-            rootB.tree.merge(rootA.tree.tree, rootA.tree.metadataMap, rootA.tree.getKinds())
+            rootA.tree.piece(rootB.tree)
+            rootB.tree.piece(rootA.tree)
 
             val convergedA = rootA.listChildren()
             val convergedB = rootB.listChildren()
@@ -169,17 +170,17 @@ val P2PTreeReplicationTest by testSuite {
             val rootB = engineB.createRoot("Shared Root", rootId = "shared-root")
 
             // Initial sync
-            rootA.tree.merge(rootB.tree.tree, rootB.tree.metadataMap, rootB.tree.getKinds())
+            rootA.tree.piece(rootB.tree)
 
             // Peer A creates a folder
             val folder = rootA.createFolder("Original", sortOrder = 0.0)
             // Sync to B
-            rootB.tree.merge(rootA.tree.tree, rootA.tree.metadataMap, rootA.tree.getKinds())
+            rootB.tree.piece(rootA.tree)
 
             // Peer A renames the folder
             rootA.rename(folder.nodeId, "Renamed")
             // Sync rename to B
-            rootB.tree.merge(rootA.tree.tree, rootA.tree.metadataMap, rootA.tree.getKinds())
+            rootB.tree.piece(rootA.tree)
 
             val childrenB = rootB.listChildren()
             assertEquals(1, childrenB.size)
@@ -233,7 +234,7 @@ val P2PTreeReplicationTest by testSuite {
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )
-            freshTree.merge(remoteTree, remoteMeta, remoteKinds)
+            freshTree.piece(TreeState(remoteTree, remoteMeta, remoteKinds))
 
             val children = freshTree.childrenOf(ReplicatedTree.ROOT_ID)
             assertEquals(1, children.size)

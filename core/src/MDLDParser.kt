@@ -1,8 +1,10 @@
 package io.github.ptitjes.lava.core
 
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.Dot
+import us.tractat.kuilt.crdt.Quilted
+import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
-import us.tractat.kuilt.ext.richtext.Mergeable
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextItem
 
@@ -10,9 +12,9 @@ import us.tractat.kuilt.ext.richtext.RichTextItem
  * Anchor payload for MD-LD (Markdown Linked Data) semantic annotations.
  *
  * Carries the IRI subject, optional predicate-object pairs, and type classes
- * for a Linked Data entity annotation.  Implements [Mergeable] so that
+ * for a Linked Data entity annotation. Implements [Quilted] so that
  * concurrent edits to entity attributes merge deterministically using
- * set-union semantics for predicates and classes.
+ * join-semilattice composition with set-union semantics for predicates and classes.
  *
  * @param iri the primary IRI subject of the entity (e.g., `http://example.org/Concept`)
  * @param predicates list of predicate-object pairs (e.g., `rdf:type` -> `schema:Person`)
@@ -27,31 +29,37 @@ public data class MDLDPayload(
     val classes: Set<String> = emptySet(),
     val label: String = "",
     val comment: String = "",
-) : Mergeable {
-    override fun merge(other: Mergeable): Mergeable {
-        val otherPayload = other as? MDLDPayload ?: return this
+) : Quilted<MDLDPayload> {
 
-        // Merge IRIs: prefer non-empty
-        val mergedIri = if (iri.isNotEmpty()) iri else otherPayload.iri
+    override fun piece(other: MDLDPayload): MDLDPayload {
+        // Merge IRIs: prefer non-empty, deterministic tie-break
+        val mergedIri = when {
+            iri.isEmpty() -> other.iri
+            other.iri.isEmpty() -> iri
+            iri == other.iri -> iri
+            else -> minOf(iri, other.iri)
+        }
 
-        // Merge predicates: union by predicate key, keeping all objects
-        val mergedPredicates = predicates + otherPayload.predicates
+        // Merge predicates: union preserving all distinct predicates, deterministically sorted
+        val mergedPredicates = (predicates + other.predicates).distinct().sorted()
 
         // Merge classes: set union
-        val mergedClasses = classes + otherPayload.classes
+        val mergedClasses = classes + other.classes
 
         // Merge labels: prefer non-empty, deterministic tie-break
-        val mergedLabel = if (label.isNotEmpty() && otherPayload.label.isNotEmpty()) {
-            minOf(label, otherPayload.label)
-        } else {
-            label.ifEmpty { otherPayload.label }
+        val mergedLabel = when {
+            label.isEmpty() -> other.label
+            other.label.isEmpty() -> label
+            label == other.label -> label
+            else -> minOf(label, other.label)
         }
 
         // Merge comments: prefer non-empty, deterministic tie-break
-        val mergedComment = if (comment.isNotEmpty() && otherPayload.comment.isNotEmpty()) {
-            minOf(comment, otherPayload.comment)
-        } else {
-            comment.ifEmpty { otherPayload.comment }
+        val mergedComment = when {
+            comment.isEmpty() -> other.comment
+            other.comment.isEmpty() -> comment
+            comment == other.comment -> comment
+            else -> minOf(comment, other.comment)
         }
 
         return MDLDPayload(
@@ -62,6 +70,12 @@ public data class MDLDPayload(
             comment = mergedComment,
         )
     }
+
+    override fun causalDots(): Set<Dot> = emptySet()
+    override fun causalFloor(): VersionVector = VersionVector()
+
+    @Deprecated("Use piece(other) instead", ReplaceWith("piece(other)"))
+    public fun merge(other: MDLDPayload): MDLDPayload = piece(other)
 }
 
 /**
@@ -74,7 +88,12 @@ public data class MDLDPayload(
 public data class MDLDPredicate(
     val predicate: String,
     val `object`: String,
-)
+) : Comparable<MDLDPredicate> {
+    override fun compareTo(other: MDLDPredicate): Int {
+        val pCmp = predicate.compareTo(other.predicate)
+        return if (pCmp != 0) pCmp else `object`.compareTo(other.`object`)
+    }
+}
 
 /**
  * Parses CommonMark MD-LD syntax and produces a [RichText] sequence.

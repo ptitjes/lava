@@ -279,33 +279,34 @@ val MDLDParserTest by testSuite {
             assertEquals(2, closingCount)
         }
 
-        test("MDLDPayload merge is commutative.") {
+        test("MDLDPayload piece satisfies semilattice invariants.") {
             val p1 = MDLDPayload(
                 iri = "http://a.org/A",
+                predicates = listOf(MDLDPredicate("p1", "o1")),
                 classes = setOf("schema:Person"),
                 label = "Alice",
             )
             val p2 = MDLDPayload(
                 iri = "http://b.org/B",
+                predicates = listOf(MDLDPredicate("p2", "o2")),
                 classes = setOf("schema:Agent"),
                 label = "Bob",
             )
-
-            val a = p1.merge(p2) as MDLDPayload
-            val b = p2.merge(p1) as MDLDPayload
-
-            assertEquals(a.classes, b.classes)
-            assertEquals(a.label, b.label)
-        }
-
-        test("MDLDPayload merge is idempotent.") {
-            val p1 = MDLDPayload(
-                iri = "http://a.org/A",
-                classes = setOf("schema:Person"),
+            val p3 = MDLDPayload(
+                iri = "http://c.org/C",
+                predicates = listOf(MDLDPredicate("p3", "o3")),
+                classes = setOf("schema:Entity"),
+                label = "Charlie",
             )
-            val merged = p1.merge(p1) as MDLDPayload
-            assertEquals(p1.classes, merged.classes)
-            assertEquals(p1.iri, merged.iri)
+
+            // Idempotence
+            assertEquals(p1, p1.piece(p1))
+
+            // Commutativity
+            assertEquals(p1.piece(p2), p2.piece(p1))
+
+            // Associativity
+            assertEquals((p1.piece(p2)).piece(p3), p1.piece(p2.piece(p3)))
         }
 
         test("concurrent payload updates merge deterministically.") {

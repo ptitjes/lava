@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.ext.tree.ReplicatedTree
+import us.tractat.kuilt.ext.tree.TreeState
 import us.tractat.kuilt.session.Room
 
 /**
@@ -56,7 +57,8 @@ public class TreeReplicator<K, M>(
                         MapSerializer(String.serializer(), kindSerializer),
                         kindsJson
                     )
-                    replicatedTree.merge(remoteTree, remoteMeta, remoteKinds)
+                    val remoteState = TreeState(remoteTree, remoteMeta, remoteKinds)
+                    replicatedTree.piece(remoteState)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -70,14 +72,14 @@ public class TreeReplicator<K, M>(
     }
 
     public suspend fun broadcastFullState() {
-        val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), replicatedTree.tree)
+        val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), replicatedTree.state.tree)
         val metaJson = json.encodeToString(
             LWWMap.serializer(String.serializer(), metadataSerializer),
-            replicatedTree.metadataMap
+            replicatedTree.state.metadata
         )
         val kindsJson = json.encodeToString(
             MapSerializer(String.serializer(), kindSerializer),
-            replicatedTree.getKinds()
+            replicatedTree.state.kinds
         )
         // Build JSON envelope manually to avoid serializer module issues
         val envelope = "{\"treeJson\":${json.encodeToJsonElement(String.serializer(), treeJson)},\"metaJson\":${json.encodeToJsonElement(String.serializer(), metaJson)},\"kindsJson\":${json.encodeToJsonElement(String.serializer(), kindsJson)}}"

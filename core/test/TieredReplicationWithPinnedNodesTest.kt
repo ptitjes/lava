@@ -235,7 +235,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             // Simulate tree sync: B merges A's tree (metadata only)
             val treeA = rootA.tree
             val treeB = rootB.tree
-            treeB.merge(treeA.tree, treeA.metadataMap, treeA.getKinds())
+            treeB.piece(treeA)
 
             // Verify B sees the tree structure (metadata synced eagerly)
             val childrenB = rootB.listChildren()
@@ -285,7 +285,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             // Simulate tree sync: B merges A's tree
             val treeA = rootA.tree
             val treeB = rootB.tree
-            treeB.merge(treeA.tree, treeA.metadataMap, treeA.getKinds())
+            treeB.piece(treeA)
 
             // Peer B pins the Travel folder for offline availability
             val travelFolderB = rootB.listChildren().find { it.name == "Travel" }
@@ -369,7 +369,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             // Simulate tree sync (metadata only — this is the eager channel)
             val treeA = rootA.tree
             val treeB = rootB.tree
-            treeB.merge(treeA.tree, treeA.metadataMap, treeA.getKinds())
+            treeB.piece(treeA)
 
             // Peer B sees the full tree structure (metadata synced eagerly)
             val childrenB = rootB.listChildren()

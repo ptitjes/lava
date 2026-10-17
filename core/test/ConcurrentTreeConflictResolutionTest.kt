@@ -16,12 +16,12 @@ import kotlin.test.assertTrue
 // -----------------------------------------------------------------------
 
 private fun syncTrees(rootA: LavaRoot, rootB: LavaRoot) {
-    rootA.tree.merge(rootB.tree.tree, rootB.tree.metadataMap, rootB.tree.getKinds())
-    rootB.tree.merge(rootA.tree.tree, rootA.tree.metadataMap, rootA.tree.getKinds())
+    rootA.tree.piece(rootB.tree)
+    rootB.tree.piece(rootA.tree)
 }
 
 private fun syncTo(source: LavaRoot, target: LavaRoot) {
-    target.tree.merge(source.tree.tree, source.tree.metadataMap, source.tree.getKinds())
+    target.tree.piece(source.tree)
 }
 
 private fun collectTopology(root: LavaRoot): List<Triple<String, String, String>> {
