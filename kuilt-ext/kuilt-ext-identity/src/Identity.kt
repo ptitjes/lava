@@ -561,6 +561,222 @@ public object PairingProtocol {
 }
 
 // -----------------------------------------------------------------------
+// Device Revocation
+// -----------------------------------------------------------------------
+
+/**
+ * A signed statement from a [UserIdentity] revoking a specific device's certificate.
+ *
+ * Once published, replicators must reject any operations signed by the revoked
+ * device's signing key, effectively excluding it from future replication.
+ */
+@Serializable
+public data class DeviceRevocation(
+    val userId: String,
+    val revokedDeviceSigningPublicKey: ByteArray,
+    val revocationTimestamp: Long,
+)
+
+/**
+ * A signed [DeviceRevocation] statement that can be verified against the issuing
+ * user's master public key.
+ */
+@Serializable
+public data class SignedDeviceRevocation(
+    val revocation: DeviceRevocation,
+    val signature: ByteArray,
+)
+
+/**
+ * Extension on [UserIdentity] to publish a signed revocation statement.
+ */
+public fun UserIdentity.revokeDevice(
+    deviceSigningPublicKey: EdDSA.PublicKey,
+): SignedDeviceRevocation {
+    val revocation = DeviceRevocation(
+        userId = userId,
+        revokedDeviceSigningPublicKey = deviceSigningPublicKey.encodeToByteArrayBlocking(EdDSA.PublicKey.Format.RAW),
+        revocationTimestamp = Clock.System.now().toEpochMilliseconds(),
+    )
+    val payloadBytes = Json.encodeToString(revocation).encodeToByteArray()
+    val signatureBytes = keyPair.privateKey.signatureGenerator().generateSignatureBlocking(payloadBytes)
+    return SignedDeviceRevocation(revocation, signatureBytes)
+}
+
+/**
+ * Verify that a [SignedDeviceRevocation] was signed by the user whose identity
+ * matches the revocation's [DeviceRevocation.userId].
+ */
+public fun UserIdentity.verifyRevocation(revocation: SignedDeviceRevocation): Boolean {
+    // The revocation must reference this user
+    if (revocation.revocation.userId != userId) return false
+
+    val payloadBytes = Json.encodeToString(revocation.revocation).encodeToByteArray()
+    return keyPair.publicKey.signatureVerifier().tryVerifySignatureBlocking(payloadBytes, revocation.signature)
+}
+
+// -----------------------------------------------------------------------
+// Revocation List
+// -----------------------------------------------------------------------
+
+/**
+ * A local collection of active device revocations for a specific user.
+ *
+ * Provides fast lookup to determine whether a device signing key has been revoked.
+ */
+public class RevocationList(
+    private val revocations: List<SignedDeviceRevocation> = emptyList(),
+) {
+    /**
+     * Add a verified revocation statement to the list.
+     */
+    public fun add(revocation: SignedDeviceRevocation): RevocationList =
+        RevocationList(revocations + revocation)
+
+    /**
+     * Check whether a device signing public key has been revoked.
+     */
+    public fun isRevoked(deviceSigningPublicKey: ByteArray): Boolean =
+        revocations.any { r ->
+            r.revocation.revokedDeviceSigningPublicKey.contentEquals(deviceSigningPublicKey)
+        }
+
+    /**
+     * Merge two revocation lists, keeping all unique revocations.
+     */
+    public fun merge(other: RevocationList): RevocationList =
+        RevocationList(revocations + other.revocations)
+
+    public val size: Int get() = revocations.size
+}
+
+/**
+ * Verify a [SignedCommit] against a [RevocationList], rejecting commits from revoked devices.
+ *
+ * Returns `true` if the commit is from a non-revoked device and the signature verifies.
+ */
+public fun RevocationList.verifyCommitNotRevoked(
+    commit: SignedCommit,
+    userIdentity: UserIdentity,
+): Boolean {
+    val deviceSigningKey = commit.certificate.payload.deviceSigningPublicKey
+    if (isRevoked(deviceSigningKey)) return false
+    return userIdentity.verifyDeviceSignature(commit.data, commit.signature, commit.certificate)
+}
+
+// -----------------------------------------------------------------------
+// Contact Card & Peer Keyring
+// -----------------------------------------------------------------------
+
+/**
+ * An exportable cryptographic identity credential containing a user's permanent
+ * [UserIdentity] public key, display alias, and network rendezvous hints.
+ *
+ * Shared via QR code or `lava:user?...` URI for out-of-band exchange.
+ */
+@Serializable
+public data class ContactCard(
+    val userId: String,
+    val masterPublicKey: ByteArray,
+    val displayName: String,
+    val rendezvousHint: String?,
+)
+
+/**
+ * A local, append-only registry of trusted user master public keys and verified
+ * contact cards exchanged via contact QR codes or URIs (`lava:user?...`).
+ */
+public class PeerKeyring(
+    private val entries: List<ContactCardEntry> = emptyList(),
+) {
+    /**
+     * Add a verified contact card to the keyring.
+     */
+    public fun add(contactCard: ContactCard, verifiedAt: Long = Clock.System.now().toEpochMilliseconds()): PeerKeyring =
+        PeerKeyring(entries + ContactCardEntry(contactCard, verifiedAt))
+
+    /**
+     * Look up a contact card by user ID.
+     */
+    public fun findByUserId(userId: String): ContactCard? =
+        entries.lastOrNull { it.card.userId == userId }?.card
+
+    /**
+     * Look up the master public key for a user ID.
+     */
+    public fun findPublicKey(userId: String): ByteArray? =
+        findByUserId(userId)?.masterPublicKey
+
+    /**
+     * Check whether a user ID is in the keyring.
+     */
+    public fun contains(userId: String): Boolean =
+        entries.any { it.card.userId == userId }
+
+    /**
+     * All stored contact cards.
+     */
+    public val cards: List<ContactCard> get() = entries.map { it.card }
+
+    public val size: Int get() = entries.size
+}
+
+/**
+ * A keyring entry wrapping a [ContactCard] with the timestamp when it was verified.
+ */
+@Serializable
+public data class ContactCardEntry(
+    val card: ContactCard,
+    val verifiedAt: Long,
+)
+
+/**
+ * Create a [ContactCard] from a [UserIdentity].
+ */
+public fun UserIdentity.toContactCard(
+    displayName: String,
+    rendezvousHint: String? = null,
+): ContactCard = ContactCard(
+    userId = userId,
+    masterPublicKey = publicKeyBytes,
+    displayName = displayName,
+    rendezvousHint = rendezvousHint,
+)
+
+/**
+ * Parse a `lava:user?...` URI into a [ContactCard].
+ *
+ * Expected format: `lava:user?u=<userId>&k=<base32PublicKey>&n=<displayName>&r=<rendezvousHint>`
+ */
+public fun parseContactCardUri(uri: String): ContactCard {
+    require(uri.startsWith("lava:user?")) { "Invalid contact card URI scheme: $uri" }
+    val query = uri.removePrefix("lava:user?")
+    val params = query.split('&').associate {
+        val parts = it.split('=', limit = 2)
+        parts[0] to (parts.getOrNull(1) ?: "")
+    }
+    val u = params["u"] ?: throw IllegalArgumentException("Missing 'u' (userId) parameter")
+    val k = params["k"] ?: throw IllegalArgumentException("Missing 'k' (publicKey) parameter")
+    val n = params["n"] ?: throw IllegalArgumentException("Missing 'n' (displayName) parameter")
+    val r = params["r"]
+    return ContactCard(
+        userId = u,
+        masterPublicKey = k.fromBase32(),
+        displayName = n,
+        rendezvousHint = r,
+    )
+}
+
+/**
+ * Encode a [ContactCard] as a `lava:user?...` URI.
+ */
+public fun ContactCard.toUri(): String {
+    val k = masterPublicKey.toBase32()
+    val base = "lava:user?u=$userId&k=$k&n=${displayName}"
+    return if (rendezvousHint != null) "$base&r=$rendezvousHint" else base
+}
+
+// -----------------------------------------------------------------------
 // Base32 Encoding / Decoding (RFC 4648 without padding)
 // -----------------------------------------------------------------------
 

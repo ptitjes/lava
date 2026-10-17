@@ -4,7 +4,7 @@
 
 **Blocked by:** 10: Interactive Ephemeral QR Pairing Handshake
 
-**Status:** ready-for-agent
+**Status:** verifying
 
 - [ ] User Master Identity can publish a signed `DeviceRevocation` statement designating a revoked device public key.
 - [ ] Replicators verify incoming operations against the active revocation list and immediately drop mutations from revoked devices.

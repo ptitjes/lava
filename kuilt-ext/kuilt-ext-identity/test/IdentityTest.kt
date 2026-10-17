@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 val IdentityTest by testSuite {
@@ -446,6 +447,433 @@ val IdentityTest by testSuite {
                 user.verifyDeviceSignature(commitData, signature, certificate),
                 "Enrolled device commit must verify through the certificate chain"
             )
+        }
+    }
+
+    testSuite("Device Revocation") {
+        test("user identity publishes a signed DeviceRevocation statement.") {
+            val user = UserIdentity.generate()
+            val deviceKeys = DeviceKeyPair.generate()
+
+            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+
+            assertEquals(user.userId, revocation.revocation.userId)
+            assertTrue(
+                revocation.revocation.revokedDeviceSigningPublicKey.contentEquals(deviceKeys.signingPublicKeyBytes),
+                "Revocation must designate the revoked device's signing public key"
+            )
+            assertTrue(revocation.revocation.revocationTimestamp > 0)
+        }
+
+        test("revocation signature verifies against the issuing user's master key.") {
+            val user = UserIdentity.generate()
+            val deviceKeys = DeviceKeyPair.generate()
+
+            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+
+            assertTrue(
+                user.verifyRevocation(revocation),
+                "Revocation must verify against the issuing user's master key"
+            )
+        }
+
+        test("revocation signature fails for a different user.") {
+            val userA = UserIdentity.generate()
+            val userB = UserIdentity.generate()
+            val deviceKeys = DeviceKeyPair.generate()
+
+            val revocation = userA.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+
+            assertFalse(
+                userB.verifyRevocation(revocation),
+                "User B must not accept a revocation signed by User A"
+            )
+        }
+
+        test("revocation with mismatched userId fails verification.") {
+            val user = UserIdentity.generate()
+            val deviceKeys = DeviceKeyPair.generate()
+
+            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+
+            // Tamper with the userId in the revocation payload
+            val tamperedRevocation = SignedDeviceRevocation(
+                revocation = DeviceRevocation(
+                    userId = "tampered-user-id",
+                    revokedDeviceSigningPublicKey = revocation.revocation.revokedDeviceSigningPublicKey,
+                    revocationTimestamp = revocation.revocation.revocationTimestamp,
+                ),
+                signature = revocation.signature,
+            )
+
+            assertFalse(
+                user.verifyRevocation(tamperedRevocation),
+                "Revocation with mismatched userId must fail verification"
+            )
+        }
+    }
+
+    testSuite("Revocation List") {
+        test("empty revocation list does not reject any device.") {
+            val list = RevocationList()
+
+            val deviceKeys = DeviceKeyPair.generate()
+            assertFalse(
+                list.isRevoked(deviceKeys.signingPublicKeyBytes),
+                "Empty revocation list must not reject any device"
+            )
+            assertEquals(0, list.size)
+        }
+
+        test("adding a revocation marks the device as revoked.") {
+            val user = UserIdentity.generate()
+            val deviceKeys = DeviceKeyPair.generate()
+
+            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+            val list = RevocationList().add(revocation)
+
+            assertTrue(
+                list.isRevoked(deviceKeys.signingPublicKeyBytes),
+                "Device must be marked as revoked after adding the revocation"
+            )
+            assertEquals(1, list.size)
+        }
+
+        test("non-revoked device is not affected by another device's revocation.") {
+            val user = UserIdentity.generate()
+            val revokedDevice = DeviceKeyPair.generate()
+            val activeDevice = DeviceKeyPair.generate()
+
+            val revocation = user.revokeDevice(revokedDevice.signingKeyPair.publicKey)
+            val list = RevocationList().add(revocation)
+
+            assertTrue(list.isRevoked(revokedDevice.signingPublicKeyBytes))
+            assertFalse(
+                list.isRevoked(activeDevice.signingPublicKeyBytes),
+                "Active device must not be affected by another device's revocation"
+            )
+        }
+
+        test("merging revocation lists combines all revocations.") {
+            val user = UserIdentity.generate()
+            val deviceA = DeviceKeyPair.generate()
+            val deviceB = DeviceKeyPair.generate()
+
+            val revocationA = user.revokeDevice(deviceA.signingKeyPair.publicKey)
+            val revocationB = user.revokeDevice(deviceB.signingKeyPair.publicKey)
+
+            val listA = RevocationList().add(revocationA)
+            val listB = RevocationList().add(revocationB)
+            val merged = listA.merge(listB)
+
+            assertTrue(merged.isRevoked(deviceA.signingPublicKeyBytes))
+            assertTrue(merged.isRevoked(deviceB.signingPublicKeyBytes))
+            assertEquals(2, merged.size)
+        }
+
+        test("original lists remain unchanged after merge (immutability).") {
+            val user = UserIdentity.generate()
+            val deviceA = DeviceKeyPair.generate()
+            val deviceB = DeviceKeyPair.generate()
+
+            val revocationA = user.revokeDevice(deviceA.signingKeyPair.publicKey)
+            val revocationB = user.revokeDevice(deviceB.signingKeyPair.publicKey)
+
+            val listA = RevocationList().add(revocationA)
+            val listB = RevocationList().add(revocationB)
+            listA.merge(listB)
+
+            assertEquals(1, listA.size)
+            assertEquals(1, listB.size)
+            assertFalse(listA.isRevoked(deviceB.signingPublicKeyBytes))
+            assertFalse(listB.isRevoked(deviceA.signingPublicKeyBytes))
+        }
+    }
+
+    testSuite("Revocation Verification for Signed Commits") {
+        test("accepts a commit from a non-revoked device.") {
+            val user = UserIdentity.generate()
+            val deviceKeys = DeviceKeyPair.generate()
+
+            val certificate = user.issueDeviceCertificate(
+                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
+                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
+            )
+
+            val commitData = "valid commit".encodeToByteArray()
+            val signature = deviceKeys.sign(commitData)
+            val commit = SignedCommit(commitData, signature, certificate)
+
+            val list = RevocationList()
+
+            assertTrue(
+                list.verifyCommitNotRevoked(commit, user),
+                "Commit from non-revoked device must be accepted"
+            )
+        }
+
+        test("rejects a commit from a revoked device.") {
+            val user = UserIdentity.generate()
+            val deviceKeys = DeviceKeyPair.generate()
+
+            val certificate = user.issueDeviceCertificate(
+                deviceSigningPublicKey = deviceKeys.signingKeyPair.publicKey,
+                deviceEncryptionPublicKey = deviceKeys.encryptionKeyPair.publicKey,
+            )
+
+            val commitData = "revoked device commit".encodeToByteArray()
+            val signature = deviceKeys.sign(commitData)
+            val commit = SignedCommit(commitData, signature, certificate)
+
+            val revocation = user.revokeDevice(deviceKeys.signingKeyPair.publicKey)
+            val list = RevocationList().add(revocation)
+
+            assertFalse(
+                list.verifyCommitNotRevoked(commit, user),
+                "Commit from revoked device must be rejected immediately"
+            )
+        }
+
+        test("revoking one device does not block commits from other authorized devices.") {
+            val user = UserIdentity.generate()
+            val revokedDevice = DeviceKeyPair.generate()
+            val activeDevice = DeviceKeyPair.generate()
+
+            val revokedCert = user.issueDeviceCertificate(
+                deviceSigningPublicKey = revokedDevice.signingKeyPair.publicKey,
+                deviceEncryptionPublicKey = revokedDevice.encryptionKeyPair.publicKey,
+            )
+
+            val activeCert = user.issueDeviceCertificate(
+                deviceSigningPublicKey = activeDevice.signingKeyPair.publicKey,
+                deviceEncryptionPublicKey = activeDevice.encryptionKeyPair.publicKey,
+            )
+
+            val revocation = user.revokeDevice(revokedDevice.signingKeyPair.publicKey)
+            val list = RevocationList().add(revocation)
+
+            // Revoked device commit
+            val revokedCommit = SignedCommit(
+                data = "revoked".encodeToByteArray(),
+                signature = revokedDevice.sign("revoked".encodeToByteArray()),
+                certificate = revokedCert,
+            )
+
+            // Active device commit
+            val activeCommit = SignedCommit(
+                data = "active".encodeToByteArray(),
+                signature = activeDevice.sign("active".encodeToByteArray()),
+                certificate = activeCert,
+            )
+
+            assertFalse(list.verifyCommitNotRevoked(revokedCommit, user))
+            assertTrue(
+                list.verifyCommitNotRevoked(activeCommit, user),
+                "Active device commits must still be accepted after another device is revoked"
+            )
+        }
+    }
+
+    testSuite("Contact Card") {
+        test("creates a contact card from a user identity.") {
+            val user = UserIdentity.generate()
+
+            val card = user.toContactCard(displayName = "Alice", rendezvousHint = "relay.example.com")
+
+            assertEquals(user.userId, card.userId)
+            assertTrue(card.masterPublicKey.contentEquals(user.publicKeyBytes))
+            assertEquals("Alice", card.displayName)
+            assertEquals("relay.example.com", card.rendezvousHint)
+        }
+
+        test("encodes contact card to lava:user URI and parses it back.") {
+            val user = UserIdentity.generate()
+            val card = user.toContactCard(displayName = "Bob", rendezvousHint = "192.168.1.10:8888")
+
+            val uri = card.toUri()
+            assertTrue(uri.startsWith("lava:user?"))
+
+            val parsed = parseContactCardUri(uri)
+            assertEquals(card.userId, parsed.userId)
+            assertTrue(card.masterPublicKey.contentEquals(parsed.masterPublicKey))
+            assertEquals(card.displayName, parsed.displayName)
+            assertEquals(card.rendezvousHint, parsed.rendezvousHint)
+        }
+
+        test("contact card URI without rendezvous hint round-trips correctly.") {
+            val user = UserIdentity.generate()
+            val card = user.toContactCard(displayName = "Charlie", rendezvousHint = null)
+
+            val uri = card.toUri()
+            val parsed = parseContactCardUri(uri)
+
+            assertEquals(card.userId, parsed.userId)
+            assertTrue(card.masterPublicKey.contentEquals(parsed.masterPublicKey))
+            assertEquals(card.displayName, parsed.displayName)
+            assertEquals(null, parsed.rendezvousHint)
+        }
+
+        test("invalid contact card URI throws IllegalArgumentException.") {
+            val user = UserIdentity.generate()
+            val card = user.toContactCard(displayName = "Dave")
+            val uri = card.toUri()
+
+            // Remove the 'u' parameter
+            val invalidUri = uri.replace("u=", "x=")
+
+            try {
+                parseContactCardUri(invalidUri)
+                assertFalse(true, "Should have thrown IllegalArgumentException")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message!!.contains("userId"))
+            }
+        }
+    }
+
+    testSuite("Peer Keyring") {
+        test("empty keyring has no entries.") {
+            val keyring = PeerKeyring()
+
+            assertEquals(0, keyring.size)
+            assertTrue(keyring.cards.isEmpty())
+        }
+
+        test("adding a contact card stores it in the keyring.") {
+            val user = UserIdentity.generate()
+            val card = user.toContactCard(displayName = "Eve")
+
+            val keyring = PeerKeyring().add(card)
+
+            assertEquals(1, keyring.size)
+            assertTrue(keyring.contains(user.userId))
+            assertEquals(card, keyring.findByUserId(user.userId))
+            assertTrue(keyring.findPublicKey(user.userId)!!.contentEquals(user.publicKeyBytes))
+        }
+
+        test("keyring returns null for unknown user ID.") {
+            val keyring = PeerKeyring()
+
+            assertNull(keyring.findByUserId("unknown-user"))
+            assertNull(keyring.findPublicKey("unknown-user"))
+            assertFalse(keyring.contains("unknown-user"))
+        }
+
+        test("updating a contact card replaces the previous entry.") {
+            val user = UserIdentity.generate()
+            val cardV1 = user.toContactCard(displayName = "Frank")
+            val cardV2 = user.toContactCard(displayName = "Frank Updated")
+
+            val keyring = PeerKeyring().add(cardV1).add(cardV2)
+
+            assertEquals(2, keyring.size)
+            assertEquals("Frank Updated", keyring.findByUserId(user.userId)?.displayName)
+        }
+
+        test("keyring cards list returns all stored cards.") {
+            val userA = UserIdentity.generate()
+            val userB = UserIdentity.generate()
+
+            val cardA = userA.toContactCard(displayName = "Grace")
+            val cardB = userB.toContactCard(displayName = "Heidi")
+
+            val keyring = PeerKeyring().add(cardA).add(cardB)
+
+            assertEquals(2, keyring.cards.size)
+            assertTrue(keyring.cards.any { it.displayName == "Grace" })
+            assertTrue(keyring.cards.any { it.displayName == "Heidi" })
+        }
+
+        test("contact card from URI can be added to keyring.") {
+            val user = UserIdentity.generate()
+            val card = user.toContactCard(displayName = "Ivan", rendezvousHint = "relay.example.com")
+            val uri = card.toUri()
+
+            val parsedCard = parseContactCardUri(uri)
+            val keyring = PeerKeyring().add(parsedCard)
+
+            assertTrue(keyring.contains(user.userId))
+            assertEquals("Ivan", keyring.findByUserId(user.userId)?.displayName)
+        }
+    }
+
+    testSuite("End-to-End: Device Revocation") {
+        test("revoking a device immediately prevents it from contributing updates to connected peers.") {
+            val user = UserIdentity.generate()
+            val deviceA = DeviceKeyPair.generate()
+            val deviceB = DeviceKeyPair.generate()
+
+            // Both devices are authorized
+            val certA = user.issueDeviceCertificate(
+                deviceSigningPublicKey = deviceA.signingKeyPair.publicKey,
+                deviceEncryptionPublicKey = deviceA.encryptionKeyPair.publicKey,
+            )
+            val certB = user.issueDeviceCertificate(
+                deviceSigningPublicKey = deviceB.signingKeyPair.publicKey,
+                deviceEncryptionPublicKey = deviceB.encryptionKeyPair.publicKey,
+            )
+
+            // Both devices produce commits
+            val commitA = SignedCommit(
+                data = "device A edit".encodeToByteArray(),
+                signature = deviceA.sign("device A edit".encodeToByteArray()),
+                certificate = certA,
+            )
+            val commitB = SignedCommit(
+                data = "device B edit".encodeToByteArray(),
+                signature = deviceB.sign("device B edit".encodeToByteArray()),
+                certificate = certB,
+            )
+
+            // Initially, both commits are accepted
+            val emptyList = RevocationList()
+            assertTrue(emptyList.verifyCommitNotRevoked(commitA, user))
+            assertTrue(emptyList.verifyCommitNotRevoked(commitB, user))
+
+            // User revokes device A
+            val revocation = user.revokeDevice(deviceA.signingKeyPair.publicKey)
+            val revocationList = RevocationList().add(revocation)
+
+            // Device A's commits are now rejected
+            assertFalse(
+                revocationList.verifyCommitNotRevoked(commitA, user),
+                "Revoked device A must be immediately rejected"
+            )
+
+            // Device B's commits are still accepted
+            assertTrue(
+                revocationList.verifyCommitNotRevoked(commitB, user),
+                "Non-revoked device B must still be accepted"
+            )
+
+            // Simulate peer B receiving the revocation and merging
+            val peerBList = RevocationList().add(revocation)
+            assertFalse(
+                peerBList.verifyCommitNotRevoked(commitA, user),
+                "Peer B must also reject revoked device A after receiving the revocation"
+            )
+        }
+
+        test("multiple peers converge on the same revocation state after merge.") {
+            val user = UserIdentity.generate()
+            val deviceA = DeviceKeyPair.generate()
+            val deviceB = DeviceKeyPair.generate()
+
+            val revocationA = user.revokeDevice(deviceA.signingKeyPair.publicKey)
+            val revocationB = user.revokeDevice(deviceB.signingKeyPair.publicKey)
+
+            // Peer 1 has revocation A, Peer 2 has revocation B
+            val peer1List = RevocationList().add(revocationA)
+            val peer2List = RevocationList().add(revocationB)
+
+            // Merge both ways
+            val merged1To2 = peer1List.merge(peer2List)
+            val merged2To1 = peer2List.merge(peer1List)
+
+            // Both merged lists reject both devices
+            assertTrue(merged1To2.isRevoked(deviceA.signingPublicKeyBytes))
+            assertTrue(merged1To2.isRevoked(deviceB.signingPublicKeyBytes))
+            assertTrue(merged2To1.isRevoked(deviceA.signingPublicKeyBytes))
+            assertTrue(merged2To1.isRevoked(deviceB.signingPublicKeyBytes))
         }
     }
 }
