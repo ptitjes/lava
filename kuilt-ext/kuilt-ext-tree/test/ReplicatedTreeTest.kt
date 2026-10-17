@@ -171,4 +171,120 @@ val ReplicatedTreeTest by testSuite {
             assertEquals(TestNodeKind.LEAF, restoredTree.getKind(leaf))
         }
     }
+
+    testSuite("TreeState Quilted semilattice invariants") {
+        test("satisfies idempotence: a.piece(a) == a.") {
+            val tree = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer1",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer()
+            )
+            val nodeA = tree.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("Folder A"))
+            val nodeB = tree.addNode(nodeA, TestNodeKind.LEAF, TestNodeMetadata("Leaf B"))
+
+            val stateA = tree.state
+            val mergedSelf = stateA.piece(stateA)
+
+            assertEquals(stateA, mergedSelf)
+        }
+
+        test("satisfies commutativity: a.piece(b) == b.piece(a).") {
+            val treeA = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer1",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer()
+            )
+            val treeB = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer2",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer()
+            )
+
+            val nodeA = treeA.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("A"))
+            val nodeB = treeB.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("B"))
+
+            val stateA = treeA.state
+            val stateB = treeB.state
+
+            val mergedAB = stateA.piece(stateB)
+            val mergedBA = stateB.piece(stateA)
+
+            assertEquals(mergedAB, mergedBA)
+            assertTrue(mergedAB.contains(nodeA))
+            assertTrue(mergedAB.contains(nodeB))
+            assertEquals(TestNodeMetadata("A"), mergedAB.getMetadata(nodeA))
+            assertEquals(TestNodeMetadata("B"), mergedAB.getMetadata(nodeB))
+        }
+
+        test("satisfies associativity: (a.piece(b)).piece(c) == a.piece(b.piece(c)).") {
+            val treeA = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer1",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer()
+            )
+            val treeB = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer2",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer()
+            )
+            val treeC = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer3",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer()
+            )
+
+            val nodeA = treeA.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("A"))
+            val nodeB = treeB.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("B"))
+            val nodeC = treeC.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.LEAF, TestNodeMetadata("C"))
+
+            val a = treeA.state
+            val b = treeB.state
+            val c = treeC.state
+
+            val left = (a.piece(b)).piece(c)
+            val right = a.piece(b.piece(c))
+
+            assertEquals(left, right)
+            assertTrue(left.contains(nodeA))
+            assertTrue(left.contains(nodeB))
+            assertTrue(left.contains(nodeC))
+        }
+    }
+
+    testSuite("ReplicatedTree piece composition") {
+        test("converges multi-peer concurrent mutations deterministically.") {
+            val treeA = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer1",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer()
+            )
+            val treeB = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer2",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer()
+            )
+
+            // Peer A adds a root folder
+            val folderA = treeA.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("Shared"))
+            // Sync A -> B
+            treeB.piece(treeA)
+
+            // Concurrent mutations
+            val leafFromA = treeA.addNode(folderA, TestNodeKind.LEAF, TestNodeMetadata("File from A"))
+            treeA.updateMetadata(folderA, TestNodeMetadata("Shared (Renamed by A)"))
+
+            val leafFromB = treeB.addNode(folderA, TestNodeKind.LEAF, TestNodeMetadata("File from B"))
+
+            // Bidirectional piece sync
+            treeA.piece(treeB)
+            treeB.piece(treeA)
+
+            assertEquals(treeA.state, treeB.state)
+            assertTrue(treeA.contains(leafFromA))
+            assertTrue(treeA.contains(leafFromB))
+            assertEquals(folderA, treeA.parentOf(leafFromA))
+            assertEquals(folderA, treeA.parentOf(leafFromB))
+            assertEquals(treeA.getMetadata(folderA), treeB.getMetadata(folderA))
+        }
+    }
 }

@@ -12,18 +12,30 @@ public class ReplicatedTree<K, M>(
     public val replicaId: String,
     private val kindSerializer: KSerializer<K>,
     private val metadataSerializer: KSerializer<M>,
-    initialTree: MovableTree<K> = MovableTree.empty(),
-    initialMetadata: LWWMap<String, M> = LWWMap.empty(),
-    initialKinds: Map<String, K> = emptyMap(),
+    initialState: TreeState<K, M> = TreeState.empty(),
     initialLamportClock: Long = 0L,
 ) {
-    public var tree: MovableTree<K> = initialTree
+    public constructor(
+        replicaId: String,
+        kindSerializer: KSerializer<K>,
+        metadataSerializer: KSerializer<M>,
+        initialTree: MovableTree<K>,
+        initialMetadata: LWWMap<String, M> = LWWMap.empty(),
+        initialKinds: Map<String, K> = emptyMap(),
+        initialLamportClock: Long = 0L,
+    ) : this(
+        replicaId = replicaId,
+        kindSerializer = kindSerializer,
+        metadataSerializer = metadataSerializer,
+        initialState = TreeState(initialTree, initialMetadata, initialKinds),
+        initialLamportClock = initialLamportClock,
+    )
+
+    public var state: TreeState<K, M> = initialState
         private set
 
-    public var metadataMap: LWWMap<String, M> = initialMetadata
-        private set
-
-    private val kinds: MutableMap<String, K> = initialKinds.toMutableMap()
+    public val tree: MovableTree<K> get() = state.tree
+    public val metadataMap: LWWMap<String, M> get() = state.metadata
 
     public var lamportClock: Long = initialLamportClock
         private set
@@ -34,13 +46,17 @@ public class ReplicatedTree<K, M>(
         metadata: M,
     ): String {
         lamportClock++
-        val result = tree.addNode(ReplicaId(replicaId), lamportClock, parent, kind)
-        tree = result.tree
+        val result = state.tree.addNode(ReplicaId(replicaId), lamportClock, parent, kind)
         val nodeId = result.nodeId
-        kinds[nodeId] = kind
 
-        val patch = metadataMap.set(ReplicaId(replicaId), lamportClock, nodeId, metadata)
-        metadataMap = metadataMap.piece(patch.delta)
+        val patch = state.metadata.set(ReplicaId(replicaId), lamportClock, nodeId, metadata)
+        val newMeta = state.metadata.piece(patch.delta)
+
+        state = TreeState(
+            tree = result.tree,
+            metadata = newMeta,
+            kinds = state.kinds + (nodeId to kind),
+        )
         return nodeId
     }
 
@@ -50,75 +66,86 @@ public class ReplicatedTree<K, M>(
     ): Boolean {
         if (nodeId == ROOT_ID) return false
         if (nodeId == newParent) return false
-        if (!tree.contains(nodeId)) return false
-        if (newParent != ROOT_ID && !tree.contains(newParent)) return false
-        if (tree.isAncestor(ancestor = nodeId, descendant = newParent)) return false
+        if (!state.tree.contains(nodeId)) return false
+        if (newParent != ROOT_ID && !state.tree.contains(newParent)) return false
+        if (state.tree.isAncestor(ancestor = nodeId, descendant = newParent)) return false
 
         lamportClock++
-        val (newTree, _) = tree.move(ReplicaId(replicaId), lamportClock, nodeId, newParent)
-        tree = newTree
+        val (newTree, _) = state.tree.move(ReplicaId(replicaId), lamportClock, nodeId, newParent)
+        state = state.copy(tree = newTree)
         return true
     }
 
     public fun updateMetadata(nodeId: String, metadata: M) {
         lamportClock++
-        val patch = metadataMap.set(ReplicaId(replicaId), lamportClock, nodeId, metadata)
-        metadataMap = metadataMap.piece(patch.delta)
+        val patch = state.metadata.set(ReplicaId(replicaId), lamportClock, nodeId, metadata)
+        state = state.copy(metadata = state.metadata.piece(patch.delta))
     }
 
-    public fun getMetadata(nodeId: String): M? = metadataMap[nodeId]
+    public fun getMetadata(nodeId: String): M? = state.getMetadata(nodeId)
 
-    public fun getKind(nodeId: String): K? = kinds[nodeId]
+    public fun getKind(nodeId: String): K? = state.getKind(nodeId)
 
-    public fun parentOf(nodeId: String): String? = tree.parentOf(nodeId)
+    public fun parentOf(nodeId: String): String? = state.parentOf(nodeId)
 
-    public fun childrenOf(nodeId: String): Set<String> = tree.childrenOf(nodeId)
+    public fun childrenOf(nodeId: String): Set<String> = state.childrenOf(nodeId)
 
-    public fun contains(nodeId: String): Boolean = tree.contains(nodeId)
+    public fun contains(nodeId: String): Boolean = state.contains(nodeId)
+
+    public fun allNodes(): Set<String> = state.allNodes()
+
+    /**
+     * Merge remote [TreeState] into this instance using semilattice composition.
+     *
+     * @param other the remote composite tree state
+     * @return true if any changes were applied
+     */
+    public fun piece(other: TreeState<K, M>): Boolean {
+        val merged = state.piece(other)
+        val changed = merged != state
+        state = merged
+        return changed
+    }
+
+    /**
+     * Merge remote [ReplicatedTree] state into this instance.
+     *
+     * @param other the remote replicated tree
+     * @return true if any changes were applied
+     */
+    public fun piece(other: ReplicatedTree<K, M>): Boolean = piece(other.state)
 
     /**
      * Merge remote CRDT state into this instance.
-     *
-     * This method applies the union of both peers' MovableTree and LWWMap states,
-     * ensuring deterministic convergence. After merging, the [kinds] registry is
-     * updated with any new kinds from the remote peer.
+     * Replaced by idiomatic [.piece].
      *
      * @param remoteTree the remote peer's MovableTree state
      * @param remoteMetadata the remote peer's LWWMap metadata
      * @param remoteKinds the kinds map from the remote peer
      * @return true if any changes were applied during the merge
      */
+    @Deprecated("Use piece(other) instead", ReplaceWith("piece(TreeState(remoteTree, remoteMetadata, remoteKinds))"))
     public fun merge(
         remoteTree: MovableTree<K>,
         remoteMetadata: LWWMap<String, M>,
         remoteKinds: Map<String, K>,
     ): Boolean {
-        val mergedTree = tree.piece(remoteTree)
-        val mergedMeta = metadataMap.piece(remoteMetadata)
-
-        val treeChanged = mergedTree !== tree
-        val metaChanged = mergedMeta !== metadataMap
-
-        kinds.putAll(remoteKinds)
-        tree = mergedTree
-        metadataMap = mergedMeta
-
-        return treeChanged || metaChanged
+        return piece(TreeState(remoteTree, remoteMetadata, remoteKinds))
     }
 
     /**
      * Return the kinds map for merging purposes.
      */
-    public fun getKinds(): Map<String, K> = kinds.toMap()
+    public fun getKinds(): Map<String, K> = state.kinds
 
     public suspend fun save(store: DurableStore, keyPrefix: String) {
-        val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), tree)
+        val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), state.tree)
         store.write(StoreKey("$keyPrefix/tree.crdt"), treeJson.encodeToByteArray())
 
-        val metaJson = json.encodeToString(LWWMap.serializer(String.serializer(), metadataSerializer), metadataMap)
+        val metaJson = json.encodeToString(LWWMap.serializer(String.serializer(), metadataSerializer), state.metadata)
         store.write(StoreKey("$keyPrefix/node-meta.crdt"), metaJson.encodeToByteArray())
 
-        val kindsJson = json.encodeToString(MapSerializer(String.serializer(), kindSerializer), kinds)
+        val kindsJson = json.encodeToString(MapSerializer(String.serializer(), kindSerializer), state.kinds)
         store.write(StoreKey("$keyPrefix/kinds.json"), kindsJson.encodeToByteArray())
 
         store.write(StoreKey("$keyPrefix/clock.meta"), lamportClock.toString().encodeToByteArray())
