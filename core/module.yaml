@@ -18,9 +18,9 @@ test-dependencies:
   - $libs.testBalloon.framework.core
   - $libs.kuilt.session.test
 
-settings:
-  kotlin:
-    serialization: json
+test-dependencies@jvm:
+  - $libs.sqldelight.sqlite.driver
+  - $libs.sqlite.jdbc
 
 test-settings:
   kotlin:
@@ -31,3 +31,7 @@ test-settings:
     test:
       extraEnvironment:
         TESTBALLOON_INCLUDE_PATTERNS: "*"
+
+settings:
+  kotlin:
+    serialization: json

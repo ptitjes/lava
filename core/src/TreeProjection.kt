@@ -60,6 +60,7 @@ public class TreeProjection(
             driver.execute(identifier = 0, sql = CREATE_TREE_NODES, parameters = 0)
             driver.execute(identifier = 0, sql = CREATE_DOCUMENTS, parameters = 0)
             driver.execute(identifier = 0, sql = CREATE_PROJECTION_WATERMARKS, parameters = 0)
+            FTS5SearchProjection.createTables(driver)
         }
     }
 

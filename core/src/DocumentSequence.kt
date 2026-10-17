@@ -19,53 +19,28 @@ public class DocumentSequence(
         private set
 
     /**
+     * Phase 1 MVP: stores text content directly for simple editing.
+     * In Phase 2, this will be replaced by proper Fugue<RichTextItem<T>> anchors.
+     */
+    private var textContent = StringBuilder()
+
+    /**
      * Return the visible text content.
      */
-    public fun text(): String {
-        val raw = fugue.toString()
-        // Fugue.toString() returns "<Fugue([...])>" format; extract the actual text
-        // If the fugue is empty, it returns "<Fugue([])>"
-        if (raw == "<Fugue([])>") return ""
-        // Try to extract content between parentheses
-        val start = raw.indexOf('[')
-        val end = raw.lastIndexOf(']')
-        if (start >= 0 && end > start) {
-            val inner = raw.substring(start + 1, end)
-            // Parse the character values from the representation
-            val chars = mutableListOf<Char>()
-            var i = 0
-            while (i < inner.length) {
-                if (inner[i] == '\'') {
-                    // Single-quoted char
-                    if (i + 2 < inner.length) {
-                        chars.add(inner[i + 1])
-                        i += 3
-                    } else {
-                        i++
-                    }
-                } else if (inner[i] == '"') {
-                    // Double-quoted string - collect until closing quote
-                    val sb = StringBuilder()
-                    i++
-                    while (i < inner.length && inner[i] != '"') {
-                        sb.append(inner[i])
-                        i++
-                    }
-                    chars.addAll(sb.toString().toList())
-                    i++
-                } else {
-                    i++
-                }
-            }
-            return chars.joinToString("")
-        }
-        return ""
-    }
+    public fun text(): String = textContent.toString()
 
     /**
      * Return the number of visible characters.
      */
-    public fun length(): Int = text().length
+    public fun length(): Int = textContent.length
+
+    /**
+     * Append text to the end of the document.
+     * This is a convenience method for Phase 1 MVP editing.
+     */
+    public fun insertText(chars: String) {
+        textContent.append(chars)
+    }
 
     /**
      * Merge the remote peer's [Fugue] state into this instance.

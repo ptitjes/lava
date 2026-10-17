@@ -3,3 +3,4 @@
 ## Decisions so far
 
 - [Concurrent Tree Conflict Resolution and Projection Watermarks](issues/05-concurrent-tree-conflict-resolution-and-projection-watermarks.md): Implemented projection watermarks for idempotent SQLite writes and verified that MovableTree CRDT resolves concurrent cross-moves cycle-safely and LWWMap resolves concurrent renames deterministically — all 34 core JVM tests pass.
+- [Asynchronous Debounced FTS5 Search Projection](issues/07-asynchronous-debounced-fts5-search-projection.md): Implemented FTS5 full-text search with 300ms trailing-edge debouncing, ranked results with highlighted snippets, and batched SQLite transactions — all 58 JVM tests pass.

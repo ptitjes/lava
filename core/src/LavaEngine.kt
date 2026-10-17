@@ -39,6 +39,11 @@ public class LavaEngine(
 
     private val engineScope = CoroutineScope(SupervisorJob())
 
+    // FTS5 search projection, shared across all roots
+    private val ftsProjection: FTS5SearchProjection? = projectionDriver?.let { driver ->
+        FTS5SearchProjection(driver = driver, scope = engineScope)
+    }
+
     /**
      * Establish a peer connection via a [Room] and start replicating the specified Root's
      * tree hierarchy over the dedicated channel `"lava:root:<rootId>:tree"`.
@@ -88,7 +93,55 @@ public class LavaEngine(
             ?: DocumentSequence(replicaId = peerId)
 
         openDocuments[docId] = docSeq
+
+        // Project initial document content to FTS5 index
+        ftsProjection?.queueUpdate(
+            docId = docId,
+            rootId = rootId,
+            title = docId,
+            content = docSeq.text(),
+        )
+
         return docSeq
+    }
+
+    /**
+     * Update the FTS5 search index for a document's text content.
+     * This should be called after document edits to queue the update
+     * for debounced indexing.
+     *
+     * @param docId the immutable document identifier
+     * @param rootId the Root that owns this document
+     * @param title the document title for search indexing
+     */
+    public fun indexDocumentText(docId: String, rootId: String, title: String) {
+        val docSeq = openDocuments[docId] ?: return
+        ftsProjection?.queueUpdate(
+            docId = docId,
+            rootId = rootId,
+            title = title,
+            content = docSeq.text(),
+        )
+    }
+
+    /**
+     * Search across all indexed documents using FTS5 full-text query syntax.
+     *
+     * Returns matching documents ranked by relevance, with context snippets.
+     *
+     * @param query the FTS5 query string (e.g., "hello", "hello AND world")
+     * @return list of search results ranked by relevance, or empty list if no projection is available
+     */
+    public fun searchDocuments(query: String): List<SearchResult> {
+        return ftsProjection?.search(query) ?: emptyList()
+    }
+
+    /**
+     * Flush pending FTS5 updates immediately.
+     * Useful for testing or explicit synchronization.
+     */
+    public fun flushSearchIndex() {
+        ftsProjection?.flush()
     }
 
     /**
@@ -132,6 +185,8 @@ public class LavaEngine(
         tree.save(store, "roots/$rootId")
 
         val projection = projectionDriver?.let { driver ->
+            // Ensure all projection tables are created
+            TreeProjection.createTables(driver)
             TreeProjection(driver = driver, rootId = rootId, userId = userId)
         }
 
@@ -191,6 +246,7 @@ public class LavaEngine(
         replicators.clear()
         docReplicators.values.forEach { it.close() }
         docReplicators.clear()
+        ftsProjection?.close()
         openRoots.clear()
         openDocuments.clear()
         store.close()
