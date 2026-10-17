@@ -23,6 +23,7 @@ A comprehensive Technical Specification for Lava's headless core engine, specify
 - [Access Control and Group Sharing Model](issues/05-access-control-and-group-sharing.md): Root-scoped sharing boundary, replicated Root Access Policy CRDT in metadata channel, pairwise X25519 encrypted key boxes, lazy epoch ratcheting for forward secrecy, and dual-tier network admission / commit signature verification.
 - [Local Storage Engine and Incremental Document Projection](issues/06-storage-and-incremental-projection.md): Dual-tier persistence coupling crash-safe kuilt-store for authoritative CRDT snapshots with reactive SQLDelight/SQLite for derived FTS5, Linked Data quad, and vector indices via an asynchronous debounced projection pipeline.
 - [Collaborative Undo/Redo Model for Rich-Text and Linked Data Spans](issues/07-rich-text-undo-redo-model.md): Selective local inverse operation generation over Fugue trees, paired style anchor tombstones, multi-peer delete tracking, and non-expanding entity boundary preservation.
+- [Kuilt Extension Modules and Dual-CRDT Extensibility Architecture](../../docs/adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md): Five standalone deep Kuilt extension modules under `kuilt-ext/` (`rich-text`, `tree`, `identity`, `access`, `projector`) with dual-CRDT `RichText<T>` extensible anchor payloads, keeping session routing, SQLite schemas, and MD-LD parsing in `core`.
 
 ## Not yet specified
 

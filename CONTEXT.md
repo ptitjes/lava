@@ -143,3 +143,31 @@ _Avoid_: Deleted span, removed mark, style purge
 **Deleting Peers Set**:
 A set of peer identifiers recorded on a tombstoned Fugue element tracking all peers who concurrently deleted it, preventing premature revival on single-peer undo.
 _Avoid_: Tombstone flag, delete bit, visibility counter
+
+**Dual-CRDT Model**:
+An architectural pattern where a sequence CRDT (`Fugue`) governs anchor topology and text boundaries while the anchor payload itself resolves concurrent attribute mutations via its own CRDT merge mechanics.
+_Avoid_: Monolithic CRDT, nested document, flat attributes
+
+**Anchor Payload**:
+The domain-agnostic metadata or CRDT data structure (`T`) carried within a zero-length `StyleAnchor` in `kuilt-ext-rich-text`.
+_Avoid_: Style string, tag map, format property
+
+**kuilt-ext-rich-text**:
+The independent Kuilt extension module providing `RichText<T>` sequence editing with style anchors, Peritext intent preservation, dual indexing, and collaborative undo/redo.
+_Avoid_: Text engine, editor core, rich-text library
+
+**kuilt-ext-tree**:
+The independent Kuilt extension module providing replicated hierarchical tree management wrapping `MovableTree` with companion node metadata and cycle-safe structural moves.
+_Avoid_: Folder manager, tree service, hierarchy library
+
+**kuilt-ext-identity**:
+The independent Kuilt extension module providing decentralized device key management (Ed25519/X25519), delegation certificates, and interactive ephemeral QR pairing protocols.
+_Avoid_: Auth module, crypto service, login manager
+
+**kuilt-ext-access**:
+The independent Kuilt extension module providing decentralized access control via replicated access policy CRDTs, pairwise X25519 encrypted key boxes, and lazy epoch ratchets.
+_Avoid_: Permission manager, ACL module, authz service
+
+**kuilt-ext-projector**:
+The independent Kuilt extension module providing a causal watermark-tracked, debounced event pipeline from Kuilt CRDT stores to abstract secondary projection sinks.
+_Avoid_: Indexer, sync queue, database writer
