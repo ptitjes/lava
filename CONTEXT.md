@@ -255,3 +255,27 @@ _Avoid_: Distraction level, cursor filter, presence view type
 **Collaborator Roster**:
 A compact header toolbar cluster of circular participant avatars displaying active document co-authors, connection liveness halos, and ping latencies.
 _Avoid_: User bar, peer list, who's here widget
+
+**Short Authentication Code**:
+An 8-character, grouped alphanumeric confirmation code derived from ephemeral public keys via BLAKE3, used as a human-verifiable fallback during device pairing when optical scanning is unavailable.
+_Avoid_: Verification pin, auth digits, pairing code
+
+**Device Pairing Screen**:
+The dedicated two-device interaction screen managing ephemeral rendezvous listeners, low-density Pairing QR display with real-time countdown timers, camera scanner reticles, and one-click certificate delegation.
+_Avoid_: Enrollment wizard, pair view, device linker
+
+**Contact Card**:
+An exportable cryptographic identity credential containing a user's permanent `UserMasterPubKey`, default display alias, and network rendezvous hints, shared via QR code or `lava:user?...` URI.
+_Avoid_: Business card, profile link, user barcode
+
+**Sharing Dialog**:
+A modal interface scoped to the `Root` managing collaborators, role assignments (`Owner`, `Editor`, `Viewer`), invite links, and Key Epoch rotation upon member revocation.
+_Avoid_: Permission dialog, share modal, access manager
+
+**Network Diagnostics Drawer**:
+A slide-out telemetry panel displaying real-time `Sync Room` mesh topology, peer transport types (Direct P2P vs Relay), round-trip ping latencies, and self-healing resynchronization triggers.
+_Avoid_: Network inspector, connection bar, sync status panel
+
+**Key Epoch Rotation Dialog**:
+A reassuring, jargon-free confirmation interface explaining forward secrecy in non-technical terms when revoking collaborator access to a Shared Root.
+_Avoid_: Forward secrecy alert, key ratchet modal, crypto warning
