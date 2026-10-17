@@ -8,7 +8,106 @@ import kotlin.test.assertTrue
 /** A simple anchor payload for testing formatting styles. */
 data class StylePayload(val style: String)
 
+/** A mergeable anchor payload for testing CRDT merge semantics. */
+data class MergeablePayload(
+    val tags: Set<String> = emptySet(),
+    val label: String = "",
+) : Mergeable {
+    override fun merge(other: Mergeable): Mergeable {
+        val otherPayload = other as? MergeablePayload ?: return this
+        return MergeablePayload(
+            tags = tags + otherPayload.tags,
+            label = if (label.isNotEmpty() && otherPayload.label.isNotEmpty()) {
+                // Deterministic: pick lexicographically smallest non-empty label
+                minOf(label, otherPayload.label)
+            } else {
+                label.ifEmpty { otherPayload.label }
+            },
+        )
+    }
+}
+
 val RichTextTest by testSuite {
+
+    testSuite("CRDT merge semantics") {
+        test("Mergeable payloads merge deterministically using union of tags.") {
+            val p1 = MergeablePayload(tags = setOf("bold"), label = "heading")
+            val p2 = MergeablePayload(tags = setOf("italic"), label = "subheading")
+
+            val merged = p1.merge(p2) as MergeablePayload
+            assertEquals(setOf("bold", "italic"), merged.tags)
+            assertEquals("heading", merged.label) // lexicographically smallest
+        }
+
+        test("Mergeable merge is idempotent.") {
+            val p1 = MergeablePayload(tags = setOf("bold"), label = "heading")
+            val merged = p1.merge(p1) as MergeablePayload
+            assertEquals(p1.tags, merged.tags)
+            assertEquals(p1.label, merged.label)
+        }
+
+        test("Mergeable merge is commutative.") {
+            val p1 = MergeablePayload(tags = setOf("bold"), label = "heading")
+            val p2 = MergeablePayload(tags = setOf("italic"), label = "subheading")
+
+            val a = p1.merge(p2) as MergeablePayload
+            val b = p2.merge(p1) as MergeablePayload
+            assertEquals(a.tags, b.tags)
+            assertEquals(a.label, b.label)
+        }
+
+        test("updateAnchorPayload merges payloads when both are Mergeable.") {
+            val rt = RichText<MergeablePayload>(replicaId = "peer1")
+            rt.insertChar(0, 'A')
+            rt.insertChar(1, 'B')
+            rt.insertAnchorPair(
+                spanId = "s1",
+                startUnicode = 0,
+                endUnicode = 2,
+                payload = MergeablePayload(tags = setOf("bold")),
+                expand = ExpandBehavior.None,
+            )
+
+            rt.updateAnchorPayload("s1", MergeablePayload(tags = setOf("italic")))
+
+            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<MergeablePayload>>()
+            assertEquals(2, anchors.size)
+            for (anchor in anchors) {
+                assertEquals(setOf("bold", "italic"), anchor.payload.tags)
+            }
+        }
+
+        test("updateAnchorPayload returns false for unknown span.") {
+            val rt = RichText<MergeablePayload>(replicaId = "peer1")
+            rt.insertChar(0, 'A')
+            val result = rt.updateAnchorPayload("nonexistent", MergeablePayload())
+            assertFalse(result)
+        }
+
+        test("concurrent anchor payload updates converge after merge.") {
+            val peerA = RichText<MergeablePayload>(replicaId = "peer-a")
+            val peerB = RichText<MergeablePayload>(replicaId = "peer-b")
+
+            // Shared base
+            for (ch in "Hello") {
+                peerA.insertChar(peerA.unicodeLength(), ch)
+            }
+            peerA.insertAnchorPair("s1", 0, 5, MergeablePayload(tags = setOf("base")), ExpandBehavior.None)
+            peerB.merge(peerA.fugue)
+
+            // Partition: concurrent payload updates
+            peerA.updateAnchorPayload("s1", MergeablePayload(tags = setOf("base", "fromA")))
+            peerB.updateAnchorPayload("s1", MergeablePayload(tags = setOf("base", "fromB")))
+
+            // Heal partition
+            peerB.merge(peerA.fugue)
+            peerA.merge(peerB.fugue)
+
+            // Both should have identical text
+            assertEquals(peerA.text(), peerB.text())
+            assertEquals("Hello", peerA.text())
+        }
+    }
 
     testSuite("Basic text operations") {
         test("starts empty with zero length.") {

@@ -4,6 +4,7 @@ product:
 
 dependencies:
   - //kuilt-ext/kuilt-ext-tree
+  - //kuilt-ext/kuilt-ext-rich-text
   - $libs.kuilt.core
   - $libs.kuilt.crdt
   - $libs.kuilt.quilter
