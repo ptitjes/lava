@@ -14,31 +14,102 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
+import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
 
 /**
- * A payload type that supports deterministic CRDT merge semantics.
+ * A logical span of rich-text attributes bounded by paired start and end anchors.
  *
- * When anchor attributes change concurrently across peers, the [merge] method
- * resolves the conflict using the payload's native logic rather than relying
- * on blunt Last-Write-Wins overwriting.
+ * Implements Kuilt's native [Quilted] semilattice interface, enabling deterministic
+ * composition across concurrent updates.
  *
- * Implementations must be commutative, associative, and idempotent:
- * - [merge](other) == other.[merge](this)  (commutative)
- * - [merge](a).[merge](b) == [merge](b).[merge](a)  (associative)
- * - [merge](this) == this  (idempotent)
+ * @param spanId unique identifier for this span
+ * @param payload domain payload (e.g., formatting styles or semantic graph annotations)
+ * @param expand how characters typed at boundary are absorbed
+ * @param lamport Lamport timestamp for causal ordering and LWW tie-breaking
+ * @param peerId identifier of the authoring peer
  */
-public interface Mergeable {
-    /**
-     * Merge this payload with [other] and return the merged result.
-     *
-     * @param other the remote payload to merge with
-     * @return the merged payload combining both states
-     */
-    public fun merge(other: Mergeable): Mergeable
+@Serializable
+public data class RichTextSpan<T>(
+    val spanId: String,
+    val payload: T,
+    val expand: ExpandBehavior = ExpandBehavior.Both,
+    val lamport: Long = 0L,
+    val peerId: String = "",
+) : Quilted<RichTextSpan<T>> {
+
+    override fun piece(other: RichTextSpan<T>): RichTextSpan<T> {
+        require(spanId == other.spanId) { "Cannot piece spans with different spanId: $spanId != ${other.spanId}" }
+        val mergedPayload = mergeAnchorPayload(payload, other.payload, lamport, other.lamport, peerId, other.peerId)
+        val maxLamport = maxOf(lamport, other.lamport)
+        val winnerPeer = if (lamport > other.lamport) {
+            peerId
+        } else if (lamport < other.lamport) {
+            other.peerId
+        } else {
+            maxOf(peerId, other.peerId)
+        }
+        val winnerExpand = if (lamport > other.lamport) {
+            expand
+        } else if (lamport < other.lamport) {
+            other.expand
+        } else {
+            if (peerId >= other.peerId) expand else other.expand
+        }
+        return RichTextSpan(
+            spanId = spanId,
+            payload = mergedPayload,
+            expand = winnerExpand,
+            lamport = maxLamport,
+            peerId = winnerPeer,
+        )
+    }
+
+    override fun causalDots(): Set<Dot> = (payload as? Quilted<*>)?.causalDots() ?: emptySet()
+    override fun causalFloor(): VersionVector = (payload as? Quilted<*>)?.causalFloor() ?: VersionVector()
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun <S : Quilted<S>> callPiece(a: Any, b: Any): Any {
+    val qa = a as S
+    return qa.piece(b as S)
+}
+
+/**
+ * Merges two anchor payloads deterministically.
+ * If both payloads conform to [Quilted], they are merged using [Quilted.piece].
+ * Otherwise, conflicts resolve deterministically via Lamport timestamps and peer IDs.
+ */
+@Suppress("UNCHECKED_CAST")
+internal fun <T> mergeAnchorPayload(
+    a: T,
+    b: T,
+    lamportA: Long = 0L,
+    lamportB: Long = 0L,
+    peerA: String = "",
+    peerB: String = "",
+): T {
+    if (a == b) return a
+    if (a is Quilted<*> && b is Quilted<*>) {
+        return callPiece(a, b) as T
+    }
+    // LWW tie-break preserving commutativity, associativity, and idempotence
+    return if (lamportA > lamportB) {
+        a
+    } else if (lamportA < lamportB) {
+        b
+    } else if (peerA > peerB) {
+        a
+    } else if (peerA < peerB) {
+        b
+    } else {
+        if (a.toString() >= b.toString()) a else b
+    }
 }
 
 /**
@@ -195,6 +266,7 @@ public sealed interface RichTextItem<out T> {
      *
      * Anchors are paired: a [AnchorType.Start] and [AnchorType.End] share
      * the same [spanId] to identify the span they bound.
+     * Conforms to [Quilted] semilattice interface.
      *
      * @param spanId unique identifier for the span this anchor belongs to
      * @param type whether this is the left (Start) or right (End) boundary
@@ -203,6 +275,7 @@ public sealed interface RichTextItem<out T> {
      * @param lamport Lamport timestamp for causal ordering and LWW tie-breaking
      * @param peerId the peer that created this anchor
      */
+    @Serializable
     public data class Anchor<T>(
         val spanId: String,
         val type: AnchorType,
@@ -210,7 +283,41 @@ public sealed interface RichTextItem<out T> {
         val expand: ExpandBehavior,
         val lamport: Long,
         val peerId: String,
-    ) : RichTextItem<T>
+    ) : RichTextItem<T>, Quilted<Anchor<T>> {
+
+        override fun piece(other: Anchor<T>): Anchor<T> {
+            require(spanId == other.spanId) { "Cannot piece anchors with different spanId: $spanId != ${other.spanId}" }
+            require(type == other.type) { "Cannot piece anchors with different type: $type != ${other.type}" }
+
+            val mergedPayload = mergeAnchorPayload(payload, other.payload, lamport, other.lamport, peerId, other.peerId)
+            val maxLamport = maxOf(lamport, other.lamport)
+            val winnerPeer = if (lamport > other.lamport) {
+                peerId
+            } else if (lamport < other.lamport) {
+                other.peerId
+            } else {
+                maxOf(peerId, other.peerId)
+            }
+            val winnerExpand = if (lamport > other.lamport) {
+                expand
+            } else if (lamport < other.lamport) {
+                other.expand
+            } else {
+                if (peerId >= other.peerId) expand else other.expand
+            }
+            return Anchor(
+                spanId = spanId,
+                type = type,
+                payload = mergedPayload,
+                expand = winnerExpand,
+                lamport = maxLamport,
+                peerId = winnerPeer,
+            )
+        }
+
+        override fun causalDots(): Set<Dot> = (payload as? Quilted<*>)?.causalDots() ?: emptySet()
+        override fun causalFloor(): VersionVector = (payload as? Quilted<*>)?.causalFloor() ?: VersionVector()
+    }
 }
 
 /**
@@ -460,16 +567,63 @@ public class RichText<T : Any>(
     }
 
     /**
+     * Merge the remote peer's [Fugue] state into this instance using semilattice composition.
+     *
+     * @param other the remote peer's Fugue state
+     * @return true if any changes were applied
+     */
+    public fun piece(other: Fugue<RichTextItem<T>>): Boolean {
+        val merged = fugue.piece(other)
+        val changed = merged !== fugue
+        fugue = merged
+        mergeAnchorPayloads()
+        return changed
+    }
+
+    /**
+     * Merge the remote peer's [RichText] state into this instance using semilattice composition.
+     *
+     * @param other the remote peer's RichText state
+     * @return true if any changes were applied
+     */
+    public fun piece(other: RichText<T>): Boolean {
+        val changed = piece(other.fugue)
+        lamportClock = maxOf(lamportClock, other.lamportClock)
+        return changed
+    }
+
+    /**
      * Merge the remote peer's [Fugue] state into this instance.
+     * Replaced by idiomatic [.piece].
      *
      * @param remoteFugue the remote peer's Fugue state
      * @return true if any changes were applied
      */
+    @Deprecated("Use piece(other) instead", ReplaceWith("piece(remoteFugue)"))
     public fun merge(remoteFugue: Fugue<RichTextItem<T>>): Boolean {
-        val merged = fugue.piece(remoteFugue)
-        val changed = merged !== fugue
-        fugue = merged
-        return changed
+        return piece(remoteFugue)
+    }
+
+    /**
+     * Return all logical spans present in the rich text sequence.
+     * Concurrent anchor updates for the same span are composed via [Quilted.piece].
+     */
+    public fun getSpans(): List<RichTextSpan<T>> {
+        val items = allItems()
+        val startAnchors = items.filterIsInstance<RichTextItem.Anchor<T>>().filter { it.type == AnchorType.Start }
+        val spansById = mutableMapOf<String, RichTextSpan<T>>()
+        for (anchor in startAnchors) {
+            val span = RichTextSpan(
+                spanId = anchor.spanId,
+                payload = anchor.payload,
+                expand = anchor.expand,
+                lamport = anchor.lamport,
+                peerId = anchor.peerId,
+            )
+            val existing = spansById[anchor.spanId]
+            spansById[anchor.spanId] = if (existing != null) existing.piece(span) else span
+        }
+        return spansById.values.toList()
     }
 
     /**
@@ -512,9 +666,9 @@ public class RichText<T : Any>(
     /**
      * Update the payload of an existing anchor span identified by [spanId].
      *
-     * If the payload type [T] implements [Mergeable], the new payload is merged
-     * with the existing one using the payload's native CRDT merge logic.
-     * Otherwise, the payload is replaced (Last-Write-Wins).
+     * If the payload conforms to [Quilted], the new payload is merged with the existing
+     * one via semilattice composition ([Quilted.piece]). Otherwise, deterministic
+     * tie-breaking is applied.
      *
      * Both the [AnchorType.Start] and [AnchorType.End] anchors of the span
      * are updated with the merged payload.
@@ -536,24 +690,26 @@ public class RichText<T : Any>(
         if (anchorIndices.isEmpty()) return false
 
         // Build a new Fugue with updated payloads
-        // We do this by reconstructing the sequence with merged payloads
         var currentFugue = fugue
+        val newClock = lamportClock++
         for (idx in anchorIndices) {
             val existingItem = currentFugue.toList()[idx]
             if (existingItem is RichTextItem.Anchor<T>) {
-                val mergedPayload: T = if (newPayload is Mergeable && existingItem.payload is Mergeable) {
-                    @Suppress("UNCHECKED_CAST")
-                    (newPayload as Mergeable).merge(existingItem.payload as Mergeable) as T
-                } else {
-                    newPayload
-                }
+                val mergedPayload: T = mergeAnchorPayload(
+                    a = newPayload,
+                    b = existingItem.payload,
+                    lamportA = newClock,
+                    lamportB = existingItem.lamport,
+                    peerA = replicaId,
+                    peerB = existingItem.peerId,
+                )
                 val updatedAnchor = RichTextItem.Anchor<T>(
                     spanId = existingItem.spanId,
                     type = existingItem.type,
                     payload = mergedPayload,
                     expand = existingItem.expand,
-                    lamport = existingItem.lamport.coerceAtLeast(lamportClock++),
-                    peerId = existingItem.peerId,
+                    lamport = maxOf(existingItem.lamport, newClock),
+                    peerId = replicaId,
                 )
                 // Replace at index by removing and re-inserting
                 val removeResult = currentFugue.removeAt(idx)
@@ -570,12 +726,11 @@ public class RichText<T : Any>(
     }
 
     /**
-     * Merge anchor payloads after a [merge] operation.
+     * Merge anchor payloads after a [piece] operation.
      *
      * When two peers concurrently update the payload of the same span,
-     * this method resolves the conflict by merging payloads using the
-     * [Mergeable] contract.  This must be called after [merge] to ensure
-     * payload-level convergence.
+     * this method resolves the conflict by merging payloads using [Quilted]
+     * semilattice composition or deterministic tie-breaking.
      *
      * @return the number of spans whose payloads were merged
      */
@@ -591,60 +746,92 @@ public class RichText<T : Any>(
 
         var mergedCount = 0
         for ((spanId, anchors) in spanAnchors) {
-            if (anchors.size < 2) continue
+            if (anchors.isEmpty()) continue
 
-            // Check if Start and End anchors have different payloads
-            val startAnchor = anchors.find { it.type == AnchorType.Start }
-            val endAnchor = anchors.find { it.type == AnchorType.End }
-            if (startAnchor == null || endAnchor == null) continue
+            // If any anchors have different payloads, combine them
+            val distinctPayloads = anchors.map { it.payload }.distinct()
+            if (distinctPayloads.size > 1) {
+                var mergedPayload = anchors[0].payload
+                var maxLamport = anchors[0].lamport
+                var winnerPeer = anchors[0].peerId
+                for (i in 1 until anchors.size) {
+                    val next = anchors[i]
+                    mergedPayload = mergeAnchorPayload(
+                        mergedPayload,
+                        next.payload,
+                        maxLamport,
+                        next.lamport,
+                        winnerPeer,
+                        next.peerId,
+                    )
+                    maxLamport = maxOf(maxLamport, next.lamport)
+                    winnerPeer = if (maxLamport == next.lamport) next.peerId else winnerPeer
+                }
 
-            // If payloads differ and are Mergeable, merge them
-            if (startAnchor.payload != endAnchor.payload &&
-                startAnchor.payload is Mergeable &&
-                endAnchor.payload is Mergeable
-            ) {
-                @Suppress("UNCHECKED_CAST")
-                val merged = startAnchor.payload.merge(endAnchor.payload) as T
-                val updatedStart = RichTextItem.Anchor<T>(
-                    spanId = startAnchor.spanId,
-                    type = AnchorType.Start,
-                    payload = merged,
-                    expand = startAnchor.expand,
-                    lamport = startAnchor.lamport.coerceAtLeast(endAnchor.lamport),
-                    peerId = startAnchor.peerId,
-                )
-                val updatedEnd = RichTextItem.Anchor<T>(
-                    spanId = endAnchor.spanId,
-                    type = AnchorType.End,
-                    payload = merged,
-                    expand = endAnchor.expand,
-                    lamport = updatedStart.lamport,
-                    peerId = endAnchor.peerId,
-                )
-
-                // Replace both anchors
-                val startIdx = allItems().indexOfFirst { it === startAnchor }
-                val endIdx = allItems().indexOfFirst { it === endAnchor }
-                if (startIdx >= 0 && endIdx >= 0) {
-                    var currentFugue = fugue
-                    // Remove higher index first
-                    val highIdx = maxOf(startIdx, endIdx)
-                    val lowIdx = minOf(startIdx, endIdx)
-                    val removeHigh = currentFugue.removeAt(highIdx)
-                    if (removeHigh != null) {
-                        currentFugue = removeHigh.first
-                        val removeLow = currentFugue.removeAt(lowIdx)
-                        if (removeLow != null) {
-                            currentFugue = removeLow.first
-                            // Re-insert at lowIdx (end anchor), then startIdx (start anchor)
-                            val (f1, _) = currentFugue.insertAt(kuiltReplicaId, highIdx, updatedEnd)
-                            val (f2, _) = f1.insertAt(kuiltReplicaId, lowIdx, updatedStart)
-                            currentFugue = f2
+                var currentFugue = fugue
+                var modified = false
+                val allCurrent = allItems()
+                for (anchor in anchors) {
+                    if (anchor.payload != mergedPayload) {
+                        val idx = allCurrent.indexOfFirst { it === anchor }
+                        if (idx >= 0) {
+                            val updated = anchor.copy(
+                                payload = mergedPayload,
+                                lamport = maxLamport,
+                            )
+                            val removeResult = currentFugue.removeAt(idx)
+                            if (removeResult != null) {
+                                currentFugue = removeResult.first
+                                val (newFugue, _) = currentFugue.insertAt(kuiltReplicaId, idx, updated)
+                                currentFugue = newFugue
+                                modified = true
+                            }
                         }
                     }
+                }
+                if (modified) {
                     fugue = currentFugue
                     mergedCount++
                 }
+            }
+
+            // Deduplicate redundant start and end anchors for the same span
+            val currentItems = allItems()
+            val starts = currentItems.filterIsInstance<RichTextItem.Anchor<T>>().filter { it.spanId == spanId && it.type == AnchorType.Start }
+            if (starts.size > 1) {
+                val winner = starts.maxWithOrNull(compareBy({ it.lamport }, { it.peerId })) ?: starts[0]
+                var currentFugue = fugue
+                for (start in starts) {
+                    if (start !== winner) {
+                        val idx = currentFugue.toList().indexOfFirst { it === start }
+                        if (idx >= 0) {
+                            val rem = currentFugue.removeAt(idx)
+                            if (rem != null) {
+                                currentFugue = rem.first
+                            }
+                        }
+                    }
+                }
+                fugue = currentFugue
+            }
+
+            val currentItemsAfterStart = allItems()
+            val ends = currentItemsAfterStart.filterIsInstance<RichTextItem.Anchor<T>>().filter { it.spanId == spanId && it.type == AnchorType.End }
+            if (ends.size > 1) {
+                val winner = ends.maxWithOrNull(compareBy({ it.lamport }, { it.peerId })) ?: ends[0]
+                var currentFugue = fugue
+                for (end in ends) {
+                    if (end !== winner) {
+                        val idx = currentFugue.toList().indexOfFirst { it === end }
+                        if (idx >= 0) {
+                            val rem = currentFugue.removeAt(idx)
+                            if (rem != null) {
+                                currentFugue = rem.first
+                            }
+                        }
+                    }
+                }
+                fugue = currentFugue
             }
         }
 

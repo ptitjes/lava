@@ -2,9 +2,12 @@ package us.tractat.kuilt.ext.richtext
 
 import de.infix.testBalloon.framework.core.testSuite
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.FugueSide
+import us.tractat.kuilt.crdt.Quilted
+import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -14,70 +17,114 @@ import kotlin.test.assertTrue
 @Serializable
 data class StylePayload(val style: String)
 
-/** A mergeable anchor payload for testing CRDT merge semantics. */
+/** A quilted anchor payload for testing CRDT merge semantics. */
 @Serializable
-data class MergeablePayload(
+data class QuiltedPayload(
     val tags: Set<String> = emptySet(),
     val label: String = "",
-) : Mergeable {
-    override fun merge(other: Mergeable): Mergeable {
-        val otherPayload = other as? MergeablePayload ?: return this
-        return MergeablePayload(
-            tags = tags + otherPayload.tags,
-            label = if (label.isNotEmpty() && otherPayload.label.isNotEmpty()) {
+) : Quilted<QuiltedPayload> {
+    override fun piece(other: QuiltedPayload): QuiltedPayload {
+        return QuiltedPayload(
+            tags = tags + other.tags,
+            label = if (label.isNotEmpty() && other.label.isNotEmpty()) {
                 // Deterministic: pick lexicographically smallest non-empty label
-                minOf(label, otherPayload.label)
+                minOf(label, other.label)
             } else {
-                label.ifEmpty { otherPayload.label }
+                label.ifEmpty { other.label }
             },
         )
     }
+
+    override fun causalDots(): Set<Dot> = emptySet()
+    override fun causalFloor(): VersionVector = VersionVector()
 }
 
 val RichTextTest by testSuite {
 
     testSuite("CRDT merge semantics") {
-        test("Mergeable payloads merge deterministically using union of tags.") {
-            val p1 = MergeablePayload(tags = setOf("bold"), label = "heading")
-            val p2 = MergeablePayload(tags = setOf("italic"), label = "subheading")
+        test("Quilted payloads merge deterministically using union of tags.") {
+            val p1 = QuiltedPayload(tags = setOf("bold"), label = "heading")
+            val p2 = QuiltedPayload(tags = setOf("italic"), label = "subheading")
 
-            val merged = p1.merge(p2) as MergeablePayload
+            val merged = p1.piece(p2)
             assertEquals(setOf("bold", "italic"), merged.tags)
             assertEquals("heading", merged.label) // lexicographically smallest
         }
 
-        test("Mergeable merge is idempotent.") {
-            val p1 = MergeablePayload(tags = setOf("bold"), label = "heading")
-            val merged = p1.merge(p1) as MergeablePayload
+        test("Quilted merge is idempotent.") {
+            val p1 = QuiltedPayload(tags = setOf("bold"), label = "heading")
+            val merged = p1.piece(p1)
             assertEquals(p1.tags, merged.tags)
             assertEquals(p1.label, merged.label)
         }
 
-        test("Mergeable merge is commutative.") {
-            val p1 = MergeablePayload(tags = setOf("bold"), label = "heading")
-            val p2 = MergeablePayload(tags = setOf("italic"), label = "subheading")
+        test("Quilted merge is commutative.") {
+            val p1 = QuiltedPayload(tags = setOf("bold"), label = "heading")
+            val p2 = QuiltedPayload(tags = setOf("italic"), label = "subheading")
 
-            val a = p1.merge(p2) as MergeablePayload
-            val b = p2.merge(p1) as MergeablePayload
+            val a = p1.piece(p2)
+            val b = p2.piece(p1)
             assertEquals(a.tags, b.tags)
             assertEquals(a.label, b.label)
         }
 
-        test("updateAnchorPayload merges payloads when both are Mergeable.") {
-            val rt = RichText<MergeablePayload>(replicaId = "peer1")
+        test("Quilted merge is associative.") {
+            val p1 = QuiltedPayload(tags = setOf("bold"), label = "heading")
+            val p2 = QuiltedPayload(tags = setOf("italic"), label = "subheading")
+            val p3 = QuiltedPayload(tags = setOf("underline"), label = "title")
+
+            val left = (p1.piece(p2)).piece(p3)
+            val right = p1.piece(p2.piece(p3))
+            assertEquals(left, right)
+            assertEquals(setOf("bold", "italic", "underline"), left.tags)
+            assertEquals("heading", left.label)
+        }
+
+        test("RichTextSpan satisfies semilattice invariants.") {
+            val s1 = RichTextSpan("span1", QuiltedPayload(tags = setOf("bold")), ExpandBehavior.Both, lamport = 1L, peerId = "peer1")
+            val s2 = RichTextSpan("span1", QuiltedPayload(tags = setOf("italic")), ExpandBehavior.None, lamport = 2L, peerId = "peer2")
+            val s3 = RichTextSpan("span1", QuiltedPayload(tags = setOf("underline")), ExpandBehavior.Both, lamport = 3L, peerId = "peer3")
+
+            // Idempotence
+            assertEquals(s1, s1.piece(s1))
+
+            // Commutativity
+            assertEquals(s1.piece(s2), s2.piece(s1))
+
+            // Associativity
+            assertEquals((s1.piece(s2)).piece(s3), s1.piece(s2.piece(s3)))
+        }
+
+        test("RichTextItem.Anchor satisfies semilattice invariants.") {
+            val a1 = RichTextItem.Anchor("span1", AnchorType.Start, QuiltedPayload(tags = setOf("bold")), ExpandBehavior.Both, lamport = 1L, peerId = "peer1")
+            val a2 = RichTextItem.Anchor("span1", AnchorType.Start, QuiltedPayload(tags = setOf("italic")), ExpandBehavior.None, lamport = 2L, peerId = "peer2")
+            val a3 = RichTextItem.Anchor("span1", AnchorType.Start, QuiltedPayload(tags = setOf("underline")), ExpandBehavior.Both, lamport = 3L, peerId = "peer3")
+
+            // Idempotence
+            assertEquals(a1, a1.piece(a1))
+
+            // Commutativity
+            assertEquals(a1.piece(a2), a2.piece(a1))
+
+            // Associativity
+            assertEquals((a1.piece(a2)).piece(a3), a1.piece(a2.piece(a3)))
+        }
+
+        test("updateAnchorPayload merges payloads when both are Quilted.") {
+            val rt = RichText<QuiltedPayload>(replicaId = "peer1")
             rt.insertChar(0, 'A')
             rt.insertChar(1, 'B')
             rt.insertAnchorPair(
                 spanId = "s1",
                 startUnicode = 0,
                 endUnicode = 2,
-                payload = MergeablePayload(tags = setOf("bold")),
+                payload = QuiltedPayload(tags = setOf("bold")),
                 expand = ExpandBehavior.None,
             )
 
-            rt.updateAnchorPayload("s1", MergeablePayload(tags = setOf("italic")))
+            rt.updateAnchorPayload("s1", QuiltedPayload(tags = setOf("italic")))
 
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<MergeablePayload>>()
+            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<QuiltedPayload>>()
             assertEquals(2, anchors.size)
             for (anchor in anchors) {
                 assertEquals(setOf("bold", "italic"), anchor.payload.tags)
@@ -85,34 +132,42 @@ val RichTextTest by testSuite {
         }
 
         test("updateAnchorPayload returns false for unknown span.") {
-            val rt = RichText<MergeablePayload>(replicaId = "peer1")
+            val rt = RichText<QuiltedPayload>(replicaId = "peer1")
             rt.insertChar(0, 'A')
-            val result = rt.updateAnchorPayload("nonexistent", MergeablePayload())
+            val result = rt.updateAnchorPayload("nonexistent", QuiltedPayload())
             assertFalse(result)
         }
 
         test("concurrent anchor payload updates converge after merge.") {
-            val peerA = RichText<MergeablePayload>(replicaId = "peer-a")
-            val peerB = RichText<MergeablePayload>(replicaId = "peer-b")
+            val peerA = RichText<QuiltedPayload>(replicaId = "peer-a")
+            val peerB = RichText<QuiltedPayload>(replicaId = "peer-b")
 
             // Shared base
             for (ch in "Hello") {
                 peerA.insertChar(peerA.unicodeLength(), ch)
             }
-            peerA.insertAnchorPair("s1", 0, 5, MergeablePayload(tags = setOf("base")), ExpandBehavior.None)
-            peerB.merge(peerA.fugue)
+            peerA.insertAnchorPair("s1", 0, 5, QuiltedPayload(tags = setOf("base")), ExpandBehavior.None)
+            peerB.piece(peerA.fugue)
 
             // Partition: concurrent payload updates
-            peerA.updateAnchorPayload("s1", MergeablePayload(tags = setOf("base", "fromA")))
-            peerB.updateAnchorPayload("s1", MergeablePayload(tags = setOf("base", "fromB")))
+            peerA.updateAnchorPayload("s1", QuiltedPayload(tags = setOf("base", "fromA")))
+            peerB.updateAnchorPayload("s1", QuiltedPayload(tags = setOf("base", "fromB")))
 
             // Heal partition
-            peerB.merge(peerA.fugue)
-            peerA.merge(peerB.fugue)
+            peerB.piece(peerA.fugue)
+            peerA.piece(peerB.fugue)
 
             // Both should have identical text
             assertEquals(peerA.text(), peerB.text())
             assertEquals("Hello", peerA.text())
+
+            // Both peers converge on merged anchor payloads
+            val spansA = peerA.getSpans()
+            val spansB = peerB.getSpans()
+            assertEquals(1, spansA.size)
+            assertEquals(1, spansB.size)
+            assertEquals(setOf("base", "fromA", "fromB"), spansA[0].payload.tags)
+            assertEquals(setOf("base", "fromA", "fromB"), spansB[0].payload.tags)
         }
     }
 
@@ -527,8 +582,8 @@ val RichTextTest by testSuite {
         }
 
         test("round-trips arbitrary sequence with interleaved insertions, concurrent deletions, and span anchors.") {
-            val peerA = RichText<MergeablePayload>(replicaId = "peer-a")
-            val peerB = RichText<MergeablePayload>(replicaId = "peer-b")
+            val peerA = RichText<QuiltedPayload>(replicaId = "peer-a")
+            val peerB = RichText<QuiltedPayload>(replicaId = "peer-b")
 
             // Base text: "Hello Beautiful World"
             for (ch in "Hello Beautiful World") {
@@ -540,19 +595,19 @@ val RichTextTest by testSuite {
                 spanId = "span-greeting",
                 startUnicode = 0,
                 endUnicode = 5,
-                payload = MergeablePayload(tags = setOf("style:bold"), label = "Greeting"),
+                payload = QuiltedPayload(tags = setOf("style:bold"), label = "Greeting"),
                 expand = ExpandBehavior.Both,
             )
             peerA.insertAnchorPair(
                 spanId = "span-entity",
                 startUnicode = 16,
                 endUnicode = 21,
-                payload = MergeablePayload(tags = setOf("entity:Concept"), label = "WorldEntity"),
+                payload = QuiltedPayload(tags = setOf("entity:Concept"), label = "WorldEntity"),
                 expand = ExpandBehavior.None,
             )
 
             // Replicate base state to peerB
-            peerB.merge(peerA.fugue)
+            peerB.piece(peerA.fugue)
 
             // Interleaved concurrent edits:
             // Peer A removes "Beautiful " (from index 6 to 15) and appends "!"
@@ -568,19 +623,19 @@ val RichTextTest by testSuite {
             peerB.removeAnchorPair("span-greeting")
 
             // Merge both peers
-            peerA.merge(peerB.fugue)
-            peerB.merge(peerA.fugue)
+            peerA.piece(peerB.fugue)
+            peerB.piece(peerA.fugue)
 
             assertEquals(peerA.text(), peerB.text())
             assertEquals(peerA.allItems(), peerB.allItems())
 
             // Serialize Peer A's complex Fugue sequence to binary CBOR
-            val bytes = RichText.encode(peerA.fugue, MergeablePayload.serializer())
+            val bytes = RichText.encode(peerA.fugue, QuiltedPayload.serializer())
             assertTrue(bytes.isNotEmpty())
 
             // Decode from bytes and reconstruct a fresh RichText instance
-            val restoredFugue = RichText.decode(bytes, MergeablePayload.serializer())
-            val restored = RichText.fromBytes("peer-c", bytes, MergeablePayload.serializer())
+            val restoredFugue = RichText.decode(bytes, QuiltedPayload.serializer())
+            val restored = RichText.fromBytes("peer-c", bytes, QuiltedPayload.serializer())
 
             // Verify visible character output is identical
             assertEquals(peerA.text(), restored.text())
@@ -592,8 +647,8 @@ val RichTextTest by testSuite {
             assertEquals(peerA.fugue, restored.fugue)
 
             // Verify span anchors retain exact provenance and metadata
-            val originalAnchors = peerA.allItems().filterIsInstance<RichTextItem.Anchor<MergeablePayload>>()
-            val restoredAnchors = restored.allItems().filterIsInstance<RichTextItem.Anchor<MergeablePayload>>()
+            val originalAnchors = peerA.allItems().filterIsInstance<RichTextItem.Anchor<QuiltedPayload>>()
+            val restoredAnchors = restored.allItems().filterIsInstance<RichTextItem.Anchor<QuiltedPayload>>()
             assertEquals(originalAnchors.size, restoredAnchors.size)
             for (i in originalAnchors.indices) {
                 val orig = originalAnchors[i]
