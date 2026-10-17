@@ -278,6 +278,497 @@ val RootAccessPolicyTest by testSuite {
         }
     }
 
+    testSuite("Key epoch ratcheting") {
+        test("revoking a member advances the key epoch.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            assertEquals(1, policy.activeEpoch)
+
+            val newKey = RootAccessPolicy.generateRootContentKey()
+            val result = policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editorPubKey.toHexString(),
+                newRootContentKey = newKey,
+            )
+
+            assertEquals(2, policy.activeEpoch)
+            assertEquals(2, result.newEpoch)
+            assertEquals(1, result.previousEpoch)
+            assertTrue(result.newRootContentKey.contentEquals(newKey))
+        }
+
+        test("revoked member is marked as revoked but remains in the policy.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editorPubKey.toHexString(),
+                newRootContentKey = RootAccessPolicy.generateRootContentKey(),
+            )
+
+            // The revoked member is still in the LWWMap but marked as revoked
+            assertNotNull(policy.getRole(editorPubKey.toHexString()))
+            assertFalse(policy.isActiveMember(editorPubKey.toHexString()))
+            assertFalse(policy.canWrite(editorPubKey.toHexString()))
+        }
+
+        test("remaining members receive new key boxes after ratcheting.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val viewerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = viewerPubKey,
+                role = AccessRole.Viewer,
+                rootContentKey = contentKey,
+            )
+
+            val newKey = RootAccessPolicy.generateRootContentKey()
+            val result = policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editorPubKey.toHexString(),
+                newRootContentKey = newKey,
+            )
+
+            // Owner and viewer should have new key boxes
+            assertEquals(2, result.keyBoxes.size)
+            assertNotNull(result.keyBoxes[ownerPubKey.toHexString()])
+            assertNotNull(result.keyBoxes[viewerPubKey.toHexString()])
+
+            // Viewer can decrypt the new key box
+            val viewerKeyBox = policy.getKeyBox(viewerPubKey.toHexString())
+            assertNotNull(viewerKeyBox)
+            assertEquals(2, viewerKeyBox.epoch)
+
+            val decrypted = policy.decryptKeyBox(viewerKeyBox, viewerKeyPair.privateKey)
+            assertNotNull(decrypted)
+            assertTrue(decrypted.contentEquals(newKey))
+        }
+
+        test("revoked member's key box is removed.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editorPubKey.toHexString(),
+                newRootContentKey = RootAccessPolicy.generateRootContentKey(),
+            )
+
+            assertNull(policy.getKeyBox(editorPubKey.toHexString()), "Revoked member should have no key box")
+        }
+
+        test("active member keys exclude revoked members.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            assertEquals(2, policy.activeMemberKeys.size)
+
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editorPubKey.toHexString(),
+                newRootContentKey = RootAccessPolicy.generateRootContentKey(),
+            )
+
+            assertEquals(1, policy.activeMemberKeys.size)
+            assertTrue(policy.activeMemberKeys.contains(ownerPubKey.toHexString()))
+        }
+    }
+
+    testSuite("Commit authorization") {
+        test("authorizes an owner to write.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+
+            val result = policy.verifyCommitAuthorized(ownerPubKey.toHexString())
+            assertTrue(result is CommitAuthorizationResult.Authorized)
+        }
+
+        test("authorizes an editor to write.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            val result = policy.verifyCommitAuthorized(editorPubKey.toHexString())
+            assertTrue(result is CommitAuthorizationResult.Authorized)
+        }
+
+        test("rejects a viewer from writing.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val viewerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = viewerPubKey,
+                role = AccessRole.Viewer,
+                rootContentKey = contentKey,
+            )
+
+            val result = policy.verifyCommitAuthorized(viewerPubKey.toHexString())
+            assertTrue(result is CommitAuthorizationResult.Rejected)
+            assertEquals(RejectionReason.ViewerCannotWrite, (result as CommitAuthorizationResult.Rejected).reason)
+        }
+
+        test("rejects a non-member from writing.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val intruderKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val intruderPubKey = intruderKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+
+            val result = policy.verifyCommitAuthorized(intruderPubKey.toHexString())
+            assertTrue(result is CommitAuthorizationResult.Rejected)
+            assertEquals(RejectionReason.NotMember, (result as CommitAuthorizationResult.Rejected).reason)
+        }
+
+        test("rejects a revoked member from writing.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            // First, verify the editor is authorized
+            val beforeResult = policy.verifyCommitAuthorized(editorPubKey.toHexString())
+            assertTrue(beforeResult is CommitAuthorizationResult.Authorized)
+
+            // Revoke the editor
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editorPubKey.toHexString(),
+                newRootContentKey = RootAccessPolicy.generateRootContentKey(),
+            )
+
+            // Now the editor should be rejected
+            val afterResult = policy.verifyCommitAuthorized(editorPubKey.toHexString())
+            assertTrue(afterResult is CommitAuthorizationResult.Rejected)
+            assertEquals(RejectionReason.Revoked, (afterResult as CommitAuthorizationResult.Rejected).reason)
+        }
+    }
+
+    testSuite("Forward secrecy") {
+        test("evicted peer cannot decrypt new epoch key boxes.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val oldKey = RootAccessPolicy.generateRootContentKey()
+
+            val oldKeyBox = policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = oldKey,
+            )
+
+            // Editor can decrypt the old key box
+            val oldDecrypted = policy.decryptKeyBox(oldKeyBox, editorKeyPair.privateKey)
+            assertNotNull(oldDecrypted, "Editor must decrypt old key box")
+            assertTrue(oldDecrypted.contentEquals(oldKey))
+
+            // Revoke the editor
+            val newKey = RootAccessPolicy.generateRootContentKey()
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editorPubKey.toHexString(),
+                newRootContentKey = newKey,
+            )
+
+            // Editor has no new key box
+            assertNull(policy.getKeyBox(editorPubKey.toHexString()), "Revoked member should have no key box")
+
+            // The old key box is for epoch 1, the new epoch is 2
+            assertEquals(1, oldKeyBox.epoch)
+            assertEquals(2, policy.activeEpoch)
+        }
+
+        test("multiple revocations advance epoch sequentially.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editor1KeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editor1PubKey = editor1KeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editor2KeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editor2PubKey = editor2KeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editor1PubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editor2PubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            assertEquals(1, policy.activeEpoch)
+
+            // Revoke editor 1
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editor1PubKey.toHexString(),
+                newRootContentKey = RootAccessPolicy.generateRootContentKey(),
+            )
+            assertEquals(2, policy.activeEpoch)
+
+            // Revoke editor 2
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editor2PubKey.toHexString(),
+                newRootContentKey = RootAccessPolicy.generateRootContentKey(),
+            )
+            assertEquals(3, policy.activeEpoch)
+
+            // Both editors are revoked
+            assertFalse(policy.isActiveMember(editor1PubKey.toHexString()))
+            assertFalse(policy.isActiveMember(editor2PubKey.toHexString()))
+        }
+    }
+
+    testSuite("Epoch key serialization") {
+        test("serializes and deserializes policy with epoch key store.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+
+            val bytes = RootAccessPolicy.serialize(policy)
+            val restored = RootAccessPolicy.deserialize(bytes)
+
+            assertEquals(policy.rootId, restored.rootId)
+            assertEquals(policy.ownerIdHex, restored.ownerIdHex)
+            assertEquals(policy.activeEpoch, restored.activeEpoch)
+            assertEquals(policy.epochKeyStore, restored.epochKeyStore)
+        }
+
+        test("serializes and deserializes policy with revoked members.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val editorKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = editorPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = editorPubKey.toHexString(),
+                newRootContentKey = RootAccessPolicy.generateRootContentKey(),
+            )
+
+            val bytes = RootAccessPolicy.serialize(policy)
+            val restored = RootAccessPolicy.deserialize(bytes)
+
+            assertEquals(2, restored.activeEpoch)
+            assertFalse(restored.isActiveMember(editorPubKey.toHexString()))
+            val result = restored.verifyCommitAuthorized(editorPubKey.toHexString())
+            assertTrue(result is CommitAuthorizationResult.Rejected)
+        }
+    }
+
     testSuite("Multi-peer convergence") {
         test("concurrent member additions converge to identical policy state.") {
             val ownerKeyPair = CryptographyProvider.Default

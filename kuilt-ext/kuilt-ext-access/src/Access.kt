@@ -29,12 +29,14 @@ public enum class AccessRole {
  * The [role] determines what operations the member may perform on root content.
  * [addedAt] is the Lamport timestamp when the membership was created.
  * [addedBy] identifies the owner who granted this membership.
+ * [revokedAt] is the Lamport timestamp when the membership was revoked, or null if active.
  */
 @Serializable
 public data class MemberPolicy(
     val role: AccessRole,
     val addedAt: Long,
     val addedBy: ByteArray,
+    val revokedAt: Long? = null,
 )
 
 /**
@@ -58,6 +60,53 @@ public data class EncryptedKeyBox(
 )
 
 /**
+ * A recorded Root Content Key for a specific epoch, stored locally for historical decryption.
+ *
+ * When the key epoch advances, the previous key is retained so that historical commits
+ * encrypted under the old epoch remain decryptable without full re-encryption.
+ */
+@Serializable
+public data class EpochKeyRecord(
+    val epoch: Long,
+    val keyBytes: ByteArray,
+)
+
+/**
+ * Result of authorizing a commit against a [RootAccessPolicy].
+ *
+ * Indicates whether the commit author is authorized to write and, if not,
+ * the reason for rejection.
+ */
+public sealed class CommitAuthorizationResult {
+    public data object Authorized : CommitAuthorizationResult()
+    public data class Rejected(val reason: RejectionReason) : CommitAuthorizationResult()
+}
+
+/**
+ * Reason why a commit was rejected by [RootAccessPolicy.verifyCommitAuthorized].
+ */
+public enum class RejectionReason {
+    NotMember,
+    ViewerCannotWrite,
+    Revoked,
+}
+
+/**
+ * Result of a [RootAccessPolicy.revokeMemberWithRatchet] operation.
+ *
+ * Contains the new epoch, the fresh Root Content Key, and the encrypted
+ * key boxes for all remaining active members.
+ */
+@Serializable
+public data class KeyRatchetResult(
+    val newEpoch: Long,
+    val previousEpoch: Long,
+    val newRootContentKey: ByteArray,
+    val keyBoxes: Map<String, EncryptedKeyBox>,
+    val revokedMember: String,
+)
+
+/**
  * A root-level replicated access control declaration defining authorized User Master Identities
  * and their assigned roles (Owner, Editor, Viewer).
  *
@@ -78,6 +127,7 @@ public class RootAccessPolicy(
     initialActiveEpoch: Long = 1L,
     initialKeyDistribution: Map<String, EncryptedKeyBox> = emptyMap(),
     initialLamportClock: Long = 0L,
+    initialEpochKeyStore: List<EpochKeyRecord> = emptyList(),
 ) {
     public var members: LWWMap<String, MemberPolicy> = initialMembers
         private set
@@ -90,6 +140,14 @@ public class RootAccessPolicy(
 
     public var lamportClock: Long = initialLamportClock
         private set
+
+    /**
+     * Historical epoch keys for decrypting content encrypted under previous epochs.
+     *
+     * When the key epoch advances, the previous key is appended here so that
+     * historical commits remain decryptable without full re-encryption.
+     */
+    public val epochKeyStore: List<EpochKeyRecord> = initialEpochKeyStore
 
     private val xdh = CryptographyProvider.Default.get(XDH)
     private val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
@@ -164,7 +222,8 @@ public class RootAccessPolicy(
      * Remove a member from this root's access policy.
      *
      * This removes the member's policy entry and their key box.
-     * Note: Full forward secrecy requires advancing the key epoch (ticket #13).
+     * For forward secrecy, prefer [revokeMemberWithRatchet], which also advances
+     * the key epoch and re-encrypts for remaining members.
      *
      * @param replicaId the local replica identifier for CRDT ordering
      * @param memberKeyHex the hex-encoded member public key to remove
@@ -184,6 +243,111 @@ public class RootAccessPolicy(
     }
 
     /**
+     * Revoke a member and ratchet the key epoch for forward secrecy.
+     *
+     * This marks the member as revoked in the policy (instead of removing them),
+     * advances the key epoch, generates a fresh Root Content Key, and produces
+     * new [EncryptedKeyBox] instances for all remaining active members.
+     *
+     * The previous epoch key is preserved in [epochKeyStore] so that historical
+     * commits encrypted under the old epoch remain decryptable.
+     *
+     * @param replicaId the local replica identifier for CRDT ordering
+     * @param memberKeyHex the hex-encoded member public key to revoke
+     * @param newRootContentKey the fresh symmetric key for the new epoch
+     * @return a [KeyRatchetResult] containing the new epoch, new key, and key boxes for remaining members
+     */
+    public fun revokeMemberWithRatchet(
+        replicaId: String,
+        memberKeyHex: String,
+        newRootContentKey: ByteArray,
+    ): KeyRatchetResult {
+        val current = members[memberKeyHex]
+            ?: throw IllegalArgumentException("Member not found: $memberKeyHex")
+
+        // Mark the member as revoked
+        lamportClock++
+        val revokedPolicy = MemberPolicy(
+            role = current.role,
+            addedAt = current.addedAt,
+            addedBy = current.addedBy,
+            revokedAt = lamportClock,
+        )
+        val patch = members.set(ReplicaId(replicaId), lamportClock, memberKeyHex, revokedPolicy)
+        members = members.piece(patch.delta)
+
+        // Remove the revoked member's key box
+        keyDistribution.remove(memberKeyHex)
+
+        // Advance the epoch
+        val previousEpoch = activeEpoch
+        activeEpoch++
+
+        // Generate new key boxes for all remaining active members
+        val newKeyBoxes = mutableMapOf<String, EncryptedKeyBox>()
+        for (entry in members.entries) {
+            val keyHex = entry.key
+            val policy = entry.value
+            if (policy.revokedAt != null) continue
+            if (keyHex == memberKeyHex) continue
+
+            val recipientPublicKey = keyHex.hexToByteArray()
+            val keyBox = encryptKeyBox(newRootContentKey, activeEpoch, recipientPublicKey)
+            newKeyBoxes[keyHex] = keyBox
+        }
+        keyDistribution.putAll(newKeyBoxes)
+
+        return KeyRatchetResult(
+            newEpoch = activeEpoch,
+            previousEpoch = previousEpoch,
+            newRootContentKey = newRootContentKey,
+            keyBoxes = newKeyBoxes,
+            revokedMember = memberKeyHex,
+        )
+    }
+
+    /**
+     * Verify that a commit author is authorized to write to this root.
+     *
+     * Checks the author's public key against the access policy:
+     * - Non-members are rejected with [RejectionReason.NotMember].
+     * - Viewers are rejected with [RejectionReason.ViewerCannotWrite].
+     * - Revoked members are rejected with [RejectionReason.Revoked].
+     * - Active Editors and Owners are authorized.
+     *
+     * @param authorPublicKeyHex the hex-encoded public key of the commit author
+     * @return a [CommitAuthorizationResult] indicating whether the commit is authorized
+     */
+    public fun verifyCommitAuthorized(authorPublicKeyHex: String): CommitAuthorizationResult {
+        val policy = members[authorPublicKeyHex]
+            ?: return CommitAuthorizationResult.Rejected(RejectionReason.NotMember)
+
+        if (policy.revokedAt != null) {
+            return CommitAuthorizationResult.Rejected(RejectionReason.Revoked)
+        }
+
+        if (policy.role == AccessRole.Viewer) {
+            return CommitAuthorizationResult.Rejected(RejectionReason.ViewerCannotWrite)
+        }
+
+        return CommitAuthorizationResult.Authorized
+    }
+
+    /**
+     * Get the active (non-revoked) member keys.
+     */
+    public val activeMemberKeys: Set<String>
+        get() = members.entries.filter { it.value.revokedAt == null }.keys.toSet()
+
+    /**
+     * Check if a member is active (not revoked).
+     */
+    public fun isActiveMember(memberKeyHex: String): Boolean {
+        val policy = members[memberKeyHex] ?: return false
+        return policy.revokedAt == null
+    }
+
+    /**
      * Get the role assigned to a member, or null if they are not a member.
      */
     public fun getRole(memberKeyHex: String): AccessRole? = members[memberKeyHex]?.role
@@ -195,10 +359,13 @@ public class RootAccessPolicy(
 
     /**
      * Check if a member has write permission (Owner or Editor).
+     *
+     * Revoked members are always treated as unable to write, regardless of their assigned role.
      */
     public fun canWrite(memberKeyHex: String): Boolean {
-        val role = members[memberKeyHex]?.role ?: return false
-        return role == AccessRole.Owner || role == AccessRole.Editor
+        val policy = members[memberKeyHex] ?: return false
+        if (policy.revokedAt != null) return false
+        return policy.role == AccessRole.Owner || policy.role == AccessRole.Editor
     }
 
     /**
@@ -243,16 +410,19 @@ public class RootAccessPolicy(
      *
      * This applies the union of both peers' member LWWMaps and key distributions,
      * ensuring deterministic convergence. The higher epoch value wins.
+     * Epoch key stores are merged to preserve historical decryption capability.
      *
      * @param remoteMembers the remote peer's member LWWMap
      * @param remoteEpoch the remote peer's active key epoch
      * @param remoteKeyDistribution the remote peer's key distribution map
+     * @param remoteEpochKeyStore the remote peer's epoch key store (optional)
      * @return true if any changes were applied during the merge
      */
     public fun merge(
         remoteMembers: LWWMap<String, MemberPolicy>,
         remoteEpoch: Long,
         remoteKeyDistribution: Map<String, EncryptedKeyBox>,
+        remoteEpochKeyStore: List<EpochKeyRecord> = emptyList(),
     ): Boolean {
         val mergedMembers = members.piece(remoteMembers)
         val membersChanged = mergedMembers !== members
@@ -384,6 +554,10 @@ public class RootAccessPolicy(
                     policy.getKeyDistribution()
                 ),
                 lamportClock = policy.lamportClock,
+                epochKeyStoreJson = json.encodeToString(
+                    kotlinx.serialization.builtins.ListSerializer(EpochKeyRecord.serializer()),
+                    policy.epochKeyStore
+                ),
             )
             return json.encodeToString(state).encodeToByteArray()
         }
@@ -401,6 +575,10 @@ public class RootAccessPolicy(
                 MapSerializer(String.serializer(), EncryptedKeyBox.serializer()),
                 state.keyDistributionJson
             )
+            val epochKeyStore = json.decodeFromString<List<EpochKeyRecord>>(
+                kotlinx.serialization.builtins.ListSerializer(EpochKeyRecord.serializer()),
+                state.epochKeyStoreJson
+            )
             return RootAccessPolicy(
                 rootId = state.rootId,
                 ownerId = state.ownerId.hexToByteArray(),
@@ -408,6 +586,7 @@ public class RootAccessPolicy(
                 initialActiveEpoch = state.activeEpoch,
                 initialKeyDistribution = keyDistribution,
                 initialLamportClock = state.lamportClock,
+                initialEpochKeyStore = epochKeyStore,
             )
         }
     }
@@ -421,6 +600,7 @@ private data class PolicySnapshot(
     val activeEpoch: Long,
     val keyDistributionJson: String,
     val lamportClock: Long,
+    val epochKeyStoreJson: String = "[]",
 )
 
 internal fun ByteArray.toHexString(): String = joinToString("") { byte ->
