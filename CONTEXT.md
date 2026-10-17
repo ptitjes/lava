@@ -211,3 +211,31 @@ _Avoid_: Tree line, branch line, nesting border
 **Expansion State**:
 A persistent record tracking whether a folder or root node is currently expanded or collapsed in the tree navigator.
 _Avoid_: Open state, toggle flag, fold status
+
+**Unicode Caret Index**:
+The user-visible character offset measuring caret and selection positions within rendered text, excluding zero-length control anchors.
+_Avoid_: String offset, character index, text position
+
+**Entity Index**:
+The internal sequence CRDT coordinate measuring all underlying Fugue tree elements, including both text characters and zero-length anchors.
+_Avoid_: CRDT index, token offset, tree position
+
+**Caret Bias**:
+The directional affiliation (`Left` or `Right`) resolving whether an insertion at an anchor boundary falls inside or outside the bounding anchor.
+_Avoid_: Cursor affinity, gravity, side bias
+
+**IME Composition Buffer**:
+A local, transient editing buffer that holds uncommitted phonetic or dead-key keystrokes without emitting intermediate CRDT operations.
+_Avoid_: Composing text, input buffer, IME state
+
+**Floating Formatting Toolbar**:
+A context-sensitive popup menu appearing above active text selections providing one-click formatting and semantic annotation controls.
+_Avoid_: Selection bubble, format popup, floating menu
+
+**Slash Command Palette**:
+An interactive, caret-anchored popup menu triggered by typing `/` that offers fuzzy-searchable block insertion and conversion options.
+_Avoid_: Block picker, slash menu, command popup
+
+**Semantic Pill**:
+A subtle, styled inline visual container representing an active Linked Data entity annotation or value carrier within prose.
+_Avoid_: Entity badge, tag chip, LD bubble

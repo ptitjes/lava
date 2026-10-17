@@ -19,6 +19,7 @@ A comprehensive User Interface and interaction specification for Lava, establish
   - [ADR 0008: UI Architecture, Circuit Presentation, and Reactive CRDT State Binding](../../docs/adr/0008-ui-architecture-circuit-and-crdt-state-binding.md)
   - [ADR 0009: Shell Layout, Workbench Topology, and Design System Integration](../../docs/adr/0009-shell-layout-workbench-and-design-system.md)
   - [ADR 0010: Hierarchical Document Tree Navigator and Workspace Management UX](../../docs/adr/0010-document-tree-navigator-and-workspace-ux.md)
+  - [ADR 0011: Collaborative Rich-Text Editor Component and Interaction Model](../../docs/adr/0011-collaborative-rich-text-editor-component.md)
   - Headless core specification map at [.scratch/lava/map.md](../lava/map.md)
   - Domain glossary in [CONTEXT.md](../../CONTEXT.md)
 - Standing preferences: Optimize for maximum user productivity and aggregate utility: prioritize keyboard-centric, distraction-free desktop workflows; decouple UI rendering from CRDT replication via unidirectional Circuit architectures; maintain deterministic, lag-free UI reactivity; minimize cognitive friction for collaborative awareness and cryptographic identity management.
@@ -30,6 +31,7 @@ A comprehensive User Interface and interaction specification for Lava, establish
 - [UI Architecture, Circuit Presentation, and Reactive CRDT State Binding](issues/01-ui-architecture-and-crdt-state-binding.md): Domain repository abstraction between Circuit Presenters and Kuilt stores, unidirectional Circuit UDF contracts, tiered reactive state coalescing with frame-paced presence, off-main-thread intent dispatch, and reference-counted multi-window document session scoping.
 - [Shell Layout, Workbench Topology, and Design System Integration](issues/02-shell-layout-workbench-and-design-system.md): Desktop-first JetBrains Jewel design system with adaptive multiplatform tokens (`LavaTheme`), 5-zone workbench anatomy, Binary Space Partitioning (BSP) split editor grid, multi-window tab tear-off with shared document session management, and persistent workspace geometry.
 - [Hierarchical Document Tree Navigator and Workspace Management UX](issues/03-hierarchical-tree-navigator-and-workspace-ux.md): Virtualized multi-root tree projection backed by MovableTree and LWW metadata, direct drag-and-drop with client-side cycle prevention feedback, semantic differentiation of Folders/DocRefs/DocAliases with broken-alias resilience, offline Pinned Node and multi-user role badges, and keyboard-driven contextual operations.
+- [Collaborative Rich-Text Editor Component and Interaction Model](issues/04-collaborative-rich-text-editor-component.md): Virtualized block-segmented Compose layout, dual Unicode/Entity caret mapping with Peritext boundary rules, local-only IME composition buffering, multi-modal formatting (floating bubble, shortcuts, markdown transforms, slash commands), and inline Linked Data semantic pills with live quad inspection.
 
 ## Not yet specified
 
