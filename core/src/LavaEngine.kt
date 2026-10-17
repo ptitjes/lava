@@ -34,6 +34,9 @@ public class LavaEngine(
     // Active document replicators keyed by docId
     private val docReplicators = mutableMapOf<String, DocumentReplicator>()
 
+    // Active presence channels keyed by docId
+    private val presenceChannels = mutableMapOf<String, PresenceChannel>()
+
     // Open document sequences keyed by docId
     internal val openDocuments = mutableMapOf<String, DocumentSequence>()
 
@@ -270,6 +273,47 @@ public class LavaEngine(
         docReplicators.remove(docId)?.close()
     }
 
+    /**
+     * Establish an ephemeral presence channel for a document via a [Room].
+     *
+     * The presence channel streams volatile collaborator awareness (cursor positions,
+     * selection ranges) over the dedicated channel `"lava:doc:<docId>:presence"`.
+     * Presence data is **never** written to durable storage.
+     *
+     * @param room the admitted Room instance for peer communication
+     * @param docId the Document to establish presence for
+     * @return the [PresenceChannel] for the specified document, or null if the document is not open
+     */
+    public fun connectPresenceChannel(room: Room, docId: String): PresenceChannel? {
+        // Presence channels require the document to be open
+        openDocuments[docId] ?: return null
+        val channel = PresenceChannel(
+            docId = docId,
+            localPeerId = peerId,
+            room = room,
+            scope = engineScope,
+        )
+        presenceChannels[docId] = channel
+        return channel
+    }
+
+    /**
+     * Disconnect the presence channel for the specified document.
+     */
+    public fun disconnectPresenceChannel(docId: String) {
+        presenceChannels.remove(docId)?.close()
+    }
+
+    /**
+     * Get the presence channel for a document, if one is connected.
+     *
+     * @param docId the document identifier
+     * @return the active [PresenceChannel], or null if not connected
+     */
+    public fun getPresenceChannel(docId: String): PresenceChannel? {
+        return presenceChannels[docId]
+    }
+
     public suspend fun createRoot(name: String, rootId: String = generateRootId(name)): LavaRoot {
         val manifest = RootManifest(rootId = rootId, name = name)
         store.write(
@@ -346,6 +390,8 @@ public class LavaEngine(
         replicators.clear()
         docReplicators.values.forEach { it.close() }
         docReplicators.clear()
+        presenceChannels.values.forEach { it.close() }
+        presenceChannels.clear()
         ftsProjection?.close()
         openRoots.clear()
         openDocuments.clear()
