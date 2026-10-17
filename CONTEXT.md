@@ -239,3 +239,19 @@ _Avoid_: Block picker, slash menu, command popup
 **Semantic Pill**:
 A subtle, styled inline visual container representing an active Linked Data entity annotation or value carrier within prose.
 _Avoid_: Entity badge, tag chip, LD bubble
+
+**Presence Overlay**:
+An isolated declarative canvas overlay rendered above text layout blocks that translates collaborator coordinates to on-screen carets and selection highlights without invalidating text measurements.
+_Avoid_: Cursor layer, awareness canvas, presence view
+
+**Follow Mode**:
+A continuous viewport synchronization interaction that automatically animates and locks an observing collaborator's scroll position to a leader's active block.
+_Avoid_: Screen share, spectator mode, co-scroll
+
+**Presence Density Mode**:
+A user-configurable visual density setting (Full Awareness, Subtle Gutter, Focus Mode) calibrating the prominence of in-editor collaborator presence cues.
+_Avoid_: Distraction level, cursor filter, presence view type
+
+**Collaborator Roster**:
+A compact header toolbar cluster of circular participant avatars displaying active document co-authors, connection liveness halos, and ping latencies.
+_Avoid_: User bar, peer list, who's here widget
