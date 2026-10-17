@@ -26,6 +26,28 @@ public class LavaRoot internal constructor(
         )
     }
 
+    public suspend fun createDocRef(
+        name: String,
+        docId: String,
+        docTypeId: String,
+        parentFolderId: String? = null,
+        sortOrder: Double = 0.0,
+    ): LavaTreeNode.DocRefNode {
+        val parent = parentFolderId ?: ReplicatedTree.ROOT_ID
+        val meta = LavaNodeMetadata(name = name, sortOrder = sortOrder)
+        val kind = LavaNodeKind.DocRef(docId = docId, docTypeId = docTypeId)
+        val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
+        persist()
+        return LavaTreeNode.DocRefNode(
+            nodeId = nodeId,
+            name = name,
+            docId = docId,
+            docTypeId = docTypeId,
+            sortOrder = sortOrder,
+            parentId = parentFolderId,
+        )
+    }
+
     public fun listChildren(folderId: String? = null): List<LavaTreeNode> {
         val parent = folderId ?: ReplicatedTree.ROOT_ID
         val childIds = tree.childrenOf(parent)
