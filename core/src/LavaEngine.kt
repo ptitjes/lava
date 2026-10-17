@@ -6,6 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.StoreKey
@@ -29,6 +30,12 @@ public class LavaEngine(
 
     // Active tree replicators keyed by rootId
     private val replicators = mutableMapOf<String, TreeReplicator<LavaNodeKind, LavaNodeMetadata>>()
+
+    // Active document replicators keyed by docId
+    private val docReplicators = mutableMapOf<String, DocumentReplicator>()
+
+    // Open document sequences keyed by docId
+    private val openDocuments = mutableMapOf<String, DocumentSequence>()
 
     private val engineScope = CoroutineScope(SupervisorJob())
 
@@ -64,6 +71,50 @@ public class LavaEngine(
     public fun disconnectTreeChannel(rootId: String) {
         replicators.remove(rootId)?.close()
         openRoots[rootId]?.clearReplicator()
+    }
+
+    /**
+     * Open or create a document and return its [DocumentSequence].
+     *
+     * @param docId the immutable document identifier
+     * @param rootId the Root that owns this document
+     * @return the [DocumentSequence] for editing the document content
+     */
+    public suspend fun openDocument(docId: String, rootId: String): DocumentSequence {
+        val existing = openDocuments[docId]
+        if (existing != null) return existing
+
+        val docSeq = DocumentSequence.load(store, docId, peerId)
+            ?: DocumentSequence(replicaId = peerId)
+
+        openDocuments[docId] = docSeq
+        return docSeq
+    }
+
+    /**
+     * Establish a peer connection via a [Room] and start replicating the specified
+     * document's content over the dedicated channel `"lava:doc:<docId>:content"`.
+     *
+     * @param room the admitted Room instance for peer communication
+     * @param docId the Document to replicate
+     * @return the [DocumentReplicator] for the specified document, or null if the document is not open
+     */
+    public fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator? {
+        val docSeq = openDocuments[docId] ?: return null
+        val replicator = DocumentReplicator(
+            documentSequence = docSeq,
+            room = room,
+            scope = engineScope,
+        )
+        docReplicators[docId] = replicator
+        return replicator
+    }
+
+    /**
+     * Disconnect the document replication channel for the specified document.
+     */
+    public fun disconnectDocumentChannel(docId: String) {
+        docReplicators.remove(docId)?.close()
     }
 
     public suspend fun createRoot(name: String, rootId: String = generateRootId(name)): LavaRoot {
@@ -138,7 +189,10 @@ public class LavaEngine(
         engineScope.cancel()
         replicators.values.forEach { it.close() }
         replicators.clear()
+        docReplicators.values.forEach { it.close() }
+        docReplicators.clear()
         openRoots.clear()
+        openDocuments.clear()
         store.close()
     }
 
