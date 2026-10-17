@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core
 
+import kotlinx.serialization.Serializable
 import us.tractat.kuilt.ext.richtext.AnchorType
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextItem
@@ -202,6 +203,7 @@ public class MDLDSerializer {
  * @param obj the object value (IRI or literal)
  * @param graph the graph context (document identifier)
  */
+@Serializable
 public data class Quad(
     val subject: String,
     val predicate: String,

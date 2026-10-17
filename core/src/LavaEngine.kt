@@ -55,6 +55,11 @@ public class LavaEngine(
         FTS5SearchProjection(driver = driver, scope = engineScope)
     }
 
+    // Quad Store projection for Linked Data semantic graph queries
+    private val quadStore: QuadStoreProjection? = projectionDriver?.let { driver ->
+        QuadStoreProjection(driver = driver, scope = engineScope)
+    }
+
     /**
      * Establish a peer connection via a [Room] and start replicating the specified Root's
      * tree hierarchy over the dedicated channel `"lava:root:<rootId>:tree"`.
@@ -248,6 +253,102 @@ public class LavaEngine(
     }
 
     /**
+     * Flush pending Quad Store updates immediately.
+     * Useful for testing or explicit synchronization.
+     */
+    public fun flushQuadStore() {
+        quadStore?.flush()
+    }
+
+    /**
+     * Project semantic annotations from a document into the Quad Store.
+     *
+     * Extracts RDF quads from the document's MD-LD entity spans and queues
+     * them for debounced projection. If the text carrier inside an entity span
+     * is deleted, the projection emits zero RDF quads to prevent phantom assertions.
+     *
+     * @param docId the immutable document identifier
+     */
+    public fun indexDocumentQuads(docId: String) {
+        val docSeq = openDocuments[docId] ?: return
+        // Use the MDLDSerializer to extract quads from the document's rich text
+        val serializer = MDLDSerializer()
+        // The DocumentSequence uses Fugue<Char>, so we need to parse the text as MD-LD
+        // and extract quads from the resulting RichText
+        val parser = MDLDParser()
+        val richText = parser.parse(peerId, docSeq.text())
+        val quads = serializer.extractQuads(richText, docId)
+        quadStore?.queueQuads(docId, quads)
+    }
+
+    /**
+     * Query forward connections from a given subject IRI.
+     *
+     * Returns all quads where the subject matches, showing what this entity
+     * points to or asserts about itself.
+     *
+     * @param subject the subject IRI to query
+     * @return list of quads where the subject matches
+     */
+    public fun forwardConnections(subject: String): List<Quad> {
+        return quadStore?.forwardConnections(subject) ?: emptyList()
+    }
+
+    /**
+     * Query backlinks to a given object IRI.
+     *
+     * Returns all quads where the object matches, showing what entities
+     * reference or link to this target.
+     *
+     * @param object the object IRI or literal to query
+     * @return list of quads where the object matches
+     */
+    public fun backlinks(`object`: String): List<Quad> {
+        return quadStore?.backlinks(`object`) ?: emptyList()
+    }
+
+    /**
+     * Query typed relationships for a given subject IRI.
+     *
+     * Returns all rdf:type quads for the subject, showing what types
+     * or classes the entity belongs to.
+     *
+     * @param subject the subject IRI to query
+     * @return list of type quads for the subject
+     */
+    public fun typedRelationships(subject: String): List<Quad> {
+        return quadStore?.typedRelationships(subject) ?: emptyList()
+    }
+
+    /**
+     * Query all quads across all documents.
+     *
+     * @return all stored quads
+     */
+    public fun allQuads(): List<Quad> {
+        return quadStore?.allQuads() ?: emptyList()
+    }
+
+    /**
+     * Resolve a fragment identifier within a document.
+     *
+     * Fragment URLs (`<docId>#<fragment>`) resolve deterministically in priority order:
+     * 1. Linked Data entity IRIs/anchors
+     * 2. CommonMark heading slugs
+     * 3. CRDT span identifiers
+     *
+     * @param docId the document identifier
+     * @param fragment the fragment identifier to resolve
+     * @return the resolved fragment target, or null if not found
+     */
+    public fun resolveFragment(docId: String, fragment: String): FragmentResolution? {
+        val docSeq = openDocuments[docId] ?: return null
+        val parser = MDLDParser()
+        val richText = parser.parse(peerId, docSeq.text())
+        return FragmentResolver.resolve(richText, fragment)
+    }
+
+    /**
      * Establish a peer connection via a [Room] and start replicating the specified
      * document's content over the dedicated channel `"lava:doc:<docId>:content"`.
      *
@@ -393,6 +494,7 @@ public class LavaEngine(
         presenceChannels.values.forEach { it.close() }
         presenceChannels.clear()
         ftsProjection?.close()
+        quadStore?.close()
         openRoots.clear()
         openDocuments.clear()
         pinnedNodes.clear()
