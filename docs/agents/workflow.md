@@ -39,11 +39,12 @@ ready-for-agent  ──►  claimed  ──►  verifying  ──►  resolved
 ### 3. Implement & Iterate
 
 1. Consult [`crdt-engineering.md`](crdt-engineering.md) for module boundaries and CRDT invariants.
-2. Maintain a tight feedback loop by running targeted tests:
+2. Search candidate libraries or inspect external APIs and sources following [`libraries.md`](libraries.md).
+3. Maintain a tight feedback loop by running targeted tests:
    ```bash
    ./kotlin test -m <module>
    ```
-3. Commit progress atomically per completed acceptance criterion following [`git.md`](git.md).
+4. Commit progress atomically per completed acceptance criterion following [`git.md`](git.md).
 
 ### 4. Verify
 

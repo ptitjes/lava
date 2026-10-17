@@ -56,5 +56,6 @@ Lava enforces strict separation between domain-agnostic Kuilt extensions and the
 ## Authoritative References
 
 - **Domain Terminology**: [`CONTEXT.md`](../../CONTEXT.md) — Consult before naming classes or APIs.
+- **Kuilt Library APIs**: [`libraries.md`](libraries.md) — Inspect Kuilt CRDT data structures, Fugue, and session signatures via Kotlin Lib MCP.
 - **Rich Text & Anchors**: [`docs/adr/0001-document-tree-crdt-and-addressing.md`](../adr/0001-document-tree-crdt-and-addressing.md), [`docs/adr/0006-collaborative-rich-text-undo-redo-model.md`](../adr/0006-collaborative-rich-text-undo-redo-model.md).
 - **Extension Architecture**: [`docs/adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md`](../adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md).

@@ -7,6 +7,7 @@ Operational guidelines and conventions for agents working in this repository.
 - **Tickets & Workflow**: [`docs/agents/workflow.md`](docs/agents/workflow.md) — Read before claiming, implementing, verifying, or resolving any issue in `.scratch/lava/issues/`.
 - **Git & Commits**: [`docs/agents/git.md`](docs/agents/git.md) — Read before staging changes, drafting commit messages, applying module scopes, or structuring trailers.
 - **CRDT & Architecture**: [`docs/agents/crdt-engineering.md`](docs/agents/crdt-engineering.md) — Read when implementing Kuilt extension modules (`kuilt-ext-*`), CRDT mutations, paired anchors, or domain coordination in `core`.
+- **Libraries**: [`docs/agents/libraries.md`](docs/agents/libraries.md) — Read before searching candidate libraries or inspecting external dependency APIs and sources.
 - **Testing**: [`docs/agents/testing.md`](docs/agents/testing.md) — Read before authoring TestBalloon suites, naming tests, writing simulation checks, or verifying completion criteria.
 - **Issue Tracker Reference**: [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md) — Reference for `.scratch/` directory conventions and wayfinding operations.
 - **Domain Vocabulary**: [`CONTEXT.md`](CONTEXT.md) — Authoritative domain terminology and explicit forbidden terms.
