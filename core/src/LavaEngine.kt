@@ -35,7 +35,15 @@ public class LavaEngine(
     private val docReplicators = mutableMapOf<String, DocumentReplicator>()
 
     // Open document sequences keyed by docId
-    private val openDocuments = mutableMapOf<String, DocumentSequence>()
+    internal val openDocuments = mutableMapOf<String, DocumentSequence>()
+
+    // Pinned nodes: maps (rootId, nodeId) to pinned state.
+    // A pinned node is a Folder or Root that should have all enclosed documents
+    // eagerly replicated for offline availability.
+    private val pinnedNodes = mutableSetOf<Pair<String, String>>()
+
+    // Track which documents have been explicitly opened (on-demand content sync)
+    private val openedDocIds = mutableSetOf<String>()
 
     private val engineScope = CoroutineScope(SupervisorJob())
 
@@ -81,6 +89,9 @@ public class LavaEngine(
     /**
      * Open or create a document and return its [DocumentSequence].
      *
+     * Opening a document triggers on-demand content replication for that document,
+     * even if it is not enclosed by a pinned node.
+     *
      * @param docId the immutable document identifier
      * @param rootId the Root that owns this document
      * @return the [DocumentSequence] for editing the document content
@@ -93,6 +104,7 @@ public class LavaEngine(
             ?: DocumentSequence(replicaId = peerId)
 
         openDocuments[docId] = docSeq
+        openedDocIds.add(docId)
 
         // Project initial document content to FTS5 index
         ftsProjection?.queueUpdate(
@@ -103,6 +115,94 @@ public class LavaEngine(
         )
 
         return docSeq
+    }
+
+    /**
+     * Mark a Folder or Root as a Pinned Node for eager, continuous offline replication.
+     *
+     * When a node is pinned, all enclosed documents (DocRefs and DocAliases) are
+     * eagerly replicated in the background, guaranteeing offline availability.
+     *
+     * @param nodeId the node identifier (Folder or Root). Pass [ReplicatedTree.ROOT_ID] to pin the entire Root.
+     * @param rootId the Root that contains this node
+     */
+    public fun pinNode(nodeId: String, rootId: String) {
+        pinnedNodes.add(rootId to nodeId)
+    }
+
+    /**
+     * Remove a Pinned Node designation, returning its enclosed documents to lazy on-demand replication.
+     *
+     * @param nodeId the node identifier to unpin
+     * @param rootId the Root that contains this node
+     */
+    public fun unpinNode(nodeId: String, rootId: String) {
+        pinnedNodes.remove(rootId to nodeId)
+    }
+
+    /**
+     * Check whether a node is currently pinned for eager replication.
+     *
+     * @param nodeId the node identifier to check
+     * @param rootId the Root that contains this node
+     * @return true if the node is pinned
+     */
+    public fun isPinned(nodeId: String, rootId: String): Boolean {
+        return pinnedNodes.contains(rootId to nodeId)
+    }
+
+    /**
+     * Collect all document IDs enclosed by a set of pinned nodes within a Root.
+     * This includes all DocRefs and DocAliases under pinned folders, as well as
+     * documents at the root level if the Root itself is pinned.
+     *
+     * @param rootId the Root to collect documents from
+     * @return set of docIds that should be eagerly replicated
+     */
+    public fun collectPinnedDocIds(rootId: String): Set<String> {
+        val root = openRoots[rootId] ?: return emptySet()
+        val docIds = mutableSetOf<String>()
+
+        for ((_, pinnedNodeId) in pinnedNodes.filter { it.first == rootId }) {
+            // If the root itself is pinned, collect all docs
+            if (pinnedNodeId == ReplicatedTree.ROOT_ID) {
+                collectDocIdsFromTree(root, ReplicatedTree.ROOT_ID, docIds)
+            } else {
+                collectDocIdsFromTree(root, pinnedNodeId, docIds)
+            }
+        }
+        return docIds
+    }
+
+    /**
+     * Get the set of document IDs that should have their content channels open.
+     * This includes explicitly opened documents and documents enclosed by pinned nodes.
+     *
+     * @param rootId the Root to check
+     * @return set of docIds whose content should be eagerly replicated
+     */
+    public fun getEagerDocIds(rootId: String): Set<String> {
+        return openedDocIds + collectPinnedDocIds(rootId)
+    }
+
+    /**
+     * Recursively collect all DocRef and DocAlias docIds under a given node.
+     */
+    private fun collectDocIdsFromTree(root: LavaRoot, nodeId: String, result: MutableSet<String>) {
+        val children = root.listChildren(nodeId)
+        for (child in children) {
+            when (child) {
+                is LavaTreeNode.Folder -> {
+                    collectDocIdsFromTree(root, child.nodeId, result)
+                }
+                is LavaTreeNode.DocRefNode -> {
+                    result.add(child.docId)
+                }
+                is LavaTreeNode.DocAliasNode -> {
+                    result.add(child.docId)
+                }
+            }
+        }
     }
 
     /**
@@ -249,6 +349,8 @@ public class LavaEngine(
         ftsProjection?.close()
         openRoots.clear()
         openDocuments.clear()
+        pinnedNodes.clear()
+        openedDocIds.clear()
         store.close()
     }
 
