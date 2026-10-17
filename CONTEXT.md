@@ -123,3 +123,23 @@ _Avoid_: Graph database, RDF file, triple cache
 **Projection Watermark**:
 A deterministic causal tracking record storing the highest Lamport timestamp and state hash projected for an entity, preventing duplicate or out-of-order re-indexing.
 _Avoid_: Sync cursor, database timestamp, checkpoint flag
+
+**Inverse Operation**:
+A forward-moving CRDT mutation synthesized upon undo/redo that inverts the causal effect of a specific past local operation without rolling back document state.
+_Avoid_: Rollback op, reverse patch, undo delta
+
+**Undo Group**:
+A transactional batch of coalesced local editing operations and their corresponding inverse operations reverted atomically as a single user-facing undo step.
+_Avoid_: Undo item, edit batch, keystroke group
+
+**Local Undo Scope**:
+The default collaborative undo boundary restricting `Cmd+Z` / `Ctrl+Z` to invert exclusively the active peer's local edits without disrupting concurrent peer contributions.
+_Avoid_: Global undo, workspace rollback, shared undo
+
+**Anchor Tombstone**:
+A non-destructive deletion marker applied to a zero-length `StyleAnchor` token, revoking its formatting or semantic annotations while preserving surrounding text topology.
+_Avoid_: Deleted span, removed mark, style purge
+
+**Deleting Peers Set**:
+A set of peer identifiers recorded on a tombstoned Fugue element tracking all peers who concurrently deleted it, preventing premature revival on single-peer undo.
+_Avoid_: Tombstone flag, delete bit, visibility counter
