@@ -183,3 +183,15 @@ _Avoid_: Document controller, editor instance, document handle
 **Frame-Paced Presence Flow**:
 A conflated state flow for volatile collaborator presence updates aligned with display vsync (16ms) to prevent recomposition thrashing.
 _Avoid_: Raw cursor stream, presence polling, unthrottled presence
+
+**Workbench Shell**:
+The coordinated desktop user interface layout (Window Header, Activity Bar, Primary Sidebar, Central Editor Grid, Secondary Inspector, Status Bar) providing high information density and keyboard-driven navigation.
+_Avoid_: Application window, dashboard, main frame
+
+**Editor Grid**:
+A dynamic binary space partitioning (BSP) pane container managing arbitrary horizontal and vertical splits, tab stacks, and docking zones for active document editors.
+_Avoid_: Editor view, split container, tabs area
+
+**LavaTheme**:
+A platform-agnostic design token system mapping semantic typography, spacing, and color palettes to JetBrains Jewel on Desktop JVM and Compose Foundation across other platforms.
+_Avoid_: UI styles, app skin, theme config

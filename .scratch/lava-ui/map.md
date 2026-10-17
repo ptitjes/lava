@@ -16,6 +16,8 @@ A comprehensive User Interface and interaction specification for Lava, establish
   - [ADR 0005: Local Storage Engine and Incremental Projection](../../docs/adr/0005-local-storage-and-incremental-projection.md)
   - [ADR 0006: Collaborative Rich Text Undo/Redo Model](../../docs/adr/0006-collaborative-rich-text-undo-redo-model.md)
   - [ADR 0007: Kuilt Extension Modules and Dual-CRDT Extensibility](../../docs/adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md)
+  - [ADR 0008: UI Architecture, Circuit Presentation, and Reactive CRDT State Binding](../../docs/adr/0008-ui-architecture-circuit-and-crdt-state-binding.md)
+  - [ADR 0009: Shell Layout, Workbench Topology, and Design System Integration](../../docs/adr/0009-shell-layout-workbench-and-design-system.md)
   - Headless core specification map at [.scratch/lava/map.md](../lava/map.md)
   - Domain glossary in [CONTEXT.md](../../CONTEXT.md)
 - Standing preferences: Optimize for maximum user productivity and aggregate utility: prioritize keyboard-centric, distraction-free desktop workflows; decouple UI rendering from CRDT replication via unidirectional Circuit architectures; maintain deterministic, lag-free UI reactivity; minimize cognitive friction for collaborative awareness and cryptographic identity management.
@@ -25,6 +27,7 @@ A comprehensive User Interface and interaction specification for Lava, establish
 <!-- the index: one line per closed ticket, enough to judge relevance, then zoom the link for the detail the ticket holds -->
 
 - [UI Architecture, Circuit Presentation, and Reactive CRDT State Binding](issues/01-ui-architecture-and-crdt-state-binding.md): Domain repository abstraction between Circuit Presenters and Kuilt stores, unidirectional Circuit UDF contracts, tiered reactive state coalescing with frame-paced presence, off-main-thread intent dispatch, and reference-counted multi-window document session scoping.
+- [Shell Layout, Workbench Topology, and Design System Integration](issues/02-shell-layout-workbench-and-design-system.md): Desktop-first JetBrains Jewel design system with adaptive multiplatform tokens (`LavaTheme`), 5-zone workbench anatomy, Binary Space Partitioning (BSP) split editor grid, multi-window tab tear-off with shared document session management, and persistent workspace geometry.
 
 ## Not yet specified
 
