@@ -1,0 +1,331 @@
+package io.github.ptitjes.lava.core
+
+import app.cash.sqldelight.db.SqlDriver
+import kotlinx.serialization.Serializable
+import us.tractat.kuilt.ext.tree.ReplicatedTree
+
+/**
+ * SQLite-derived projection of a Root's tree hierarchy.
+ *
+ * Acts as a read-optimized cache — fully reconstructible from authoritative CRDT snapshots.
+ * Structural mutations (moves, renames, creates) are projected with 0ms debounce.
+ */
+public class TreeProjection(
+    private val driver: SqlDriver,
+    private val rootId: String,
+    private val userId: String,
+) {
+    public companion object {
+        private val CREATE_TREE_NODES: String = """
+            CREATE TABLE IF NOT EXISTS tree_nodes (
+                node_id TEXT NOT NULL PRIMARY KEY,
+                root_id TEXT NOT NULL,
+                parent_node_id TEXT,
+                name TEXT NOT NULL,
+                type TEXT NOT NULL,
+                target_doc_id TEXT,
+                doc_type_id TEXT,
+                sort_order REAL NOT NULL DEFAULT 0.0,
+                updated_at INTEGER NOT NULL
+            )
+        """
+
+        private val CREATE_DOCUMENTS: String = """
+            CREATE TABLE IF NOT EXISTS documents (
+                doc_id TEXT NOT NULL PRIMARY KEY,
+                root_id TEXT NOT NULL,
+                doc_type_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                primary_subject TEXT,
+                primary_type TEXT,
+                primary_label TEXT,
+                primary_comment TEXT,
+                version_lamport INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+        """
+
+        private val CREATE_PROJECTION_WATERMARKS: String = """
+            CREATE TABLE IF NOT EXISTS projection_watermarks (
+                entity_id TEXT NOT NULL PRIMARY KEY,
+                watermark_lamport INTEGER NOT NULL,
+                watermark_hash TEXT NOT NULL,
+                projected_at INTEGER NOT NULL
+            )
+        """
+
+        public fun createTables(driver: SqlDriver) {
+            driver.execute(identifier = 0, sql = CREATE_TREE_NODES, parameters = 0)
+            driver.execute(identifier = 0, sql = CREATE_DOCUMENTS, parameters = 0)
+            driver.execute(identifier = 0, sql = CREATE_PROJECTION_WATERMARKS, parameters = 0)
+        }
+    }
+
+    // -- Tree node projection (write-only, using string interpolation for simplicity) --
+
+    public fun upsertNode(
+        nodeId: String,
+        parentNodeId: String?,
+        name: String,
+        type: String,
+        targetDocId: String?,
+        docTypeId: String?,
+        sortOrder: Double,
+        updatedAt: Long,
+    ) {
+        val sql = buildUpsertSql(
+            nodeId = nodeId,
+            rootId = rootId,
+            parentNodeId = parentNodeId,
+            name = name,
+            type = type,
+            targetDocId = targetDocId,
+            docTypeId = docTypeId,
+            sortOrder = sortOrder,
+            updatedAt = updatedAt,
+        )
+        driver.execute(identifier = 0, sql = sql, parameters = 0)
+    }
+
+    public fun upsertDocument(
+        docId: String,
+        docTypeId: String,
+        title: String,
+        versionLamport: Long = 0L,
+        updatedAt: Long,
+    ) {
+        val sql = """
+            INSERT INTO documents (doc_id, root_id, doc_type_id, title, version_lamport, updated_at)
+            VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(docTypeId)}', '${esc(title)}', $versionLamport, $updatedAt)
+            ON CONFLICT(doc_id) DO UPDATE SET
+                title = excluded.title,
+                version_lamport = excluded.version_lamport,
+                updated_at = excluded.updated_at
+        """.trimIndent()
+        driver.execute(identifier = 0, sql = sql, parameters = 0)
+    }
+
+    /**
+     * Rebuild the entire projection from the authoritative CRDT tree state.
+     * Clears and repopulates all tree_nodes for this root.
+     */
+    public fun rebuildFromTree(tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>) {
+        driver.execute(
+            identifier = 0,
+            sql = "DELETE FROM tree_nodes WHERE root_id = '${esc(rootId)}'",
+            parameters = 0,
+        )
+
+        val allNodeIds = mutableSetOf<String>()
+        fun collectChildren(parent: String) {
+            for (childId in tree.childrenOf(parent)) {
+                allNodeIds.add(childId)
+                collectChildren(childId)
+            }
+        }
+        collectChildren(ReplicatedTree.ROOT_ID)
+
+        for (nodeId in allNodeIds) {
+            val kind = tree.getKind(nodeId) ?: continue
+            val meta = tree.getMetadata(nodeId) ?: continue
+            val parent = tree.parentOf(nodeId)
+            val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+
+            val (type, targetDocId, docTypeId) = when (kind) {
+                is LavaNodeKind.Folder -> Triple("Folder", null, null)
+                is LavaNodeKind.DocRef -> Triple("DocRef", kind.docId, kind.docTypeId)
+                is LavaNodeKind.DocAlias -> Triple("DocAlias", kind.docId, kind.docTypeId)
+            }
+
+            upsertNode(nodeId, parentForDb, meta.name, type, targetDocId, docTypeId, meta.sortOrder, 0L)
+        }
+    }
+
+    // -- In-memory resolution (delegates to LavaRoot's tree) --
+
+    /**
+     * Resolve a Canonical URL (`lava:doc:<docId>`) by scanning the in-memory tree.
+     */
+    public fun resolveCanonicalUrlFromTree(
+        docId: String,
+        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+    ): CanonicalUrlResolution? {
+        val allNodeIds = mutableSetOf<String>()
+        fun collectChildren(parent: String) {
+            for (childId in tree.childrenOf(parent)) {
+                allNodeIds.add(childId)
+                collectChildren(childId)
+            }
+        }
+        collectChildren(ReplicatedTree.ROOT_ID)
+
+        for (nodeId in allNodeIds) {
+            val kind = tree.getKind(nodeId) ?: continue
+            val meta = tree.getMetadata(nodeId) ?: continue
+            if (kind is LavaNodeKind.DocRef && kind.docId == docId) {
+                val parent = tree.parentOf(nodeId)
+                val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+                return CanonicalUrlResolution(
+                    docId = docId,
+                    nodeId = nodeId,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "DocRef",
+                    docTypeId = kind.docTypeId,
+                    pathAlias = buildPathAlias(nodeId, tree),
+                )
+            }
+        }
+        return null
+    }
+
+    /**
+     * Resolve a Path Alias by walking the in-memory tree.
+     */
+    public fun resolvePathAliasFromTree(
+        pathSegments: List<String>,
+        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+    ): PathAliasResolution? {
+        if (pathSegments.isEmpty()) return null
+
+        var currentParent: String = ReplicatedTree.ROOT_ID
+
+        for (i in pathSegments.indices) {
+            val segment = pathSegments[i]
+            val isLast = i == pathSegments.size - 1
+
+            val childId = findChildByName(tree, currentParent, segment) ?: return null
+            currentParent = childId
+
+            if (!isLast) {
+                val kind = tree.getKind(childId)
+                if (kind !is LavaNodeKind.Folder) return null
+            }
+        }
+
+        val kind = tree.getKind(currentParent) ?: return null
+        val meta = tree.getMetadata(currentParent) ?: return null
+        val parent = tree.parentOf(currentParent)
+        val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+
+        return when (kind) {
+            is LavaNodeKind.Folder -> PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "Folder",
+                targetDocId = null,
+                docTypeId = null,
+            )
+            is LavaNodeKind.DocRef -> PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "DocRef",
+                targetDocId = kind.docId,
+                docTypeId = kind.docTypeId,
+            )
+            is LavaNodeKind.DocAlias -> PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "DocAlias",
+                targetDocId = kind.docId,
+                docTypeId = kind.docTypeId,
+            )
+        }
+    }
+
+    private fun findChildByName(
+        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+        parent: String,
+        name: String,
+    ): String? {
+        for (childId in tree.childrenOf(parent)) {
+            val meta = tree.getMetadata(childId) ?: continue
+            if (meta.name == name) return childId
+        }
+        return null
+    }
+
+    private fun buildPathAlias(
+        nodeId: String,
+        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+    ): String {
+        val pathParts = mutableListOf<String>()
+        var current = nodeId
+        while (true) {
+            val meta = tree.getMetadata(current) ?: break
+            pathParts.add(0, meta.name)
+            val parent = tree.parentOf(current)
+            if (parent == ReplicatedTree.ROOT_ID || parent == null) break
+            current = parent
+        }
+        return "lava:$userId/$rootId/${pathParts.joinToString("/")}"
+    }
+
+    // -- Helpers --
+
+    private fun esc(s: String): String = s.replace("'", "''")
+
+    private fun buildUpsertSql(
+        nodeId: String,
+        rootId: String,
+        parentNodeId: String?,
+        name: String,
+        type: String,
+        targetDocId: String?,
+        docTypeId: String?,
+        sortOrder: Double,
+        updatedAt: Long,
+    ): String {
+        val parentVal = parentNodeId?.let { "'${esc(it)}'" } ?: "NULL"
+        val targetVal = targetDocId?.let { "'${esc(it)}'" } ?: "NULL"
+        val docTypeVal = docTypeId?.let { "'${esc(it)}'" } ?: "NULL"
+        return """
+            INSERT INTO tree_nodes (node_id, root_id, parent_node_id, name, type, target_doc_id, doc_type_id, sort_order, updated_at)
+            VALUES ('${esc(nodeId)}', '${esc(rootId)}', $parentVal, '${esc(name)}', '${esc(type)}', $targetVal, $docTypeVal, $sortOrder, $updatedAt)
+            ON CONFLICT(node_id) DO UPDATE SET
+                parent_node_id = excluded.parent_node_id,
+                name = excluded.name,
+                type = excluded.type,
+                target_doc_id = excluded.target_doc_id,
+                doc_type_id = excluded.doc_type_id,
+                sort_order = excluded.sort_order,
+                updated_at = excluded.updated_at
+        """.trimIndent()
+    }
+}
+
+@Serializable
+public data class ProjectedTreeNode(
+    public val nodeId: String,
+    public val parentNodeId: String?,
+    public val name: String,
+    public val type: String,
+    public val targetDocId: String?,
+    public val docTypeId: String?,
+    public val sortOrder: Double,
+    public val updatedAt: Long,
+)
+
+@Serializable
+public data class CanonicalUrlResolution(
+    public val docId: String,
+    public val nodeId: String,
+    public val parentNodeId: String?,
+    public val name: String,
+    public val type: String,
+    public val docTypeId: String,
+    public val pathAlias: String,
+)
+
+@Serializable
+public data class PathAliasResolution(
+    public val nodeId: String,
+    public val parentNodeId: String?,
+    public val name: String,
+    public val type: String,
+    public val targetDocId: String?,
+    public val docTypeId: String?,
+)

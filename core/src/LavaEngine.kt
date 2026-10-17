@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core
 
+import app.cash.sqldelight.db.SqlDriver
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.ext.tree.DurableStore
@@ -16,6 +17,8 @@ public data class RootManifest(
 public class LavaEngine(
     public val store: DurableStore,
     public val peerId: String = "peer-default",
+    public val userId: String = peerId,
+    public val projectionDriver: SqlDriver? = null,
 ) : AutoCloseable {
     private val openRoots = mutableMapOf<String, LavaRoot>()
     private val json = Json { ignoreUnknownKeys = true }
@@ -34,7 +37,11 @@ public class LavaEngine(
         )
         tree.save(store, "roots/$rootId")
 
-        val root = LavaRoot(rootId = rootId, name = name, tree = tree, store = store)
+        val projection = projectionDriver?.let { driver ->
+            TreeProjection(driver = driver, rootId = rootId, userId = userId)
+        }
+
+        val root = LavaRoot(rootId = rootId, name = name, tree = tree, store = store, projection = projection)
         openRoots[rootId] = root
         return root
     }
@@ -57,7 +64,14 @@ public class LavaEngine(
             metadataSerializer = LavaNodeMetadata.serializer(),
         )
 
-        val root = LavaRoot(rootId = rootId, name = manifest.name, tree = tree, store = store)
+        val projection = projectionDriver?.let { driver ->
+            val proj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            // Rebuild projection from authoritative CRDT state on open
+            proj.rebuildFromTree(tree)
+            proj
+        }
+
+        val root = LavaRoot(rootId = rootId, name = manifest.name, tree = tree, store = store, projection = projection)
         openRoots[rootId] = root
         return root
     }

@@ -8,6 +8,7 @@ public class LavaRoot internal constructor(
     public val name: String,
     internal val tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
     private val store: DurableStore,
+    internal val projection: TreeProjection? = null,
 ) {
     public suspend fun createFolder(
         name: String,
@@ -18,6 +19,7 @@ public class LavaRoot internal constructor(
         val meta = LavaNodeMetadata(name = name, sortOrder = sortOrder)
         val nodeId = tree.addNode(parent = parent, kind = LavaNodeKind.Folder, metadata = meta)
         persist()
+        projectNode(nodeId)
         return LavaTreeNode.Folder(
             nodeId = nodeId,
             name = name,
@@ -38,6 +40,7 @@ public class LavaRoot internal constructor(
         val kind = LavaNodeKind.DocRef(docId = docId, docTypeId = docTypeId)
         val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
         persist()
+        projectNode(nodeId)
         return LavaTreeNode.DocRefNode(
             nodeId = nodeId,
             name = name,
@@ -94,6 +97,7 @@ public class LavaRoot internal constructor(
         val success = tree.move(nodeId = nodeId, newParent = targetParent)
         if (success) {
             persist()
+            projectNode(nodeId)
         }
         return success
     }
@@ -102,9 +106,87 @@ public class LavaRoot internal constructor(
         val current = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = newName)
         tree.updateMetadata(nodeId, current.copy(name = newName))
         persist()
+        projectNode(nodeId)
+    }
+
+    /**
+     * Resolve a Canonical URL (`lava:doc:<docId>`) to the target document's tree location.
+     * Returns null if no projection is available or the document is not found.
+     */
+    public fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? {
+        return projection?.resolveCanonicalUrlFromTree(docId, tree)
+    }
+
+    /**
+     * Resolve a Path Alias (`lava:<userId>/<root>/<path>`) to the target document.
+     * The [pathSegments] is the list of path components after the root.
+     */
+    public fun resolvePathAlias(pathSegments: List<String>): PathAliasResolution? {
+        return projection?.resolvePathAliasFromTree(pathSegments, tree)
+    }
+
+    /**
+     * Resolve a Path Alias from a string URL.
+     * Expects format: `lava:<userId>/<root>/<path>` or just `<path>` segments.
+     */
+    public fun resolvePathAlias(url: String): PathAliasResolution? {
+        // Strip lava: prefix if present
+        val stripped = url.removePrefix("lava:")
+        val segments = stripped.split("/").filter { it.isNotBlank() }
+        // First segment is userId, second is rootId, rest is path
+        if (segments.size < 3) return null
+        val pathSegments = segments.drop(2)
+        return resolvePathAlias(pathSegments)
     }
 
     internal suspend fun persist() {
         tree.save(store, "roots/$rootId")
+    }
+
+    private fun projectNode(nodeId: String) {
+        projection ?: return
+        val kind = tree.getKind(nodeId) ?: return
+        val meta = tree.getMetadata(nodeId) ?: return
+        val parent = tree.parentOf(nodeId)
+        val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+
+        when (kind) {
+            is LavaNodeKind.Folder -> {
+                projection.upsertNode(
+                    nodeId = nodeId,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "Folder",
+                    targetDocId = null,
+                    docTypeId = null,
+                    sortOrder = meta.sortOrder,
+                    updatedAt = meta.updatedAt,
+                )
+            }
+            is LavaNodeKind.DocRef -> {
+                projection.upsertNode(
+                    nodeId = nodeId,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "DocRef",
+                    targetDocId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                    sortOrder = meta.sortOrder,
+                    updatedAt = meta.updatedAt,
+                )
+            }
+            is LavaNodeKind.DocAlias -> {
+                projection.upsertNode(
+                    nodeId = nodeId,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "DocAlias",
+                    targetDocId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                    sortOrder = meta.sortOrder,
+                    updatedAt = meta.updatedAt,
+                )
+            }
+        }
     }
 }
