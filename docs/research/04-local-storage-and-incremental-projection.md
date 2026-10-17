@@ -77,7 +77,7 @@ Lava utilizes deterministic, hierarchical `StoreKey` partitions:
 - `root/<rootId>/meta.crdt`: Replicated `RootAccessPolicy` and active `KeyEpoch`.
 - `root/<rootId>/tree.crdt`: Compacted snapshot of the `MovableTree` hierarchy.
 - `root/<rootId>/node-meta.crdt`: Compacted snapshot of `LWWMap<NodeId, NodeMetadata>`.
-- `doc/<docId>/crdt.snap`: Compacted snapshot of `Fugue` sequence state and style anchors.
+- `doc/<docId>/crdt.snap`: Compacted snapshot of `Fugue` sequence state and anchors.
 - `doc/<docId>/frontier.clock`: Causal vector clock and Lamport watermark.
 
 ### 3.2 Historical Archival Storage with `kuilt-bolt`
@@ -158,7 +158,7 @@ CREATE TABLE ld_quads (
     datatype_or_lang TEXT,                 -- Literal datatype (e.g. xsd:date) or language tag
     doc_id TEXT NOT NULL,                  -- Source document asserting the quad
     root_id TEXT NOT NULL,
-    anchor_id TEXT,                        -- Associated StyleAnchor or block anchor
+    anchor_id TEXT,                        -- Associated Anchor or block anchor
     PRIMARY KEY (doc_id, subject, predicate, object)
 );
 
@@ -265,9 +265,9 @@ The projection engine operates as a decoupled, reactive event pipeline built on 
 1. **Phase 1 (MVP — Raw Text CommonMark + MD-LD)**:
    - Plain text is extracted by stripping Markdown formatting delimiters.
    - An incremental MD-LD lexer extracts RDF quads from `{...}` blocks attached to value carriers.
-2. **Phase 2 (Production — Polymorphic Fugue with Style Anchors)**:
-   - Plain text for FTS5 is extracted via a single $O(N)$ linear pass over `Fugue<LavaElement>`, emitting characters from `LavaElement.Text` and skipping `LavaElement.StyleAnchor` tokens with zero string allocations.
-   - RDF quads are synthesized directly from paired `StyleAnchor` spans holding `ld:` attributes (e.g. `Anchor(key = "ld:predicate", value = "http://schema.org/about")`), completely bypassing text parsing and syntax ambiguities.
+2. **Phase 2 (Production — Polymorphic Fugue with Anchors)**:
+   - Plain text for FTS5 is extracted via a single $O(N)$ linear pass over `Fugue<LavaElement>`, emitting characters from `LavaElement.Text` and skipping `LavaElement.Anchor` tokens with zero string allocations.
+   - RDF quads are synthesized directly from paired `Anchor` spans holding `ld:` attributes (e.g. `Anchor(key = "ld:predicate", value = "http://schema.org/about")`), completely bypassing text parsing and syntax ambiguities.
 
 ### 5.4 Causal Watermarking & Idempotency
 When a projection worker processes an update for document $D$:

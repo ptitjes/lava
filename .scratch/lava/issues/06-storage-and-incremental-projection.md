@@ -221,8 +221,8 @@ class ProjectionPipeline(
   - Prose text extracted by stripping CommonMark syntax tokens.
   - RDF statements extracted by streaming lexer matching MD-LD `{...}` annotations on value carriers.
 - **Phase 2 (Production)**:
-  - Prose text extracted via an $O(N)$ linear pass over `Fugue<LavaElement>`, emitting `LavaElement.Text` characters and skipping `LavaElement.StyleAnchor` tokens with zero string allocations.
-  - RDF statements synthesized directly from paired `StyleAnchor` spans holding `ld:` attributes (e.g. `Anchor(key = "ld:predicate", value = "http://schema.org/about")`), bypassing syntax tokenization entirely.
+  - Prose text extracted via an $O(N)$ linear pass over `Fugue<LavaElement>`, emitting `LavaElement.Text` characters and skipping `LavaElement.Anchor` tokens with zero string allocations.
+  - RDF statements synthesized directly from paired `Anchor` spans holding `ld:` attributes (e.g. `Anchor(key = "ld:predicate", value = "http://schema.org/about")`), bypassing syntax tokenization entirely.
 
 ---
 

@@ -29,7 +29,7 @@ How should Lava model rich-text formatting spans and Linked Data (LD) annotation
 3. **Kuilt Integration & Evolutionary Roadmap**:
    - Kuilt (`us.tractat.kuilt:kuilt-crdt:0.7.3`) provides generic `Fugue<V>` with Lamport total ordering and causal stability compaction.
    - **Phase 1 (MVP):** Text-only sequence (`Fugue<Char>` or `Fugue<String>`) synchronizing raw Markdown + MD-LD prose, parsed incrementally into RDF quads for projection.
-   - **Phase 2 (Production):** Polymorphic `Fugue<LavaElement>` with Loro-style style anchors, eliminating delimiter corruption during multi-peer concurrent editing while rendering cleanly to/from standard MD-LD.
+   - **Phase 2 (Production):** Polymorphic `Fugue<LavaElement>` with Loro-style anchors, eliminating delimiter corruption during multi-peer concurrent editing while rendering cleanly to/from standard MD-LD.
 
 ## Answer
 
@@ -37,11 +37,11 @@ How should Lava model rich-text formatting spans and Linked Data (LD) annotation
 To maximize net practical value across developer velocity, end-user reliability, and distributed resource efficiency, Lava adopts a **two-phase evolutionary architecture**:
 
 - **Phase 1 (MVP — Immediate Pragmatic Utility):** Operate directly on raw text via `Fugue<Char>` (or chunked `Fugue<String>`), synchronizing plain CommonMark text with embedded MD-LD `{...}` annotations. This delivers the fastest path to a functional offline-first collaborative engine, minimizing initial engineering overhead while enabling full-text and RDF quad extraction via streaming incremental parsing.
-- **Phase 2 (Production — Maximum Collaborative Robustness):** Transition the underlying sequence to a polymorphic sequence `Fugue<LavaElement>` utilizing zero-length **Style Anchors** (inspired by Peritext and Loro). This eliminates delimiter corruption, guarantees intent preservation across concurrent edits, and maintains clean separation between prose and semantic annotations while retaining seamless round-trip projection to standard MD-LD.
+- **Phase 2 (Production — Maximum Collaborative Robustness):** Transition the underlying sequence to a polymorphic sequence `Fugue<LavaElement>` utilizing zero-length **Anchors** (inspired by Peritext and Loro). This eliminates delimiter corruption, guarantees intent preservation across concurrent edits, and maintains clean separation between prose and semantic annotations while retaining seamless round-trip projection to standard MD-LD.
 
 ---
 
-### 2. Core Model Architecture: Style Anchors on Fugue
+### 2. Core Model Architecture: Anchors on Fugue
 
 #### 2.1 Polymorphic Sequence Element
 The core sequence encapsulates both text characters and paired control anchors within a single unified CRDT tree:
@@ -50,7 +50,7 @@ The core sequence encapsulates both text characters and paired control anchors w
 sealed interface LavaElement {
     data class Text(val char: Char) : LavaElement
 
-    data class StyleAnchor(
+    data class Anchor(
         val opId: String,               // Unique operation identifier
         val type: AnchorType,           // Start or End
         val key: String,                // Attribute key: e.g. "bold", "link", "ld:predicate"
@@ -76,8 +76,8 @@ Following Peritext criteria, boundary behaviors are differentiated to protect au
 
 #### 2.3 Coordinate System & Dual Indexing
 To prevent coordination friction between local UI views and CRDT replication engines, two coordinate systems are maintained:
-- **Unicode Index (UI Caret / Selection):** Measures user-visible characters. `Text` elements have length 1; `StyleAnchor` elements have length 0.
-- **Entity Index (CRDT Positioning):** Measures all underlying tree nodes. Both `Text` and `StyleAnchor` have length 1.
+- **Unicode Index (UI Caret / Selection):** Measures user-visible characters. `Text` elements have length 1; `Anchor` elements have length 0.
+- **Entity Index (CRDT Positioning):** Measures all underlying tree nodes. Both `Text` and `Anchor` have length 1.
 - Boundary insertion resolution uses strict priority rules: insertions default before non-expanding start anchors and after non-expanding end anchors.
 
 #### 2.4 Deterministic Conflict Resolution
@@ -87,16 +87,16 @@ Concurrent conflicting annotations on overlapping spans resolve deterministicall
 
 ### 3. Phased Evolution and Transition Strategy
 
-| Dimension | Phase 1: Text-First MVP | Phase 2: Polymorphic Style Anchors |
+| Dimension | Phase 1: Text-First MVP | Phase 2: Polymorphic Anchors |
 | :--- | :--- | :--- |
 | **Data Structure** | `Fugue<Char>` | `Fugue<LavaElement>` |
-| **Markdown / MD-LD** | Written verbatim in sequence (`**bold**`, `{=ex:id}`) | Modeled as `StyleAnchor` pairs inside sequence |
+| **Markdown / MD-LD** | Written verbatim in sequence (`**bold**`, `{=ex:id}`) | Modeled as `Anchor` pairs inside sequence |
 | **Delimiter Interleaving Risk** | Non-zero during concurrent formatting | Zero; syntax delimiters do not exist in CRDT sequence |
 | **Parsing Overhead** | Full-document / incremental re-parse | Direct projection from anchor states |
 | **External Interoperability** | Native text markdown files | Projected to/from standard MD-LD on export/import |
 
 #### 3.1 Migration and Interoperability
-1. **Bi-directional Projection:** An export pipeline converts `(Text + StyleAnchors)` into standard MD-LD prose when saving to local disk or sharing with external markdown vaults (e.g. Obsidian). Conversely, importing an MD-LD document parses value-carrier `{...}` blocks into corresponding `StyleAnchor` pairs.
+1. **Bi-directional Projection:** An export pipeline converts `(Text + Anchors)` into standard MD-LD prose when saving to local disk or sharing with external markdown vaults (e.g. Obsidian). Conversely, importing an MD-LD document parses value-carrier `{...}` blocks into corresponding `Anchor` pairs.
 2. **Wire Compatibility:** Documents carry an envelope format version (`version: 1` vs `version: 2`), enabling peers to negotiate appropriate deserializers with graceful fallback during network communication.
 
 ---

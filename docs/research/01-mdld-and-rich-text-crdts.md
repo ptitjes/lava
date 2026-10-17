@@ -211,7 +211,7 @@ Inspection of `us.tractat.kuilt.crdt.Fugue<V>` confirms:
 | Strategy | Sequence Type | Formatting / LD Representation | Pros | Cons |
 | :--- | :--- | :--- | :--- | :--- |
 | **Option A: Pure Raw Text MD-LD** | `Fugue<Char>` | Raw Markdown syntax characters and `{...}` blocks typed directly into the sequence. | Zero schema complexity; trivial text serialization; fast initial MVP. | High risk of delimiter corruption during concurrent edits; UI must parse raw text on every keystroke. |
-| **Option B: Style Anchors in Fugue** *(Loro Model)* | `Fugue<LavaElement>` where `LavaElement` is `Text(Char)` or `Anchor(StyleOp)` | Start and End anchors for both Markdown formatting and MD-LD semantic blocks reside directly in Fugue. | Formal intent preservation; zero syntax collision; passes all Peritext criteria; uniform replication. | Slightly higher memory per character; requires dual indexing (Unicode vs Entity index). |
+| **Option B: Anchors in Fugue** *(Loro Model)* | `Fugue<LavaElement>` where `LavaElement` is `Text(Char)` or `Anchor(StyleOp)` | Start and End anchors for both Markdown formatting and MD-LD semantic blocks reside directly in Fugue. | Formal intent preservation; zero syntax collision; passes all Peritext criteria; uniform replication. | Slightly higher memory per character; requires dual indexing (Unicode vs Entity index). |
 | **Option C: Fugue Text + Layered Span Store** | `Fugue<Char>` | Pure prose in Fugue; formatting and LD spans stored in a companion interval CRDT referencing `(startId, endId: FugueId)`. | Text stays clean; span store can be queried or compressed independently. | Requires custom interval CRDT merge and GC logic for dangling IDs when text is deleted. |
 
 ### 4.3 Phased Implementation Roadmap for Lava
@@ -228,7 +228,7 @@ Inspection of `us.tractat.kuilt.crdt.Fugue<V>` confirms:
    ```kotlin
    sealed interface LavaElement {
        data class Text(val char: Char) : LavaElement
-       data class StyleAnchor(
+       data class Anchor(
            val opId: String,
            val type: AnchorType, // Start or End
            val key: String,       // e.g. "bold", "link", "ld:predicate"

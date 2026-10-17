@@ -117,7 +117,7 @@ A SQLite FTS5 full-text virtual table maintaining tokenized, BM25-ranked prose r
 _Avoid_: Search cache, text dump, keyword catalog
 
 **Quad Store**:
-A local relational SQLite table indexing Linked Data subjects, predicates, objects, and graph identifiers extracted from MD-LD value carriers or style anchors.
+A local relational SQLite table indexing Linked Data subjects, predicates, objects, and graph identifiers extracted from MD-LD value carriers or anchors.
 _Avoid_: Graph database, RDF file, triple cache
 
 **Projection Watermark**:
@@ -137,7 +137,7 @@ The default collaborative undo boundary restricting `Cmd+Z` / `Ctrl+Z` to invert
 _Avoid_: Global undo, workspace rollback, shared undo
 
 **Anchor Tombstone**:
-A non-destructive deletion marker applied to a zero-length `StyleAnchor` token, revoking its formatting or semantic annotations while preserving surrounding text topology.
+A non-destructive deletion marker applied to a zero-length `Anchor` token, revoking its formatting or semantic annotations while preserving surrounding text topology.
 _Avoid_: Deleted span, removed mark, style purge
 
 **Deleting Peers Set**:
@@ -149,11 +149,11 @@ An architectural pattern where a sequence CRDT (`Fugue`) governs anchor topology
 _Avoid_: Monolithic CRDT, nested document, flat attributes
 
 **Anchor Payload**:
-The domain-agnostic metadata or CRDT data structure (`T`) carried within a zero-length `StyleAnchor` in `kuilt-ext-rich-text`.
+The domain-agnostic metadata or CRDT data structure (`T`) carried within a zero-length `Anchor` in `kuilt-ext-rich-text`.
 _Avoid_: Style string, tag map, format property
 
 **kuilt-ext-rich-text**:
-The independent Kuilt extension module providing `RichText<T>` sequence editing with style anchors, Peritext intent preservation, dual indexing, and collaborative undo/redo.
+The independent Kuilt extension module providing `RichText<T>` sequence editing with anchors, Peritext intent preservation, dual indexing, and collaborative undo/redo.
 _Avoid_: Text engine, editor core, rich-text library
 
 **kuilt-ext-tree**:

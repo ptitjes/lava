@@ -10,7 +10,7 @@ Accepted
 
 Lava must support two distinct distributed synchronization modes over local-first networks (mDNS/LAN) without introducing parallel networking stacks or redundant socket overhead:
 1. **Background Multi-Device Personal Sync**: Low-overhead, battery-efficient, partition-tolerant synchronization of private folder hierarchies and document collections across a user's laptops, phones, and desktops.
-2. **Real-Time Collaborative Editing Sessions**: Sub-100ms interactive multi-user editing with live character and style anchor deltas, shared cursors, selections, and viewports.
+2. **Real-Time Collaborative Editing Sessions**: Sub-100ms interactive multi-user editing with live character and anchor deltas, shared cursors, selections, and viewports.
 
 Kuilt (`us.tractat.kuilt:*` v0.7.3) provides peer-symmetric transports (`Loom`, `Seam`), an admitted session layer (`Room`, `SeamRoom`), sub-channel multiplexing (`RoomChannel`), CRDT replication engines (`Quilter`, `RoomReplicator`), and volatile awareness tracking (`EphemeralMap`, `EphemeralMapTracker`). Architectural decisions are required regarding session boundaries, host convergence, channel namespaces, sync granularity, presence isolation, and partition healing.
 

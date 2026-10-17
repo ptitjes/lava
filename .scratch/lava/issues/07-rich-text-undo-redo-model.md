@@ -6,7 +6,7 @@ Blocked by:
 
 ## Question
 
-How should local and collaborative undo/redo be modeled over Fugue's tree structure when operations mutate both character sequences and zero-length style anchors, ensuring that reverting formatting or semantic spans does not accidentally revert concurrent edits by other peers or corrupt entity boundaries?
+How should local and collaborative undo/redo be modeled over Fugue's tree structure when operations mutate both character sequences and zero-length anchors, ensuring that reverting formatting or semantic spans does not accidentally revert concurrent edits by other peers or corrupt entity boundaries?
 
 ## Research & Context
 
@@ -25,8 +25,8 @@ How should local and collaborative undo/redo be modeled over Fugue's tree struct
    - Inverting a deletion (`Undelete`) revives the tombstone (`deleted = false`). Because nodes retain immutable `leftOrigin` and `rightOrigin` references, the revived element returns to its exact original topological slot without causing character interleaving.
    - Multi-peer concurrent deletions are managed via a `deletingPeers: Set<PeerId>` set on each node. Reverting a deletion removes the local peer from the set; characters remain tombstoned if another collaborator concurrently deleted them.
 
-3. **Style Anchor Inversion without Text Disruption**:
-   - Under Lava's zero-length **Style Anchor** architecture (Decision 01), formatting is defined by paired `StartAnchor` and `EndAnchor` tokens sharing an `opId`.
+3. **Anchor Inversion without Text Disruption**:
+   - Under Lava's zero-length **Anchor** architecture (Decision 01), formatting is defined by paired `StartAnchor` and `EndAnchor` tokens sharing an `opId`.
    - Reverting formatting emits a `DeleteAnchor(opId)` operation that tombstones both anchors.
    - Because anchors and text characters occupy distinct slots in Fugue, tombstoning anchors removes formatting without altering enclosed text characters or concurrent formatting applied by other peers.
 
@@ -52,7 +52,7 @@ To maximize collaborative welfare, user trust, and distributed system stability 
    - Reverting an insertion emits a `Delete(id)` operation marking the target node tombstoned.
    - Reverting a deletion emits an `Undelete(id)` operation reviving the tombstone. Nodes retain their original `leftOrigin` and `rightOrigin`, restoring characters to their exact topological slot without interleaving.
    - Multi-peer deletions track `deletingPeers: Set<PeerId>`; a node is visible if and only if `deletingPeers` is empty, ensuring an undo does not revive characters that another collaborator concurrently deleted.
-4. **Zero-Length Style Anchor Inversion**:
+4. **Zero-Length Anchor Inversion**:
    - Reverting formatting marks both `StartAnchor` and `EndAnchor` of `opId` as tombstoned.
    - The projection engine skips tombstoned anchors during document rendering, removing the applied style without altering enclosed text or concurrent formatting. Overlapping attribute conflicts resolve via Last-Write-Wins on `(lamport, peerId)`, gracefully falling back to underlying formatting when the winning anchor is reverted.
 5. **Entity Boundary Preservation and Atomic Grouping**:
@@ -149,8 +149,8 @@ class LavaUndoManager(
    - Synchronizes raw CommonMark + MD-LD prose over `Fugue<Char>`.
    - `LavaUndoManager` tracks character insert/delete operations.
    - Undoing formatting or semantic annotations reverts the literal Markdown delimiters (`**` or `{...}`).
-2. **Phase 2 (Production — Polymorphic Fugue with Style Anchors)**:
-   - Synchronizes `Fugue<LavaElement>` with discrete `Text` and `StyleAnchor` tokens.
+2. **Phase 2 (Production — Polymorphic Fugue with Anchors)**:
+   - Synchronizes `Fugue<LavaElement>` with discrete `Text` and `Anchor` tokens.
    - `LavaUndoManager` handles atomic paired-anchor inversion, multi-peer tombstone sets, and non-expanding entity boundary preservation.
 
 ---

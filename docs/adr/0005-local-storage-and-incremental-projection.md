@@ -23,7 +23,7 @@ Lava combines peer-to-peer CRDT synchronization (`Fugue` sequence trees, `Movabl
 2. **Specialized SQLite Projection Indices**:
    - **Tree Hierarchy (`tree_nodes`, `documents`)**: Mirrors folder structures and document metadata for instant tree traversal and path resolution without traversing CRDT graphs.
    - **Full-Text Search (`fts_documents`)**: An SQLite FTS5 virtual table providing BM25-ranked text search, prefix queries, and highlighted context snippets across titles and prose content.
-   - **Linked Data Graph (`ld_quads`)**: Stores RDF statements extracted from MD-LD value carriers or style anchors, indexed on `(subject, predicate, object)` (SPO), `(object, predicate, subject)` (OPS), and `(predicate, subject, object)` (PSO) for instant backlink lookups and graph traversal.
+   - **Linked Data Graph (`ld_quads`)**: Stores RDF statements extracted from MD-LD value carriers or anchors, indexed on `(subject, predicate, object)` (SPO), `(object, predicate, subject)` (OPS), and `(predicate, subject, object)` (PSO) for instant backlink lookups and graph traversal.
    - **Vector Embeddings (`vector_embeddings`)**: Persists document chunk embeddings and vector dimensions for semantic search.
    - **Causal Watermarks (`projection_watermarks`)**: Tracks the latest applied Lamport timestamp and state hash per entity to guarantee idempotent, causal projection updates.
 
@@ -35,7 +35,7 @@ Lava combines peer-to-peer CRDT synchronization (`Fugue` sequence trees, `Movabl
 
 4. **Evolutionary Extraction (Phase 1 to Phase 2)**:
    - **Phase 1 (MVP)**: Plain text is stripped of CommonMark syntax for FTS5; RDF quads are parsed from `{...}` blocks in MD-LD prose.
-   - **Phase 2 (Production)**: Text for FTS5 is extracted in a single linear pass skipping `LavaElement.StyleAnchor` tokens; RDF quads are synthesized directly from paired `StyleAnchor` annotations without parsing text or syntax delimiters.
+   - **Phase 2 (Production)**: Text for FTS5 is extracted in a single linear pass skipping `LavaElement.Anchor` tokens; RDF quads are synthesized directly from paired `Anchor` annotations without parsing text or syntax delimiters.
 
 5. **Self-Healing Index Recovery**:
    - A `ProjectionManager.rebuildAll()` routine provides automated recovery by scanning `kuilt-store` snapshots and streaming them through the projection pipeline into a clean SQLite database.

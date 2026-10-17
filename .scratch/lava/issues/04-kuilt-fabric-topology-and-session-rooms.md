@@ -84,7 +84,7 @@ Through structured design interrogation, Lava resolves the organization of Kuilt
 │ ┌──────────────────────────────────────────────────────────────────────────┐ │
 │ │            CHANNEL 1: "lava:doc:<docId>:content" (Document CRDT)         │ │
 │ │  • Payload Prefix: 0x63 [subId: 2B]                                      │ │
-│ │  • Engine: RoomReplicator<Fugue<LavaElement>> (Fugue + Style Anchors)    │ │
+│ │  • Engine: RoomReplicator<Fugue<LavaElement>> (Fugue + Anchors)          │ │
 │ │  • Strategy: LAZY / ON-DEMAND. Merkle RootDigest check on open/pin.      │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │ ┌──────────────────────────────────────────────────────────────────────────┐ │

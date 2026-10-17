@@ -14,10 +14,10 @@ Instead, collaborative undo/redo must be modeled as **selective inverse operatio
 - Executing an "Undo" command creates a **new, forward-moving CRDT operation** that inverts the effect of a designated past local action.
 - The inverse operation is integrated into the local `Fugue` sequence tree and replicated to peers across the Kuilt network fabric, preserving all concurrent edits.
 
-When sequence CRDTs are augmented with zero-length **Style Anchors** for rich-text formatting (bold, italics, links) and **Linked Data (MD-LD)** semantic annotations (`{=IRI}`, `{+IRI ?pred}`, `{.Class}`), undo/redo introduces significant subtleties:
+When sequence CRDTs are augmented with zero-length **Anchors** for rich-text formatting (bold, italics, links) and **Linked Data (MD-LD)** semantic annotations (`{=IRI}`, `{+IRI ?pred}`, `{.Class}`), undo/redo introduces significant subtleties:
 1. **Selective Inversion without Disrupting Remote Edits**: Reverting a formatting command must not clear concurrent text inserted by a co-author inside that span.
 2. **Entity Boundary Preservation**: Reverting text or semantic annotations must not corrupt entity boundaries (`ExpandBehavior.None`) or cause adjacent characters to be erroneously swallowed into RDF statements.
-3. **Topological Tree Stability in Fugue**: Restoring deleted characters and style anchors must preserve their original topological position (`leftOrigin`, `rightOrigin`) without interleaving anomalies.
+3. **Topological Tree Stability in Fugue**: Restoring deleted characters and anchors must preserve their original topological position (`leftOrigin`, `rightOrigin`) without interleaving anomalies.
 4. **Local Intent vs Global Scope**: Users expect standard shortcuts (`Cmd+Z` / `Ctrl+Z`) to undo *only their own actions*, even when co-authoring in the same sentence.
 
 This document reviews the primary literature on collaborative undo, synthesizes the requirements for Kuilt's `Fugue` sequence CRDT, and specifies an exact, robust undo/redo architecture for Lava.
@@ -98,9 +98,9 @@ For `LavaElement.Text(char)`:
   - Peer $A$'s `Undelete(id)` removes $A$ from `deletingPeers`.
   - If peer $B$ also deleted `id`, `deletingPeers` still contains $\{B\}$; thus, peer $A$'s undo does not accidentally revive a character that peer $B$ intentionally removed.
 
-### 3.3 Inverting Style Anchors and Formatting Spans
+### 3.3 Inverting Anchors and Formatting Spans
 
-For `LavaElement.StyleAnchor(opId, type, key, value, expand, lamport, peerId)`:
+For `LavaElement.Anchor(opId, type, key, value, expand, lamport, peerId)`:
 
 #### 3.3.1 Inverting Span Application
 - Original operation: Inserts `StartAnchor(op1)` and `EndAnchor(op1)` with formatting attributes (e.g. `key = "bold"`, `value = "true"`).
@@ -177,4 +177,4 @@ To maximize collaborative utility, prevent data loss, and maintain semantic inte
 4. **Strict Entity Boundary Rules:** Retain `ExpandBehavior.None` for all Linked Data spans and atomically group carrier text with its semantic anchors during editing operations.
 5. **Phase Compatibility:**
    - *Phase 1 (MVP):* Pure text sequence undo tracking character inserts/deletes in `Fugue<Char>`.
-   - *Phase 2 (Production):* Full polymorphic undo tracking both `Text` and `StyleAnchor` tokens in `Fugue<LavaElement>`.
+   - *Phase 2 (Production):* Full polymorphic undo tracking both `Text` and `Anchor` tokens in `Fugue<LavaElement>`.
