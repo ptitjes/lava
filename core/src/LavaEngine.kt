@@ -1,11 +1,15 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.StoreKey
+import us.tractat.kuilt.session.Room
 
 @Serializable
 public data class RootManifest(
@@ -22,6 +26,45 @@ public class LavaEngine(
 ) : AutoCloseable {
     private val openRoots = mutableMapOf<String, LavaRoot>()
     private val json = Json { ignoreUnknownKeys = true }
+
+    // Active tree replicators keyed by rootId
+    private val replicators = mutableMapOf<String, TreeReplicator<LavaNodeKind, LavaNodeMetadata>>()
+
+    private val engineScope = CoroutineScope(SupervisorJob())
+
+    /**
+     * Establish a peer connection via a [Room] and start replicating the specified Root's
+     * tree hierarchy over the dedicated channel `"lava:root:<rootId>:tree"`.
+     *
+     * The [Room] must already be connected and admitted.  The replicator broadcasts
+     * the full local state immediately so that late joiners converge.
+     *
+     * @param room the admitted Room instance for peer communication
+     * @param rootId the Root to replicate
+     * @return the [TreeReplicator] for the specified root, or null if the root is not open
+     */
+    public fun connectTreeChannel(room: Room, rootId: String): TreeReplicator<LavaNodeKind, LavaNodeMetadata>? {
+        val root = openRoots[rootId] ?: return null
+        val replicator = TreeReplicator(
+            replicatedTree = root.tree,
+            room = room,
+            rootId = rootId,
+            kindSerializer = LavaNodeKind.serializer(),
+            metadataSerializer = LavaNodeMetadata.serializer(),
+            scope = engineScope,
+        )
+        replicators[rootId] = replicator
+        root.setReplicator(replicator)
+        return replicator
+    }
+
+    /**
+     * Disconnect the tree replication channel for the specified root.
+     */
+    public fun disconnectTreeChannel(rootId: String) {
+        replicators.remove(rootId)?.close()
+        openRoots[rootId]?.clearReplicator()
+    }
 
     public suspend fun createRoot(name: String, rootId: String = generateRootId(name)): LavaRoot {
         val manifest = RootManifest(rootId = rootId, name = name)
@@ -92,6 +135,9 @@ public class LavaEngine(
     }
 
     override fun close() {
+        engineScope.cancel()
+        replicators.values.forEach { it.close() }
+        replicators.clear()
         openRoots.clear()
         store.close()
     }

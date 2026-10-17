@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 
@@ -10,22 +12,36 @@ public class LavaRoot internal constructor(
     private val store: DurableStore,
     internal val projection: TreeProjection? = null,
 ) {
+    private var replicator: TreeReplicator<LavaNodeKind, LavaNodeMetadata>? = null
+    private val mutationMutex = Mutex()
+
+    internal fun setReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
+        replicator = rep
+    }
+
+    internal fun clearReplicator() {
+        replicator = null
+    }
+
     public suspend fun createFolder(
         name: String,
         parentFolderId: String? = null,
         sortOrder: Double = 0.0,
     ): LavaTreeNode.Folder {
-        val parent = parentFolderId ?: ReplicatedTree.ROOT_ID
-        val meta = LavaNodeMetadata(name = name, sortOrder = sortOrder)
-        val nodeId = tree.addNode(parent = parent, kind = LavaNodeKind.Folder, metadata = meta)
-        persist()
-        projectNode(nodeId)
-        return LavaTreeNode.Folder(
-            nodeId = nodeId,
-            name = name,
-            sortOrder = sortOrder,
-            parentId = parentFolderId,
-        )
+        mutationMutex.withLock {
+            val parent = parentFolderId ?: ReplicatedTree.ROOT_ID
+            val meta = LavaNodeMetadata(name = name, sortOrder = sortOrder)
+            val nodeId = tree.addNode(parent = parent, kind = LavaNodeKind.Folder, metadata = meta)
+            persist()
+            projectNode(nodeId)
+            replicator?.broadcastMutation()
+            return LavaTreeNode.Folder(
+                nodeId = nodeId,
+                name = name,
+                sortOrder = sortOrder,
+                parentId = parentFolderId,
+            )
+        }
     }
 
     public suspend fun createDocRef(
@@ -35,20 +51,23 @@ public class LavaRoot internal constructor(
         parentFolderId: String? = null,
         sortOrder: Double = 0.0,
     ): LavaTreeNode.DocRefNode {
-        val parent = parentFolderId ?: ReplicatedTree.ROOT_ID
-        val meta = LavaNodeMetadata(name = name, sortOrder = sortOrder)
-        val kind = LavaNodeKind.DocRef(docId = docId, docTypeId = docTypeId)
-        val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
-        persist()
-        projectNode(nodeId)
-        return LavaTreeNode.DocRefNode(
-            nodeId = nodeId,
-            name = name,
-            docId = docId,
-            docTypeId = docTypeId,
-            sortOrder = sortOrder,
-            parentId = parentFolderId,
-        )
+        mutationMutex.withLock {
+            val parent = parentFolderId ?: ReplicatedTree.ROOT_ID
+            val meta = LavaNodeMetadata(name = name, sortOrder = sortOrder)
+            val kind = LavaNodeKind.DocRef(docId = docId, docTypeId = docTypeId)
+            val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
+            persist()
+            projectNode(nodeId)
+            replicator?.broadcastMutation()
+            return LavaTreeNode.DocRefNode(
+                nodeId = nodeId,
+                name = name,
+                docId = docId,
+                docTypeId = docTypeId,
+                sortOrder = sortOrder,
+                parentId = parentFolderId,
+            )
+        }
     }
 
     public fun listChildren(folderId: String? = null): List<LavaTreeNode> {
@@ -93,20 +112,26 @@ public class LavaRoot internal constructor(
     }
 
     public suspend fun move(nodeId: String, newParentFolderId: String? = null): Boolean {
-        val targetParent = newParentFolderId ?: ReplicatedTree.ROOT_ID
-        val success = tree.move(nodeId = nodeId, newParent = targetParent)
-        if (success) {
-            persist()
-            projectNode(nodeId)
+        mutationMutex.withLock {
+            val targetParent = newParentFolderId ?: ReplicatedTree.ROOT_ID
+            val success = tree.move(nodeId = nodeId, newParent = targetParent)
+            if (success) {
+                persist()
+                projectNode(nodeId)
+                replicator?.broadcastMutation()
+            }
+            return success
         }
-        return success
     }
 
     public suspend fun rename(nodeId: String, newName: String) {
-        val current = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = newName)
-        tree.updateMetadata(nodeId, current.copy(name = newName))
-        persist()
-        projectNode(nodeId)
+        mutationMutex.withLock {
+            val current = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = newName)
+            tree.updateMetadata(nodeId, current.copy(name = newName))
+            persist()
+            projectNode(nodeId)
+            replicator?.broadcastMutation()
+        }
     }
 
     /**

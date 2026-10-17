@@ -4,9 +4,9 @@
 
 **Blocked by:** 02: Cycle-Safe Tree Moves, LWW Renames and DocRef Leaves
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `LavaEngine` establishes peer connections via Kuilt `Room` instances over transport, registering dedicated tree replication channels (`"lava:root:<rootId>:tree"`).
-- [ ] Folder creations, deletions, and metadata updates broadcast to connected peers and merge into their local `MovableTree` instances.
-- [ ] Peers disconnected and later reconnected automatically exchange missing tree mutations and converge to identical tree structures.
-- [ ] Multi-peer in-process tests confirm that two peers editing the same Root tree converge automatically upon exchanging channel messages.
+- [x] `LavaEngine` establishes peer connections via Kuilt `Room` instances over transport, registering dedicated tree replication channels (`"lava:root:<rootId>:tree"`).
+- [x] Folder creations, deletions, and metadata updates broadcast to connected peers and merge into their local `MovableTree` instances.
+- [x] Peers disconnected and later reconnected automatically exchange missing tree mutations and converge to identical tree structures.
+- [x] Multi-peer in-process tests confirm that two peers editing the same Root tree converge automatically upon exchanging channel messages.

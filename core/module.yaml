@@ -6,6 +6,8 @@ dependencies:
   - //kuilt-ext/kuilt-ext-tree
   - $libs.kuilt.core
   - $libs.kuilt.crdt
+  - $libs.kuilt.quilter
+  - $libs.kuilt.session
   - $libs.cryptography.core
   - $libs.sqldelight.runtime
   - $libs.kotlinx.coroutines.core
@@ -14,6 +16,7 @@ dependencies:
 
 test-dependencies:
   - $libs.testBalloon.framework.core
+  - $libs.kuilt.session.test
 
 settings:
   kotlin:

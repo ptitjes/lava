@@ -76,6 +76,41 @@ public class ReplicatedTree<K, M>(
 
     public fun contains(nodeId: String): Boolean = tree.contains(nodeId)
 
+    /**
+     * Merge remote CRDT state into this instance.
+     *
+     * This method applies the union of both peers' MovableTree and LWWMap states,
+     * ensuring deterministic convergence. After merging, the [kinds] registry is
+     * updated with any new kinds from the remote peer.
+     *
+     * @param remoteTree the remote peer's MovableTree state
+     * @param remoteMetadata the remote peer's LWWMap metadata
+     * @param remoteKinds the kinds map from the remote peer
+     * @return true if any changes were applied during the merge
+     */
+    public fun merge(
+        remoteTree: MovableTree<K>,
+        remoteMetadata: LWWMap<String, M>,
+        remoteKinds: Map<String, K>,
+    ): Boolean {
+        val mergedTree = tree.piece(remoteTree)
+        val mergedMeta = metadataMap.piece(remoteMetadata)
+
+        val treeChanged = mergedTree !== tree
+        val metaChanged = mergedMeta !== metadataMap
+
+        kinds.putAll(remoteKinds)
+        tree = mergedTree
+        metadataMap = mergedMeta
+
+        return treeChanged || metaChanged
+    }
+
+    /**
+     * Return the kinds map for merging purposes.
+     */
+    public fun getKinds(): Map<String, K> = kinds.toMap()
+
     public suspend fun save(store: DurableStore, keyPrefix: String) {
         val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), tree)
         store.write(StoreKey("$keyPrefix/tree.crdt"), treeJson.encodeToByteArray())
