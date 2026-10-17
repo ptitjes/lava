@@ -195,3 +195,19 @@ _Avoid_: Editor view, split container, tabs area
 **LavaTheme**:
 A platform-agnostic design token system mapping semantic typography, spacing, and color palettes to JetBrains Jewel on Desktop JVM and Compose Foundation across other platforms.
 _Avoid_: UI styles, app skin, theme config
+
+**Tree Item Row**:
+A linearized projection model representing a single visible node in the sidebar tree navigator, carrying depth, expansion, pinning, and presence metadata.
+_Avoid_: Tree node model, list entry, sidebar row
+
+**Drop Zone**:
+A segmented vertical hit-testing region (Above, Into, Below) on a tree row determining structural insertion intent during drag-and-drop operations.
+_Avoid_: Drop target slot, drag area, insertion point
+
+**Indentation Guide**:
+A subtle vertical visual guideline rendered at column offsets connecting sibling tree nodes to their parent folder.
+_Avoid_: Tree line, branch line, nesting border
+
+**Expansion State**:
+A persistent record tracking whether a folder or root node is currently expanded or collapsed in the tree navigator.
+_Avoid_: Open state, toggle flag, fold status
