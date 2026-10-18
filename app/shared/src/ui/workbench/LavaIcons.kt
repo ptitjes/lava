@@ -281,3 +281,143 @@ public fun CloseIcon(
         )
     }
 }
+
+@Composable
+public fun PinIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+
+        // Draw pin head & needle
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.35f, h * 0.20f),
+            end = Offset(w * 0.65f, h * 0.20f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.20f),
+            end = Offset(w * 0.50f, h * 0.60f),
+            strokeWidth = stroke,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.30f, h * 0.60f),
+            end = Offset(w * 0.70f, h * 0.60f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.60f),
+            end = Offset(w * 0.50f, h * 0.88f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+public fun SplitHorizontalIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.15f),
+            size = Size(w * 0.70f, h * 0.70f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.15f),
+            end = Offset(w * 0.50f, h * 0.85f),
+            strokeWidth = stroke,
+        )
+    }
+}
+
+@Composable
+public fun SplitVerticalIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.15f),
+            size = Size(w * 0.70f, h * 0.70f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.15f, h * 0.50f),
+            end = Offset(w * 0.85f, h * 0.50f),
+            strokeWidth = stroke,
+        )
+    }
+}
+
+@Composable
+public fun TearOffIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        // Outer box
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.25f),
+            size = Size(w * 0.55f, h * 0.55f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        // Arrow pointing top-right
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.50f),
+            end = Offset(w * 0.85f, h * 0.15f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.65f, h * 0.15f),
+            end = Offset(w * 0.85f, h * 0.15f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.85f, h * 0.15f),
+            end = Offset(w * 0.85f, h * 0.35f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}

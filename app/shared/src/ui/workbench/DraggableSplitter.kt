@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +25,7 @@ import io.github.ptitjes.lava.theme.LavaTheme
 public fun DraggableSplitter(
     modifier: Modifier = Modifier,
     onDelta: (Float) -> Unit,
+    orientation: Orientation = Orientation.Horizontal,
     hitWidth: Dp = LavaTheme.spacing.splitterHandleHitWidth,
     visualWidth: Dp = LavaTheme.spacing.splitterHandleVisualWidth,
 ) {
@@ -37,23 +40,45 @@ public fun DraggableSplitter(
         else -> colors.splitterDefault
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(hitWidth)
-            .hoverable(interactionSource)
-            .draggable(
-                state = rememberDraggableState { delta -> onDelta(delta) },
-                orientation = Orientation.Horizontal,
-                interactionSource = interactionSource,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
+    if (orientation == Orientation.Horizontal) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxHeight()
-                .width(visualWidth)
-                .background(dividerColor)
-        )
+                .width(hitWidth)
+                .hoverable(interactionSource)
+                .draggable(
+                    state = rememberDraggableState { delta -> onDelta(delta) },
+                    orientation = Orientation.Horizontal,
+                    interactionSource = interactionSource,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(visualWidth)
+                    .background(dividerColor)
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(hitWidth)
+                .hoverable(interactionSource)
+                .draggable(
+                    state = rememberDraggableState { delta -> onDelta(delta) },
+                    orientation = Orientation.Vertical,
+                    interactionSource = interactionSource,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(visualWidth)
+                    .background(dividerColor)
+            )
+        }
     }
 }
