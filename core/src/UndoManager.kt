@@ -23,6 +23,8 @@ public const val COALESCE_WINDOW_MS = 750L
 public enum class EditType {
     INSERT,
     DELETE,
+    FORMAT,
+    UNFORMAT,
 }
 
 /**
@@ -32,15 +34,20 @@ public enum class EditType {
  * the character [value], the visible [index] at the time of the edit,
  * and a wall-clock [timestamp] for coalescing purposes.
  *
- * For INSERT entries, [fugueId] is the ID of the newly inserted element.
- * For DELETE entries, [fugueId] is the ID of the tombstoned element.
+ * For formatting spans (FORMAT / UNFORMAT), it records the [spanId], [startAnchorId],
+ * [endAnchorId], and [payload].
  */
 public data class UndoEntry(
     public val editType: EditType,
     public val fugueId: FugueId,
-    public val value: Char,
-    public val index: Int,
-    public val timestamp: Long,
+    public val value: Char? = null,
+    public val index: Int = 0,
+    public val timestamp: Long = 0L,
+    public val spanId: String? = null,
+    public val startAnchorId: FugueId? = null,
+    public val endAnchorId: FugueId? = null,
+    public val payload: Any? = null,
+    public val expand: Any? = null,
 )
 
 /**
@@ -101,7 +108,19 @@ public class UndoManager {
         // Clear redo stack on any new local edit
         redoStack.clear()
 
+        val isFormatting = entry.editType == EditType.FORMAT || entry.editType == EditType.UNFORMAT
+        if (isFormatting) {
+            if (activeGroup.isNotEmpty()) {
+                pushUndoGroup(UndoGroup(activeGroup.toList()))
+                activeGroup.clear()
+            }
+            pushUndoGroup(UndoGroup(listOf(entry)))
+            return
+        }
+
         val shouldCoalesce = activeGroup.isNotEmpty() &&
+            activeGroup.last().editType != EditType.FORMAT &&
+            activeGroup.last().editType != EditType.UNFORMAT &&
             (entry.timestamp - activeGroup.last().timestamp) <= COALESCE_WINDOW_MS &&
             entry.editType == activeGroup.last().editType &&
             isContiguousIndex(activeGroup.last().index, entry.index)

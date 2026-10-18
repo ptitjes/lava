@@ -69,20 +69,11 @@ val P2PDocumentReplicationTest by testSuite {
                 // Peer A writes "Hello"
                 seqA.appendText("Hello")
 
+                // Verify that Peer B converges to have "Hello"
+                waitUntil { seqB.text() == "Hello" }
+                assertEquals("Hello", seqB.text())
+
                 // Verify that roomA broadcasted QuiltMessage.Delta frames
-                waitUntil {
-                    roomA.broadcasts.any { bytes ->
-                        try {
-                            val decoded = Cbor.decodeFromByteArray(
-                                QuiltMessage.serializer(DocumentSequence.wireSerializer()),
-                                bytes
-                            )
-                            decoded is QuiltMessage.Delta<*>
-                        } catch (_: Exception) {
-                            false
-                        }
-                    }
-                }
                 val deltas = roomA.broadcasts.mapNotNull { bytes ->
                     try {
                         val decoded = Cbor.decodeFromByteArray(
@@ -98,10 +89,6 @@ val P2PDocumentReplicationTest by testSuite {
                 assertTrue(deltas.isNotEmpty(), "Broadcast frame must include QuiltMessage.Delta")
                 val lastDelta = deltas.last()
                 assertEquals("o", lastDelta.delta.toList().joinToString(""))
-
-                // Verify that Peer B converges to have "Hello"
-                waitUntil { seqB.text() == "Hello" }
-                assertEquals("Hello", seqB.text())
 
                 // Peer A deletes character at index 1 ("Hllo")
                 seqA.removeAt(1)

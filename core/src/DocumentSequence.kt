@@ -10,6 +10,7 @@ import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.ext.richtext.DeletionRecord
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.StoreKey
 
@@ -21,9 +22,7 @@ import us.tractat.kuilt.ext.tree.StoreKey
  * [DurableStore] under the document's key prefix.
  *
  * Integrates with [UndoManager] for single-peer undo/redo with keystroke
- * burst coalescing.  Insert and remove operations record [UndoEntry] items
- * that coalesce into [UndoGroup] instances based on a [COALESCE_WINDOW_MS]
- * inactivity window, caret position, and edit type.
+ * burst coalescing and forward-moving topological inversion.
  */
 @OptIn(ExperimentalAtomicApi::class)
 public class DocumentSequence(
@@ -31,12 +30,37 @@ public class DocumentSequence(
     initialFugue: Fugue<Char> = Fugue.empty(),
 ) {
     private val _fugue: AtomicReference<Fugue<Char>> = AtomicReference(initialFugue)
+    private val _baseFugue: AtomicReference<Fugue<Char>> = AtomicReference(initialFugue)
+    private val _peerDeletions: AtomicReference<Map<FugueId, Map<String, DeletionRecord>>> = AtomicReference(emptyMap())
 
     public var fugue: Fugue<Char>
         get() = _fugue.load()
         private set(value) {
             _fugue.store(value)
         }
+
+    public val baseFugue: Fugue<Char>
+        get() = _baseFugue.load()
+
+    public val peerDeletions: Map<FugueId, Map<String, DeletionRecord>>
+        get() = _peerDeletions.load()
+
+    public var lamportClock: Long = 0L
+        private set
+
+    public fun deletingPeers(id: FugueId): Set<String> =
+        peerDeletions[id]?.filterValues { it.deleted }?.keys ?: emptySet()
+
+    public fun isDeleted(id: FugueId): Boolean = deletingPeers(id).isNotEmpty()
+
+    private fun recomputeActiveFugue(base: Fugue<Char>, deletions: Map<FugueId, Map<String, DeletionRecord>>): Fugue<Char> {
+        val activeDeleted = deletions.filterValues { map -> map.values.any { it.deleted } }.keys
+        return if (activeDeleted.isEmpty()) {
+            base
+        } else {
+            activeDeleted.fold(base) { f, id -> f.apply(FugueOp.Remove(id)) }
+        }
+    }
 
     private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
 
@@ -63,6 +87,10 @@ public class DocumentSequence(
      * Manages the undo/redo stack and keystroke coalescing.
      */
     public val undoManager: UndoManager = UndoManager()
+
+    public fun flushActiveGroup() {
+        undoManager.flushActiveGroup()
+    }
 
     /**
      * Return the visible text content.
@@ -104,8 +132,10 @@ public class DocumentSequence(
         insertAtInternal(index, ch)
 
     private fun insertAtInternal(index: Int, ch: Char): FugueId {
-        val (newFugue, insertOp) = fugue.insertAt(kuiltReplicaId, index, ch)
-        fugue = newFugue
+        val currentBase = _baseFugue.load()
+        val (newBase, insertOp) = currentBase.insertAt(kuiltReplicaId, index, ch)
+        _baseFugue.store(newBase)
+        fugue = recomputeActiveFugue(newBase, _peerDeletions.load())
 
         undoManager.record(
             UndoEntry(
@@ -130,24 +160,52 @@ public class DocumentSequence(
      * @return the [FugueId] of the tombstoned element, or null if [index] is out of bounds
      */
     public fun removeAt(index: Int): FugueId? {
-        // Capture the character value before removal
         val currentFugue = fugue
         val removedChar = currentFugue.toList().getOrNull(index) ?: return null
         val pair = currentFugue.removeAt(index) ?: return null
-        val (newFugue, removeOp) = pair
-        fugue = newFugue
+        val removeId = pair.second.id
+
+        deleteText(removeId, replicaId)
 
         undoManager.record(
             UndoEntry(
                 editType = EditType.DELETE,
-                fugueId = removeOp.id,
+                fugueId = removeId,
                 value = removedChar,
                 index = index,
                 timestamp = nowMs(),
             ),
         )
-        notifyMutation(removeOp)
-        return removeOp.id
+        return removeId
+    }
+
+    public fun deleteText(id: FugueId, peerId: String = replicaId): Boolean {
+        lamportClock++
+        while (true) {
+            val current = _peerDeletions.load()
+            val nodeMap = current[id]?.toMutableMap() ?: mutableMapOf()
+            nodeMap[peerId] = DeletionRecord(deleted = true, lamport = lamportClock)
+            val updated = current + (id to nodeMap)
+            if (_peerDeletions.compareAndSet(current, updated)) {
+                fugue = recomputeActiveFugue(_baseFugue.load(), updated)
+                notifyMutation(FugueOp.Remove(id))
+                return true
+            }
+        }
+    }
+
+    public fun undeleteText(id: FugueId, peerId: String = replicaId): Boolean {
+        lamportClock++
+        while (true) {
+            val current = _peerDeletions.load()
+            val nodeMap = current[id]?.toMutableMap() ?: mutableMapOf()
+            nodeMap[peerId] = DeletionRecord(deleted = false, lamport = lamportClock)
+            val updated = current + (id to nodeMap)
+            if (_peerDeletions.compareAndSet(current, updated)) {
+                fugue = recomputeActiveFugue(_baseFugue.load(), updated)
+                return true
+            }
+        }
     }
 
     /**
@@ -158,10 +216,52 @@ public class DocumentSequence(
      */
     public fun merge(remoteFugue: Fugue<Char>): Boolean {
         while (true) {
-            val current = _fugue.load()
-            val merged = current.piece(remoteFugue)
-            if (merged === current) return false
-            if (_fugue.compareAndSet(current, merged)) {
+            val currentBase = _baseFugue.load()
+            val mergedBase = currentBase.piece(remoteFugue)
+            if (mergedBase == currentBase) {
+                fugue = recomputeActiveFugue(mergedBase, _peerDeletions.load())
+                return false
+            }
+            if (_baseFugue.compareAndSet(currentBase, mergedBase)) {
+                fugue = recomputeActiveFugue(mergedBase, _peerDeletions.load())
+                return true
+            }
+        }
+    }
+
+    public fun merge(remoteSequence: DocumentSequence): Boolean {
+        val baseMerged = merge(remoteSequence.baseFugue)
+        val deletionsMerged = mergeDeletions(remoteSequence.peerDeletions)
+        return baseMerged || deletionsMerged
+    }
+
+    public fun mergeDeletions(otherDeletions: Map<FugueId, Map<String, DeletionRecord>>): Boolean {
+        while (true) {
+            val current = _peerDeletions.load()
+            val allIds = current.keys + otherDeletions.keys
+            val merged = mutableMapOf<FugueId, Map<String, DeletionRecord>>()
+            for (id in allIds) {
+                val mapA = current[id] ?: emptyMap()
+                val mapB = otherDeletions[id] ?: emptyMap()
+                val allPeers = mapA.keys + mapB.keys
+                val mergedPeers = mutableMapOf<String, DeletionRecord>()
+                for (peer in allPeers) {
+                    val recA = mapA[peer]
+                    val recB = mapB[peer]
+                    mergedPeers[peer] = when {
+                        recA == null -> recB!!
+                        recB == null -> recA
+                        recA.lamport > recB.lamport -> recA
+                        recB.lamport > recA.lamport -> recB
+                        recA.deleted == recB.deleted -> recA
+                        else -> if (recA.deleted) recA else recB
+                    }
+                }
+                merged[id] = mergedPeers
+            }
+            if (merged == current) return false
+            if (_peerDeletions.compareAndSet(current, merged)) {
+                fugue = recomputeActiveFugue(_baseFugue.load(), merged)
                 return true
             }
         }
@@ -178,22 +278,12 @@ public class DocumentSequence(
         return undoManager.undo { entry ->
             when (entry.editType) {
                 EditType.INSERT -> {
-                    // Undoing an insert: tombstone the inserted character
-                    val idx = findVisibleIndexByValue(entry.value, entry.index)
-                    if (idx >= 0) {
-                        val pair = fugue.removeAt(idx)
-                        if (pair != null) {
-                            fugue = pair.first
-                            notifyMutation(pair.second)
-                        }
-                    }
+                    deleteText(entry.fugueId, replicaId)
                 }
                 EditType.DELETE -> {
-                    // Undoing a delete: re-insert the character at the original position
-                    val (newFugue, insertOp) = fugue.insertAt(kuiltReplicaId, entry.index, entry.value)
-                    fugue = newFugue
-                    notifyMutation(insertOp)
+                    undeleteText(entry.fugueId, replicaId)
                 }
+                else -> {}
             }
         }
     }
@@ -208,22 +298,12 @@ public class DocumentSequence(
         return undoManager.redo { entry ->
             when (entry.editType) {
                 EditType.INSERT -> {
-                    // Re-applying an insert: insert the character again
-                    val (newFugue, insertOp) = fugue.insertAt(kuiltReplicaId, entry.index, entry.value)
-                    fugue = newFugue
-                    notifyMutation(insertOp)
+                    undeleteText(entry.fugueId, replicaId)
                 }
                 EditType.DELETE -> {
-                    // Re-applying a delete: tombstone the character again
-                    val idx = findVisibleIndexByValue(entry.value, entry.index)
-                    if (idx >= 0) {
-                        val pair = fugue.removeAt(idx)
-                        if (pair != null) {
-                            fugue = pair.first
-                            notifyMutation(pair.second)
-                        }
-                    }
+                    deleteText(entry.fugueId, replicaId)
                 }
+                else -> {}
             }
         }
     }

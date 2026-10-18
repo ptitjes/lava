@@ -671,5 +671,87 @@ val QuadStoreEndToEndTest by testSuite {
 
             engine.close()
         }
+
+        test("undoing a Linked Data entity creation immediately retracts the corresponding quads from SQLite ld_quads projection.") {
+            val driver = InMemoryQuadDriver()
+            QuadStoreProjection.createTables(driver)
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-test", projectionDriver = driver)
+            val root = engine.createRoot("Test Root", rootId = "test-root")
+            val docSeq = engine.openDocument("doc-1", "test-root")
+
+            docSeq.appendText("Hello ")
+            docSeq.flushActiveGroup()
+            engine.indexDocumentQuads("doc-1")
+            engine.flushQuadStore()
+            assertEquals(0, engine.allQuads().size)
+
+            // Type MD-LD entity annotation
+            docSeq.appendText("{.schema:Person}")
+            docSeq.flushActiveGroup()
+            engine.indexDocumentQuads("doc-1")
+            engine.flushQuadStore()
+
+            val entityQuads = engine.allQuads()
+            assertTrue(entityQuads.isNotEmpty(), "Quads should be indexed for the entity")
+            assertTrue(docSeq.text().contains("schema:Person"))
+
+            // Undo the entity annotation
+            assertTrue(docSeq.undo())
+            engine.indexDocumentQuads("doc-1")
+            engine.flushQuadStore()
+
+            // Underlying prose is completely intact
+            assertEquals("Hello ", docSeq.text())
+            // Quads are immediately retracted from SQLite ld_quads projection
+            val retractedQuads = engine.allQuads()
+            assertEquals(0, retractedQuads.size, "Quads for undone entity should be retracted")
+
+            // Redo re-applies entity annotation and re-projects quads
+            assertTrue(docSeq.redo())
+            engine.indexDocumentQuads("doc-1")
+            engine.flushQuadStore()
+            val redoneQuads = engine.allQuads()
+            assertEquals(entityQuads.size, redoneQuads.size, "Quads should be restored upon redo")
+
+            engine.close()
+        }
+
+        test("undoing an entity span removes anchors and retracts quads via serializer.") {
+            val serializer = MDLDSerializer()
+            val rt = RichText<MDLDPayload>(replicaId = "peer-test")
+            for (ch in "Hello World!") {
+                rt.insertChar(rt.unicodeLength(), ch)
+            }
+            rt.flushActiveGroup()
+
+            rt.insertAnchorPair(
+                spanId = "entity-world",
+                startUnicode = 6,
+                endUnicode = 11,
+                payload = MDLDPayload(
+                    iri = "http://example.org/World",
+                    classes = setOf("schema:Place"),
+                    label = "World",
+                ),
+                expand = ExpandBehavior.None,
+            )
+
+            val quadsWithEntity = serializer.extractQuads(rt, "doc-1")
+            assertTrue(quadsWithEntity.isNotEmpty())
+            assertEquals("Hello World!", rt.text())
+
+            // Undo the entity span
+            assertTrue(rt.undo())
+            assertEquals("Hello World!", rt.text())
+            val quadsAfterUndo = serializer.extractQuads(rt, "doc-1")
+            assertEquals(0, quadsAfterUndo.size)
+
+            // Redo restores entity span
+            assertTrue(rt.redo())
+            assertEquals("Hello World!", rt.text())
+            val quadsAfterRedo = serializer.extractQuads(rt, "doc-1")
+            assertEquals(quadsWithEntity.size, quadsAfterRedo.size)
+        }
     }
 }
