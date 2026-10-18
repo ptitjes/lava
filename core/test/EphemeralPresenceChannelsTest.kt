@@ -1,13 +1,26 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.EphemeralMap
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import us.tractat.kuilt.session.test.FakeRoom
+import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
 
 val EphemeralPresenceChannelsTest by testSuite {
 
@@ -292,4 +305,191 @@ val EphemeralPresenceChannelsTest by testSuite {
             assertTrue(key.endsWith(":presence"))
         }
     }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    testSuite("EphemeralMap integration and serialization") {
+        test("EphemeralMap with PeerPresence serializes and deserializes correctly via CBOR.") {
+            val map = EphemeralMap.empty<PeerPresence>().put(
+                ReplicaId("peer-1"),
+                PeerPresence("peer-1", CursorPosition(10), SelectionRange(5, 15), 100L),
+                1L,
+            )
+
+            val serializer = EphemeralMap.serializer(PeerPresence.serializer())
+            val serialized = Cbor.encodeToByteArray(serializer, map)
+            val deserialized = Cbor.decodeFromByteArray(serializer, serialized)
+
+            val entry = deserialized.entries[ReplicaId("peer-1")]
+            assertNotNull(entry)
+            assertEquals("peer-1", entry.value?.peerId)
+            assertEquals(10, entry.value?.cursor?.index)
+            assertEquals(5, entry.value?.selection?.start)
+            assertEquals(15, entry.value?.selection?.end)
+            assertEquals(1L, entry.clock)
+        }
+
+        test("EphemeralMap with PeerPresence serializes and deserializes correctly via Json.") {
+            val json = Json { ignoreUnknownKeys = true }
+            val map = EphemeralMap.empty<PeerPresence>().put(
+                ReplicaId("peer-1"),
+                PeerPresence("peer-1", CursorPosition(10), SelectionRange(5, 15), 100L),
+                1L,
+            )
+
+            val serialized = json.encodeToString(EphemeralMap.serializer(PeerPresence.serializer()), map)
+            val deserialized = json.decodeFromString(EphemeralMap.serializer(PeerPresence.serializer()), serialized)
+
+            val entry = deserialized.entries[ReplicaId("peer-1")]
+            assertNotNull(entry)
+            assertEquals("peer-1", entry.value?.peerId)
+            assertEquals(10, entry.value?.cursor?.index)
+            assertEquals(5, entry.value?.selection?.start)
+            assertEquals(15, entry.value?.selection?.end)
+            assertEquals(1L, entry.clock)
+        }
+    }
+
+    testSuite("Collaborative multi-peer presence exchange over room channel") {
+        test("remote peer cursor and selection propagate between connected presence channels.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val channelA = PresenceChannel("doc-collab", "peer-a", roomA, scope)
+                val channelB = PresenceChannel("doc-collab", "peer-b", roomB, scope)
+
+                wireFakeRoomsForPresence(roomA, roomB, channelA.channelId, scope)
+
+                // Peer A sets cursor and selection
+                channelA.setCursor(42)
+                channelA.setSelection(40, 50)
+
+                // Peer B observes Peer A's presence
+                waitUntil {
+                    val presA = channelB.getPeerPresence("peer-a")
+                    val selA = presA?.selection
+                    presA != null && presA.cursor.index == 42 && selA != null && selA.start == 40 && selA.end == 50
+                }
+
+                val remotePeersB = channelB.getRemotePeers()
+                assertTrue("peer-a" in remotePeersB)
+                assertEquals(42, remotePeersB["peer-a"]?.cursor?.index)
+
+                // Peer B sets cursor
+                channelB.setCursor(100)
+
+                // Peer A observes Peer B's presence
+                waitUntil {
+                    val presB = channelA.getPeerPresence("peer-b")
+                    presB != null && presB.cursor.index == 100
+                }
+
+                assertEquals(listOf("peer-a", "peer-b").sorted(), channelA.getPeerIds().sorted())
+
+                channelA.close()
+                channelB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+
+        test("immediate graceful departure removes peer from presence state instantly.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val channelA = PresenceChannel("doc-leave", "peer-a", roomA, scope)
+                val channelB = PresenceChannel("doc-leave", "peer-b", roomB, scope)
+
+                wireFakeRoomsForPresence(roomA, roomB, channelA.channelId, scope)
+
+                channelA.setCursor(25)
+                waitUntil { channelB.getPeerPresence("peer-a") != null }
+
+                // Peer A departs gracefully
+                channelA.removeLocalPresence()
+
+                // Peer B immediately observes departure
+                waitUntil { channelB.getPeerPresence("peer-a") == null }
+                assertNull(channelB.getPeerPresence("peer-a"))
+                assertFalse("peer-a" in channelB.getPeerIds())
+
+                channelA.close()
+                channelB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+
+    testSuite("EphemeralMapTracker TTL staleness eviction") {
+        test("stale peer presence is evicted when monotonic receive-time TTL expires.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                var simulatedTime = 1000L
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val channelA = PresenceChannel(
+                    docId = "doc-ttl",
+                    localPeerId = "peer-a",
+                    room = roomA,
+                    scope = scope,
+                    ttlMs = 3000L,
+                    clock = { simulatedTime },
+                )
+                val channelB = PresenceChannel(
+                    docId = "doc-ttl",
+                    localPeerId = "peer-b",
+                    room = roomB,
+                    scope = scope,
+                    ttlMs = 3000L,
+                    clock = { simulatedTime },
+                )
+
+                wireFakeRoomsForPresence(roomA, roomB, channelA.channelId, scope)
+
+                channelA.setCursor(10)
+                waitUntil { channelB.getPeerPresence("peer-a") != null }
+
+                // Advance simulated clock past TTL (3000ms) without Peer A refreshing
+                simulatedTime += 4000L
+
+                // Channel B checks live presence — Peer A should be evicted
+                assertNull(channelB.getPeerPresence("peer-a"))
+                assertTrue(channelB.getRemotePeers().isEmpty())
+
+                channelA.close()
+                channelB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+}
+
+private fun wireFakeRoomsForPresence(
+    roomA: FakeRoom,
+    roomB: FakeRoom,
+    channelId: String,
+    scope: CoroutineScope,
+) {
+    scope.launch {
+        roomA.incoming.collect { frame ->
+            roomA.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
+        }
+    }
+    scope.launch {
+        roomB.incoming.collect { frame ->
+            roomB.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
+        }
+    }
+}
+
+private suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
+    val mark = TimeSource.Monotonic.markNow()
+    while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
+        if (condition()) return
+        delay(25)
+    }
+    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }
