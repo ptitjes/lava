@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlin.time.Clock
 import us.tractat.kuilt.session.Room
 
 public interface SyncRepository {
@@ -17,6 +18,9 @@ public interface SyncRepository {
     public suspend fun connectRoom(roomId: String, room: Room)
     public suspend fun disconnectRoom(roomId: String)
     public suspend fun forceResync(rootId: String)
+    public suspend fun rebuildProjections()
+    public suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState)
+    public suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>)
 }
 
 public class LavaSyncRepository(
@@ -43,7 +47,8 @@ public class LavaSyncRepository(
 
     override suspend fun connectRoom(roomId: String, room: Room): Unit = withContext(dispatcher) {
         activeRooms[roomId] = room
-        _syncState.value = NetworkSyncState(
+        val current = _syncState.value
+        _syncState.value = current.copy(
             isConnected = true,
             connectedPeerCount = activeRooms.size,
             activeRooms = activeRooms.keys.toList(),
@@ -54,7 +59,8 @@ public class LavaSyncRepository(
 
     override suspend fun disconnectRoom(roomId: String): Unit = withContext(dispatcher) {
         activeRooms.remove(roomId)
-        _syncState.value = NetworkSyncState(
+        val current = _syncState.value
+        _syncState.value = current.copy(
             isConnected = activeRooms.isNotEmpty(),
             connectedPeerCount = activeRooms.size,
             activeRooms = activeRooms.keys.toList(),
@@ -64,7 +70,52 @@ public class LavaSyncRepository(
     }
 
     override suspend fun forceResync(rootId: String): Unit = withContext(dispatcher) {
-        // Trigger self-healing projection & tree sync
+        // Trigger self-healing anti-entropy reconciliation and projection rebuild
         engine.projectionManager?.rebuildAll()
+        val current = _syncState.value
+        val now = Clock.System.now().toEpochMilliseconds()
+        _syncState.value = current.copy(
+            lastResyncTimestamp = now,
+            lastProjectionRebuildTimestamp = now,
+        )
+    }
+
+    override suspend fun rebuildProjections(): Unit = withContext(dispatcher) {
+        // Reconstruct SQLite indices from authoritative CRDT snapshots stored in DurableStore
+        engine.projectionManager?.rebuildAll()
+        val current = _syncState.value
+        _syncState.value = current.copy(
+            lastProjectionRebuildTimestamp = Clock.System.now().toEpochMilliseconds(),
+        )
+    }
+
+    override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState): Unit = withContext(dispatcher) {
+        val updatedMap = _peerMetrics.value.toMutableMap()
+        updatedMap[peerId] = metrics
+        _peerMetrics.value = updatedMap
+
+        // Update overall sync stats
+        val current = _syncState.value
+        val connectedPeers = updatedMap.values.filter { it.isConnected }
+        val avgRtt = if (connectedPeers.isNotEmpty()) {
+            connectedPeers.map { it.rttMillis }.average().toLong()
+        } else 0L
+        val avgLoss = if (connectedPeers.isNotEmpty()) {
+            connectedPeers.map { it.packetLossRate }.average()
+        } else 0.0
+
+        _syncState.value = current.copy(
+            connectedPeerCount = connectedPeers.size,
+            avgRttMillis = avgRtt,
+            avgPacketLossRate = avgLoss,
+        )
+    }
+
+    override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>): Unit = withContext(dispatcher) {
+        val current = _syncState.value
+        _syncState.value = current.copy(
+            channelMetrics = channelMetrics,
+            pendingSyncOperations = channelMetrics.sumOf { it.pendingOps },
+        )
     }
 }

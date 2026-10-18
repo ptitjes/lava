@@ -359,5 +359,48 @@ val DomainRepositoriesAndCircuitTest by testSuite {
             scope.cancel()
             engine.close()
         }
+
+        test("NetworkDiagnosticsPresenter coordinates peer telemetry, force resync, and projection rebuilding.") {
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-diag")
+            engine.createRoot("DiagRoot", rootId = "root-diag")
+            val syncRepo = LavaSyncRepository(engine)
+            val presenter = NetworkDiagnosticsPresenter(syncRepo)
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val stateFlow = presenter.present(scope)
+
+            // Update peer metrics
+            val peer = io.github.ptitjes.lava.core.repository.PeerMetricsState(
+                peerId = "peer-remote",
+                displayName = "Remote Device",
+                rttMillis = 42L,
+                packetLossRate = 0.01,
+                transportMode = io.github.ptitjes.lava.core.repository.NetworkTransportMode.DirectP2P,
+            )
+            syncRepo.updatePeerMetrics("peer-remote", peer)
+            waitUntil { stateFlow.value.peerMetrics.containsKey("peer-remote") }
+
+            assertEquals(42L, stateFlow.value.peerMetrics["peer-remote"]?.rttMillis)
+
+            // Toggle drawer
+            stateFlow.value.eventSink(NetworkDiagnosticsUiEvent.ToggleDrawer)
+            waitUntil { stateFlow.value.isOpen }
+
+            // Force resync
+            stateFlow.value.eventSink(NetworkDiagnosticsUiEvent.ForceResync("root-diag"))
+            waitUntil { stateFlow.value.lastActionStatus?.contains("completed successfully") == true }
+
+            // Rebuild projections
+            stateFlow.value.eventSink(NetworkDiagnosticsUiEvent.RebuildProjections)
+            waitUntil { stateFlow.value.lastActionStatus?.contains("rebuilt successfully") == true }
+
+            // Close drawer
+            stateFlow.value.eventSink(NetworkDiagnosticsUiEvent.CloseDrawer)
+            waitUntil { !stateFlow.value.isOpen }
+
+            scope.cancel()
+            engine.close()
+        }
     }
 }

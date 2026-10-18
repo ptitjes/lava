@@ -642,3 +642,64 @@ public fun ShieldCheckIcon(
         drawPath(check, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
+
+@Composable
+public fun NetworkIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.4.dp.toPx()
+        val nodeRadius = 2.5.dp.toPx()
+
+        val topNode = Offset(w * 0.50f, h * 0.25f)
+        val leftNode = Offset(w * 0.22f, h * 0.75f)
+        val rightNode = Offset(w * 0.78f, h * 0.75f)
+
+        // Connecting links
+        drawLine(color = tint, start = topNode, end = leftNode, strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color = tint, start = topNode, end = rightNode, strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color = tint, start = leftNode, end = rightNode, strokeWidth = stroke, cap = StrokeCap.Round)
+
+        // Nodes
+        drawCircle(color = tint, radius = nodeRadius, center = topNode)
+        drawCircle(color = tint, radius = nodeRadius, center = leftNode)
+        drawCircle(color = tint, radius = nodeRadius, center = rightNode)
+    }
+}
+
+@Composable
+public fun RefreshIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.4.dp.toPx()
+        val center = Offset(w * 0.50f, h * 0.50f)
+        val radius = w * 0.34f
+
+        drawArc(
+            color = tint,
+            startAngle = 45f,
+            sweepAngle = 270f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2, radius * 2),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+
+        // Arrow head
+        val arrow = Path().apply {
+            moveTo(w * 0.60f, h * 0.15f)
+            lineTo(w * 0.85f, h * 0.28f)
+            lineTo(w * 0.60f, h * 0.40f)
+        }
+        drawPath(arrow, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}

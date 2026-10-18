@@ -60,6 +60,11 @@ public fun WorkbenchShell(
                 val isAlt = event.isAltPressed
 
                 when {
+                    // Diagnostics Drawer Dismiss
+                    event.key == Key.Escape && state.isDiagnosticsDrawerOpen -> {
+                        state.eventSink(WorkbenchUiEvent.SetDiagnosticsDrawerOpen(false))
+                        true
+                    }
                     // Quick Switcher Dismiss
                     event.key == Key.Escape && state.isQuickSwitcherOpen -> {
                         state.eventSink(WorkbenchUiEvent.DismissQuickSwitcher)
@@ -190,6 +195,9 @@ public fun WorkbenchShell(
 
         // Modal Quick Switcher Dialog Overlay
         QuickSwitcherDialog(state = state)
+
+        // Live Sync Room Network Diagnostics Drawer Overlay
+        NetworkDiagnosticsDrawer(state = state)
     }
 }
 

@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.workbench
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -11,14 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.circuit.SyncStatus
+import io.github.ptitjes.lava.core.circuit.WorkbenchUiEvent
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiState
 import io.github.ptitjes.lava.theme.LavaTheme
 
@@ -46,8 +50,13 @@ public fun StatusBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            // Topology & Sync Indicator
+            // Topology & Sync Indicator (Clickable Drawer Trigger)
             Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { state.eventSink(WorkbenchUiEvent.ToggleDiagnosticsDrawer) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .testTag("status_bar_sync_trigger"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
@@ -87,6 +96,10 @@ public fun StatusBar(
                 text = "${state.collaboratorCount} peer${if (state.collaboratorCount == 1) "" else "s"}",
                 style = typography.statusLabel,
                 color = colors.textSecondary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { state.eventSink(WorkbenchUiEvent.ToggleDiagnosticsDrawer) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
             )
 
             // Lamport Epoch

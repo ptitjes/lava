@@ -5,9 +5,12 @@ import io.github.ptitjes.lava.core.navigation.NavPosition
 import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.core.repository.BacklinkGroupState
 import io.github.ptitjes.lava.core.repository.DocumentRepository
+import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
+import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.core.repository.SearchRepository
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
+import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -131,6 +134,10 @@ public sealed interface WorkbenchUiEvent : CircuitUiEvent {
     public data class SetUnlinkedMentions(val mentions: List<UnlinkedMentionItemState>) : WorkbenchUiEvent
     public data class ConvertUnlinkedMentionToLink(val mention: UnlinkedMentionItemState, val targetDocId: String) : WorkbenchUiEvent
     public data class ConvertUnlinkedMentionToEntity(val mention: UnlinkedMentionItemState, val entityIri: String, val predicate: String? = null) : WorkbenchUiEvent
+    public data object ToggleDiagnosticsDrawer : WorkbenchUiEvent
+    public data class SetDiagnosticsDrawerOpen(val isOpen: Boolean) : WorkbenchUiEvent
+    public data object ForceAntiEntropyResync : WorkbenchUiEvent
+    public data object RebuildDerivedProjections : WorkbenchUiEvent
 }
 
 public data class WorkbenchUiState(
@@ -141,6 +148,12 @@ public data class WorkbenchUiState(
     val sidebarWidthDp: Float = 260f,
     val isInspectorVisible: Boolean = false,
     val inspectorWidthDp: Float = 280f,
+    val isDiagnosticsDrawerOpen: Boolean = false,
+    val isResyncing: Boolean = false,
+    val isRebuildingProjections: Boolean = false,
+    val lastActionStatus: String? = null,
+    val networkSyncState: NetworkSyncState = NetworkSyncState(),
+    val peerMetrics: Map<String, PeerMetricsState> = emptyMap(),
     val activeActivity: ActivityItem = ActivityItem.EXPLORER,
     val activeInspectorTab: InspectorTab = InspectorTab.METADATA,
     val breadcrumbs: List<String> = emptyList(),
@@ -170,6 +183,7 @@ public class WorkbenchPresenter(
     private val initialScreen: CircuitScreen = WorkbenchScreen(),
     private val searchRepository: SearchRepository? = null,
     private val documentRepository: DocumentRepository? = null,
+    private val syncRepository: SyncRepository? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<WorkbenchUiState> {
 
@@ -556,6 +570,41 @@ public class WorkbenchPresenter(
                             }
                             current.copy(statusText = "Converted mention to entity: {=${event.entityIri}}")
                         }
+                        is WorkbenchUiEvent.ToggleDiagnosticsDrawer -> {
+                            current.copy(isDiagnosticsDrawerOpen = !current.isDiagnosticsDrawerOpen)
+                        }
+                        is WorkbenchUiEvent.SetDiagnosticsDrawerOpen -> {
+                            current.copy(isDiagnosticsDrawerOpen = event.isOpen)
+                        }
+                        is WorkbenchUiEvent.ForceAntiEntropyResync -> {
+                            scope.launch(dispatcher) {
+                                stateFlow.update { it.copy(isResyncing = true, lastActionStatus = "Executing Merkle anti-entropy resync...") }
+                                try {
+                                    val root = stateFlow.value.activeRootId ?: "default"
+                                    syncRepository?.forceResync(root)
+                                    stateFlow.update { it.copy(lastActionStatus = "Anti-entropy resync completed successfully for $root") }
+                                } catch (e: Exception) {
+                                    stateFlow.update { it.copy(lastActionStatus = "Resync failed: ${e.message}") }
+                                } finally {
+                                    stateFlow.update { it.copy(isResyncing = false) }
+                                }
+                            }
+                            current
+                        }
+                        is WorkbenchUiEvent.RebuildDerivedProjections -> {
+                            scope.launch(dispatcher) {
+                                stateFlow.update { it.copy(isRebuildingProjections = true, lastActionStatus = "Reconstructing SQLite indices from authoritative snapshots...") }
+                                try {
+                                    syncRepository?.rebuildProjections()
+                                    stateFlow.update { it.copy(lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store") }
+                                } catch (e: Exception) {
+                                    stateFlow.update { it.copy(lastActionStatus = "Projection rebuild failed: ${e.message}") }
+                                } finally {
+                                    stateFlow.update { it.copy(isRebuildingProjections = false) }
+                                }
+                            }
+                            current
+                        }
                     }
                 }
             }
@@ -573,6 +622,10 @@ public class WorkbenchPresenter(
                 sidebarWidthDp = 260f,
                 isInspectorVisible = false,
                 inspectorWidthDp = 280f,
+                isDiagnosticsDrawerOpen = false,
+                isResyncing = false,
+                isRebuildingProjections = false,
+                lastActionStatus = null,
                 activeActivity = ActivityItem.EXPLORER,
                 activeInspectorTab = InspectorTab.METADATA,
                 breadcrumbs = initialBreadcrumbs,
@@ -592,6 +645,34 @@ public class WorkbenchPresenter(
                 eventSink = eventSink,
             )
         )
+
+        if (syncRepository != null) {
+            scope.launch(dispatcher) {
+                syncRepository.syncState.collect { syncState ->
+                    stateFlow.update { s ->
+                        val topo = when (syncState.transportMode) {
+                            io.github.ptitjes.lava.core.repository.NetworkTransportMode.DirectP2P -> "Mesh (Direct P2P)"
+                            io.github.ptitjes.lava.core.repository.NetworkTransportMode.Relay -> "Relay Fallback"
+                            io.github.ptitjes.lava.core.repository.NetworkTransportMode.Offline -> "Offline"
+                        }
+                        val status = if (syncState.isConnected) SyncStatus.SYNCED else SyncStatus.OFFLINE
+                        s.copy(
+                            networkSyncState = syncState,
+                            networkTopology = topo,
+                            syncStatus = status,
+                            collaboratorCount = (syncState.connectedPeerCount + 1).coerceAtLeast(1),
+                        )
+                    }
+                }
+            }
+            scope.launch(dispatcher) {
+                syncRepository.peerMetrics.collect { metrics ->
+                    stateFlow.update { s ->
+                        s.copy(peerMetrics = metrics)
+                    }
+                }
+            }
+        }
 
         return stateFlow.asStateFlow()
     }

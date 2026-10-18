@@ -276,9 +276,21 @@ public data class PeerMetricsState(
     val peerId: String,
     val displayName: String,
     val rttMillis: Long = 0L,
+    val packetLossRate: Double = 0.0,
     val isConnected: Boolean = true,
     val transportMode: NetworkTransportMode = NetworkTransportMode.DirectP2P,
     val activeChannels: List<String> = emptyList(),
+)
+
+@Serializable
+public data class ChannelSyncMetricsState(
+    val channelId: String,
+    val channelType: String = "Document",
+    val messagesSent: Long = 0L,
+    val messagesReceived: Long = 0L,
+    val pendingOps: Int = 0,
+    val syncStatus: String = "Synced",
+    val lastSyncTimestamp: Long = 0L,
 )
 
 @Serializable
@@ -288,4 +300,10 @@ public data class NetworkSyncState(
     val activeRooms: List<String> = emptyList(),
     val transportMode: NetworkTransportMode = NetworkTransportMode.Offline,
     val pendingSyncOperations: Int = 0,
+    val avgRttMillis: Long = 0L,
+    val avgPacketLossRate: Double = 0.0,
+    val channelMetrics: List<ChannelSyncMetricsState> = emptyList(),
+    val projectionWatermark: Long = 0L,
+    val lastResyncTimestamp: Long = 0L,
+    val lastProjectionRebuildTimestamp: Long = 0L,
 )
