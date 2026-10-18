@@ -93,6 +93,33 @@ public class UndoManager {
      */
     private var activeGroup: MutableList<UndoEntry> = mutableListOf()
 
+    private var batchDepth = 0
+    private var batchEntries: MutableList<UndoEntry>? = null
+
+    /**
+     * Execute [block] within an atomic undo transaction.
+     * All edits performed inside the block are grouped into a single [UndoGroup].
+     */
+    public fun <T> transact(block: () -> T): T {
+        flushActiveGroup()
+        if (batchDepth == 0) {
+            batchEntries = mutableListOf()
+        }
+        batchDepth++
+        return try {
+            block()
+        } finally {
+            batchDepth--
+            if (batchDepth == 0) {
+                val entries = batchEntries
+                batchEntries = null
+                if (!entries.isNullOrEmpty()) {
+                    pushUndoGroup(UndoGroup(entries))
+                }
+            }
+        }
+    }
+
     /**
      * Record a new edit operation for potential coalescing into the current [UndoGroup].
      *
@@ -107,6 +134,11 @@ public class UndoManager {
     public fun record(entry: UndoEntry) {
         // Clear redo stack on any new local edit
         redoStack.clear()
+
+        if (batchDepth > 0) {
+            batchEntries?.add(entry)
+            return
+        }
 
         val isFormatting = entry.editType == EditType.FORMAT || entry.editType == EditType.UNFORMAT
         if (isFormatting) {

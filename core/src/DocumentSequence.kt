@@ -214,6 +214,27 @@ public class DocumentSequence(
     }
 
     /**
+     * Execute [block] within an atomic undo transaction.
+     */
+    public fun <T> transact(block: () -> T): T =
+        undoManager.transact(block)
+
+    /**
+     * Atomically replace a range of text with a [replacement] string.
+     * All deletions and insertions are coalesced into a single [UndoGroup].
+     */
+    public fun replaceRange(offset: Int, length: Int, replacement: String) {
+        transact {
+            repeat(length) {
+                removeAt(offset)
+            }
+            for (i in replacement.indices) {
+                insertAt(offset + i, replacement[i])
+            }
+        }
+    }
+
+    /**
      * Merge the remote [TextCrdt] state into this instance.
      */
     public fun piece(other: TextCrdt): Boolean {

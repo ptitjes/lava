@@ -95,12 +95,7 @@ public class LavaDocumentRepository(
 
     override suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String): Unit =
         applyChange(rootId, docId) { docSeq ->
-            repeat(length) {
-                docSeq.removeAt(offset)
-            }
-            for (i in replacement.indices) {
-                docSeq.insertAt(offset + i, replacement[i])
-            }
+            docSeq.replaceRange(offset, length, replacement)
         }
 
     override suspend fun undo(rootId: String, docId: String): Boolean =

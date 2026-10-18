@@ -249,6 +249,7 @@ public class LavaEngine(
             title = title,
             content = docSeq.text(),
         )
+        indexDocumentQuads(docId)
     }
 
     /**

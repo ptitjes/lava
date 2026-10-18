@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.LavaEngine
+import io.github.ptitjes.lava.core.MDLDParser
+import io.github.ptitjes.lava.core.MDLDSerializer
 import io.github.ptitjes.lava.core.Quad
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import kotlin.time.Clock
@@ -465,7 +467,20 @@ public class LavaSearchRepository(
     ): List<SemanticAssertionGroupState> = withContext(dispatcher) {
         val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
         val docQuads = engine.quadsForDocument(docId)
-        val allQuads = (docQuads + engine.allQuads().filter { it.graph == docId || it.subject in targetIris || it.obj in targetIris }).distinct()
+        val extractedQuads: List<Quad> = if (docQuads.isEmpty() && engine.allQuads().isEmpty()) {
+            val docSeq = engine.openDocuments[docId]
+            if (docSeq != null) {
+                val parser = MDLDParser()
+                val serializer = MDLDSerializer()
+                val richText = parser.parse(engine.peerId, docSeq.text())
+                serializer.extractQuads(richText, docId)
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        val allQuads: List<Quad> = (docQuads + extractedQuads + engine.allQuads().filter { it.graph == docId || it.subject in targetIris || it.obj in targetIris }).distinct()
 
         val grouped = allQuads.groupBy { it.predicate }
         grouped.map { (predicate, quads) ->
@@ -559,11 +574,7 @@ public class LavaSearchRepository(
             return@withContext true
         }
         val docSeq = engine.openDocument(sourceDocId, rootId)
-        repeat(length) { docSeq.removeAt(offset) }
-        for (i in replacement.indices) {
-            docSeq.insertAt(offset + i, replacement[i])
-        }
-        docSeq.flushActiveGroup()
+        docSeq.replaceRange(offset, length, replacement)
         engine.indexDocumentText(sourceDocId, rootId, sourceDocId)
         true
     }
@@ -585,11 +596,7 @@ public class LavaSearchRepository(
             return@withContext true
         }
         val docSeq = engine.openDocument(sourceDocId, rootId)
-        repeat(length) { docSeq.removeAt(offset) }
-        for (i in replacement.indices) {
-            docSeq.insertAt(offset + i, replacement[i])
-        }
-        docSeq.flushActiveGroup()
+        docSeq.replaceRange(offset, length, replacement)
         engine.indexDocumentText(sourceDocId, rootId, sourceDocId)
         true
     }
