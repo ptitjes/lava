@@ -4,10 +4,10 @@
 
 **Blocked by:** 18: Reactive SQLite Quad Store Projection & Fragment Resolution, 19: Topological Text Inversion and Multi-Peer Deletion Tracking
 
-**Status:** ready-for-agent
+**Status:** closed
 
-- [ ] Undoing an applied style or semantic span tombstones both the `StartAnchor` and `EndAnchor` (`DeleteAnchorPair`), broadcasting to all peers.
-- [ ] The text enclosed within the undone span remains untouched and visible.
-- [ ] Redoing the span revives the anchor pair, re-applying the style or Linked Data assertion.
-- [ ] Undoing a Linked Data entity creation immediately retracts the corresponding quads from the SQLite `ld_quads` projection.
-- [ ] End-to-end tests verify that undoing styles and annotations leaves underlying prose intact and updates the quad store.
+- [x] Undoing an applied style or semantic span tombstones both the `StartAnchor` and `EndAnchor` (`DeleteAnchorPair`), broadcasting to all peers.
+- [x] The text enclosed within the undone span remains untouched and visible.
+- [x] Redoing the span revives the anchor pair, re-applying the style or Linked Data assertion.
+- [x] Undoing a Linked Data entity creation immediately retracts the corresponding quads from the SQLite `ld_quads` projection.
+- [x] End-to-end tests verify that undoing styles and annotations leaves underlying prose intact and updates the quad store.
