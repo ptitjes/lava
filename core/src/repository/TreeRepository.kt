@@ -25,6 +25,7 @@ public interface TreeRepository {
     public suspend fun moveNode(rootId: String, nodeId: String, newParentId: String, sortOrder: Double = 0.0): Boolean
     public suspend fun moveNodeAcrossRoots(sourceRootId: String, nodeId: String, targetRootId: String, targetParentId: String?, sortOrder: Double = 0.0): Boolean
     public suspend fun createCrossRootAlias(sourceRootId: String, nodeId: String, targetRootId: String, targetParentId: String?, sortOrder: Double = 0.0): TreeNodeItemState.DocAlias?
+    public suspend fun relinkAlias(rootId: String, nodeId: String, newDocId: String, newDocTypeId: String = "lava:type:markdown-ld", newName: String? = null): Boolean
     public suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean
     public suspend fun deleteNode(rootId: String, nodeId: String): Boolean
     public suspend fun setPinned(rootId: String, nodeId: String, pinned: Boolean)
@@ -64,6 +65,7 @@ public class LavaTreeRepository(
                 createdAt = manifest.createdAt,
                 isShared = false,
                 role = AccessRole.Owner,
+                isPinned = engine.isPinned(manifest.rootId, manifest.rootId),
             )
         }
     }
@@ -353,6 +355,22 @@ public class LavaTreeRepository(
             docId = alias.docId,
             docTypeId = alias.docTypeId,
         )
+    }
+
+    override suspend fun relinkAlias(
+        rootId: String,
+        nodeId: String,
+        newDocId: String,
+        newDocTypeId: String,
+        newName: String?,
+    ): Boolean = withContext(dispatcher) {
+        val root = engine.openRoot(rootId) ?: return@withContext false
+        val success = root.relinkAlias(nodeId = nodeId, newDocId = newDocId, newDocTypeId = newDocTypeId, newName = newName)
+        if (success) {
+            val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
+            updateTreeFlow(rootId, flow)
+        }
+        success
     }
 
     override suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean = withContext(dispatcher) {

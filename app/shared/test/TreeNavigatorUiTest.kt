@@ -5,6 +5,7 @@ import io.github.ptitjes.lava.core.circuit.TreeItemRow
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorPresenter
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorScreen
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorUiEvent
+import io.github.ptitjes.lava.core.circuit.calculateBaseNameSelection
 import io.github.ptitjes.lava.core.circuit.projectLinearizedTree
 import io.github.ptitjes.lava.core.repository.InMemoryTreeExpansionStorage
 import io.github.ptitjes.lava.core.repository.RootItemState
@@ -186,14 +187,80 @@ private class FakeTreeRepository(
         return alias
     }
 
-    override suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean = true
+    override suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean {
+        val rootMatch = _roots.value.find { it.rootId == nodeId }
+        if (rootMatch != null) {
+            _roots.value = _roots.value.map { if (it.rootId == nodeId) it.copy(name = newName) else it }
+            return true
+        }
+        val flow = treeFlows[rootId] ?: return false
+        val current = flow.value
+        val node = current.find { it.nodeId == nodeId } ?: return false
+        val updated = current.map {
+            if (it.nodeId == nodeId) {
+                when (it) {
+                    is TreeNodeItemState.Folder -> it.copy(name = newName)
+                    is TreeNodeItemState.DocRef -> it.copy(name = newName)
+                    is TreeNodeItemState.DocAlias -> it.copy(name = newName)
+                }
+            } else it
+        }
+        flow.value = updated
+        return true
+    }
+
+    override suspend fun relinkAlias(
+        rootId: String,
+        nodeId: String,
+        newDocId: String,
+        newDocTypeId: String,
+        newName: String?,
+    ): Boolean {
+        val flow = treeFlows[rootId] ?: return false
+        val current = flow.value
+        val node = current.find { it.nodeId == nodeId } ?: return false
+        if (node !is TreeNodeItemState.DocAlias) return false
+        val updated = current.map {
+            if (it.nodeId == nodeId) {
+                (it as TreeNodeItemState.DocAlias).copy(
+                    docId = newDocId,
+                    docTypeId = newDocTypeId,
+                    name = newName ?: it.name,
+                    isBroken = false,
+                )
+            } else it
+        }
+        flow.value = updated
+        return true
+    }
+
     override suspend fun deleteNode(rootId: String, nodeId: String): Boolean {
         val flow = treeFlows[rootId] ?: return false
         flow.value = flow.value.filterNot { it.nodeId == nodeId }
         return true
     }
-    override suspend fun setPinned(rootId: String, nodeId: String, pinned: Boolean) {}
-    override suspend fun isPinned(rootId: String, nodeId: String): Boolean = false
+
+    private val pinnedNodes = mutableSetOf<String>()
+    override suspend fun setPinned(rootId: String, nodeId: String, pinned: Boolean) {
+        if (pinned) pinnedNodes.add(nodeId) else pinnedNodes.remove(nodeId)
+        val flow = treeFlows[rootId]
+        if (flow != null) {
+            flow.value = flow.value.map {
+                if (it.nodeId == nodeId) {
+                    when (it) {
+                        is TreeNodeItemState.Folder -> it.copy(isPinned = pinned)
+                        is TreeNodeItemState.DocRef -> it.copy(isPinned = pinned)
+                        is TreeNodeItemState.DocAlias -> it.copy(isPinned = pinned)
+                    }
+                } else it
+            }
+        }
+        if (_roots.value.any { it.rootId == nodeId }) {
+            _roots.value = _roots.value.map { if (it.rootId == nodeId) it.copy(isPinned = pinned) else it }
+        }
+    }
+
+    override suspend fun isPinned(rootId: String, nodeId: String): Boolean = pinnedNodes.contains(nodeId)
 
     override suspend fun getExpandedNodes(rootId: String): Set<String> {
         return expansionStorage.loadExpandedNodes(rootId)
@@ -831,6 +898,285 @@ val TreeNavigatorUiTest by testSuite {
             val alias = destNodes.first() as TreeNodeItemState.DocAlias
             assertEquals("doc-arch-999", alias.docId)
             assertEquals("Architecture.md", alias.name)
+
+            scope.cancel()
+        }
+
+        test("Tree rows render distinct visual rows for Folders, canonical DocRefs, and DocAliases with target path") {
+            val root = RootItemState(rootId = "root-1", name = "Workspace")
+            val folder = TreeNodeItemState.Folder(
+                nodeId = "folder-1",
+                rootId = "root-1",
+                parentId = null,
+                name = "Notes",
+                sortOrder = 1.0,
+            )
+            val docRef = TreeNodeItemState.DocRef(
+                nodeId = "doc-1",
+                rootId = "root-1",
+                parentId = "folder-1",
+                name = "Meeting.md",
+                sortOrder = 1.0,
+                docId = "doc-meeting",
+                docTypeId = "lava:type:markdown-ld",
+            )
+            val docAlias = TreeNodeItemState.DocAlias(
+                nodeId = "alias-1",
+                rootId = "root-1",
+                parentId = null,
+                name = "QuickMeeting",
+                sortOrder = 2.0,
+                docId = "doc-meeting",
+                docTypeId = "lava:type:markdown-ld",
+            )
+
+            val repository = FakeTreeRepository(
+                initialRoots = listOf(root),
+                initialNodes = mapOf("root-1" to listOf(folder, docRef, docAlias)),
+            )
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val presenter = TreeNavigatorPresenter(repository, TreeNavigatorScreen("root-1"))
+            val stateFlow = presenter.present(scope)
+
+            waitUntil { stateFlow.value.linearizedItems.isNotEmpty() }
+            stateFlow.value.eventSink(TreeNavigatorUiEvent.ExpandNode("folder-1"))
+            waitUntil { stateFlow.value.linearizedItems.size >= 4 }
+
+            val items = stateFlow.value.linearizedItems
+            val folderRow = items.find { it.id == "folder-1" } as TreeItemRow.FolderRow
+            val docRow = items.find { it.id == "doc-1" } as TreeItemRow.DocRefRow
+            val aliasRow = items.find { it.id == "alias-1" } as TreeItemRow.DocAliasRow
+
+            assertEquals("Notes", folderRow.name)
+            assertEquals("Meeting.md", docRow.name)
+            assertEquals("QuickMeeting", aliasRow.name)
+            assertEquals("/Workspace/Notes/Meeting.md", aliasRow.targetPath)
+            assertFalse(aliasRow.isBroken)
+
+            scope.cancel()
+        }
+
+        test("Broken aliases display warning state and can be relinked or removed gracefully") {
+            val root = RootItemState(rootId = "root-1", name = "Workspace")
+            val brokenAlias = TreeNodeItemState.DocAlias(
+                nodeId = "alias-broken",
+                rootId = "root-1",
+                parentId = null,
+                name = "OldRef",
+                sortOrder = 1.0,
+                docId = "doc-deleted-id",
+                docTypeId = "lava:type:markdown-ld",
+                isBroken = true,
+            )
+            val validDoc = TreeNodeItemState.DocRef(
+                nodeId = "doc-valid",
+                rootId = "root-1",
+                parentId = null,
+                name = "NewDoc.md",
+                sortOrder = 2.0,
+                docId = "doc-valid-id",
+                docTypeId = "lava:type:markdown-ld",
+            )
+
+            val repository = FakeTreeRepository(
+                initialRoots = listOf(root),
+                initialNodes = mapOf("root-1" to listOf(brokenAlias, validDoc)),
+            )
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val presenter = TreeNavigatorPresenter(repository, TreeNavigatorScreen("root-1"))
+            val stateFlow = presenter.present(scope)
+
+            waitUntil { stateFlow.value.linearizedItems.size >= 3 }
+
+            val initialAliasRow = stateFlow.value.linearizedItems.find { it.id == "alias-broken" } as TreeItemRow.DocAliasRow
+            assertTrue(initialAliasRow.isBroken, "Alias should be identified as broken")
+
+            // Test Relink Alias
+            stateFlow.value.eventSink(
+                TreeNavigatorUiEvent.RelinkAlias(
+                    rootId = "root-1",
+                    nodeId = "alias-broken",
+                    newTargetDocId = "doc-valid-id",
+                    newName = "RelinkedRef",
+                )
+            )
+
+            waitUntil {
+                val row = stateFlow.value.linearizedItems.find { it.id == "alias-broken" } as? TreeItemRow.DocAliasRow
+                row?.isBroken == false && row.name == "RelinkedRef"
+            }
+
+            val relinkedRow = stateFlow.value.linearizedItems.find { it.id == "alias-broken" } as TreeItemRow.DocAliasRow
+            assertFalse(relinkedRow.isBroken)
+            assertEquals("/Workspace/NewDoc.md", relinkedRow.targetPath)
+
+            // Test Remove Broken Alias
+            stateFlow.value.eventSink(
+                TreeNavigatorUiEvent.RemoveBrokenAlias(
+                    rootId = "root-1",
+                    nodeId = "alias-broken",
+                )
+            )
+
+            waitUntil {
+                stateFlow.value.linearizedItems.none { it.id == "alias-broken" }
+            }
+
+            scope.cancel()
+        }
+
+        test("Explicitly pinned Roots and Folders show solid pins while descendants inherit pin indicators") {
+            val root = RootItemState(rootId = "root-pinned", name = "Pinned Root", isPinned = true)
+            val folder = TreeNodeItemState.Folder(
+                nodeId = "folder-1",
+                rootId = "root-pinned",
+                parentId = null,
+                name = "FolderA",
+                sortOrder = 1.0,
+                isPinned = false,
+            )
+            val docInFolder = TreeNodeItemState.DocRef(
+                nodeId = "doc-1",
+                rootId = "root-pinned",
+                parentId = "folder-1",
+                name = "DocA.md",
+                sortOrder = 1.0,
+                docId = "doc-a",
+                docTypeId = "lava:type:markdown-ld",
+                isPinned = false,
+            )
+
+            val repository = FakeTreeRepository(
+                initialRoots = listOf(root),
+                initialNodes = mapOf("root-pinned" to listOf(folder, docInFolder)),
+            )
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val presenter = TreeNavigatorPresenter(repository, TreeNavigatorScreen("root-pinned"))
+            val stateFlow = presenter.present(scope)
+
+            waitUntil { stateFlow.value.linearizedItems.isNotEmpty() }
+            stateFlow.value.eventSink(TreeNavigatorUiEvent.ExpandNode("folder-1"))
+            waitUntil { stateFlow.value.linearizedItems.size >= 3 }
+
+            val items = stateFlow.value.linearizedItems
+            val rootRow = items.find { it.id == "root-pinned" } as TreeItemRow.RootRow
+            val folderRow = items.find { it.id == "folder-1" } as TreeItemRow.FolderRow
+            val docRow = items.find { it.id == "doc-1" } as TreeItemRow.DocRefRow
+
+            assertTrue(rootRow.isPinned, "Root must be explicitly pinned")
+            assertFalse(rootRow.isInheritedPin)
+
+            assertFalse(folderRow.isPinned, "Folder is not explicitly pinned")
+            assertTrue(folderRow.isInheritedPin, "Folder should inherit pin from root")
+
+            assertFalse(docRow.isPinned, "Doc is not explicitly pinned")
+            assertTrue(docRow.isInheritedPin, "Doc should inherit pin from parent/root")
+
+            scope.cancel()
+        }
+
+        test("Shared roots display multi-user role badges for Owner, Editor, and Viewer") {
+            val ownerRoot = RootItemState(rootId = "r-owner", name = "Owner Root", isShared = true, role = us.tractat.kuilt.ext.access.AccessRole.Owner)
+            val editorRoot = RootItemState(rootId = "r-editor", name = "Editor Root", isShared = true, role = us.tractat.kuilt.ext.access.AccessRole.Editor)
+            val viewerRoot = RootItemState(rootId = "r-viewer", name = "Viewer Root", isShared = true, role = us.tractat.kuilt.ext.access.AccessRole.Viewer)
+            val privateRoot = RootItemState(rootId = "r-private", name = "Private Root", isShared = false)
+
+            val repository = FakeTreeRepository(
+                initialRoots = listOf(ownerRoot, editorRoot, viewerRoot, privateRoot),
+                initialNodes = emptyMap(),
+            )
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val presenter = TreeNavigatorPresenter(repository, TreeNavigatorScreen("r-owner"))
+            val stateFlow = presenter.present(scope)
+
+            waitUntil { stateFlow.value.linearizedItems.size == 4 }
+
+            val items = stateFlow.value.linearizedItems
+            val rOwner = items.find { it.id == "r-owner" } as TreeItemRow.RootRow
+            val rEditor = items.find { it.id == "r-editor" } as TreeItemRow.RootRow
+            val rViewer = items.find { it.id == "r-viewer" } as TreeItemRow.RootRow
+            val rPrivate = items.find { it.id == "r-private" } as TreeItemRow.RootRow
+
+            assertTrue(rOwner.isShared)
+            assertEquals(us.tractat.kuilt.ext.access.AccessRole.Owner, rOwner.role)
+
+            assertTrue(rEditor.isShared)
+            assertEquals(us.tractat.kuilt.ext.access.AccessRole.Editor, rEditor.role)
+
+            assertTrue(rViewer.isShared)
+            assertEquals(us.tractat.kuilt.ext.access.AccessRole.Viewer, rViewer.role)
+
+            assertFalse(rPrivate.isShared)
+
+            scope.cancel()
+        }
+
+        test("Pressing F2 triggers extension-aware base name selection and persists renaming upon submit") {
+            // Test calculateBaseNameSelection helper
+            assertEquals(0 to 5, calculateBaseNameSelection("Notes.md"))
+            assertEquals(0 to 20, calculateBaseNameSelection("architecture.diagram.svg"))
+            assertEquals(0 to 10, calculateBaseNameSelection(".gitignore"))
+            assertEquals(0 to 6, calculateBaseNameSelection("Folder"))
+
+            val root = RootItemState(rootId = "root-1", name = "Workspace")
+            val doc = TreeNodeItemState.DocRef(
+                nodeId = "doc-1",
+                rootId = "root-1",
+                parentId = null,
+                name = "ResearchPaper.draft.md",
+                sortOrder = 1.0,
+                docId = "doc-paper",
+                docTypeId = "lava:type:markdown-ld",
+            )
+
+            val repository = FakeTreeRepository(
+                initialRoots = listOf(root),
+                initialNodes = mapOf("root-1" to listOf(doc)),
+            )
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val presenter = TreeNavigatorPresenter(repository, TreeNavigatorScreen("root-1"))
+            val stateFlow = presenter.present(scope)
+
+            waitUntil { stateFlow.value.linearizedItems.size >= 2 }
+
+            // Trigger StartRenaming
+            stateFlow.value.eventSink(TreeNavigatorUiEvent.StartRenaming("doc-1"))
+
+            waitUntil { stateFlow.value.renamingNodeId == "doc-1" }
+
+            assertEquals("doc-1", stateFlow.value.renamingNodeId)
+            assertEquals("ResearchPaper.draft.md", stateFlow.value.renamingInitialText)
+            assertEquals(0, stateFlow.value.renamingSelectionStart)
+            assertEquals(19, stateFlow.value.renamingSelectionEnd) // "ResearchPaper.draft"
+
+            // Submit Renaming
+            stateFlow.value.eventSink(
+                TreeNavigatorUiEvent.SubmitRenaming(
+                    rootId = "root-1",
+                    nodeId = "doc-1",
+                    newName = "PublishedPaper.md",
+                )
+            )
+
+            waitUntil {
+                stateFlow.value.renamingNodeId == null &&
+                    stateFlow.value.linearizedItems.any { it.id == "doc-1" && (it as TreeItemRow.DocRefRow).name == "PublishedPaper.md" }
+            }
+
+            val renamedRow = stateFlow.value.linearizedItems.find { it.id == "doc-1" } as TreeItemRow.DocRefRow
+            assertEquals("PublishedPaper.md", renamedRow.name)
+            assertNull(stateFlow.value.renamingNodeId)
+
+            // Test CancelRenaming
+            stateFlow.value.eventSink(TreeNavigatorUiEvent.StartRenaming("doc-1"))
+            waitUntil { stateFlow.value.renamingNodeId == "doc-1" }
+            stateFlow.value.eventSink(TreeNavigatorUiEvent.CancelRenaming)
+            waitUntil { stateFlow.value.renamingNodeId == null }
 
             scope.cancel()
         }

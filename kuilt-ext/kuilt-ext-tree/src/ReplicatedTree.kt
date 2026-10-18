@@ -83,6 +83,10 @@ public class ReplicatedTree<K, M>(
         state = state.copy(metadata = state.metadata.piece(patch.delta))
     }
 
+    public fun updateKind(nodeId: String, kind: K) {
+        state = state.copy(kinds = state.kinds + (nodeId to kind))
+    }
+
     public fun getMetadata(nodeId: String): M? = state.getMetadata(nodeId)
 
     public fun getKind(nodeId: String): K? = state.getKind(nodeId)

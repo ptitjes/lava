@@ -191,6 +191,27 @@ public class LavaRoot internal constructor(
         }
     }
 
+    public suspend fun relinkAlias(
+        nodeId: String,
+        newDocId: String,
+        newDocTypeId: String = "lava:type:markdown-ld",
+        newName: String? = null,
+    ): Boolean {
+        mutationMutex.withLock {
+            val currentKind = tree.getKind(nodeId)
+            if (currentKind !is LavaNodeKind.DocAlias) return false
+            tree.updateKind(nodeId, LavaNodeKind.DocAlias(docId = newDocId, docTypeId = newDocTypeId))
+            if (newName != null) {
+                val currentMeta = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = newName)
+                tree.updateMetadata(nodeId, currentMeta.copy(name = newName))
+            }
+            persist()
+            projectNode(nodeId)
+            replicator?.broadcastMutation()
+            return true
+        }
+    }
+
     public suspend fun deleteNode(nodeId: String): Boolean {
         mutationMutex.withLock {
             val success = tree.move(nodeId, ReplicatedTree.ROOT_ID)

@@ -4,6 +4,7 @@ product:
 
 dependencies:
   - //core
+  - //kuilt-ext/kuilt-ext-access
   - $compose.runtime
   - $compose.foundation
   - $compose.material3

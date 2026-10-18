@@ -15,13 +15,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +49,7 @@ import io.github.ptitjes.lava.core.circuit.TreeItemRow
 import io.github.ptitjes.lava.theme.LavaTheme
 import io.github.ptitjes.lava.ui.workbench.ChevronDownIcon
 import io.github.ptitjes.lava.ui.workbench.ChevronRightIcon
+import us.tractat.kuilt.ext.access.AccessRole
 
 @Composable
 public fun TreeItemRowView(
@@ -40,6 +59,14 @@ public fun TreeItemRowView(
     onSelect: () -> Unit,
     onToggleExpand: () -> Unit,
     modifier: Modifier = Modifier,
+    isRenaming: Boolean = false,
+    renamingInitialText: String? = null,
+    renamingSelectionStart: Int = 0,
+    renamingSelectionEnd: Int = 0,
+    onRenameSubmit: (String) -> Unit = {},
+    onRenameCancel: () -> Unit = {},
+    onRelinkAlias: (String) -> Unit = {},
+    onRemoveAlias: () -> Unit = {},
     dropTarget: TreeDropTarget? = null,
     isDragged: Boolean = false,
 ) {
@@ -62,6 +89,7 @@ public fun TreeItemRowView(
     val textColor = when {
         isCycleForbidden -> colors.error
         isSelected -> colors.accentPrimary
+        row is TreeItemRow.DocAliasRow && row.isBroken -> colors.warning
         else -> colors.textPrimary
     }
 
@@ -156,17 +184,23 @@ public fun TreeItemRowView(
                     }
                 }
                 is TreeItemRow.DocRefRow -> {
-                    TreeDocumentIcon(tint = colors.textSecondary, size = 16.dp)
+                    when (row.docTypeId) {
+                        "lava:type:canvas" -> TreeCanvasDocIcon(tint = colors.textSecondary, size = 16.dp)
+                        else -> TreeDocumentIcon(tint = colors.textSecondary, size = 16.dp)
+                    }
                 }
                 is TreeItemRow.DocAliasRow -> {
-                    val iconTint = if (row.isBroken) colors.error else colors.accentHover
-                    TreeDocumentAliasIcon(tint = iconTint, size = 16.dp)
+                    if (row.isBroken) {
+                        TreeBrokenAliasWarningIcon(tint = colors.warning, size = 16.dp)
+                    } else {
+                        TreeDocumentAliasIcon(tint = colors.accentHover, size = 16.dp)
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.width(spacing.xs))
 
-            // Node Name
+            // Node Name / Inline Renaming
             val name = when (row) {
                 is TreeItemRow.RootRow -> row.name
                 is TreeItemRow.FolderRow -> row.name
@@ -174,18 +208,68 @@ public fun TreeItemRowView(
                 is TreeItemRow.DocAliasRow -> row.name
             }
 
-            Text(
-                text = name,
-                style = typography.bodySmall.copy(
-                    fontWeight = if (row is TreeItemRow.RootRow) FontWeight.SemiBold else FontWeight.Normal
-                ),
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            if (isRenaming) {
+                var textFieldValue by remember(renamingInitialText, renamingSelectionStart, renamingSelectionEnd) {
+                    val initial = renamingInitialText ?: name
+                    val start = renamingSelectionStart.coerceIn(0, initial.length)
+                    val end = renamingSelectionEnd.coerceIn(start, initial.length)
+                    mutableStateOf(TextFieldValue(text = initial, selection = TextRange(start, end)))
+                }
+                val renameFocusRequester = remember { FocusRequester() }
+                LaunchedEffect(isRenaming) {
+                    if (isRenaming) {
+                        renameFocusRequester.requestFocus()
+                    }
+                }
 
-            // Trailing metadata badges
+                BasicTextField(
+                    value = textFieldValue,
+                    onValueChange = { textFieldValue = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(renameFocusRequester)
+                        .background(colors.surfaceContainer, RoundedCornerShape(2.dp))
+                        .border(1.dp, colors.accentPrimary, RoundedCornerShape(2.dp))
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .onKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                when (keyEvent.key) {
+                                    Key.Enter -> {
+                                        onRenameSubmit(textFieldValue.text)
+                                        true
+                                    }
+                                    Key.Escape -> {
+                                        onRenameCancel()
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            } else false
+                        },
+                    textStyle = typography.bodySmall.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accentPrimary),
+                    singleLine = true,
+                )
+            } else {
+                val isBrokenAlias = row is TreeItemRow.DocAliasRow && row.isBroken
+                val fontStyle = if (row is TreeItemRow.DocAliasRow) FontStyle.Italic else FontStyle.Normal
+                val textDecoration = if (isBrokenAlias) TextDecoration.LineThrough else null
+
+                Text(
+                    text = name,
+                    style = typography.bodySmall.copy(
+                        fontWeight = if (row is TreeItemRow.RootRow) FontWeight.SemiBold else FontWeight.Normal,
+                        fontStyle = fontStyle,
+                        textDecoration = textDecoration,
+                    ),
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Trailing metadata badges & repair actions
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -205,8 +289,36 @@ public fun TreeItemRowView(
                     )
                 }
 
+                // Shared Root multi-user role badge
+                if (row is TreeItemRow.RootRow && row.isShared) {
+                    val (roleBg, roleText) = when (row.role) {
+                        AccessRole.Owner -> Color(0xFF6B46C1).copy(alpha = 0.2f) to Color(0xFFB794F4)
+                        AccessRole.Editor -> Color(0xFF2B6CB0).copy(alpha = 0.2f) to Color(0xFF90CDF4)
+                        AccessRole.Viewer -> colors.surfaceContainer to colors.textMuted
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(roleBg)
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = when (row.role) {
+                                AccessRole.Owner -> "Owner"
+                                AccessRole.Editor -> "Editor"
+                                AccessRole.Viewer -> "Viewer"
+                            },
+                            style = typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+                            color = roleText,
+                        )
+                    }
+                }
+
+                // Solid pin vs Inherited pin
                 if (row.isPinned) {
-                    TreePinIcon(tint = colors.accentPrimary, size = 12.dp)
+                    TreePinIcon(tint = colors.accentPrimary, isSolid = true, size = 12.dp)
+                } else if (row.isInheritedPin) {
+                    TreeInheritedPinIcon(tint = colors.textMuted.copy(alpha = 0.6f), size = 12.dp)
                 }
 
                 if (row is TreeItemRow.FolderRow && row.childCount > 0) {
@@ -217,12 +329,46 @@ public fun TreeItemRowView(
                     )
                 }
 
+                // Broken alias amber warning badge and repair actions
                 if (row is TreeItemRow.DocAliasRow && row.isBroken) {
-                    Text(
-                        text = "broken",
-                        style = typography.labelSmall.copy(fontSize = 9.sp),
-                        color = colors.error,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(colors.warning.copy(alpha = 0.2f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "broken",
+                            style = typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+                            color = colors.warning,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(colors.surfaceContainer)
+                            .clickable { onRelinkAlias("") }
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "Relink",
+                            style = typography.labelSmall.copy(fontSize = 9.sp),
+                            color = colors.accentPrimary,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(colors.surfaceContainer)
+                            .clickable { onRemoveAlias() }
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "Remove",
+                            style = typography.labelSmall.copy(fontSize = 9.sp),
+                            color = colors.error,
+                        )
+                    }
                 }
             }
         }

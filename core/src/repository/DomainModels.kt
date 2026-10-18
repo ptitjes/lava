@@ -40,6 +40,7 @@ public data class RootItemState(
     val createdAt: Long = 0L,
     val isShared: Boolean = false,
     val role: AccessRole = AccessRole.Owner,
+    val isPinned: Boolean = false,
 )
 
 @Serializable

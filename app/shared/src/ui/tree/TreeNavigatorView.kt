@@ -145,6 +145,13 @@ public fun TreeNavigatorView(
                             state.eventSink(TreeNavigatorUiEvent.ActivateSelected)
                             true
                         }
+                        Key.F2 -> {
+                            val selectedId = state.selectedNodeId
+                            if (selectedId != null && state.renamingNodeId == null) {
+                                state.eventSink(TreeNavigatorUiEvent.StartRenaming(selectedId))
+                                true
+                            } else false
+                        }
                         else -> false
                     }
                 }
@@ -158,6 +165,7 @@ public fun TreeNavigatorView(
                     (row is io.github.ptitjes.lava.core.circuit.TreeItemRow.DocRefRow && row.docId == state.previewDocId) ||
                     (row is io.github.ptitjes.lava.core.circuit.TreeItemRow.DocAliasRow && row.docId == state.previewDocId)
                 )
+                val isRenaming = state.renamingNodeId == row.id
 
                 TreeItemRowView(
                     row = row,
@@ -168,6 +176,22 @@ public fun TreeNavigatorView(
                     },
                     onToggleExpand = {
                         state.eventSink(TreeNavigatorUiEvent.ToggleExpand(row.id))
+                    },
+                    isRenaming = isRenaming,
+                    renamingInitialText = if (isRenaming) state.renamingInitialText else null,
+                    renamingSelectionStart = if (isRenaming) state.renamingSelectionStart else 0,
+                    renamingSelectionEnd = if (isRenaming) state.renamingSelectionEnd else 0,
+                    onRenameSubmit = { newName ->
+                        state.eventSink(TreeNavigatorUiEvent.SubmitRenaming(row.rootId, row.id, newName))
+                    },
+                    onRenameCancel = {
+                        state.eventSink(TreeNavigatorUiEvent.CancelRenaming)
+                    },
+                    onRelinkAlias = { newTargetDocId ->
+                        state.eventSink(TreeNavigatorUiEvent.RelinkAlias(row.rootId, row.id, newTargetDocId))
+                    },
+                    onRemoveAlias = {
+                        state.eventSink(TreeNavigatorUiEvent.RemoveBrokenAlias(row.rootId, row.id))
                     },
                     dropTarget = state.dropTarget,
                     isDragged = state.draggedNodeId == row.id,

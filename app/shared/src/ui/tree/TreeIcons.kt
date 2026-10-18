@@ -166,6 +166,7 @@ public fun TreeDocumentAliasIcon(
 public fun TreePinIcon(
     modifier: Modifier = Modifier,
     tint: Color,
+    isSolid: Boolean = true,
     size: Dp = 12.dp,
 ) {
     Canvas(modifier = modifier.size(size)) {
@@ -180,7 +181,11 @@ public fun TreePinIcon(
             lineTo(w * 0.45f, h * 0.55f)
             close()
         }
-        drawPath(pinHead, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        if (isSolid) {
+            drawPath(pinHead, color = tint)
+        } else {
+            drawPath(pinHead, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
 
         drawLine(
             color = tint,
@@ -189,5 +194,124 @@ public fun TreePinIcon(
             strokeWidth = stroke,
             cap = StrokeCap.Round,
         )
+    }
+}
+
+@Composable
+public fun TreeInheritedPinIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 12.dp,
+) {
+    TreePinIcon(
+        modifier = modifier,
+        tint = tint,
+        isSolid = false,
+        size = size,
+    )
+}
+
+@Composable
+public fun TreeBrokenAliasWarningIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        val trianglePath = Path().apply {
+            moveTo(w * 0.5f, h * 0.18f)
+            lineTo(w * 0.85f, h * 0.82f)
+            lineTo(w * 0.15f, h * 0.82f)
+            close()
+        }
+        drawPath(trianglePath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+        // Exclamation point line
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.5f, h * 0.42f),
+            end = Offset(w * 0.5f, h * 0.62f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        // Exclamation point dot
+        drawCircle(
+            color = tint,
+            radius = stroke * 0.7f,
+            center = Offset(w * 0.5f, h * 0.73f),
+        )
+    }
+}
+
+@Composable
+public fun TreeSharedUsersIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.1.dp.toPx()
+
+        // User head
+        drawCircle(
+            color = tint,
+            radius = w * 0.18f,
+            center = Offset(w * 0.42f, h * 0.35f),
+            style = Stroke(width = stroke),
+        )
+        // User shoulders
+        val bodyPath = Path().apply {
+            moveTo(w * 0.15f, h * 0.8f)
+            cubicTo(w * 0.15f, h * 0.6f, w * 0.7f, h * 0.6f, w * 0.7f, h * 0.8f)
+        }
+        drawPath(bodyPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+public fun TreeMarkdownDocIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 16.dp,
+) {
+    TreeDocumentIcon(modifier = modifier, tint = tint, size = size)
+}
+
+@Composable
+public fun TreeCanvasDocIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.18f, h * 0.18f),
+            size = Size(w * 0.64f, h * 0.64f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        drawCircle(
+            color = tint,
+            radius = w * 0.1f,
+            center = Offset(w * 0.4f, h * 0.42f),
+            style = Stroke(width = stroke),
+        )
+        val wavePath = Path().apply {
+            moveTo(w * 0.25f, h * 0.7f)
+            lineTo(w * 0.5f, h * 0.52f)
+            lineTo(w * 0.75f, h * 0.7f)
+        }
+        drawPath(wavePath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

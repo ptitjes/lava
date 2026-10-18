@@ -30,6 +30,7 @@ public sealed class TreeItemRow {
     public abstract val rootId: String
     public abstract val depth: Int
     public abstract val isPinned: Boolean
+    public abstract val isInheritedPin: Boolean
     public abstract val activeGuidelineDepths: Set<Int>
     public abstract val isLastSibling: Boolean
 
@@ -43,6 +44,7 @@ public sealed class TreeItemRow {
         val role: AccessRole = AccessRole.Owner,
         override val depth: Int = 0,
         override val isPinned: Boolean = false,
+        override val isInheritedPin: Boolean = false,
         override val activeGuidelineDepths: Set<Int> = emptySet(),
         override val isLastSibling: Boolean = false,
     ) : TreeItemRow()
@@ -57,6 +59,7 @@ public sealed class TreeItemRow {
         val childCount: Int,
         override val depth: Int,
         override val isPinned: Boolean = false,
+        override val isInheritedPin: Boolean = false,
         override val activeGuidelineDepths: Set<Int> = emptySet(),
         override val isLastSibling: Boolean = false,
     ) : TreeItemRow()
@@ -71,6 +74,7 @@ public sealed class TreeItemRow {
         val docTypeId: String,
         override val depth: Int,
         override val isPinned: Boolean = false,
+        override val isInheritedPin: Boolean = false,
         override val activeGuidelineDepths: Set<Int> = emptySet(),
         override val isLastSibling: Boolean = false,
     ) : TreeItemRow()
@@ -87,9 +91,19 @@ public sealed class TreeItemRow {
         val targetPath: String? = null,
         override val depth: Int,
         override val isPinned: Boolean = false,
+        override val isInheritedPin: Boolean = false,
         override val activeGuidelineDepths: Set<Int> = emptySet(),
         override val isLastSibling: Boolean = false,
     ) : TreeItemRow()
+}
+
+public fun calculateBaseNameSelection(name: String): Pair<Int, Int> {
+    val lastDot = name.lastIndexOf('.')
+    return if (lastDot > 0) {
+        0 to lastDot
+    } else {
+        0 to name.length
+    }
 }
 
 public fun projectLinearizedTree(
@@ -99,9 +113,39 @@ public fun projectLinearizedTree(
 ): List<TreeItemRow> {
     val result = mutableListOf<TreeItemRow>()
 
+    val docPaths = mutableMapOf<String, String>()
+    val existingDocIds = mutableSetOf<String>()
+
+    for (root in roots) {
+        val nodes = nodesByRoot[root.rootId] ?: emptyList()
+        val nodesById = nodes.associateBy { it.nodeId }
+
+        for (node in nodes) {
+            if (node is TreeNodeItemState.DocRef) {
+                existingDocIds.add(node.docId)
+                val pathSegments = mutableListOf<String>()
+                pathSegments.add(node.name)
+                var currParentId = node.parentId
+                while (currParentId != null) {
+                    val p = nodesById[currParentId]
+                    if (p != null) {
+                        pathSegments.add(p.name)
+                        currParentId = p.parentId
+                    } else {
+                        break
+                    }
+                }
+                pathSegments.add(root.name)
+                pathSegments.reverse()
+                docPaths[node.docId] = "/" + pathSegments.joinToString("/")
+            }
+        }
+    }
+
     roots.forEachIndexed { rootIdx, root ->
         val isRootLast = (rootIdx == roots.size - 1)
         val isRootExpanded = expandedNodeIds.contains(root.rootId)
+        val isRootPinned = root.isPinned
 
         result.add(
             TreeItemRow.RootRow(
@@ -112,7 +156,8 @@ public fun projectLinearizedTree(
                 isShared = root.isShared,
                 role = root.role,
                 depth = 0,
-                isPinned = false,
+                isPinned = isRootPinned,
+                isInheritedPin = false,
                 activeGuidelineDepths = emptySet(),
                 isLastSibling = isRootLast,
             )
@@ -126,6 +171,7 @@ public fun projectLinearizedTree(
                 parentId: String?,
                 currentDepth: Int,
                 activeGuidelines: Set<Int>,
+                isAncestorPinned: Boolean,
             ) {
                 val children = (childrenByParent[parentId] ?: emptyList())
                     .sortedWith(compareBy({ it.sortOrder }, { it.name }))
@@ -141,6 +187,10 @@ public fun projectLinearizedTree(
                     when (child) {
                         is TreeNodeItemState.Folder -> {
                             val isFolderExpanded = expandedNodeIds.contains(child.nodeId)
+                            val isExplicitlyPinned = child.isPinned
+                            val isInheritedPin = !isExplicitlyPinned && isAncestorPinned
+                            val effectivePinnedForChildren = isExplicitlyPinned || isAncestorPinned
+
                             result.add(
                                 TreeItemRow.FolderRow(
                                     id = child.nodeId,
@@ -150,7 +200,8 @@ public fun projectLinearizedTree(
                                     isExpanded = isFolderExpanded,
                                     childCount = child.childCount,
                                     depth = currentDepth,
-                                    isPinned = child.isPinned,
+                                    isPinned = isExplicitlyPinned,
+                                    isInheritedPin = isInheritedPin,
                                     activeGuidelineDepths = activeGuidelines,
                                     isLastSibling = isLastChild,
                                 )
@@ -160,10 +211,13 @@ public fun projectLinearizedTree(
                                     parentId = child.nodeId,
                                     currentDepth = currentDepth + 1,
                                     activeGuidelines = nextGuidelines,
+                                    isAncestorPinned = effectivePinnedForChildren,
                                 )
                             }
                         }
                         is TreeNodeItemState.DocRef -> {
+                            val isExplicitlyPinned = child.isPinned
+                            val isInheritedPin = !isExplicitlyPinned && isAncestorPinned
                             result.add(
                                 TreeItemRow.DocRefRow(
                                     id = child.nodeId,
@@ -173,13 +227,18 @@ public fun projectLinearizedTree(
                                     docId = child.docId,
                                     docTypeId = child.docTypeId,
                                     depth = currentDepth,
-                                    isPinned = child.isPinned,
+                                    isPinned = isExplicitlyPinned,
+                                    isInheritedPin = isInheritedPin,
                                     activeGuidelineDepths = activeGuidelines,
                                     isLastSibling = isLastChild,
                                 )
                             )
                         }
                         is TreeNodeItemState.DocAlias -> {
+                            val isExplicitlyPinned = child.isPinned
+                            val isInheritedPin = !isExplicitlyPinned && isAncestorPinned
+                            val targetPath = child.targetPath ?: docPaths[child.docId]
+                            val isBroken = child.isBroken || (child.targetPath == null && !existingDocIds.contains(child.docId) && existingDocIds.isNotEmpty())
                             result.add(
                                 TreeItemRow.DocAliasRow(
                                     id = child.nodeId,
@@ -188,10 +247,11 @@ public fun projectLinearizedTree(
                                     name = child.name,
                                     docId = child.docId,
                                     docTypeId = child.docTypeId,
-                                    isBroken = child.isBroken,
-                                    targetPath = child.targetPath,
+                                    isBroken = isBroken,
+                                    targetPath = targetPath,
                                     depth = currentDepth,
-                                    isPinned = child.isPinned,
+                                    isPinned = isExplicitlyPinned,
+                                    isInheritedPin = isInheritedPin,
                                     activeGuidelineDepths = activeGuidelines,
                                     isLastSibling = isLastChild,
                                 )
@@ -206,6 +266,7 @@ public fun projectLinearizedTree(
                 parentId = null,
                 currentDepth = 1,
                 activeGuidelines = initialGuidelines,
+                isAncestorPinned = isRootPinned,
             )
         }
     }
@@ -326,6 +387,11 @@ public sealed interface TreeNavigatorUiEvent : CircuitUiEvent {
     public data class AutoExpandNode(val nodeId: String) : TreeNavigatorUiEvent
     public data class MoveNodeAcrossRoots(val sourceRootId: String, val nodeId: String, val targetRootId: String, val targetParentId: String?, val sortOrder: Double = 0.0) : TreeNavigatorUiEvent
     public data class CreateCrossRootAlias(val sourceRootId: String, val nodeId: String, val targetRootId: String, val targetParentId: String?, val sortOrder: Double = 0.0) : TreeNavigatorUiEvent
+    public data class StartRenaming(val nodeId: String) : TreeNavigatorUiEvent
+    public data class SubmitRenaming(val rootId: String, val nodeId: String, val newName: String) : TreeNavigatorUiEvent
+    public data object CancelRenaming : TreeNavigatorUiEvent
+    public data class RelinkAlias(val rootId: String, val nodeId: String, val newTargetDocId: String, val newName: String? = null) : TreeNavigatorUiEvent
+    public data class RemoveBrokenAlias(val rootId: String, val nodeId: String) : TreeNavigatorUiEvent
 }
 
 public data class TreeNavigatorUiState(
@@ -342,6 +408,10 @@ public data class TreeNavigatorUiState(
     val draggedNodeId: String? = null,
     val dropTarget: TreeDropTarget? = null,
     val isDragging: Boolean = draggedNodeId != null,
+    val renamingNodeId: String? = null,
+    val renamingInitialText: String? = null,
+    val renamingSelectionStart: Int = 0,
+    val renamingSelectionEnd: Int = 0,
     val eventSink: (TreeNavigatorUiEvent) -> Unit,
 ) : CircuitUiState
 
@@ -363,6 +433,10 @@ public class TreeNavigatorPresenter(
         val draggedRootFlow = MutableStateFlow<String?>(null)
         val draggedNodeFlow = MutableStateFlow<String?>(null)
         val dropTargetFlow = MutableStateFlow<TreeDropTarget?>(null)
+        val renamingNodeFlow = MutableStateFlow<String?>(null)
+        val renamingInitialTextFlow = MutableStateFlow<String?>(null)
+        val renamingSelectionStartFlow = MutableStateFlow(0)
+        val renamingSelectionEndFlow = MutableStateFlow(0)
         var autoExpandJob: Job? = null
 
         // Load initial expansion states and observe roots
@@ -808,6 +882,50 @@ public class TreeNavigatorPresenter(
                             sortOrder = event.sortOrder,
                         )
                     }
+                    is TreeNavigatorUiEvent.StartRenaming -> {
+                        val items = currentLinearized()
+                        val target = items.find { it.id == event.nodeId }
+                        val currentName = when (target) {
+                            is TreeItemRow.RootRow -> target.name
+                            is TreeItemRow.FolderRow -> target.name
+                            is TreeItemRow.DocRefRow -> target.name
+                            is TreeItemRow.DocAliasRow -> target.name
+                            null -> null
+                        }
+                        if (currentName != null) {
+                            val (start, end) = calculateBaseNameSelection(currentName)
+                            renamingNodeFlow.value = event.nodeId
+                            renamingInitialTextFlow.value = currentName
+                            renamingSelectionStartFlow.value = start
+                            renamingSelectionEndFlow.value = end
+                        }
+                    }
+                    is TreeNavigatorUiEvent.SubmitRenaming -> {
+                        if (event.newName.isNotBlank()) {
+                            repository.renameNode(event.rootId, event.nodeId, event.newName)
+                        }
+                        renamingNodeFlow.value = null
+                        renamingInitialTextFlow.value = null
+                        renamingSelectionStartFlow.value = 0
+                        renamingSelectionEndFlow.value = 0
+                    }
+                    is TreeNavigatorUiEvent.CancelRenaming -> {
+                        renamingNodeFlow.value = null
+                        renamingInitialTextFlow.value = null
+                        renamingSelectionStartFlow.value = 0
+                        renamingSelectionEndFlow.value = 0
+                    }
+                    is TreeNavigatorUiEvent.RelinkAlias -> {
+                        repository.relinkAlias(
+                            rootId = event.rootId,
+                            nodeId = event.nodeId,
+                            newDocId = event.newTargetDocId,
+                            newName = event.newName,
+                        )
+                    }
+                    is TreeNavigatorUiEvent.RemoveBrokenAlias -> {
+                        repository.deleteNode(event.rootId, event.nodeId)
+                    }
                 }
             }
         }
@@ -849,6 +967,22 @@ public class TreeNavigatorPresenter(
             DragTuple(draggedRoot, draggedNode, dropTarget)
         }
 
+        data class RenamingTuple(
+            val renamingNodeId: String?,
+            val renamingInitialText: String?,
+            val selectionStart: Int,
+            val selectionEnd: Int,
+        )
+
+        val renamingFlow = combine(
+            renamingNodeFlow,
+            renamingInitialTextFlow,
+            renamingSelectionStartFlow,
+            renamingSelectionEndFlow,
+        ) { nodeId, initialText, start, end ->
+            RenamingTuple(nodeId, initialText, start, end)
+        }
+
         data class TreeStructureTuple(
             val roots: List<RootItemState>,
             val activeRootId: String?,
@@ -870,7 +1004,8 @@ public class TreeNavigatorPresenter(
                 treeStructureFlow,
                 selectionFlow,
                 dragFlow,
-            ) { tree, sel, drag ->
+                renamingFlow,
+            ) { tree, sel, drag, rename ->
                 val resolvedRootId = tree.activeRootId ?: tree.roots.firstOrNull()?.rootId
                 val singleRootNodes = if (resolvedRootId != null) tree.nodesMap[resolvedRootId] ?: emptyList() else emptyList()
                 val linearized = projectLinearizedTree(
@@ -892,6 +1027,10 @@ public class TreeNavigatorPresenter(
                     draggedNodeId = drag.draggedNode,
                     dropTarget = drag.dropTarget,
                     isDragging = drag.draggedNode != null,
+                    renamingNodeId = rename.renamingNodeId,
+                    renamingInitialText = rename.renamingInitialText,
+                    renamingSelectionStart = rename.selectionStart,
+                    renamingSelectionEnd = rename.selectionEnd,
                     eventSink = eventSink,
                 )
             }.collect { state ->
