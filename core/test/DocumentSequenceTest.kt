@@ -239,13 +239,19 @@ val DocumentSequenceTest by testSuite {
 
                 repA.broadcast()
 
-                waitUntil { roomA.broadcasts.isNotEmpty() }
-                val lastBroadcast = roomA.broadcasts.last()
-                val decoded = Cbor.decodeFromByteArray(
-                    QuiltMessage.serializer(DocumentSequence.wireSerializer()),
-                    lastBroadcast,
-                )
-                assertNotNull(decoded)
+                waitUntil {
+                    roomA.broadcasts.any { bytes ->
+                        try {
+                            val decoded = Cbor.decodeFromByteArray(
+                                QuiltMessage.serializer(DocumentSequence.wireSerializer()),
+                                bytes,
+                            )
+                            decoded is QuiltMessage.FullState<*> || decoded is QuiltMessage.Delta<*>
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                }
 
                 waitUntil { seqB.text() == seqA.text() }
 

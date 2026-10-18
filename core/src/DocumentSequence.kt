@@ -9,9 +9,11 @@ import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import us.tractat.kuilt.ext.richtext.DeletionRecord
+import us.tractat.kuilt.ext.richtext.DeletionKey
+import us.tractat.kuilt.ext.richtext.PeerId
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.StoreKey
@@ -34,7 +36,7 @@ public class DocumentSequence(
 ) {
     private val _fugue: AtomicReference<Fugue<Char>> = AtomicReference(initialFugue)
     private val _baseFugue: AtomicReference<Fugue<Char>> = AtomicReference(initialFugue)
-    private val _peerDeletions: AtomicReference<Map<FugueId, Map<String, DeletionRecord>>> = AtomicReference(emptyMap())
+    private val _peerDeletions: AtomicReference<LWWMap<DeletionKey, Boolean>> = AtomicReference(LWWMap.empty())
 
     public var fugue: Fugue<Char>
         get() = _fugue.load()
@@ -45,19 +47,26 @@ public class DocumentSequence(
     public val baseFugue: Fugue<Char>
         get() = _baseFugue.load()
 
-    public val peerDeletions: Map<FugueId, Map<String, DeletionRecord>>
+    public val peerDeletions: LWWMap<DeletionKey, Boolean>
         get() = _peerDeletions.load()
 
     public var lamportClock: Long = 0L
         private set
 
-    public fun deletingPeers(id: FugueId): Set<String> =
-        peerDeletions[id]?.filterValues { it.deleted }?.keys ?: emptySet()
+    public fun deletingPeers(id: FugueId): Set<PeerId> =
+        peerDeletions.entries
+            .filter { (key, deleted) -> deleted && key.opId == id }
+            .map { (key, _) -> key.peerId }
+            .toSet()
 
-    public fun isDeleted(id: FugueId): Boolean = deletingPeers(id).isNotEmpty()
+    public fun isDeleted(id: FugueId): Boolean =
+        peerDeletions.entries.any { (key, deleted) -> deleted && key.opId == id }
 
-    private fun recomputeActiveFugue(base: Fugue<Char>, deletions: Map<FugueId, Map<String, DeletionRecord>>): Fugue<Char> {
-        val activeDeleted = deletions.filterValues { map -> map.values.any { it.deleted } }.keys
+    private fun recomputeActiveFugue(base: Fugue<Char>, deletions: LWWMap<DeletionKey, Boolean>): Fugue<Char> {
+        val activeDeleted = deletions.entries
+            .filter { it.value }
+            .map { it.key.opId }
+            .toSet()
         return if (activeDeleted.isEmpty()) {
             base
         } else {
@@ -182,13 +191,13 @@ public class DocumentSequence(
         return removeId
     }
 
-    public fun deleteText(id: FugueId, peerId: String = replicaId): Boolean {
+    public fun deleteText(id: FugueId, peerId: PeerId = replicaId): Boolean {
         lamportClock++
+        val key = DeletionKey(id, peerId)
         while (true) {
             val current = _peerDeletions.load()
-            val nodeMap = current[id]?.toMutableMap() ?: mutableMapOf()
-            nodeMap[peerId] = DeletionRecord(deleted = true, lamport = lamportClock)
-            val updated = current + (id to nodeMap)
+            val patch = current.set(ReplicaId(peerId), lamportClock, key, true)
+            val updated = current.piece(patch.delta)
             if (_peerDeletions.compareAndSet(current, updated)) {
                 fugue = recomputeActiveFugue(_baseFugue.load(), updated)
                 notifyMutation(FugueOp.Remove(id))
@@ -197,13 +206,13 @@ public class DocumentSequence(
         }
     }
 
-    public fun undeleteText(id: FugueId, peerId: String = replicaId): Boolean {
+    public fun undeleteText(id: FugueId, peerId: PeerId = replicaId): Boolean {
         lamportClock++
+        val key = DeletionKey(id, peerId)
         while (true) {
             val current = _peerDeletions.load()
-            val nodeMap = current[id]?.toMutableMap() ?: mutableMapOf()
-            nodeMap[peerId] = DeletionRecord(deleted = false, lamport = lamportClock)
-            val updated = current + (id to nodeMap)
+            val patch = current.set(ReplicaId(peerId), lamportClock, key, false)
+            val updated = current.piece(patch.delta)
             if (_peerDeletions.compareAndSet(current, updated)) {
                 fugue = recomputeActiveFugue(_baseFugue.load(), updated)
                 return true
@@ -238,30 +247,10 @@ public class DocumentSequence(
         return baseMerged || deletionsMerged
     }
 
-    public fun mergeDeletions(otherDeletions: Map<FugueId, Map<String, DeletionRecord>>): Boolean {
+    public fun mergeDeletions(otherDeletions: LWWMap<DeletionKey, Boolean>): Boolean {
         while (true) {
             val current = _peerDeletions.load()
-            val allIds = current.keys + otherDeletions.keys
-            val merged = mutableMapOf<FugueId, Map<String, DeletionRecord>>()
-            for (id in allIds) {
-                val mapA = current[id] ?: emptyMap()
-                val mapB = otherDeletions[id] ?: emptyMap()
-                val allPeers = mapA.keys + mapB.keys
-                val mergedPeers = mutableMapOf<String, DeletionRecord>()
-                for (peer in allPeers) {
-                    val recA = mapA[peer]
-                    val recB = mapB[peer]
-                    mergedPeers[peer] = when {
-                        recA == null -> recB!!
-                        recB == null -> recA
-                        recA.lamport > recB.lamport -> recA
-                        recB.lamport > recA.lamport -> recB
-                        recA.deleted == recB.deleted -> recA
-                        else -> if (recA.deleted) recA else recB
-                    }
-                }
-                merged[id] = mergedPeers
-            }
+            val merged = current.piece(otherDeletions)
             if (merged == current) return false
             if (_peerDeletions.compareAndSet(current, merged)) {
                 fugue = recomputeActiveFugue(_baseFugue.load(), merged)

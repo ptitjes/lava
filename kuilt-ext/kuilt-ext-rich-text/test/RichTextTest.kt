@@ -122,6 +122,42 @@ val RichTextTest by testSuite {
             assertEquals((state1.piece(state2)).piece(state3), state1.piece(state2.piece(state3)))
         }
 
+        test("RichTextState peerDeletions LWWMap satisfies semilattice invariants under concurrent deletions.") {
+            val rt1 = RichText<QuiltedPayload>(replicaId = "peer1")
+            rt1.insertChar(0, 'X')
+            val id = rt1.state.sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().first().id
+
+            val rt2 = RichText<QuiltedPayload>(replicaId = "peer2")
+            rt2.piece(rt1.state)
+
+            val rt3 = RichText<QuiltedPayload>(replicaId = "peer3")
+            rt3.piece(rt1.state)
+
+            // Peer 1 deletes X
+            rt1.deleteText(id, "peer1")
+            // Peer 2 deletes X
+            rt2.deleteText(id, "peer2")
+            // Peer 3 deletes and undeletes X
+            rt3.deleteText(id, "peer3")
+            rt3.undeleteText(id, "peer3")
+
+            val s1 = rt1.state
+            val s2 = rt2.state
+            val s3 = rt3.state
+
+            // Commutativity of states with peerDeletions
+            assertEquals(s1.piece(s2), s2.piece(s1))
+            assertEquals(s2.piece(s3), s3.piece(s2))
+
+            // Associativity of states with peerDeletions
+            assertEquals((s1.piece(s2)).piece(s3), s1.piece(s2.piece(s3)))
+
+            // Both peer1 and peer2 deleting peers are preserved
+            val merged = (s1.piece(s2)).piece(s3)
+            assertEquals(setOf("peer1", "peer2"), merged.deletingPeers(id))
+            assertTrue(merged.isDeleted(id))
+        }
+
         test("updateAnchorPayload updates companion LWWMap without tombstoning or re-inserting anchors in Fugue.") {
             val rt = RichText<QuiltedPayload>(replicaId = "peer1")
             rt.insertChar(0, 'A')
