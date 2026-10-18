@@ -1,0 +1,283 @@
+package io.github.ptitjes.lava.ui.workbench
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+@Composable
+public fun ExplorerIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+
+        val folderPath = Path().apply {
+            moveTo(w * 0.15f, h * 0.25f)
+            lineTo(w * 0.45f, h * 0.25f)
+            lineTo(w * 0.55f, h * 0.38f)
+            lineTo(w * 0.85f, h * 0.38f)
+            lineTo(w * 0.85f, h * 0.78f)
+            lineTo(w * 0.15f, h * 0.78f)
+            close()
+        }
+        drawPath(folderPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+public fun SearchIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+        val radius = w * 0.28f
+        val center = Offset(w * 0.42f, h * 0.42f)
+
+        drawCircle(color = tint, radius = radius, center = center, style = Stroke(width = stroke))
+        drawLine(
+            color = tint,
+            start = Offset(center.x + radius * 0.7f, center.y + radius * 0.7f),
+            end = Offset(w * 0.82f, h * 0.82f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+public fun KeyringIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+
+        drawCircle(
+            color = tint,
+            radius = w * 0.22f,
+            center = Offset(w * 0.35f, h * 0.35f),
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.5f, h * 0.5f),
+            end = Offset(w * 0.82f, h * 0.82f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.72f, h * 0.72f),
+            end = Offset(w * 0.82f, h * 0.62f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+public fun BacklinksIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+
+        val leftChain = Path().apply {
+            moveTo(w * 0.42f, h * 0.28f)
+            lineTo(w * 0.30f, h * 0.40f)
+            lineTo(w * 0.40f, h * 0.50f)
+            lineTo(w * 0.52f, h * 0.38f)
+        }
+        drawPath(leftChain, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+        val rightChain = Path().apply {
+            moveTo(w * 0.58f, h * 0.72f)
+            lineTo(w * 0.70f, h * 0.60f)
+            lineTo(w * 0.60f, h * 0.50f)
+            lineTo(w * 0.48f, h * 0.62f)
+        }
+        drawPath(rightChain, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.38f, h * 0.62f),
+            end = Offset(w * 0.62f, h * 0.38f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+public fun SettingsIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+
+        drawCircle(
+            color = tint,
+            radius = w * 0.16f,
+            center = Offset(w * 0.5f, h * 0.5f),
+            style = Stroke(width = stroke),
+        )
+        drawCircle(
+            color = tint,
+            radius = w * 0.35f,
+            center = Offset(w * 0.5f, h * 0.5f),
+            style = Stroke(width = stroke),
+        )
+    }
+}
+
+@Composable
+public fun ChevronRightIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+        val path = Path().apply {
+            moveTo(w * 0.35f, h * 0.25f)
+            lineTo(w * 0.65f, h * 0.50f)
+            lineTo(w * 0.35f, h * 0.75f)
+        }
+        drawPath(path, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+public fun ChevronDownIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+        val path = Path().apply {
+            moveTo(w * 0.25f, h * 0.35f)
+            lineTo(w * 0.50f, h * 0.65f)
+            lineTo(w * 0.75f, h * 0.35f)
+        }
+        drawPath(path, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+public fun SidebarToggleIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.15f),
+            size = Size(w * 0.70f, h * 0.70f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.38f, h * 0.15f),
+            end = Offset(w * 0.38f, h * 0.85f),
+            strokeWidth = stroke,
+        )
+    }
+}
+
+@Composable
+public fun InspectorToggleIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.15f),
+            size = Size(w * 0.70f, h * 0.70f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.62f, h * 0.15f),
+            end = Offset(w * 0.62f, h * 0.85f),
+            strokeWidth = stroke,
+        )
+    }
+}
+
+@Composable
+public fun CloseIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 14.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.25f, h * 0.25f),
+            end = Offset(w * 0.75f, h * 0.75f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.75f, h * 0.25f),
+            end = Offset(w * 0.25f, h * 0.75f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}

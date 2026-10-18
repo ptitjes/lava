@@ -318,6 +318,44 @@ val DomainRepositoriesAndCircuitTest by testSuite {
                     workbenchFlow.value.statusText == "Synced"
             }
 
+            // Test activity selection and sidebar width resizing
+            workbenchFlow.value.eventSink(WorkbenchUiEvent.SelectActivity(io.github.ptitjes.lava.core.circuit.ActivityItem.SEARCH))
+            workbenchFlow.value.eventSink(WorkbenchUiEvent.SetSidebarWidth(320f))
+            workbenchFlow.value.eventSink(WorkbenchUiEvent.SelectInspectorTab(io.github.ptitjes.lava.core.circuit.InspectorTab.OUTLINE))
+            workbenchFlow.value.eventSink(WorkbenchUiEvent.SetInspectorWidth(350f))
+            workbenchFlow.value.eventSink(WorkbenchUiEvent.TriggerQuickSwitcher)
+            workbenchFlow.value.eventSink(WorkbenchUiEvent.SetBreadcrumbs(listOf("Workspace", "Folder", "Doc.md")))
+            workbenchFlow.value.eventSink(WorkbenchUiEvent.SetSyncStatus(io.github.ptitjes.lava.core.circuit.SyncStatus.CONNECTED))
+            workbenchFlow.value.eventSink(
+                WorkbenchUiEvent.UpdateMetrics(
+                    networkTopology = "Mesh (3 Peers)",
+                    collaboratorCount = 3,
+                    lamportEpoch = 42L,
+                    cursorPosition = io.github.ptitjes.lava.core.circuit.CursorPosition(line = 10, column = 5, offset = 120),
+                    wordCount = 450,
+                )
+            )
+
+            waitUntil {
+                workbenchFlow.value.isSidebarVisible &&
+                    workbenchFlow.value.activeActivity == io.github.ptitjes.lava.core.circuit.ActivityItem.SEARCH &&
+                    workbenchFlow.value.sidebarWidthDp == 320f &&
+                    workbenchFlow.value.isInspectorVisible &&
+                    workbenchFlow.value.activeInspectorTab == io.github.ptitjes.lava.core.circuit.InspectorTab.OUTLINE &&
+                    workbenchFlow.value.inspectorWidthDp == 350f &&
+                    workbenchFlow.value.isQuickSwitcherOpen &&
+                    workbenchFlow.value.breadcrumbs == listOf("Workspace", "Folder", "Doc.md") &&
+                    workbenchFlow.value.syncStatus == io.github.ptitjes.lava.core.circuit.SyncStatus.CONNECTED &&
+                    workbenchFlow.value.networkTopology == "Mesh (3 Peers)" &&
+                    workbenchFlow.value.collaboratorCount == 3 &&
+                    workbenchFlow.value.lamportEpoch == 42L &&
+                    workbenchFlow.value.cursorPosition == io.github.ptitjes.lava.core.circuit.CursorPosition(10, 5, 120) &&
+                    workbenchFlow.value.wordCount == 450
+            }
+
+            workbenchFlow.value.eventSink(WorkbenchUiEvent.DismissQuickSwitcher)
+            waitUntil { !workbenchFlow.value.isQuickSwitcherOpen }
+
             scope.cancel()
             engine.close()
         }

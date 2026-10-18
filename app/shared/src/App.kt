@@ -1,51 +1,35 @@
 package io.github.ptitjes.lava
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeContentPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.ptitjes.lava.core.circuit.WorkbenchPresenter
+import io.github.ptitjes.lava.core.circuit.WorkbenchScreen
+import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.workbench.WorkbenchShell
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
-import org.jetbrains.compose.resources.painterResource
-
-import io.github.ptitjes.lava.resources.Res
-import io.github.ptitjes.lava.resources.compose_multiplatform
 
 @Composable
 @Preview
 @DevelopmentEntryPoint
-fun App() {
-    MaterialTheme {
-        var showContent by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .safeContentPadding()
-                .fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Button(onClick = { showContent = !showContent }) {
-                Text("Click me!")
-            }
-            AnimatedVisibility(showContent) {
-                val greeting = remember { Greeting().greet() }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(painterResource(Res.drawable.compose_multiplatform), null)
-                    Text("Compose: $greeting")
-                }
-            }
-        }
+public fun App(
+    presenter: WorkbenchPresenter = remember {
+        WorkbenchPresenter(
+            WorkbenchScreen(
+                initialRootId = "MainWorkspace",
+                initialDocId = "Welcome.md",
+            )
+        )
+    },
+) {
+    val scope = rememberCoroutineScope()
+    val stateFlow = remember(presenter, scope) { presenter.present(scope) }
+    val state by stateFlow.collectAsState()
+
+    LavaTheme {
+        WorkbenchShell(state = state)
     }
 }
