@@ -3,13 +3,20 @@ package io.github.ptitjes.lava.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import kotlinx.serialization.KSerializer
+import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.TreeState
+import us.tractat.kuilt.quilter.MovableTreeGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
@@ -48,8 +55,30 @@ public class TreeReplicator<K, M>(
 
     public val quilter: Quilter<TreeState<K, M>> get() = _quilter
 
+    private val treeStateFlow: StateFlow<MovableTree<K>> = _quilter.state
+        .map { it.tree }
+        .stateIn(replicatorScope, SharingStarted.Eagerly, _quilter.state.value.tree)
+
+    private val _gcCoordinator: MovableTreeGcCoordinator<K> = MovableTreeGcCoordinator(
+        state = treeStateFlow,
+        cutFrontier = _quilter.cutFrontier,
+        delivered = _quilter.deliveredLocal,
+        applyCompaction = { patch ->
+            if (replicatorJob.isActive) {
+                try {
+                    _quilter.apply(Patch(TreeState(tree = patch.delta, metadata = LWWMap.empty(), kinds = emptyMap())))
+                } catch (_: IllegalStateException) {
+                    // Ignored if replicator is closing
+                }
+            }
+        },
+        scope = replicatorScope,
+    )
+
+    public val gcCoordinator: MovableTreeGcCoordinator<K> get() = _gcCoordinator
+
     init {
-        // Observe Quilter state updates (applied from remote peers) and piece into replicatedTree
+        // Observe Quilter state updates (applied from remote peers or local compaction) and piece into replicatedTree
         _quilter.state
             .onEach { remoteState ->
                 replicatedTree.piece(remoteState)
@@ -66,6 +95,7 @@ public class TreeReplicator<K, M>(
     }
 
     public fun close() {
+        _gcCoordinator.close()
         _quilter.close()
         replicatorJob.cancel()
     }

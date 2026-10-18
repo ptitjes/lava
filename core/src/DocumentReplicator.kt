@@ -9,6 +9,7 @@ import kotlinx.coroutines.plus
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.quilter.FugueGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
@@ -61,13 +62,31 @@ public class DocumentReplicator(
 
     public val quilter: Quilter<Fugue<Char>> get() = _quilter
 
+    private val _gcCoordinator: FugueGcCoordinator<Char> = FugueGcCoordinator(
+        state = _quilter.state,
+        cutFrontier = _quilter.cutFrontier,
+        delivered = _quilter.deliveredLocal,
+        applyCompaction = { patch ->
+            if (replicatorJob.isActive) {
+                try {
+                    _quilter.apply(patch)
+                } catch (_: IllegalStateException) {
+                    // Ignored if replicator is closing
+                }
+            }
+        },
+        scope = replicatorScope,
+    )
+
+    public val gcCoordinator: FugueGcCoordinator<Char> get() = _gcCoordinator
+
     private val mutationListener: (FugueOp<Char>) -> Unit = { op ->
         val delta = Fugue.empty<Char>().apply(op)
         _quilter.apply(Patch(delta))
     }
 
     init {
-        // Observe Quilter state updates (applied from remote peers) and merge into documentSequence
+        // Observe Quilter state updates (applied from remote peers or local compaction) and merge into documentSequence
         _quilter.state
             .onEach { remoteFugue ->
                 documentSequence.merge(remoteFugue)
@@ -113,6 +132,7 @@ public class DocumentReplicator(
     }
 
     public fun close() {
+        _gcCoordinator.close()
         documentSequence.removeMutationListener(mutationListener)
         _quilter.close()
         replicatorJob.cancel()
