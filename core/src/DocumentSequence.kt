@@ -32,47 +32,42 @@ import us.tractat.kuilt.quilter.CutFrontier
 @OptIn(ExperimentalAtomicApi::class)
 public class DocumentSequence(
     public val replicaId: String,
-    initialFugue: Fugue<Char> = Fugue.empty(),
+    initialState: TextCrdt = TextCrdt.empty(),
+    initialLamportClock: Long = 0L,
 ) {
-    private val _fugue: AtomicReference<Fugue<Char>> = AtomicReference(initialFugue)
-    private val _baseFugue: AtomicReference<Fugue<Char>> = AtomicReference(initialFugue)
-    private val _peerDeletions: AtomicReference<LWWMap<DeletionKey, Boolean>> = AtomicReference(LWWMap.empty())
+    public constructor(
+        replicaId: String,
+        initialFugue: Fugue<Char>,
+        initialLamportClock: Long = 0L,
+    ) : this(
+        replicaId = replicaId,
+        initialState = TextCrdt(fullSequence = initialFugue),
+        initialLamportClock = initialLamportClock,
+    )
 
-    public var fugue: Fugue<Char>
-        get() = _fugue.load()
+    private val _state: AtomicReference<TextCrdt> = AtomicReference(initialState)
+
+    public var state: TextCrdt
+        get() = _state.load()
         private set(value) {
-            _fugue.store(value)
+            _state.store(value)
         }
+
+    public val fugue: Fugue<Char>
+        get() = state.sequence
 
     public val baseFugue: Fugue<Char>
-        get() = _baseFugue.load()
+        get() = state.fullSequence
 
     public val peerDeletions: LWWMap<DeletionKey, Boolean>
-        get() = _peerDeletions.load()
+        get() = state.deletions
 
-    public var lamportClock: Long = 0L
+    public var lamportClock: Long = initialLamportClock
         private set
 
-    public fun deletingPeers(id: FugueId): Set<PeerId> =
-        peerDeletions.entries
-            .filter { (key, deleted) -> deleted && key.opId == id }
-            .map { (key, _) -> key.peerId }
-            .toSet()
+    public fun deletingPeers(id: FugueId): Set<PeerId> = state.deletingPeers(id)
 
-    public fun isDeleted(id: FugueId): Boolean =
-        peerDeletions.entries.any { (key, deleted) -> deleted && key.opId == id }
-
-    private fun recomputeActiveFugue(base: Fugue<Char>, deletions: LWWMap<DeletionKey, Boolean>): Fugue<Char> {
-        val activeDeleted = deletions.entries
-            .filter { it.value }
-            .map { it.key.opId }
-            .toSet()
-        return if (activeDeleted.isEmpty()) {
-            base
-        } else {
-            activeDeleted.fold(base) { f, id -> f.apply(FugueOp.Remove(id)) }
-        }
-    }
+    public fun isDeleted(id: FugueId): Boolean = state.isDeleted(id)
 
     private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
 
@@ -107,14 +102,12 @@ public class DocumentSequence(
     /**
      * Return the visible text content.
      */
-    public fun text(): String =
-        fugue.toList().joinToString("")
+    public fun text(): String = state.text()
 
     /**
      * Return the number of visible characters.
      */
-    public fun length(): Int =
-        fugue.size
+    public fun length(): Int = state.length()
 
     /**
      * Append a string of characters at the end of the document.
@@ -125,7 +118,7 @@ public class DocumentSequence(
      */
     public fun appendText(chars: String) {
         for (ch in chars) {
-            insertAtInternal(fugue.size, ch)
+            insertAt(length(), ch)
         }
     }
 
@@ -140,26 +133,29 @@ public class DocumentSequence(
      * @return the [FugueId] of the newly inserted element
      * @throws IllegalArgumentException if [index] is out of bounds
      */
-    public fun insertAt(index: Int, ch: Char): FugueId =
-        insertAtInternal(index, ch)
-
-    private fun insertAtInternal(index: Int, ch: Char): FugueId {
-        val currentBase = _baseFugue.load()
-        val (newBase, insertOp) = currentBase.insertAt(kuiltReplicaId, index, ch)
-        _baseFugue.store(newBase)
-        fugue = recomputeActiveFugue(newBase, _peerDeletions.load())
-
-        undoManager.record(
-            UndoEntry(
-                editType = EditType.INSERT,
-                fugueId = insertOp.id,
-                value = ch,
-                index = index,
-                timestamp = nowMs(),
-            ),
-        )
-        notifyMutation(insertOp)
-        return insertOp.id
+    public fun insertAt(index: Int, ch: Char): FugueId {
+        while (true) {
+            val current = _state.load()
+            val (newState, insertId) = current.insertAt(kuiltReplicaId, index, ch)
+            if (_state.compareAndSet(current, newState)) {
+                undoManager.record(
+                    UndoEntry(
+                        editType = EditType.INSERT,
+                        fugueId = insertId,
+                        value = ch,
+                        index = index,
+                        timestamp = nowMs(),
+                    ),
+                )
+                val insertOp = newState.fullSequence.operations()
+                    .filterIsInstance<FugueOp.Insert<Char>>()
+                    .firstOrNull { it.id == insertId }
+                if (insertOp != null) {
+                    notifyMutation(insertOp)
+                }
+                return insertId
+            }
+        }
     }
 
     /**
@@ -172,49 +168,60 @@ public class DocumentSequence(
      * @return the [FugueId] of the tombstoned element, or null if [index] is out of bounds
      */
     public fun removeAt(index: Int): FugueId? {
-        val currentFugue = fugue
-        val removedChar = currentFugue.toList().getOrNull(index) ?: return null
-        val pair = currentFugue.removeAt(index) ?: return null
-        val removeId = pair.second.id
-
-        deleteText(removeId, replicaId)
-
-        undoManager.record(
-            UndoEntry(
-                editType = EditType.DELETE,
-                fugueId = removeId,
-                value = removedChar,
-                index = index,
-                timestamp = nowMs(),
-            ),
-        )
-        return removeId
+        val currentChar = text().getOrNull(index) ?: return null
+        lamportClock++
+        while (true) {
+            val current = _state.load()
+            val (newState, removeId) = current.removeAt(kuiltReplicaId, lamportClock, index, replicaId)
+            if (removeId == null) return null
+            if (_state.compareAndSet(current, newState)) {
+                undoManager.record(
+                    UndoEntry(
+                        editType = EditType.DELETE,
+                        fugueId = removeId,
+                        value = currentChar,
+                        index = index,
+                        timestamp = nowMs(),
+                    ),
+                )
+                notifyMutation(FugueOp.Remove(removeId))
+                return removeId
+            }
+        }
     }
 
     public fun deleteText(id: FugueId, peerId: PeerId = replicaId): Boolean {
         lamportClock++
-        val key = DeletionKey(id, peerId)
         while (true) {
-            val current = _peerDeletions.load()
-            val patch = current.set(ReplicaId(peerId), lamportClock, key, true)
-            val updated = current.piece(patch.delta)
-            if (_peerDeletions.compareAndSet(current, updated)) {
-                fugue = recomputeActiveFugue(_baseFugue.load(), updated)
+            val current = _state.load()
+            val (newState, changed) = current.deleteText(ReplicaId(peerId), lamportClock, id, peerId)
+            if (_state.compareAndSet(current, newState)) {
                 notifyMutation(FugueOp.Remove(id))
-                return true
+                return changed
             }
         }
     }
 
     public fun undeleteText(id: FugueId, peerId: PeerId = replicaId): Boolean {
         lamportClock++
-        val key = DeletionKey(id, peerId)
         while (true) {
-            val current = _peerDeletions.load()
-            val patch = current.set(ReplicaId(peerId), lamportClock, key, false)
-            val updated = current.piece(patch.delta)
-            if (_peerDeletions.compareAndSet(current, updated)) {
-                fugue = recomputeActiveFugue(_baseFugue.load(), updated)
+            val current = _state.load()
+            val (newState, changed) = current.undeleteText(ReplicaId(peerId), lamportClock, id, peerId)
+            if (_state.compareAndSet(current, newState)) {
+                return changed
+            }
+        }
+    }
+
+    /**
+     * Merge the remote [TextCrdt] state into this instance.
+     */
+    public fun piece(other: TextCrdt): Boolean {
+        while (true) {
+            val current = _state.load()
+            val merged = current.piece(other)
+            if (merged == current) return false
+            if (_state.compareAndSet(current, merged)) {
                 return true
             }
         }
@@ -228,32 +235,26 @@ public class DocumentSequence(
      */
     public fun merge(remoteFugue: Fugue<Char>): Boolean {
         while (true) {
-            val currentBase = _baseFugue.load()
-            val mergedBase = currentBase.piece(remoteFugue)
-            if (mergedBase == currentBase) {
-                fugue = recomputeActiveFugue(mergedBase, _peerDeletions.load())
-                return false
-            }
-            if (_baseFugue.compareAndSet(currentBase, mergedBase)) {
-                fugue = recomputeActiveFugue(mergedBase, _peerDeletions.load())
+            val current = _state.load()
+            val mergedFull = current.fullSequence.piece(remoteFugue)
+            if (mergedFull == current.fullSequence) return false
+            val newState = TextCrdt(fullSequence = mergedFull, deletions = current.deletions)
+            if (_state.compareAndSet(current, newState)) {
                 return true
             }
         }
     }
 
-    public fun merge(remoteSequence: DocumentSequence): Boolean {
-        val baseMerged = merge(remoteSequence.baseFugue)
-        val deletionsMerged = mergeDeletions(remoteSequence.peerDeletions)
-        return baseMerged || deletionsMerged
-    }
+    public fun merge(remoteSequence: DocumentSequence): Boolean =
+        piece(remoteSequence.state)
 
     public fun mergeDeletions(otherDeletions: LWWMap<DeletionKey, Boolean>): Boolean {
         while (true) {
-            val current = _peerDeletions.load()
-            val merged = current.piece(otherDeletions)
-            if (merged == current) return false
-            if (_peerDeletions.compareAndSet(current, merged)) {
-                fugue = recomputeActiveFugue(_baseFugue.load(), merged)
+            val current = _state.load()
+            val mergedDeletions = current.deletions.piece(otherDeletions)
+            if (mergedDeletions == current.deletions) return false
+            val newState = TextCrdt(fullSequence = current.fullSequence, deletions = mergedDeletions)
+            if (_state.compareAndSet(current, newState)) {
                 return true
             }
         }
@@ -301,42 +302,27 @@ public class DocumentSequence(
     }
 
     /**
-     * Find the visible index of a character [value] near the expected [hintIndex].
-     *
-     * For single-peer undo, the element should be near the recorded insertion index.
-     * Searches forward from [hintIndex] for the matching character value.
-     *
-     * Returns -1 if the character is not found.
-     */
-    private fun findVisibleIndexByValue(value: Char, hintIndex: Int): Int {
-        val visible = fugue.toList()
-        val startIdx = hintIndex.coerceIn(0, visible.size)
-        for (i in startIdx until visible.size) {
-            if (visible[i] == value) {
-                return i
-            }
-        }
-        return -1
-    }
-
-    /**
      * Apply a discrete remote [FugueOp] mutation operation to this document sequence.
      *
      * @param op the mutation operation to apply
      * @return true if the sequence state changed
      */
-    public fun apply(op: FugueOp<Char>): Boolean {
-        val updated = fugue.apply(op)
-        val changed = updated !== fugue
-        fugue = updated
-        return changed
+    internal fun apply(op: FugueOp<Char>): Boolean {
+        while (true) {
+            val current = _state.load()
+            val (newState, changed) = current.apply(op)
+            if (!changed) return false
+            if (_state.compareAndSet(current, newState)) {
+                return true
+            }
+        }
     }
 
     /**
      * Encode this document sequence to deterministic binary CBOR bytes.
      */
     public fun encode(): ByteArray =
-        encode(fugue)
+        TextCrdt.encode(state)
 
     /**
      * Compact the underlying [Fugue] sequence when operations are causally stable
@@ -354,10 +340,14 @@ public class DocumentSequence(
         frontierMax: VersionVector,
         delivered: VersionVector,
     ): Boolean {
-        val result = fugue.compact(stableCut, frontierMax, delivered) ?: return false
-        val (compactedFugue, _) = result
-        fugue = compactedFugue
-        return true
+        while (true) {
+            val current = _state.load()
+            val (newState, changed) = current.compact(stableCut, frontierMax, delivered)
+            if (!changed) return false
+            if (_state.compareAndSet(current, newState)) {
+                return true
+            }
+        }
     }
 
     /**
@@ -384,6 +374,9 @@ public class DocumentSequence(
     }
 
     public companion object {
+        public fun serializer(): KSerializer<TextCrdt> =
+            TextCrdt.serializer()
+
         /**
          * Returns a first-class [KSerializer] for [Fugue]`<Char>` using
          * Kuilt's [Fugue.wireSerializer].
@@ -391,12 +384,15 @@ public class DocumentSequence(
         public fun wireSerializer(): KSerializer<Fugue<Char>> =
             Fugue.wireSerializer(Char.serializer())
 
+        public fun crdtSerializer(): KSerializer<TextCrdt> =
+            TextCrdt.wireSerializer()
+
         /**
          * Returns a first-class [KSerializer] for [FugueOp]`<Char>` using
          * Kuilt's [Fugue.opSerializer].
          */
         public fun opSerializer(): KSerializer<FugueOp<Char>> =
-            Fugue.opSerializer(Char.serializer())
+            TextCrdt.opSerializer()
 
         /**
          * Encode a complete [Fugue]`<Char>` sequence to deterministic binary CBOR bytes.
@@ -405,26 +401,38 @@ public class DocumentSequence(
         public fun encode(fugue: Fugue<Char>): ByteArray =
             Cbor.encodeToByteArray(wireSerializer(), fugue)
 
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun encode(state: TextCrdt): ByteArray =
+            TextCrdt.encode(state)
+
         /**
          * Decode a complete [Fugue]`<Char>` sequence from binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
         public fun decode(bytes: ByteArray): Fugue<Char> =
-            Cbor.decodeFromByteArray(wireSerializer(), bytes)
+            try {
+                Cbor.decodeFromByteArray(wireSerializer(), bytes)
+            } catch (_: Exception) {
+                TextCrdt.decode(bytes).sequence
+            }
+
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun decodeCrdt(bytes: ByteArray): TextCrdt =
+            TextCrdt.decode(bytes)
 
         /**
          * Encode a discrete [FugueOp]`<Char>` mutation operation to deterministic binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
         public fun encodeOp(op: FugueOp<Char>): ByteArray =
-            Cbor.encodeToByteArray(opSerializer(), op)
+            TextCrdt.encodeOp(op)
 
         /**
          * Decode a discrete [FugueOp]`<Char>` mutation operation from binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
         public fun decodeOp(bytes: ByteArray): FugueOp<Char> =
-            Cbor.decodeFromByteArray(opSerializer(), bytes)
+            TextCrdt.decodeOp(bytes)
 
         /**
          * Reconstruct a [DocumentSequence] from binary CBOR bytes.
@@ -432,7 +440,7 @@ public class DocumentSequence(
         public fun fromBytes(replicaId: String, bytes: ByteArray): DocumentSequence =
             DocumentSequence(
                 replicaId = replicaId,
-                initialFugue = decode(bytes),
+                initialState = TextCrdt.decode(bytes),
             )
 
         /**
@@ -449,7 +457,7 @@ public class DocumentSequence(
             if (crdtBytes != null) {
                 return DocumentSequence(
                     replicaId = replicaId,
-                    initialFugue = decode(crdtBytes),
+                    initialState = TextCrdt.decode(crdtBytes),
                 )
             }
 
