@@ -4,12 +4,10 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
-import kotlinx.serialization.descriptors.element
 import kotlinx.serialization.encoding.CompositeDecoder
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
@@ -218,14 +216,14 @@ public sealed interface RichTextItem {
 }
 
 /**
- * Custom [KSerializer] for [RichTextState]<[T]>.
+ * Custom [KSerializer] for [RichTextCrdt]<[T]>.
  *
  * Deterministically encodes both the underlying [Fugue] sequence topology and
  * companion [LWWMap] span attributes.
  */
 public class RichTextStateSerializer<T : Any>(
     private val payloadSerializer: KSerializer<T>,
-) : KSerializer<RichTextState<T>> {
+) : KSerializer<RichTextCrdt<T>> {
 
     private val sequenceSerializer = Fugue.wireSerializer(RichTextItem.serializer())
     private val attributesSerializer = LWWMap.serializer(String.serializer(), payloadSerializer)
@@ -238,17 +236,17 @@ public class RichTextStateSerializer<T : Any>(
         element("baseSequence", sequenceSerializer.descriptor, isOptional = true)
     }
 
-    override fun serialize(encoder: Encoder, value: RichTextState<T>) {
+    override fun serialize(encoder: Encoder, value: RichTextCrdt<T>) {
         encoder.encodeStructure(descriptor) {
-            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.baseSequence)
+            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.fullSequence)
             encodeSerializableElement(descriptor, 1, attributesSerializer, value.attributes)
-            if (value.peerDeletions.entries.isNotEmpty()) {
-                encodeSerializableElement(descriptor, 2, deletionsSerializer, value.peerDeletions)
+            if (value.deletions.entries.isNotEmpty()) {
+                encodeSerializableElement(descriptor, 2, deletionsSerializer, value.deletions)
             }
         }
     }
 
-    override fun deserialize(decoder: Decoder): RichTextState<T> {
+    override fun deserialize(decoder: Decoder): RichTextCrdt<T> {
         return decoder.decodeStructure(descriptor) {
             var seq: Fugue<RichTextItem>? = null
             var attr: LWWMap<String, T>? = null
@@ -270,10 +268,10 @@ public class RichTextStateSerializer<T : Any>(
             val finalDel = del ?: LWWMap.empty()
             val finalAttr = attr ?: LWWMap.empty()
 
-            RichTextState(
-                baseSequence = finalBase,
+            RichTextCrdt(
+                fullSequence = finalBase,
                 attributes = finalAttr,
-                peerDeletions = finalDel,
+                deletions = finalDel,
             )
         }
     }
@@ -288,42 +286,40 @@ public class RichTextStateSerializer<T : Any>(
  * - Associativity: `(a.piece(b)).piece(c) == a.piece(b.piece(c))`
  * - Idempotence: `a.piece(a) == a`
  *
- * @param baseSequence the full underlying Fugue tree of all inserted nodes
+ * @param fullSequence the full underlying Fugue tree of all inserted nodes
  * @param attributes the companion [LWWMap] governing span formatting payloads and semantic annotations
- * @param peerDeletions multi-peer deletion tracking mapping node FugueId to peer deletion records
+ * @param deletions multi-peer deletion tracking mapping node FugueId to peer deletion records
  */
 @Serializable(with = RichTextStateSerializer::class)
-public class RichTextState<T : Any> private constructor(
-    public val baseSequence: Fugue<RichTextItem>,
+public class RichTextCrdt<T : Any> private constructor(
+    public val fullSequence: Fugue<RichTextItem>,
     public val attributes: LWWMap<String, T>,
-    public val peerDeletions: LWWMap<DeletionKey, Boolean>,
-    private val cachedSequence: Fugue<RichTextItem>,
-) : Quilted<RichTextState<T>> {
-
-    public val sequence: Fugue<RichTextItem> get() = cachedSequence
+    public val deletions: LWWMap<DeletionKey, Boolean>,
+    public val sequence: Fugue<RichTextItem>,
+) : Quilted<RichTextCrdt<T>> {
 
     public constructor(
-        baseSequence: Fugue<RichTextItem> = Fugue.empty(),
+        fullSequence: Fugue<RichTextItem> = Fugue.empty(),
         attributes: LWWMap<String, T> = LWWMap.empty(),
-        peerDeletions: LWWMap<DeletionKey, Boolean> = LWWMap.empty(),
+        deletions: LWWMap<DeletionKey, Boolean> = LWWMap.empty(),
     ) : this(
-        baseSequence = baseSequence,
+        fullSequence = fullSequence,
         attributes = attributes,
-        peerDeletions = peerDeletions,
-        cachedSequence = computeActiveSequence(baseSequence, peerDeletions),
+        deletions = deletions,
+        sequence = computeActiveSequence(fullSequence, deletions),
     )
 
     public fun deletingPeers(id: FugueId): Set<PeerId> =
-        peerDeletions.entries
+        deletions.entries
             .filter { (key, deleted) -> deleted && key.opId == id }
             .map { (key, _) -> key.peerId }
             .toSet()
 
     public fun isDeleted(id: FugueId): Boolean =
-        peerDeletions.entries.any { (key, deleted) -> deleted && key.opId == id }
+        deletions.entries.any { (key, deleted) -> deleted && key.opId == id }
 
     public fun allDeletedIds(): Set<FugueId> =
-        peerDeletions.entries
+        deletions.entries
             .filter { it.value }
             .map { it.key.opId }
             .toSet()
@@ -342,13 +338,13 @@ public class RichTextState<T : Any> private constructor(
      * Return the Unicode length — the number of visible characters.
      * Anchors contribute 0 to this count.
      */
-    public fun unicodeLength(): Int = allItems().count { it is RichTextItem.Text }
+    public fun length(): Int = allItems().count { it is RichTextItem.Text }
 
     /**
      * Return the entity length — the total number of all items including anchors.
      * This corresponds to the [Fugue] sequence size.
      */
-    public fun entityLength(): Int = allItems().size
+    internal fun entityLength(): Int = allItems().size
 
     /**
      * Return all items in sequence order.
@@ -367,8 +363,8 @@ public class RichTextState<T : Any> private constructor(
      * @param unicodeIndex the visible character position (0-based)
      * @return the corresponding entity index, or -1 if out of bounds
      */
-    public fun unicodeToEntityIndex(unicodeIndex: Int): Int {
-        if (unicodeIndex < 0 || unicodeIndex > unicodeLength()) return -1
+    internal fun unicodeToEntityIndex(unicodeIndex: Int): Int {
+        if (unicodeIndex < 0 || unicodeIndex > length()) return -1
         if (unicodeIndex == 0) return 0
 
         var charCount = 0
@@ -390,7 +386,7 @@ public class RichTextState<T : Any> private constructor(
      * @param entityIndex the position in the Fugue sequence (0-based)
      * @return the corresponding Unicode index, or -1 if out of bounds
      */
-    public fun entityToUnicodeIndex(entityIndex: Int): Int {
+    internal fun entityToUnicodeIndex(entityIndex: Int): Int {
         if (entityIndex < 0 || entityIndex > entityLength()) return -1
         var charCount = 0
         for (i in 0 until entityIndex) {
@@ -407,10 +403,10 @@ public class RichTextState<T : Any> private constructor(
      * @param replicaId the local replica ID
      * @param index the visible Unicode position to insert at (0-based, must be in `0..unicodeLength()`)
      * @param ch the character to insert
-     * @return a pair of updated [RichTextState] and the [FugueId] of the inserted item
+     * @return a pair of updated [RichTextCrdt] and the [FugueId] of the inserted item
      */
-    public fun insertChar(replicaId: ReplicaId, index: Int, ch: Char): Pair<RichTextState<T>, FugueId> {
-        require(index in 0..unicodeLength()) { "Index $index out of bounds for unicode length ${unicodeLength()}" }
+    public fun insertChar(replicaId: ReplicaId, index: Int, ch: Char): Pair<RichTextCrdt<T>, FugueId> {
+        require(index in 0..length()) { "Index $index out of bounds for unicode length ${length()}" }
 
         var entityIdx = unicodeToEntityIndex(index)
 
@@ -425,13 +421,13 @@ public class RichTextState<T : Any> private constructor(
             }
         }
 
-        val (newBase, insertOp) = baseSequence.insertAt(replicaId, entityIdx, RichTextItem.Text(ch))
-        val newCached = computeActiveSequence(newBase, peerDeletions)
-        val newState = RichTextState(
-            baseSequence = newBase,
+        val (newBase, insertOp) = fullSequence.insertAt(replicaId, entityIdx, RichTextItem.Text(ch))
+        val newCached = computeActiveSequence(newBase, deletions)
+        val newState = RichTextCrdt(
+            fullSequence = newBase,
             attributes = attributes,
-            peerDeletions = peerDeletions,
-            cachedSequence = newCached,
+            deletions = deletions,
+            sequence = newCached,
         )
         return newState to insertOp.id
     }
@@ -443,15 +439,15 @@ public class RichTextState<T : Any> private constructor(
      * @param lamport the Lamport timestamp for the deletion record
      * @param index the visible position to remove (0-based)
      * @param peerId the peer ID recording the deletion
-     * @return a pair of updated [RichTextState] and the [FugueId] of the tombstoned element (or null if out of bounds)
+     * @return a pair of updated [RichTextCrdt] and the [FugueId] of the tombstoned element (or null if out of bounds)
      */
     public fun removeChar(
         replicaId: ReplicaId,
         lamport: Long,
         index: Int,
         peerId: PeerId = replicaId.value,
-    ): Pair<RichTextState<T>, FugueId?> {
-        if (index < 0 || index >= unicodeLength()) return this to null
+    ): Pair<RichTextCrdt<T>, FugueId?> {
+        if (index < 0 || index >= length()) return this to null
         val textOps = sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
             .filter { !isDeleted(it.id) && it.value is RichTextItem.Text }
             .toList()
@@ -466,15 +462,15 @@ public class RichTextState<T : Any> private constructor(
         lamport: Long,
         id: FugueId,
         peerId: PeerId = replicaId.value,
-    ): Pair<RichTextState<T>, Boolean> {
-        val patch = peerDeletions.set(replicaId, lamport, DeletionKey(id, peerId), true)
-        val newDeletions = peerDeletions.piece(patch.delta)
-        val newCached = computeActiveSequence(baseSequence, newDeletions)
-        val newState = RichTextState(
-            baseSequence = baseSequence,
+    ): Pair<RichTextCrdt<T>, Boolean> {
+        val patch = deletions.set(replicaId, lamport, DeletionKey(id, peerId), true)
+        val newDeletions = deletions.piece(patch.delta)
+        val newCached = computeActiveSequence(fullSequence, newDeletions)
+        val newState = RichTextCrdt(
+            fullSequence = fullSequence,
             attributes = attributes,
-            peerDeletions = newDeletions,
-            cachedSequence = newCached,
+            deletions = newDeletions,
+            sequence = newCached,
         )
         return newState to true
     }
@@ -484,15 +480,15 @@ public class RichTextState<T : Any> private constructor(
         lamport: Long,
         id: FugueId,
         peerId: PeerId = replicaId.value,
-    ): Pair<RichTextState<T>, Boolean> {
-        val patch = peerDeletions.set(replicaId, lamport, DeletionKey(id, peerId), false)
-        val newDeletions = peerDeletions.piece(patch.delta)
-        val newCached = computeActiveSequence(baseSequence, newDeletions)
-        val newState = RichTextState(
-            baseSequence = baseSequence,
+    ): Pair<RichTextCrdt<T>, Boolean> {
+        val patch = deletions.set(replicaId, lamport, DeletionKey(id, peerId), false)
+        val newDeletions = deletions.piece(patch.delta)
+        val newCached = computeActiveSequence(fullSequence, newDeletions)
+        val newState = RichTextCrdt(
+            fullSequence = fullSequence,
             attributes = attributes,
-            peerDeletions = newDeletions,
-            cachedSequence = newCached,
+            deletions = newDeletions,
+            sequence = newCached,
         )
         return newState to true
     }
@@ -501,24 +497,24 @@ public class RichTextState<T : Any> private constructor(
         replicaId: ReplicaId,
         lamport: Long,
         spanId: String,
-        startUnicode: Int,
-        endUnicode: Int,
+        startIndex: Int,
+        endIndex: Int,
         payload: T,
         expand: ExpandBehavior = ExpandBehavior.Both,
-    ): Pair<RichTextState<T>, Pair<FugueId, FugueId>> {
-        require(startUnicode <= endUnicode) { "Start $startUnicode must not exceed end $endUnicode" }
-        require(startUnicode in 0..unicodeLength()) { "Start $startUnicode out of bounds" }
-        require(endUnicode in 0..unicodeLength()) { "End $endUnicode out of bounds" }
+    ): Pair<RichTextCrdt<T>, Pair<FugueId, FugueId>> {
+        require(startIndex <= endIndex) { "Start $startIndex must not exceed end $endIndex" }
+        require(startIndex in 0..length()) { "Start $startIndex out of bounds" }
+        require(endIndex in 0..length()) { "End $endIndex out of bounds" }
 
-        val startEntityIdx = unicodeToEntityIndex(startUnicode)
-        val endEntityIdx = unicodeToEntityIndex(endUnicode)
+        val startEntityIdx = unicodeToEntityIndex(startIndex)
+        val endEntityIdx = unicodeToEntityIndex(endIndex)
 
         val endAnchor = RichTextItem.Anchor(
             spanId = spanId,
             type = AnchorType.End,
             expand = expand,
         )
-        val (baseAfterEnd, endOp) = baseSequence.insertAt(replicaId, endEntityIdx, endAnchor)
+        val (baseAfterEnd, endOp) = fullSequence.insertAt(replicaId, endEntityIdx, endAnchor)
 
         val startAnchor = RichTextItem.Anchor(
             spanId = spanId,
@@ -529,13 +525,13 @@ public class RichTextState<T : Any> private constructor(
 
         val patch = attributes.set(replicaId, lamport, spanId, payload)
         val newAttributes = attributes.piece(patch.delta)
-        val newCached = computeActiveSequence(baseAfterStart, peerDeletions)
+        val newCached = computeActiveSequence(baseAfterStart, deletions)
 
-        val newState = RichTextState(
-            baseSequence = baseAfterStart,
+        val newState = RichTextCrdt(
+            fullSequence = baseAfterStart,
             attributes = newAttributes,
-            peerDeletions = peerDeletions,
-            cachedSequence = newCached,
+            deletions = deletions,
+            sequence = newCached,
         )
         return newState to (startOp.id to endOp.id)
     }
@@ -545,25 +541,25 @@ public class RichTextState<T : Any> private constructor(
         lamport: Long,
         spanId: String,
         peerId: PeerId = replicaId.value,
-    ): Pair<RichTextState<T>, Boolean> {
-        val items = baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+    ): Pair<RichTextCrdt<T>, Boolean> {
+        val items = fullSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
         val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
         if (anchors.isEmpty() && attributes.get(spanId) == null) return this to false
 
-        var updatedDeletions = peerDeletions
+        var updatedDeletions = deletions
         for (anchor in anchors) {
             val patch = updatedDeletions.set(replicaId, lamport, DeletionKey(anchor.id, peerId), true)
             updatedDeletions = updatedDeletions.piece(patch.delta)
         }
         val patch = attributes.remove(replicaId, lamport, spanId)
         val newAttributes = attributes.piece(patch.delta)
-        val newCached = computeActiveSequence(baseSequence, updatedDeletions)
+        val newCached = computeActiveSequence(fullSequence, updatedDeletions)
 
-        val newState = RichTextState(
-            baseSequence = baseSequence,
+        val newState = RichTextCrdt(
+            fullSequence = fullSequence,
             attributes = newAttributes,
-            peerDeletions = updatedDeletions,
-            cachedSequence = newCached,
+            deletions = updatedDeletions,
+            sequence = newCached,
         )
         return newState to true
     }
@@ -574,12 +570,12 @@ public class RichTextState<T : Any> private constructor(
         spanId: String,
         payload: T? = null,
         peerId: PeerId = replicaId.value,
-    ): Pair<RichTextState<T>, Boolean> {
-        val items = baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+    ): Pair<RichTextCrdt<T>, Boolean> {
+        val items = fullSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
         val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
         if (anchors.isEmpty() && payload == null) return this to false
 
-        var updatedDeletions = peerDeletions
+        var updatedDeletions = deletions
         for (anchor in anchors) {
             val patch = updatedDeletions.set(replicaId, lamport, DeletionKey(anchor.id, peerId), false)
             updatedDeletions = updatedDeletions.piece(patch.delta)
@@ -590,13 +586,13 @@ public class RichTextState<T : Any> private constructor(
             val patch = attributes.set(replicaId, lamport, spanId, targetPayload)
             newAttributes = attributes.piece(patch.delta)
         }
-        val newCached = computeActiveSequence(baseSequence, updatedDeletions)
+        val newCached = computeActiveSequence(fullSequence, updatedDeletions)
 
-        val newState = RichTextState(
-            baseSequence = baseSequence,
+        val newState = RichTextCrdt(
+            fullSequence = fullSequence,
             attributes = newAttributes,
-            peerDeletions = updatedDeletions,
-            cachedSequence = newCached,
+            deletions = updatedDeletions,
+            sequence = newCached,
         )
         return newState to true
     }
@@ -606,7 +602,7 @@ public class RichTextState<T : Any> private constructor(
         lamport: Long,
         spanId: String,
         peerId: PeerId = replicaId.value,
-    ): Pair<RichTextState<T>, Boolean> =
+    ): Pair<RichTextCrdt<T>, Boolean> =
         deleteAnchorPair(replicaId, lamport, spanId, peerId)
 
     public fun updateAnchorPayload(
@@ -614,7 +610,7 @@ public class RichTextState<T : Any> private constructor(
         lamport: Long,
         spanId: String,
         newPayload: T,
-    ): Pair<RichTextState<T>, Boolean> {
+    ): Pair<RichTextCrdt<T>, Boolean> {
         val spanExists = attributes.get(spanId) != null ||
             allItems().any { it is RichTextItem.Anchor && it.spanId == spanId }
         if (!spanExists) return this to false
@@ -635,61 +631,61 @@ public class RichTextState<T : Any> private constructor(
 
         val patch = attributes.set(replicaId, lamport, spanId, payloadToSet)
         val newAttributes = attributes.piece(patch.delta)
-        val newState = RichTextState(
-            baseSequence = baseSequence,
+        val newState = RichTextCrdt(
+            fullSequence = fullSequence,
             attributes = newAttributes,
-            peerDeletions = peerDeletions,
-            cachedSequence = cachedSequence,
+            deletions = deletions,
+            sequence = sequence,
         )
         return newState to true
     }
 
-    public fun apply(op: FugueOp<RichTextItem>): Pair<RichTextState<T>, Boolean> {
-        val newBase = baseSequence.apply(op)
-        if (newBase === baseSequence) return this to false
-        val newCached = computeActiveSequence(newBase, peerDeletions)
-        val newState = RichTextState(
-            baseSequence = newBase,
+    public fun apply(op: FugueOp<RichTextItem>): Pair<RichTextCrdt<T>, Boolean> {
+        val newBase = fullSequence.apply(op)
+        if (newBase === fullSequence) return this to false
+        val newCached = computeActiveSequence(newBase, deletions)
+        val newState = RichTextCrdt(
+            fullSequence = newBase,
             attributes = attributes,
-            peerDeletions = peerDeletions,
-            cachedSequence = newCached,
+            deletions = deletions,
+            sequence = newCached,
         )
         return newState to true
     }
 
-    public fun piece(other: Fugue<RichTextItem>): Pair<RichTextState<T>, Boolean> {
-        val mergedBase = baseSequence.piece(other)
-        if (mergedBase === baseSequence) return this to false
-        val mergedCached = computeActiveSequence(mergedBase, peerDeletions)
-        val newState = RichTextState(
-            baseSequence = mergedBase,
+    public fun piece(other: Fugue<RichTextItem>): Pair<RichTextCrdt<T>, Boolean> {
+        val mergedBase = fullSequence.piece(other)
+        if (mergedBase === fullSequence) return this to false
+        val mergedCached = computeActiveSequence(mergedBase, deletions)
+        val newState = RichTextCrdt(
+            fullSequence = mergedBase,
             attributes = attributes,
-            peerDeletions = peerDeletions,
-            cachedSequence = mergedCached,
+            deletions = deletions,
+            sequence = mergedCached,
         )
         return newState to true
     }
 
-    override fun piece(other: RichTextState<T>): RichTextState<T> {
-        val mergedBase = baseSequence.piece(other.baseSequence)
+    override fun piece(other: RichTextCrdt<T>): RichTextCrdt<T> {
+        val mergedBase = fullSequence.piece(other.fullSequence)
         val mergedAttributes = attributes.piece(other.attributes)
-        val mergedDeletions = peerDeletions.piece(other.peerDeletions)
+        val mergedDeletions = deletions.piece(other.deletions)
         val mergedCached = computeActiveSequence(mergedBase, mergedDeletions)
-        return RichTextState(
-            baseSequence = mergedBase,
+        return RichTextCrdt(
+            fullSequence = mergedBase,
             attributes = mergedAttributes,
-            peerDeletions = mergedDeletions,
-            cachedSequence = mergedCached,
+            deletions = mergedDeletions,
+            sequence = mergedCached,
         )
     }
 
     override fun causalDots(): Set<Dot> =
-        baseSequence.causalDots() + attributes.causalDots() + peerDeletions.causalDots()
+        fullSequence.causalDots() + attributes.causalDots() + deletions.causalDots()
 
     override fun causalFloor(): VersionVector =
-        baseSequence.causalFloor()
+        fullSequence.causalFloor()
             .ceilWith(attributes.causalFloor())
-            .ceilWith(peerDeletions.causalFloor())
+            .ceilWith(deletions.causalFloor())
 
     public fun getSpans(lamport: Long = 0L, peerId: PeerId = ""): List<RichTextSpan<T>> {
         val items = allItems()
@@ -721,7 +717,7 @@ public class RichTextState<T : Any> private constructor(
     }
 
     public fun spansAt(index: Int): List<RichTextItem.Anchor> {
-        if (index < 0 || index >= unicodeLength()) return emptyList()
+        if (index < 0 || index >= length()) return emptyList()
 
         val items = allItems()
         val openSpans = mutableMapOf<String, RichTextItem.Anchor>()
@@ -760,16 +756,16 @@ public class RichTextState<T : Any> private constructor(
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is RichTextState<*>) return false
-        return baseSequence == other.baseSequence &&
+        if (other !is RichTextCrdt<*>) return false
+        return fullSequence == other.fullSequence &&
             attributes == other.attributes &&
-            peerDeletions == other.peerDeletions
+            deletions == other.deletions
     }
 
     override fun hashCode(): Int {
-        var result = baseSequence.hashCode()
+        var result = fullSequence.hashCode()
         result = 31 * result + attributes.hashCode()
-        result = 31 * result + peerDeletions.hashCode()
+        result = 31 * result + deletions.hashCode()
         return result
     }
 
@@ -777,7 +773,7 @@ public class RichTextState<T : Any> private constructor(
         "RichTextState(text='${text()}', spans=${getSpans().size}, deleted=${allDeletedIds().size})"
 
     public companion object {
-        public fun <T : Any> empty(): RichTextState<T> = RichTextState()
+        public fun <T : Any> empty(): RichTextCrdt<T> = RichTextCrdt()
 
         internal fun computeActiveSequence(
             base: Fugue<RichTextItem>,
@@ -796,7 +792,7 @@ public class RichTextState<T : Any> private constructor(
     }
 }
 
-public typealias CompositeRichTextState<T> = RichTextState<T>
+public typealias CompositeRichTextState<T> = RichTextCrdt<T>
 
 public enum class RichTextEditType {
     INSERT_TEXT,
@@ -827,7 +823,7 @@ public data class RichTextUndoGroup<T>(
 
 public class RichText<T : Any>(
     public val replicaId: String,
-    initialState: RichTextState<T> = RichTextState.empty(),
+    initialState: RichTextCrdt<T> = RichTextCrdt.empty(),
     initialLamportClock: Long = 0L,
 ) {
     public constructor(
@@ -837,11 +833,11 @@ public class RichText<T : Any>(
         initialLamportClock: Long = 0L,
     ) : this(
         replicaId = replicaId,
-        initialState = RichTextState(initialFugue, initialAttributes),
+        initialState = RichTextCrdt(initialFugue, initialAttributes),
         initialLamportClock = initialLamportClock,
     )
 
-    public var state: RichTextState<T> = initialState
+    public var state: RichTextCrdt<T> = initialState
         private set
 
     public val sequence: Fugue<RichTextItem> get() = state.sequence
@@ -919,7 +915,7 @@ public class RichText<T : Any>(
      * Return the Unicode length — the number of visible characters.
      * Anchors contribute 0 to this count.
      */
-    public fun unicodeLength(): Int = state.unicodeLength()
+    public fun unicodeLength(): Int = state.length()
 
     /**
      * Return the entity length — the total number of all items including anchors.
@@ -944,7 +940,7 @@ public class RichText<T : Any>(
      * @param unicodeIndex the visible character position (0-based)
      * @return the corresponding entity index, or -1 if out of bounds
      */
-    public fun unicodeToEntityIndex(unicodeIndex: Int): Int = state.unicodeToEntityIndex(unicodeIndex)
+    internal fun unicodeToEntityIndex(unicodeIndex: Int): Int = state.unicodeToEntityIndex(unicodeIndex)
 
     /**
      * Convert an entity index (position in the [Fugue] sequence) to a Unicode index
@@ -953,7 +949,7 @@ public class RichText<T : Any>(
      * @param entityIndex the position in the Fugue sequence (0-based)
      * @return the corresponding Unicode index, or -1 if out of bounds
      */
-    public fun entityToUnicodeIndex(entityIndex: Int): Int = state.entityToUnicodeIndex(entityIndex)
+    internal fun entityToUnicodeIndex(entityIndex: Int): Int = state.entityToUnicodeIndex(entityIndex)
 
     /**
      * Insert a character at the given Unicode [index].
@@ -1038,8 +1034,8 @@ public class RichText<T : Any>(
             replicaId = kuiltReplicaId,
             lamport = lamportClock,
             spanId = spanId,
-            startUnicode = startUnicode,
-            endUnicode = endUnicode,
+            startIndex = startUnicode,
+            endIndex = endUnicode,
             payload = payload,
             expand = expand,
         )
@@ -1077,9 +1073,9 @@ public class RichText<T : Any>(
         val endAnchor = anchors.firstOrNull { it.type == AnchorType.End }
         val expand = startAnchor?.expand ?: ExpandBehavior.Both
 
-        val startId = state.baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
+        val startId = state.fullSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
             .firstOrNull { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId && (it.value as RichTextItem.Anchor).type == AnchorType.Start }?.id
-        val endId = state.baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
+        val endId = state.fullSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
             .firstOrNull { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId && (it.value as RichTextItem.Anchor).type == AnchorType.End }?.id
 
         deleteAnchorPair(spanId, replicaId)
@@ -1180,12 +1176,12 @@ public class RichText<T : Any>(
     }
 
     /**
-     * Merge the remote peer's composite [RichTextState] into this instance using semilattice composition.
+     * Merge the remote peer's composite [RichTextCrdt] into this instance using semilattice composition.
      *
      * @param other the remote composite state
      * @return true if any changes were applied
      */
-    public fun piece(other: RichTextState<T>): Boolean {
+    public fun piece(other: RichTextCrdt<T>): Boolean {
         val merged = state.piece(other)
         val changed = merged != state
         state = merged
@@ -1272,9 +1268,9 @@ public class RichText<T : Any>(
 
     public companion object {
         /**
-         * Returns a first-class [KSerializer] for [RichTextState]`<T>`.
+         * Returns a first-class [KSerializer] for [RichTextCrdt]`<T>`.
          */
-        public fun <T : Any> wireSerializer(payloadSerializer: KSerializer<T>): KSerializer<RichTextState<T>> =
+        public fun <T : Any> wireSerializer(payloadSerializer: KSerializer<T>): KSerializer<RichTextCrdt<T>> =
             RichTextStateSerializer(payloadSerializer)
 
         /**
@@ -1289,10 +1285,10 @@ public class RichText<T : Any>(
             opSerializer()
 
         /**
-         * Encode a complete [RichTextState]`<T>` to deterministic binary CBOR bytes.
+         * Encode a complete [RichTextCrdt]`<T>` to deterministic binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
-        public fun <T : Any> encode(state: RichTextState<T>, payloadSerializer: KSerializer<T>): ByteArray =
+        public fun <T : Any> encode(state: RichTextCrdt<T>, payloadSerializer: KSerializer<T>): ByteArray =
             Cbor.encodeToByteArray(wireSerializer(payloadSerializer), state)
 
         /**
@@ -1303,10 +1299,10 @@ public class RichText<T : Any>(
             Cbor.encodeToByteArray(Fugue.wireSerializer(RichTextItem.serializer()), sequence)
 
         /**
-         * Decode a complete [RichTextState]`<T>` from binary CBOR bytes.
+         * Decode a complete [RichTextCrdt]`<T>` from binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
-        public fun <T : Any> decode(bytes: ByteArray, payloadSerializer: KSerializer<T>): RichTextState<T> =
+        public fun <T : Any> decode(bytes: ByteArray, payloadSerializer: KSerializer<T>): RichTextCrdt<T> =
             Cbor.decodeFromByteArray(wireSerializer(payloadSerializer), bytes)
 
         /**

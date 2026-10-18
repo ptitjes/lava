@@ -16,7 +16,7 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextItem
-import us.tractat.kuilt.ext.richtext.RichTextState
+import us.tractat.kuilt.ext.richtext.RichTextCrdt
 import us.tractat.kuilt.quilter.FugueGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
@@ -60,16 +60,16 @@ public class RichTextReplicator<T : Any>(
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
     private val replicatorScope = scope + replicatorJob
 
-    private val _quilter: Quilter<RichTextState<T>> = RoomReplicator(
+    private val _quilter: Quilter<RichTextCrdt<T>> = RoomReplicator(
         room = room,
         id = channelId,
         initial = richText.state,
-        stateSerializer = RichTextState.serializer(payloadSerializer),
+        stateSerializer = RichTextCrdt.serializer(payloadSerializer),
         scope = replicatorScope,
         config = config,
     )
 
-    public val quilter: Quilter<RichTextState<T>> get() = _quilter
+    public val quilter: Quilter<RichTextCrdt<T>> get() = _quilter
 
     private val sequenceStateFlow: StateFlow<Fugue<RichTextItem>> = _quilter.state
         .map { it.sequence }
@@ -82,7 +82,7 @@ public class RichTextReplicator<T : Any>(
         applyCompaction = { patch ->
             if (replicatorJob.isActive) {
                 try {
-                    _quilter.apply(Patch(RichTextState(baseSequence = patch.delta, attributes = LWWMap.empty())))
+                    _quilter.apply(Patch(RichTextCrdt(fullSequence = patch.delta, attributes = LWWMap.empty())))
                 } catch (_: IllegalStateException) {
                     // Ignored if replicator is closing
                 }

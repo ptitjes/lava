@@ -5,7 +5,6 @@ import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueOp
-import us.tractat.kuilt.crdt.FugueSide
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -244,7 +243,7 @@ val RichTextTest by testSuite {
     testSuite("RichTextState pure CRDT mutation methods") {
         test("RichTextState mutation methods return Pair with new immutable state and result.") {
             val replica = ReplicaId("peer1")
-            var state = RichTextState.empty<QuiltedPayload>()
+            var state = RichTextCrdt.empty<QuiltedPayload>()
 
             // Insert characters
             val (s1, id1) = state.insertChar(replica, 0, 'H')
@@ -252,7 +251,7 @@ val RichTextTest by testSuite {
             state = s2
 
             assertEquals("Hi", state.text())
-            assertEquals(2, state.unicodeLength())
+            assertEquals(2, state.length())
             assertEquals(2, state.entityLength())
 
             // Insert anchor pair
@@ -260,8 +259,8 @@ val RichTextTest by testSuite {
                 replicaId = replica,
                 lamport = 1L,
                 spanId = "s1",
-                startUnicode = 0,
-                endUnicode = 2,
+                startIndex = 0,
+                endIndex = 2,
                 payload = QuiltedPayload(tags = setOf("bold")),
             )
             state = s3
@@ -276,7 +275,7 @@ val RichTextTest by testSuite {
 
             assertEquals(id1, removedId)
             assertEquals("i", state.text())
-            assertEquals(1, state.unicodeLength())
+            assertEquals(1, state.length())
 
             // Undelete character
             val (s5, undeleted) = state.undeleteText(replica, 3L, id1, "peer1")
@@ -284,7 +283,7 @@ val RichTextTest by testSuite {
             state = s5
 
             assertEquals("Hi", state.text())
-            assertEquals(2, state.unicodeLength())
+            assertEquals(2, state.length())
 
             // Delete anchor pair
             val (s6, deletedSpan) = state.deleteAnchorPair(replica, 4L, "s1", "peer1")
