@@ -730,6 +730,8 @@ public class DocumentEditorPresenter(
                                 if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
                             }
                             val newText = BlockDecomposer.reconstructText(updatedBlocks)
+                            pendingOverrideBlocks = updatedBlocks
+                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                             val oldLen = stateFlow.value.text.length
                             if (oldLen > 0) {
                                 repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
@@ -737,13 +739,14 @@ public class DocumentEditorPresenter(
                             repository.insertText(screen.rootId, screen.docId, 0, newText)
                             caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
                             broadcastCaret(caretOffset)
-                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                         }
                         is SlashAction.InsertBlock -> {
                             val updatedBlocks = previousBlocks.map {
                                 if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
                             }
                             val newText = BlockDecomposer.reconstructText(updatedBlocks)
+                            pendingOverrideBlocks = updatedBlocks
+                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                             val oldLen = stateFlow.value.text.length
                             if (oldLen > 0) {
                                 repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
@@ -751,13 +754,14 @@ public class DocumentEditorPresenter(
                             repository.insertText(screen.rootId, screen.docId, 0, newText)
                             caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
                             broadcastCaret(caretOffset)
-                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                         }
                         is SlashAction.InsertTable -> {
                             val updatedBlocks = previousBlocks.map {
                                 if (it.id == targetBlock?.id) it.copy(type = BlockType.Table(action.headers, action.rows), text = "", revision = it.revision + 1) else it
                             }
                             val newText = BlockDecomposer.reconstructText(updatedBlocks)
+                            pendingOverrideBlocks = updatedBlocks
+                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                             val oldLen = stateFlow.value.text.length
                             if (oldLen > 0) {
                                 repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
@@ -765,7 +769,6 @@ public class DocumentEditorPresenter(
                             repository.insertText(screen.rootId, screen.docId, 0, newText)
                             caretOffset = targetBlock?.docStartIndex ?: 0
                             broadcastCaret(caretOffset)
-                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                         }
                         is SlashAction.InsertSemanticPill -> {
                             val updatedBlocks = previousBlocks.map {

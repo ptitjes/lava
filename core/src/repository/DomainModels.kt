@@ -148,6 +148,17 @@ public data class KeyRatchetState(
 )
 
 @Serializable
+public data class SearchDocumentMetadata(
+    val docId: String,
+    val rootId: String,
+    val title: String,
+    val path: String = "",
+    val isPinned: Boolean = false,
+    val lastModified: Long = 0L,
+    val docTypeId: String = "lava:type:markdown-ld",
+)
+
+@Serializable
 public data class SearchResultItemState(
     val docId: String,
     val rootId: String,
@@ -155,6 +166,9 @@ public data class SearchResultItemState(
     val snippet: String,
     val score: Double = 1.0,
     val docTypeId: String = "lava:type:markdown-ld",
+    val path: String = "",
+    val isPinned: Boolean = false,
+    val lastModified: Long = 0L,
 )
 
 @Serializable

@@ -45,6 +45,8 @@ public data class LavaColors(
     val pillClassBackground: Color,
     val pillClassForeground: Color,
     val pillClassBorder: Color,
+    val highlightBackground: Color = if (isDark) Color(0xFF2E436E) else Color(0xFFDCE7FD),
+    val highlightForeground: Color = if (isDark) Color(0xFFDFE1E5) else Color(0xFF1E1F22),
 ) {
     public companion object {
         public val Dark: LavaColors = LavaColors(
