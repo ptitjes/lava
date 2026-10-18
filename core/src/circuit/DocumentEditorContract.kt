@@ -11,6 +11,12 @@ import io.github.ptitjes.lava.core.editor.ImeCompositionState
 import io.github.ptitjes.lava.core.editor.IncrementalTextLayoutCache
 import io.github.ptitjes.lava.core.editor.ListItemType
 import io.github.ptitjes.lava.core.editor.MarkdownAutoTransforms
+import io.github.ptitjes.lava.core.editor.QuadInspectorState
+import io.github.ptitjes.lava.core.editor.QuadPreview
+import io.github.ptitjes.lava.core.editor.SlashAction
+import io.github.ptitjes.lava.core.editor.SlashCommandCatalog
+import io.github.ptitjes.lava.core.editor.SlashMenuItem
+import io.github.ptitjes.lava.core.editor.SlashMenuState
 import io.github.ptitjes.lava.core.editor.SpanStyleType
 import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.PresenceCaret
@@ -49,6 +55,15 @@ public sealed interface DocumentEditorUiEvent : CircuitUiEvent {
     public data object Undo : DocumentEditorUiEvent
     public data object Redo : DocumentEditorUiEvent
     public data object Save : DocumentEditorUiEvent
+    public data class OpenSlashMenu(val blockId: String, val offsetInBlock: Int) : DocumentEditorUiEvent
+    public data class UpdateSlashQuery(val query: String) : DocumentEditorUiEvent
+    public data class SelectSlashItem(val item: SlashMenuItem) : DocumentEditorUiEvent
+    public data class MoveSlashSelection(val delta: Int) : DocumentEditorUiEvent
+    public data object ExecuteSelectedSlashItem : DocumentEditorUiEvent
+    public data object CloseSlashMenu : DocumentEditorUiEvent
+    public data class InspectQuad(val spanId: String) : DocumentEditorUiEvent
+    public data class UpdateQuadSpan(val spanId: String, val newStyle: SpanStyleType) : DocumentEditorUiEvent
+    public data object CloseQuadInspector : DocumentEditorUiEvent
 }
 
 public data class DocumentEditorUiState(
@@ -64,6 +79,8 @@ public data class DocumentEditorUiState(
     val selectionRange: IntRange? = null,
     val imeComposition: ImeCompositionState? = null,
     val lastAutoTransform: AutoTransformRecord? = null,
+    val slashMenu: SlashMenuState? = null,
+    val quadInspector: QuadInspectorState? = null,
     val layoutCache: IncrementalTextLayoutCache = IncrementalTextLayoutCache(),
     val translator: DualCoordinateTranslator = DualCoordinateTranslator(),
     val lamportClock: Long = 0L,
@@ -93,16 +110,73 @@ public class DocumentEditorPresenter(
         var selEnd: Int? = null
         var activeAutoTransform: AutoTransformRecord? = null
         var activeImeComposition: ImeCompositionState? = null
+        var activeSlashMenu: SlashMenuState? = null
+        var activeQuadInspector: QuadInspectorState? = null
         var pendingOverrideBlocks: List<EditorBlock>? = null
 
         lateinit var stateFlow: MutableStateFlow<DocumentEditorUiState>
         lateinit var eventSink: (DocumentEditorUiEvent) -> Unit
+
+        fun computeEmittedQuads(style: SpanStyleType, spanId: String, carrier: String): List<QuadPreview> {
+            val quads = mutableListOf<QuadPreview>()
+            if (carrier.isEmpty()) return emptyList()
+            when (style) {
+                is SpanStyleType.Subject -> {
+                    val subjectIri = style.iri.ifEmpty { "lava:entity/$spanId" }
+                    quads.add(QuadPreview(subjectIri, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "http://www.w3.org/2000/01/rdf-schema#Resource", screen.docId))
+                    quads.add(QuadPreview(subjectIri, "http://www.w3.org/2000/01/rdf-schema#label", carrier, screen.docId))
+                }
+                is SpanStyleType.Predicate -> {
+                    val subjectIri = style.iri.ifEmpty { "lava:entity/$spanId" }
+                    val predIri = style.predicate.ifEmpty { "lava:property/predicate" }
+                    quads.add(QuadPreview(subjectIri, predIri, carrier, screen.docId))
+                }
+                is SpanStyleType.ClassAnnotation -> {
+                    val subjectIri = "lava:entity/$spanId"
+                    val classIri = style.className.ifEmpty { "http://schema.org/Thing" }
+                    quads.add(QuadPreview(subjectIri, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", classIri, screen.docId))
+                    quads.add(QuadPreview(subjectIri, "http://www.w3.org/2000/01/rdf-schema#label", carrier, screen.docId))
+                }
+                else -> {}
+            }
+            return quads
+        }
+
+        fun adjustSpansOnDelete(spans: List<EditorSpan>, deleteStart: Int, deleteLength: Int): List<EditorSpan> {
+            val deleteEnd = deleteStart + deleteLength
+            val remainingSpans = mutableListOf<EditorSpan>()
+            for (s in spans) {
+                if (deleteStart <= s.start && deleteEnd >= s.end) {
+                    // Full text carrier deleted -> tombstone span
+                    continue
+                }
+                if (deleteEnd <= s.start) {
+                    // Deleted strictly before span -> shift left
+                    remainingSpans.add(s.copy(start = s.start - deleteLength, end = s.end - deleteLength))
+                } else if (deleteStart >= s.end) {
+                    // Deleted strictly after span -> keep unchanged
+                    remainingSpans.add(s)
+                } else {
+                    // Overlapping deletion: compute new bounds
+                    val newStart = if (deleteStart <= s.start) deleteStart else s.start
+                    val overlapWithin = (deleteEnd.coerceAtMost(s.end) - deleteStart.coerceAtLeast(s.start)).coerceAtLeast(0)
+                    val newEnd = (s.end - overlapWithin - (if (deleteStart < s.start) (s.start - deleteStart) else 0)).coerceAtLeast(newStart)
+                    if (newEnd > newStart) {
+                        remainingSpans.add(s.copy(start = newStart, end = newEnd))
+                    }
+                    // If newEnd <= newStart, carrier is empty -> tombstone span
+                }
+            }
+            return remainingSpans
+        }
 
         fun updateEditorState(
             text: String,
             spans: List<EditorSpan>,
             ime: ImeCompositionState? = activeImeComposition,
             autoTransform: AutoTransformRecord? = activeAutoTransform,
+            slashMenu: SlashMenuState? = activeSlashMenu,
+            quadInspector: QuadInspectorState? = activeQuadInspector,
             activeBlock: String? = null,
             overrideBlocks: List<EditorBlock>? = null,
         ) {
@@ -127,6 +201,8 @@ public class DocumentEditorPresenter(
                 selectionRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else null,
                 imeComposition = ime,
                 lastAutoTransform = autoTransform,
+                slashMenu = slashMenu,
+                quadInspector = quadInspector,
             )
         }
 
@@ -171,6 +247,36 @@ public class DocumentEditorPresenter(
                     }
 
                     if (!transformHandled) {
+                        // Check for Slash Command menu trigger on typing '/'
+                        val isTriggerChar = event.text == "/"
+                        val isBlockStart = blockCoord.offsetInBlock == 0
+                        val isWordBoundary = isBlockStart || (activeBlock != null && blockCoord.offsetInBlock > 0 && activeBlock.text.getOrNull(blockCoord.offsetInBlock - 1)?.isWhitespace() == true)
+
+                        if (activeSlashMenu == null && isTriggerChar && isWordBoundary) {
+                            activeSlashMenu = SlashMenuState(
+                                blockId = blockCoord.blockId,
+                                triggerOffsetInBlock = blockCoord.offsetInBlock,
+                                query = "",
+                                items = SlashCommandCatalog.filter(""),
+                                selectedIndex = 0,
+                            )
+                        } else if (activeSlashMenu != null) {
+                            if (event.text == "\n" || event.text == "\r") {
+                                handleEvent(DocumentEditorUiEvent.ExecuteSelectedSlashItem)
+                                return
+                            } else if (event.text.any { it.isWhitespace() }) {
+                                activeSlashMenu = null
+                            } else {
+                                val newQuery = activeSlashMenu!!.query + event.text
+                                val filtered = SlashCommandCatalog.filter(newQuery)
+                                activeSlashMenu = activeSlashMenu!!.copy(
+                                    query = newQuery,
+                                    items = filtered,
+                                    selectedIndex = 0,
+                                )
+                            }
+                        }
+
                         activeAutoTransform = null
                         caretOffset = event.offset + event.text.length
                         repository.insertText(screen.rootId, screen.docId, event.offset, event.text)
@@ -179,10 +285,34 @@ public class DocumentEditorPresenter(
                     }
                 }
                 is DocumentEditorUiEvent.DeleteText -> {
+                    if (activeSlashMenu != null) {
+                        if (activeSlashMenu!!.query.isNotEmpty()) {
+                            val newQuery = activeSlashMenu!!.query.dropLast(1)
+                            activeSlashMenu = activeSlashMenu!!.copy(
+                                query = newQuery,
+                                items = SlashCommandCatalog.filter(newQuery),
+                                selectedIndex = 0,
+                            )
+                        } else {
+                            activeSlashMenu = null
+                        }
+                    }
+
+                    currentSpans = adjustSpansOnDelete(currentSpans, event.offset, event.length)
+                    if (activeQuadInspector != null && currentSpans.none { it.spanId == activeQuadInspector!!.spanId }) {
+                        activeQuadInspector = null
+                    }
+
+                    val oldText = stateFlow.value.text
+                    val start = event.offset.coerceIn(0, oldText.length)
+                    val end = (start + event.length).coerceIn(start, oldText.length)
+                    val newText = oldText.substring(0, start) + oldText.substring(end)
+
                     repository.deleteText(screen.rootId, screen.docId, event.offset, event.length)
                     caretOffset = event.offset
                     repository.updateLocalCaret(screen.docId, caretOffset)
                     activeAutoTransform = null
+                    updateEditorState(newText, currentSpans)
                 }
                 is DocumentEditorUiEvent.UpdateCaret -> {
                     caretOffset = event.offset
@@ -389,11 +519,209 @@ public class DocumentEditorPresenter(
                         }
                     } else {
                         if (event.offset > 0) {
+                            if (activeSlashMenu != null) {
+                                if (activeSlashMenu!!.query.isNotEmpty()) {
+                                    val newQuery = activeSlashMenu!!.query.dropLast(1)
+                                    activeSlashMenu = activeSlashMenu!!.copy(
+                                        query = newQuery,
+                                        items = SlashCommandCatalog.filter(newQuery),
+                                        selectedIndex = 0,
+                                    )
+                                } else {
+                                    activeSlashMenu = null
+                                }
+                            }
+
+                            currentSpans = adjustSpansOnDelete(currentSpans, event.offset - 1, 1)
+                            if (activeQuadInspector != null && currentSpans.none { it.spanId == activeQuadInspector!!.spanId }) {
+                                activeQuadInspector = null
+                            }
+
+                            val oldText = stateFlow.value.text
+                            val start = (event.offset - 1).coerceIn(0, oldText.length)
+                            val end = event.offset.coerceIn(start, oldText.length)
+                            val newText = oldText.substring(0, start) + oldText.substring(end)
+
                             repository.deleteText(screen.rootId, screen.docId, event.offset - 1, 1)
                             caretOffset = event.offset - 1
                             repository.updateLocalCaret(screen.docId, caretOffset)
+                            updateEditorState(newText, currentSpans)
                         }
                     }
+                }
+                is DocumentEditorUiEvent.OpenSlashMenu -> {
+                    activeSlashMenu = SlashMenuState(
+                        blockId = event.blockId,
+                        triggerOffsetInBlock = event.offsetInBlock,
+                        query = "",
+                        items = SlashCommandCatalog.filter(""),
+                        selectedIndex = 0,
+                    )
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.UpdateSlashQuery -> {
+                    if (activeSlashMenu != null) {
+                        val filtered = SlashCommandCatalog.filter(event.query)
+                        activeSlashMenu = activeSlashMenu!!.copy(
+                            query = event.query,
+                            items = filtered,
+                            selectedIndex = 0,
+                        )
+                        updateEditorState(stateFlow.value.text, currentSpans)
+                    }
+                }
+                is DocumentEditorUiEvent.MoveSlashSelection -> {
+                    if (activeSlashMenu != null && activeSlashMenu!!.items.isNotEmpty()) {
+                        val count = activeSlashMenu!!.items.size
+                        val newIndex = (activeSlashMenu!!.selectedIndex + event.delta).mod(count)
+                        activeSlashMenu = activeSlashMenu!!.copy(selectedIndex = newIndex)
+                        updateEditorState(stateFlow.value.text, currentSpans)
+                    }
+                }
+                is DocumentEditorUiEvent.SelectSlashItem -> {
+                    val menu = activeSlashMenu
+                    val targetBlock = if (menu != null) previousBlocks.firstOrNull { it.id == menu.blockId } else (stateFlow.value.activeBlockId?.let { id -> previousBlocks.firstOrNull { it.id == id } } ?: previousBlocks.firstOrNull())
+
+                    val trigOffset = menu?.triggerOffsetInBlock ?: 0
+                    val queryLen = menu?.query?.length ?: 0
+
+                    val blockTextWithoutSlash = if (targetBlock != null && trigOffset in 0..targetBlock.text.length) {
+                        val before = targetBlock.text.substring(0, trigOffset)
+                        val after = if (trigOffset + 1 + queryLen <= targetBlock.text.length) targetBlock.text.substring(trigOffset + 1 + queryLen) else ""
+                        before + after
+                    } else {
+                        targetBlock?.text ?: ""
+                    }
+
+                    activeSlashMenu = null
+
+                    when (val action = event.item.action) {
+                        is SlashAction.ChangeBlockType -> {
+                            val updatedBlocks = previousBlocks.map {
+                                if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
+                            }
+                            val newText = BlockDecomposer.reconstructText(updatedBlocks)
+                            val oldLen = stateFlow.value.text.length
+                            if (oldLen > 0) {
+                                repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
+                            }
+                            repository.insertText(screen.rootId, screen.docId, 0, newText)
+                            caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
+                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
+                        }
+                        is SlashAction.InsertBlock -> {
+                            val updatedBlocks = previousBlocks.map {
+                                if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
+                            }
+                            val newText = BlockDecomposer.reconstructText(updatedBlocks)
+                            val oldLen = stateFlow.value.text.length
+                            if (oldLen > 0) {
+                                repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
+                            }
+                            repository.insertText(screen.rootId, screen.docId, 0, newText)
+                            caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
+                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
+                        }
+                        is SlashAction.InsertTable -> {
+                            val updatedBlocks = previousBlocks.map {
+                                if (it.id == targetBlock?.id) it.copy(type = BlockType.Table(action.headers, action.rows), text = "", revision = it.revision + 1) else it
+                            }
+                            val newText = BlockDecomposer.reconstructText(updatedBlocks)
+                            val oldLen = stateFlow.value.text.length
+                            if (oldLen > 0) {
+                                repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
+                            }
+                            repository.insertText(screen.rootId, screen.docId, 0, newText)
+                            caretOffset = targetBlock?.docStartIndex ?: 0
+                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
+                        }
+                        is SlashAction.InsertSemanticPill -> {
+                            val updatedBlocks = previousBlocks.map {
+                                if (it.id == targetBlock?.id) it.copy(text = blockTextWithoutSlash, revision = it.revision + 1) else it
+                            }
+                            val initialText = action.initialText.ifEmpty { "Entity" }
+                            val insertPos = (targetBlock?.docStartIndex ?: 0) + trigOffset
+                            val baseText = BlockDecomposer.reconstructText(updatedBlocks)
+                            val clampedPos = insertPos.coerceIn(0, baseText.length)
+                            val newDocText = baseText.substring(0, clampedPos) + initialText + baseText.substring(clampedPos)
+
+                            val oldLen = stateFlow.value.text.length
+                            if (oldLen > 0) {
+                                repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
+                            }
+                            repository.insertText(screen.rootId, screen.docId, 0, newDocText)
+
+                            val spanId = "span-${(100000..999999).random()}"
+                            val newSpan = EditorSpan(
+                                spanId = spanId,
+                                start = clampedPos,
+                                end = clampedPos + initialText.length,
+                                style = action.style,
+                            )
+                            currentSpans = currentSpans + newSpan
+                            caretOffset = clampedPos + initialText.length
+                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            updateEditorState(newDocText, currentSpans)
+                            handleEvent(DocumentEditorUiEvent.InspectQuad(spanId))
+                        }
+                    }
+                }
+                is DocumentEditorUiEvent.ExecuteSelectedSlashItem -> {
+                    val item = activeSlashMenu?.selectedItem
+                    if (item != null) {
+                        handleEvent(DocumentEditorUiEvent.SelectSlashItem(item))
+                    } else {
+                        activeSlashMenu = null
+                        updateEditorState(stateFlow.value.text, currentSpans)
+                    }
+                }
+                is DocumentEditorUiEvent.CloseSlashMenu -> {
+                    activeSlashMenu = null
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.InspectQuad -> {
+                    val span = currentSpans.firstOrNull { it.spanId == event.spanId }
+                    if (span != null) {
+                        val text = stateFlow.value.text
+                        val carrier = text.substring(span.start.coerceIn(0, text.length), span.end.coerceIn(0, text.length))
+                        val quads = computeEmittedQuads(span.style, span.spanId, carrier)
+                        val blockCoord = translator.unicodeToBlockCoordinate(span.start)
+                        activeQuadInspector = QuadInspectorState(
+                            spanId = span.spanId,
+                            blockId = blockCoord.blockId,
+                            style = span.style,
+                            textCarrier = carrier,
+                            emittedQuads = quads,
+                            docId = screen.docId,
+                        )
+                    }
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.UpdateQuadSpan -> {
+                    currentSpans = currentSpans.map { if (it.spanId == event.spanId) it.copy(style = event.newStyle) else it }
+                    val span = currentSpans.firstOrNull { it.spanId == event.spanId }
+                    if (span != null) {
+                        val text = stateFlow.value.text
+                        val carrier = text.substring(span.start.coerceIn(0, text.length), span.end.coerceIn(0, text.length))
+                        val quads = computeEmittedQuads(span.style, span.spanId, carrier)
+                        val blockCoord = translator.unicodeToBlockCoordinate(span.start)
+                        activeQuadInspector = QuadInspectorState(
+                            spanId = span.spanId,
+                            blockId = blockCoord.blockId,
+                            style = span.style,
+                            textCarrier = carrier,
+                            emittedQuads = quads,
+                            docId = screen.docId,
+                        )
+                    }
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.CloseQuadInspector -> {
+                    activeQuadInspector = null
+                    updateEditorState(stateFlow.value.text, currentSpans)
                 }
                 is DocumentEditorUiEvent.Undo -> {
                     repository.undo(screen.rootId, screen.docId)
@@ -471,6 +799,8 @@ public class DocumentEditorPresenter(
                     selectionRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else null,
                     imeComposition = activeImeComposition,
                     lastAutoTransform = activeAutoTransform,
+                    slashMenu = activeSlashMenu,
+                    quadInspector = activeQuadInspector,
                     layoutCache = layoutCache,
                     translator = translator,
                     lamportClock = doc.lamportClock,

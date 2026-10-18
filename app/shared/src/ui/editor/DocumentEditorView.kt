@@ -61,6 +61,32 @@ public fun DocumentEditorView(
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
+                    if (state.slashMenu != null) {
+                        when (event.key) {
+                            Key.DirectionUp -> {
+                                state.eventSink(DocumentEditorUiEvent.MoveSlashSelection(-1))
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionDown -> {
+                                state.eventSink(DocumentEditorUiEvent.MoveSlashSelection(1))
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.Enter -> {
+                                state.eventSink(DocumentEditorUiEvent.ExecuteSelectedSlashItem)
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.Escape -> {
+                                state.eventSink(DocumentEditorUiEvent.CloseSlashMenu)
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                    }
+
+                    if (state.quadInspector != null && event.key == Key.Escape) {
+                        state.eventSink(DocumentEditorUiEvent.CloseQuadInspector)
+                        return@onPreviewKeyEvent true
+                    }
+
                     val isCommand = event.isCtrlPressed || event.isMetaPressed
                     if (isCommand) {
                         when (event.key) {
@@ -190,6 +216,30 @@ public fun DocumentEditorView(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(spacing.md),
+            )
+        }
+
+        // Slash Command Menu Overlay
+        val slashMenu = state.slashMenu
+        if (slashMenu != null) {
+            SlashCommandMenuView(
+                menuState = slashMenu,
+                eventSink = state.eventSink,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(spacing.lg),
+            )
+        }
+
+        // Linked Data Quad Inspector Popover Overlay
+        val quadInspector = state.quadInspector
+        if (quadInspector != null) {
+            QuadInspectorPopover(
+                inspectorState = quadInspector,
+                eventSink = state.eventSink,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = spacing.xxl, end = spacing.lg),
             )
         }
     }

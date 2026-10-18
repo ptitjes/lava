@@ -36,6 +36,15 @@ public data class LavaColors(
     val splitterDefault: Color,
     val splitterHover: Color,
     val splitterActive: Color,
+    val pillSubjectBackground: Color,
+    val pillSubjectForeground: Color,
+    val pillSubjectBorder: Color,
+    val pillPredicateBackground: Color,
+    val pillPredicateForeground: Color,
+    val pillPredicateBorder: Color,
+    val pillClassBackground: Color,
+    val pillClassForeground: Color,
+    val pillClassBorder: Color,
 ) {
     public companion object {
         public val Dark: LavaColors = LavaColors(
@@ -69,6 +78,15 @@ public data class LavaColors(
             splitterDefault = Color(0xFF35373C),
             splitterHover = Color(0xFF3574F0),
             splitterActive = Color(0xFF588EF4),
+            pillSubjectBackground = Color(0xFF2E1C59),
+            pillSubjectForeground = Color(0xFFC084FC),
+            pillSubjectBorder = Color(0xFF7E22CE),
+            pillPredicateBackground = Color(0xFF1E293B),
+            pillPredicateForeground = Color(0xFF60A5FA),
+            pillPredicateBorder = Color(0xFF2563EB),
+            pillClassBackground = Color(0xFF064E3B),
+            pillClassForeground = Color(0xFF34D399),
+            pillClassBorder = Color(0xFF059669),
         )
 
         public val Light: LavaColors = LavaColors(
@@ -102,6 +120,15 @@ public data class LavaColors(
             splitterDefault = Color(0xFFD3D5DB),
             splitterHover = Color(0xFF3574F0),
             splitterActive = Color(0xFF2665E0),
+            pillSubjectBackground = Color(0xFFF3E8FF),
+            pillSubjectForeground = Color(0xFF7E22CE),
+            pillSubjectBorder = Color(0xFFC084FC),
+            pillPredicateBackground = Color(0xFFEFF6FF),
+            pillPredicateForeground = Color(0xFF1D4ED8),
+            pillPredicateBorder = Color(0xFF93C5FD),
+            pillClassBackground = Color(0xFFECFDF5),
+            pillClassForeground = Color(0xFF047857),
+            pillClassBorder = Color(0xFF6EE7B7),
         )
     }
 }

@@ -116,12 +116,20 @@ private fun createSpanStyle(style: SpanStyleType, colors: LavaColors): SpanStyle
             color = colors.accentPrimary,
             textDecoration = TextDecoration.Underline,
         )
-        is SpanStyleType.Subject,
-        is SpanStyleType.Predicate,
+        is SpanStyleType.Subject -> SpanStyle(
+            color = colors.pillSubjectForeground,
+            background = colors.pillSubjectBackground,
+            fontWeight = FontWeight.SemiBold,
+        )
+        is SpanStyleType.Predicate -> SpanStyle(
+            color = colors.pillPredicateForeground,
+            background = colors.pillPredicateBackground,
+            fontWeight = FontWeight.SemiBold,
+        )
         is SpanStyleType.ClassAnnotation -> SpanStyle(
-            color = colors.accentPrimary,
-            background = colors.accentMuted,
-            fontWeight = FontWeight.Medium,
+            color = colors.pillClassForeground,
+            background = colors.pillClassBackground,
+            fontWeight = FontWeight.SemiBold,
         )
     }
 }
