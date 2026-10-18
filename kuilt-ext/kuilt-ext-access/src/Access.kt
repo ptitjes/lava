@@ -443,6 +443,33 @@ public class RootAccessPolicy(
     }
 
     /**
+     * Compact the policy state when operations are causally stable across active peers.
+     *
+     * Purges revoked members and outdated key allocations from operational memory.
+     *
+     * @param stableLamport the Lamport timestamp threshold for causal stability
+     * @return true if any tombstoned state was purged
+     */
+    public fun compact(stableLamport: Long): Boolean {
+        var changed = false
+        val toRemove = mutableListOf<String>()
+        for (entry in members.entries) {
+            val policy = entry.value
+            if (policy.revokedAt != null && policy.revokedAt <= stableLamport) {
+                toRemove.add(entry.key)
+            }
+        }
+        for (memberKeyHex in toRemove) {
+            keyDistribution.remove(memberKeyHex)
+            lamportClock++
+            val patch = members.remove(ReplicaId("local"), lamportClock, memberKeyHex)
+            members = members.piece(patch.delta)
+            changed = true
+        }
+        return changed
+    }
+
+    /**
      * Return the key distribution map for merging purposes.
      */
     public fun getKeyDistribution(): Map<String, EncryptedKeyBox> = keyDistribution.toMap()

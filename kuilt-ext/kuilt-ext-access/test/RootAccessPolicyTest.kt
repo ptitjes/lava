@@ -935,6 +935,48 @@ val RootAccessPolicyTest by testSuite {
             )
         }
     }
+
+    testSuite("RootAccessPolicy causal compaction") {
+        test("compacts revoked members and key distributions when causally stable.") {
+            val ownerKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val memberKeyPair = CryptographyProvider.Default
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+
+            val policy = RootAccessPolicy.create(
+                replicaId = "peer-a",
+                rootId = "root-1",
+                ownerId = ownerPubKey,
+            )
+            val contentKey = RootAccessPolicy.generateRootContentKey()
+            policy.addMember(
+                replicaId = "peer-a",
+                memberEncryptionPublicKey = memberPubKey,
+                role = AccessRole.Editor,
+                rootContentKey = contentKey,
+            )
+
+            // Revoke member with ratchet
+            val memberKeyHex = memberPubKey.toHexString()
+            policy.revokeMemberWithRatchet(
+                replicaId = "peer-a",
+                memberKeyHex = memberKeyHex,
+                newRootContentKey = RootAccessPolicy.generateRootContentKey(),
+            )
+
+            assertTrue(policy.isMember(memberKeyHex))
+            assertFalse(policy.isActiveMember(memberKeyHex))
+
+            // Run compaction
+            val compacted = policy.compact(policy.lamportClock)
+            assertTrue(compacted)
+            assertFalse(policy.isMember(memberKeyHex))
+            assertNull(policy.getKeyBox(memberKeyHex))
+        }
+    }
 }
 
 private fun assertNull(value: Any?, message: String? = null) {

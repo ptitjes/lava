@@ -7,9 +7,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.Fugue
+import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.ext.access.RootAccessPolicy
 import us.tractat.kuilt.ext.tree.DurableStore
+import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.StoreKey
+import us.tractat.kuilt.quilter.CutFrontier
 import us.tractat.kuilt.session.Room
 
 @Serializable
@@ -418,8 +422,8 @@ public class LavaEngine(
 
     public suspend fun createRoot(name: String, rootId: String = generateRootId(name)): LavaRoot {
         val manifest = RootManifest(rootId = rootId, name = name)
-        store.write(
-            StoreKey("roots/$rootId/manifest.json"),
+        store.writeAtomically(
+            DurableStoreKeys.rootManifest(rootId),
             json.encodeToString(RootManifest.serializer(), manifest).encodeToByteArray(),
         )
 
@@ -444,7 +448,9 @@ public class LavaEngine(
     public suspend fun openRoot(rootId: String): LavaRoot? {
         openRoots[rootId]?.let { return it }
 
-        val manifestBytes = store.read(StoreKey("roots/$rootId/manifest.json")) ?: return null
+        val manifestBytes = store.read(DurableStoreKeys.rootManifest(rootId))
+            ?: store.read(StoreKey("roots/$rootId/manifest.json"))
+            ?: return null
         val manifest = json.decodeFromString(RootManifest.serializer(), manifestBytes.decodeToString())
 
         val tree = ReplicatedTree.load(
@@ -459,6 +465,16 @@ public class LavaEngine(
             metadataSerializer = LavaNodeMetadata.serializer(),
         )
 
+        val policyBytes = store.read(DurableStoreKeys.rootPolicy(rootId))
+            ?: store.read(StoreKey("roots/$rootId/policy.crdt"))
+        val accessPolicy = policyBytes?.let {
+            try {
+                RootAccessPolicy.deserialize(it)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         val projection = projectionDriver?.let { driver ->
             val proj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
             // Rebuild projection from authoritative CRDT state on open
@@ -466,10 +482,47 @@ public class LavaEngine(
             proj
         }
 
-        val root = LavaRoot(rootId = rootId, name = manifest.name, tree = tree, store = store, projection = projection)
+        val root = LavaRoot(
+            rootId = rootId,
+            name = manifest.name,
+            tree = tree,
+            store = store,
+            projection = projection,
+            initialAccessPolicy = accessPolicy,
+        )
         openRoots[rootId] = root
         return root
     }
+
+    public suspend fun compactRoot(
+        rootId: String,
+        stableCut: VersionVector,
+        frontierMax: VersionVector,
+        delivered: VersionVector,
+    ): Boolean {
+        val root = openRoots[rootId] ?: openRoot(rootId) ?: return false
+        return root.compact(stableCut, frontierMax, delivered)
+    }
+
+    public suspend fun compactDocument(
+        docId: String,
+        stableCut: VersionVector,
+        frontierMax: VersionVector,
+        delivered: VersionVector,
+    ): Boolean {
+        val doc = openDocuments[docId] ?: return false
+        val compacted = doc.compact(stableCut, frontierMax, delivered)
+        if (compacted) {
+            doc.save(store, docId)
+        }
+        return compacted
+    }
+
+    public suspend fun compactDocument(
+        docId: String,
+        cut: CutFrontier,
+        delivered: VersionVector,
+    ): Boolean = compactDocument(docId, cut.stableCut, cut.frontierMax, delivered)
 
     public suspend fun listRoots(): List<RootManifest> {
         val keys = store.list("roots/")

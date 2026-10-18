@@ -5,6 +5,7 @@ product:
 dependencies:
   - //kuilt-ext/kuilt-ext-tree
   - //kuilt-ext/kuilt-ext-rich-text
+  - //kuilt-ext/kuilt-ext-access
   - $libs.kuilt.core
   - $libs.kuilt.crdt
   - $libs.kuilt.quilter
@@ -21,6 +22,7 @@ test-dependencies:
   - $libs.kuilt.session.test
 
 test-dependencies@jvm:
+  - $libs.cryptography.provider.jdk
   - $libs.sqldelight.sqlite.driver
   - $libs.sqlite.jdbc
   - $libs.logback.classic

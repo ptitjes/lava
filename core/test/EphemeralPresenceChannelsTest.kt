@@ -54,9 +54,10 @@ val EphemeralPresenceChannelsTest by testSuite {
                 cursor = CursorPosition(0),
                 selection = SelectionRange(0, 20),
             )
-            assertNotNull(presence.selection)
-            assertEquals(0, presence.selection!!.start)
-            assertEquals(20, presence.selection!!.end)
+            val sel = presence.selection
+            assertNotNull(sel)
+            assertEquals(0, sel.start)
+            assertEquals(20, sel.end)
         }
     }
 
@@ -75,9 +76,12 @@ val EphemeralPresenceChannelsTest by testSuite {
 
             assertEquals(presence.peerId, deserialized.peerId)
             assertEquals(presence.cursor.index, deserialized.cursor.index)
-            assertNotNull(deserialized.selection)
-            assertEquals(presence.selection!!.start, deserialized.selection!!.start)
-            assertEquals(presence.selection!!.end, deserialized.selection!!.end)
+            val selExpected = presence.selection
+            val selActual = deserialized.selection
+            assertNotNull(selExpected)
+            assertNotNull(selActual)
+            assertEquals(selExpected.start, selActual.start)
+            assertEquals(selExpected.end, selActual.end)
             assertEquals(presence.updatedAt, deserialized.updatedAt)
         }
 

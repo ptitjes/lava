@@ -10,9 +10,12 @@ import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.richtext.DeletionRecord
 import us.tractat.kuilt.ext.tree.DurableStore
+import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.StoreKey
+import us.tractat.kuilt.quilter.CutFrontier
 
 /**
  * Manages document content as a [Fugue]<Char> sequence CRDT.
@@ -347,18 +350,46 @@ public class DocumentSequence(
         encode(fugue)
 
     /**
+     * Compact the underlying [Fugue] sequence when operations are causally stable
+     * across active peers.
+     *
+     * Purges tombstoned character tokens from operational memory.
+     *
+     * @param stableCut the minimum version vector acknowledged by all active peers
+     * @param frontierMax the maximum known frontier version vector
+     * @param delivered the delivered version vector
+     * @return true if the sequence was compacted
+     */
+    public fun compact(
+        stableCut: VersionVector,
+        frontierMax: VersionVector,
+        delivered: VersionVector,
+    ): Boolean {
+        val result = fugue.compact(stableCut, frontierMax, delivered) ?: return false
+        val (compactedFugue, _) = result
+        fugue = compactedFugue
+        return true
+    }
+
+    /**
+     * Compact the underlying [Fugue] sequence using a [CutFrontier].
+     */
+    public fun compact(cut: CutFrontier, delivered: VersionVector): Boolean =
+        compact(cut.stableCut, cut.frontierMax, delivered)
+
+    /**
      * Persist the current sequence state to [store].
      * Stores the Fugue CRDT state as deterministic binary CBOR for zero-data-loss recovery.
      */
     public suspend fun save(store: DurableStore, docId: String) {
         val textContent = text()
-        store.write(
-            StoreKey("docs/$docId/content.txt"),
+        store.writeAtomically(
+            DurableStoreKeys.docText(docId),
             textContent.encodeToByteArray(),
         )
         val binaryCrdt = encode()
-        store.write(
-            StoreKey("docs/$docId/content.crdt"),
+        store.writeAtomically(
+            DurableStoreKeys.docContent(docId),
             binaryCrdt,
         )
     }
@@ -424,7 +455,8 @@ public class DocumentSequence(
             docId: String,
             replicaId: String,
         ): DocumentSequence? {
-            val crdtBytes = store.read(StoreKey("docs/$docId/content.crdt"))
+            val crdtBytes = store.read(DurableStoreKeys.docContent(docId))
+                ?: store.read(StoreKey("docs/$docId/content.crdt"))
             if (crdtBytes != null) {
                 return DocumentSequence(
                     replicaId = replicaId,
@@ -432,7 +464,8 @@ public class DocumentSequence(
                 )
             }
 
-            val textBytes = store.read(StoreKey("docs/$docId/content.txt"))
+            val textBytes = store.read(DurableStoreKeys.docText(docId))
+                ?: store.read(StoreKey("docs/$docId/content.txt"))
                 ?: return null
 
             val doc = DocumentSequence(replicaId = replicaId)

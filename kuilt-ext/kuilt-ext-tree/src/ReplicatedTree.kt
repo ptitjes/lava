@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
 
 public class ReplicatedTree<K, M>(
     public val replicaId: String,
@@ -142,17 +143,39 @@ public class ReplicatedTree<K, M>(
      */
     public fun getKinds(): Map<String, K> = state.kinds
 
+    /**
+     * Compact the underlying [MovableTree] move log when operations are causally stable
+     * across active peers.
+     *
+     * Purges superseded move operations from operational memory.
+     *
+     * @param stableCut the minimum version vector acknowledged by all active peers
+     * @param frontierMax the maximum known frontier version vector
+     * @param delivered the delivered version vector
+     * @return true if the tree was compacted
+     */
+    public fun compact(
+        stableCut: VersionVector,
+        frontierMax: VersionVector,
+        delivered: VersionVector,
+    ): Boolean {
+        val result = state.tree.compact(stableCut, frontierMax, delivered) ?: return false
+        val (compactedTree, _) = result
+        state = state.copy(tree = compactedTree)
+        return true
+    }
+
     public suspend fun save(store: DurableStore, keyPrefix: String) {
         val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), state.tree)
-        store.write(StoreKey("$keyPrefix/tree.crdt"), treeJson.encodeToByteArray())
+        store.writeAtomically(StoreKey("$keyPrefix/tree.crdt"), treeJson.encodeToByteArray())
 
         val metaJson = json.encodeToString(LWWMap.serializer(String.serializer(), metadataSerializer), state.metadata)
-        store.write(StoreKey("$keyPrefix/node-meta.crdt"), metaJson.encodeToByteArray())
+        store.writeAtomically(StoreKey("$keyPrefix/node-meta.crdt"), metaJson.encodeToByteArray())
 
         val kindsJson = json.encodeToString(MapSerializer(String.serializer(), kindSerializer), state.kinds)
-        store.write(StoreKey("$keyPrefix/kinds.json"), kindsJson.encodeToByteArray())
+        store.writeAtomically(StoreKey("$keyPrefix/kinds.json"), kindsJson.encodeToByteArray())
 
-        store.write(StoreKey("$keyPrefix/clock.meta"), lamportClock.toString().encodeToByteArray())
+        store.writeAtomically(StoreKey("$keyPrefix/clock.meta"), lamportClock.toString().encodeToByteArray())
     }
 
     public companion object {

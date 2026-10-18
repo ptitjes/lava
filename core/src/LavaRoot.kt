@@ -2,7 +2,10 @@ package io.github.ptitjes.lava.core
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.ext.access.RootAccessPolicy
 import us.tractat.kuilt.ext.tree.DurableStore
+import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 
 public class LavaRoot internal constructor(
@@ -11,9 +14,37 @@ public class LavaRoot internal constructor(
     internal val tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
     private val store: DurableStore,
     internal val projection: TreeProjection? = null,
+    initialAccessPolicy: RootAccessPolicy? = null,
 ) {
+    public var accessPolicy: RootAccessPolicy? = initialAccessPolicy
+        private set
     private var replicator: TreeReplicator<LavaNodeKind, LavaNodeMetadata>? = null
     private val mutationMutex = Mutex()
+
+    public suspend fun setAccessPolicy(policy: RootAccessPolicy) {
+        mutationMutex.withLock {
+            accessPolicy = policy
+            persist()
+        }
+    }
+
+    /**
+     * Compact tree and access policy state when causally stable across active peers.
+     */
+    public suspend fun compact(
+        stableCut: VersionVector,
+        frontierMax: VersionVector,
+        delivered: VersionVector,
+    ): Boolean {
+        mutationMutex.withLock {
+            val treeCompacted = tree.compact(stableCut, frontierMax, delivered)
+            val policyCompacted = accessPolicy?.compact(tree.lamportClock) ?: false
+            if (treeCompacted || policyCompacted) {
+                persist()
+            }
+            return treeCompacted || policyCompacted
+        }
+    }
 
     internal fun setReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
         replicator = rep
@@ -166,6 +197,10 @@ public class LavaRoot internal constructor(
 
     internal suspend fun persist() {
         tree.save(store, "roots/$rootId")
+        accessPolicy?.let { policy ->
+            val policyBytes = RootAccessPolicy.serialize(policy)
+            store.writeAtomically(DurableStoreKeys.rootPolicy(rootId), policyBytes)
+        }
     }
 
     private fun projectNode(nodeId: String) {

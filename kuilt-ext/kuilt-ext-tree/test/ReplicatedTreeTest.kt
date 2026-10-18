@@ -2,7 +2,10 @@ package us.tractat.kuilt.ext.tree
 
 import de.infix.testBalloon.framework.core.testSuite
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -285,6 +288,88 @@ val ReplicatedTreeTest by testSuite {
             assertEquals(folderA, treeA.parentOf(leafFromA))
             assertEquals(folderA, treeA.parentOf(leafFromB))
             assertEquals(treeA.getMetadata(folderA), treeB.getMetadata(folderA))
+        }
+    }
+
+    testSuite("Deterministic store keys") {
+        test("formats deterministic relative paths.") {
+            assertEquals("roots/root-123/manifest.json", DurableStoreKeys.rootManifest("root-123").path)
+            assertEquals("roots/root-123/tree.crdt", DurableStoreKeys.rootTree("root-123").path)
+            assertEquals("roots/root-123/node-meta.crdt", DurableStoreKeys.rootNodeMeta("root-123").path)
+            assertEquals("roots/root-123/kinds.json", DurableStoreKeys.rootKinds("root-123").path)
+            assertEquals("roots/root-123/clock.meta", DurableStoreKeys.rootClock("root-123").path)
+            assertEquals("roots/root-123/policy.crdt", DurableStoreKeys.rootPolicy("root-123").path)
+            assertEquals("docs/doc-abc/content.crdt", DurableStoreKeys.docContent("doc-abc").path)
+            assertEquals("docs/doc-abc/content.txt", DurableStoreKeys.docText("doc-abc").path)
+            assertEquals("docs/doc-abc/frontier.clock", DurableStoreKeys.docFrontier("doc-abc").path)
+            assertEquals("identity/device-key.enc", DurableStoreKeys.identityDeviceKey().path)
+            assertEquals("keyring/contacts.crdt", DurableStoreKeys.keyringContacts().path)
+        }
+    }
+
+    testSuite("Atomic storage and crash simulation") {
+        test("atomic store stages and commits writes safely.") {
+            val baseStore = InMemoryDurableStore()
+            val atomicStore = AtomicDurableStore(baseStore)
+
+            val key = StoreKey("roots/test/tree.crdt")
+            val payload = "crdt-payload-data".encodeToByteArray()
+
+            atomicStore.writeAtomically(key, payload)
+
+            val read = atomicStore.read(key)
+            assertNotNull(read)
+            assertEquals("crdt-payload-data", read.decodeToString())
+
+            // Listing should not show internal staging keys
+            val list = atomicStore.list("roots/")
+            assertEquals(listOf(key), list)
+        }
+
+        test("crash simulated store preserves previous snapshot on mid-write failure.") {
+            val baseStore = InMemoryDurableStore()
+            val crashStore = CrashSimulatedDurableStore(baseStore)
+
+            val key = StoreKey("roots/test/manifest.json")
+            crashStore.write(key, "v1-manifest".encodeToByteArray())
+
+            // Simulate crash midway during write of v2
+            crashStore.failNextWrite(atByteOffset = 3)
+            assertFailsWith<IllegalStateException> {
+                crashStore.writeAtomically(key, "v2-manifest-updated".encodeToByteArray())
+            }
+
+            // Target key remains at v1
+            crashStore.restart()
+            val read = crashStore.read(key)
+            assertNotNull(read)
+            assertEquals("v1-manifest", read.decodeToString())
+        }
+    }
+
+    testSuite("ReplicatedTree causal compaction") {
+        test("compacts superseded move operations when causally stable.") {
+            val tree = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer1",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer(),
+            )
+
+            val folder1 = tree.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("Folder 1"))
+            val folder2 = tree.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("Folder 2"))
+            val leaf = tree.addNode(folder1, TestNodeKind.LEAF, TestNodeMetadata("Leaf"))
+
+            // Perform multiple superseded moves
+            for (i in 0 until 10) {
+                tree.move(leaf, if (i % 2 == 0) folder2 else folder1)
+            }
+            tree.move(leaf, folder2)
+
+            val cut = VersionVector(mapOf(ReplicaId("peer1") to tree.lamportClock))
+            val compacted = tree.compact(cut, cut, cut)
+            assertTrue(compacted)
+            assertTrue(tree.contains(leaf))
+            assertEquals(folder2, tree.parentOf(leaf))
         }
     }
 }
