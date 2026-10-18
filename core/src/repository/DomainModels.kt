@@ -1,0 +1,202 @@
+package io.github.ptitjes.lava.core.repository
+
+import kotlinx.serialization.Serializable
+import us.tractat.kuilt.ext.access.AccessRole
+
+@Serializable
+public data class DocumentState(
+    val docId: String,
+    val rootId: String,
+    val title: String,
+    val text: String,
+    val lamportClock: Long = 0L,
+    val isLoaded: Boolean = true,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+)
+
+@Serializable
+public data class PresenceCaret(
+    val peerId: String,
+    val displayName: String,
+    val offset: Int,
+    val selectionStart: Int? = null,
+    val selectionEnd: Int? = null,
+    val colorIndex: Int = 0,
+    val lastActiveTimestamp: Long = 0L,
+)
+
+@Serializable
+public data class PresenceState(
+    val docId: String,
+    val localPeerId: String,
+    val remoteCarets: List<PresenceCaret> = emptyList(),
+)
+
+@Serializable
+public data class RootItemState(
+    val rootId: String,
+    val name: String,
+    val createdAt: Long = 0L,
+    val isShared: Boolean = false,
+    val role: AccessRole = AccessRole.Owner,
+)
+
+@Serializable
+public sealed class TreeNodeItemState {
+    public abstract val nodeId: String
+    public abstract val rootId: String
+    public abstract val parentId: String?
+    public abstract val name: String
+    public abstract val sortOrder: Double
+    public abstract val isPinned: Boolean
+
+    @Serializable
+    public data class Folder(
+        override val nodeId: String,
+        override val rootId: String,
+        override val parentId: String?,
+        override val name: String,
+        override val sortOrder: Double,
+        override val isPinned: Boolean = false,
+        val childCount: Int = 0,
+    ) : TreeNodeItemState()
+
+    @Serializable
+    public data class DocRef(
+        override val nodeId: String,
+        override val rootId: String,
+        override val parentId: String?,
+        override val name: String,
+        override val sortOrder: Double,
+        override val isPinned: Boolean = false,
+        val docId: String,
+        val docTypeId: String,
+    ) : TreeNodeItemState()
+
+    @Serializable
+    public data class DocAlias(
+        override val nodeId: String,
+        override val rootId: String,
+        override val parentId: String?,
+        override val name: String,
+        override val sortOrder: Double,
+        override val isPinned: Boolean = false,
+        val docId: String,
+        val docTypeId: String,
+        val isBroken: Boolean = false,
+        val targetPath: String? = null,
+    ) : TreeNodeItemState()
+}
+
+@Serializable
+public data class UserIdentityState(
+    val userId: String,
+    val masterPublicKeyHex: String,
+    val deviceSigningPublicKeyHex: String? = null,
+    val deviceEncryptionPublicKeyHex: String? = null,
+)
+
+@Serializable
+public data class ContactCardState(
+    val userId: String,
+    val displayName: String,
+    val masterPublicKeyHex: String,
+    val verifiedAt: Long = 0L,
+)
+
+@Serializable
+public data class DeviceCertificateState(
+    val userId: String,
+    val deviceSigningPublicKeyHex: String,
+    val deviceEncryptionPublicKeyHex: String,
+    val signatureHex: String,
+    val issuedAt: Long = 0L,
+)
+
+@Serializable
+public data class PairingPayloadState(
+    val rendezvousToken: String,
+    val masterPublicKeyHex: String,
+    val sasCode: String,
+    val expiresAt: Long,
+)
+
+@Serializable
+public data class MemberPolicyState(
+    val userId: String,
+    val role: AccessRole,
+    val addedAt: Long,
+    val isRevoked: Boolean = false,
+)
+
+@Serializable
+public data class RootAccessPolicyState(
+    val rootId: String,
+    val epoch: Long = 0L,
+    val members: List<MemberPolicyState> = emptyList(),
+)
+
+@Serializable
+public data class KeyRatchetState(
+    val newEpoch: Long,
+    val previousEpoch: Long,
+    val revokedUserId: String,
+)
+
+@Serializable
+public data class SearchResultItemState(
+    val docId: String,
+    val rootId: String,
+    val title: String,
+    val snippet: String,
+    val score: Double = 1.0,
+    val docTypeId: String = "lava:type:markdown-ld",
+)
+
+@Serializable
+public data class BacklinkItemState(
+    val sourceDocId: String,
+    val sourceTitle: String,
+    val predicate: String,
+    val snippet: String,
+)
+
+@Serializable
+public data class ForwardConnectionState(
+    val targetIri: String,
+    val predicate: String,
+    val label: String? = null,
+)
+
+@Serializable
+public data class TypedRelationshipState(
+    val subjectIri: String,
+    val typeIri: String,
+    val typeLabel: String? = null,
+)
+
+public enum class NetworkTransportMode {
+    DirectP2P,
+    Relay,
+    Offline,
+}
+
+@Serializable
+public data class PeerMetricsState(
+    val peerId: String,
+    val displayName: String,
+    val rttMillis: Long = 0L,
+    val isConnected: Boolean = true,
+    val transportMode: NetworkTransportMode = NetworkTransportMode.DirectP2P,
+    val activeChannels: List<String> = emptyList(),
+)
+
+@Serializable
+public data class NetworkSyncState(
+    val isConnected: Boolean = false,
+    val connectedPeerCount: Int = 0,
+    val activeRooms: List<String> = emptyList(),
+    val transportMode: NetworkTransportMode = NetworkTransportMode.Offline,
+    val pendingSyncOperations: Int = 0,
+)

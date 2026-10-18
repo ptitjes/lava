@@ -216,14 +216,13 @@ public class ProjectionManager(
                     )
                 }
                 is LavaNodeKind.DocAlias -> {
-                    result.putIfAbsent(
-                        kind.docId,
-                        ProjectedDocMeta(
+                    if (!result.containsKey(kind.docId)) {
+                        result[kind.docId] = ProjectedDocMeta(
                             rootId = rootId,
                             title = meta.name,
                             docTypeId = kind.docTypeId,
-                        ),
-                    )
+                        )
+                    }
                 }
                 is LavaNodeKind.Folder -> {}
             }

@@ -101,6 +101,32 @@ public class LavaRoot internal constructor(
         }
     }
 
+    public suspend fun createDocAlias(
+        name: String,
+        docId: String,
+        docTypeId: String = "lava:type:markdown-ld",
+        parentFolderId: String? = null,
+        sortOrder: Double = 0.0,
+    ): LavaTreeNode.DocAliasNode {
+        mutationMutex.withLock {
+            val parent = parentFolderId ?: ReplicatedTree.ROOT_ID
+            val meta = LavaNodeMetadata(name = name, sortOrder = sortOrder)
+            val kind = LavaNodeKind.DocAlias(docId = docId, docTypeId = docTypeId)
+            val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
+            persist()
+            projectNode(nodeId)
+            replicator?.broadcastMutation()
+            return LavaTreeNode.DocAliasNode(
+                nodeId = nodeId,
+                name = name,
+                docId = docId,
+                docTypeId = docTypeId,
+                sortOrder = sortOrder,
+                parentId = parentFolderId,
+            )
+        }
+    }
+
     public fun listChildren(folderId: String? = null): List<LavaTreeNode> {
         val parent = folderId ?: ReplicatedTree.ROOT_ID
         val childIds = tree.childrenOf(parent)
@@ -162,6 +188,17 @@ public class LavaRoot internal constructor(
             persist()
             projectNode(nodeId)
             replicator?.broadcastMutation()
+        }
+    }
+
+    public suspend fun deleteNode(nodeId: String): Boolean {
+        mutationMutex.withLock {
+            val success = tree.move(nodeId, ReplicatedTree.ROOT_ID)
+            if (success) {
+                persist()
+                replicator?.broadcastMutation()
+            }
+            return success
         }
     }
 

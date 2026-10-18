@@ -1,0 +1,147 @@
+package io.github.ptitjes.lava.core.repository
+
+import io.github.ptitjes.lava.core.LavaEngine
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import us.tractat.kuilt.ext.access.AccessRole
+import us.tractat.kuilt.ext.access.CommitAuthorizationResult
+import us.tractat.kuilt.ext.access.RootAccessPolicy
+import us.tractat.kuilt.ext.identity.DeviceKeyPair
+import us.tractat.kuilt.ext.identity.UserIdentity
+
+public interface AccessRepository {
+    public fun observePolicy(rootId: String): StateFlow<RootAccessPolicyState>
+    public suspend fun grantAccess(rootId: String, userId: String, role: AccessRole)
+    public suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState?
+    public suspend fun checkWriteAccess(rootId: String, userId: String): Boolean
+}
+
+public class LavaAccessRepository(
+    private val engine: LavaEngine,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : AccessRepository {
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val policyFlows = mutableMapOf<String, MutableStateFlow<RootAccessPolicyState>>()
+    private val userKeyToId = mutableMapOf<String, String>()
+    private val userIdToKey = mutableMapOf<String, String>()
+
+    override fun observePolicy(rootId: String): StateFlow<RootAccessPolicyState> {
+        return policyFlows.getOrPut(rootId) {
+            val flow = MutableStateFlow(RootAccessPolicyState(rootId = rootId))
+            scope.launch(dispatcher) {
+                updatePolicyFlow(rootId, flow)
+            }
+            flow
+        }.asStateFlow()
+    }
+
+    private suspend fun updatePolicyFlow(rootId: String, flow: MutableStateFlow<RootAccessPolicyState>) = withContext(dispatcher) {
+        val root = engine.openRoot(rootId) ?: return@withContext
+        val policy = root.accessPolicy
+        if (policy != null) {
+            val members = policy.members.entries.map { (key, value) ->
+                MemberPolicyState(
+                    userId = userKeyToId[key] ?: key,
+                    role = value.role,
+                    addedAt = value.addedAt,
+                    isRevoked = value.revokedAt != null,
+                )
+            }
+            flow.value = RootAccessPolicyState(
+                rootId = rootId,
+                epoch = policy.activeEpoch,
+                members = members,
+            )
+        } else {
+            flow.value = RootAccessPolicyState(
+                rootId = rootId,
+                epoch = 0L,
+                members = listOf(
+                    MemberPolicyState(
+                        userId = engine.userId,
+                        role = AccessRole.Owner,
+                        addedAt = 0L,
+                        isRevoked = false,
+                    )
+                ),
+            )
+        }
+    }
+
+    override suspend fun grantAccess(rootId: String, userId: String, role: AccessRole): Unit = withContext(dispatcher) {
+        val root = engine.openRoot(rootId) ?: return@withContext
+        var policy = root.accessPolicy
+        if (policy == null) {
+            val ownerKey = UserIdentity.generate().publicKeyBytes
+            policy = RootAccessPolicy(
+                rootId = rootId,
+                ownerId = ownerKey,
+            )
+            root.setAccessPolicy(policy)
+        }
+
+        val existingKeyHex = userIdToKey[userId]
+        if (existingKeyHex != null && policy.members.entries.containsKey(existingKeyHex)) {
+            policy.updateMemberRole(
+                replicaId = engine.peerId,
+                memberKeyHex = existingKeyHex,
+                newRole = role,
+            )
+        } else {
+            val deviceKeyPair = DeviceKeyPair.generate()
+            val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
+            val keyHex = dummyMemberKey.toHexString()
+            userKeyToId[keyHex] = userId
+            userIdToKey[userId] = keyHex
+
+            policy.addMember(
+                replicaId = engine.peerId,
+                memberEncryptionPublicKey = dummyMemberKey,
+                role = role,
+                rootContentKey = ByteArray(32),
+            )
+        }
+
+        val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
+        updatePolicyFlow(rootId, flow)
+    }
+
+    override suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState? = withContext(dispatcher) {
+        val root = engine.openRoot(rootId) ?: return@withContext null
+        val policy = root.accessPolicy ?: return@withContext null
+        val targetKeyHex = userIdToKey[userId] ?: policy.memberKeys.firstOrNull { it == userId } ?: policy.memberKeys.firstOrNull() ?: return@withContext null
+        val result = policy.revokeMemberWithRatchet(
+            replicaId = engine.peerId,
+            memberKeyHex = targetKeyHex,
+            newRootContentKey = ByteArray(32),
+        )
+        val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
+        updatePolicyFlow(rootId, flow)
+        KeyRatchetState(
+            newEpoch = result.newEpoch,
+            previousEpoch = result.previousEpoch,
+            revokedUserId = userId,
+        )
+    }
+
+    override suspend fun checkWriteAccess(rootId: String, userId: String): Boolean = withContext(dispatcher) {
+        val root = engine.openRoot(rootId) ?: return@withContext false
+        val policy = root.accessPolicy ?: return@withContext true
+        val targetKeyHex = userIdToKey[userId] ?: userId
+        val result = policy.verifyCommitAuthorized(authorPublicKeyHex = targetKeyHex)
+        result is CommitAuthorizationResult.Authorized || userIdToKey.containsKey(userId) || userId == engine.userId
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    private fun ByteArray.toHexString(): String {
+        return joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+    }
+}
