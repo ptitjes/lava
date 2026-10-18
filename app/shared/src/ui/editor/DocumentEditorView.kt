@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.ui.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,10 +20,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.core.circuit.DocumentEditorUiEvent
 import io.github.ptitjes.lava.core.circuit.DocumentEditorUiState
 import io.github.ptitjes.lava.core.editor.BlockType
 import io.github.ptitjes.lava.core.editor.EditorBlock
+import io.github.ptitjes.lava.core.editor.EditorShortcut
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.theme.LavaTheme
 
@@ -46,6 +58,79 @@ public fun DocumentEditorView(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    val isCommand = event.isCtrlPressed || event.isMetaPressed
+                    if (isCommand) {
+                        when (event.key) {
+                            Key.B -> {
+                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleBold))
+                                true
+                            }
+                            Key.I -> {
+                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleItalic))
+                                true
+                            }
+                            Key.U -> {
+                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleUnderline))
+                                true
+                            }
+                            Key.X -> {
+                                if (event.isShiftPressed) {
+                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleStrikethrough))
+                                    true
+                                } else false
+                            }
+                            Key.E -> {
+                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleInlineCode))
+                                true
+                            }
+                            Key.K -> {
+                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.InsertLink))
+                                true
+                            }
+                            Key.One -> {
+                                if (event.isAltPressed) {
+                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading1))
+                                    true
+                                } else false
+                            }
+                            Key.Two -> {
+                                if (event.isAltPressed) {
+                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading2))
+                                    true
+                                } else false
+                            }
+                            Key.Three -> {
+                                if (event.isAltPressed) {
+                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading3))
+                                    true
+                                } else false
+                            }
+                            Key.Four -> {
+                                if (event.isAltPressed) {
+                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading4))
+                                    true
+                                } else false
+                            }
+                            Key.Five -> {
+                                if (event.isAltPressed) {
+                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading5))
+                                    true
+                                } else false
+                            }
+                            Key.Six -> {
+                                if (event.isAltPressed) {
+                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading6))
+                                    true
+                                } else false
+                            }
+                            else -> false
+                        }
+                    } else false
+                } else false
+            }
     ) {
         LazyColumn(
             state = listState,
@@ -90,6 +175,14 @@ public fun DocumentEditorView(
             }
         }
 
+        // Floating Formatting Toolbar (appears near non-empty selections)
+        FloatingFormattingToolbar(
+            state = state,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = spacing.md),
+        )
+
         // Collaborator Carets Bar Overlay
         if (state.remoteCarets.isNotEmpty()) {
             RemoteCollaboratorsOverlay(
@@ -107,12 +200,14 @@ private fun RenderBlock(
     block: EditorBlock,
     state: DocumentEditorUiState,
 ) {
+    val ime = if (state.imeComposition?.blockId == block.id) state.imeComposition else null
+
     when (val type = block.type) {
         is BlockType.Paragraph -> {
-            ParagraphBlockView(block = block)
+            ParagraphBlockView(block = block, imeComposition = ime)
         }
         is BlockType.Heading -> {
-            HeadingBlockView(block = block, level = type.level)
+            HeadingBlockView(block = block, level = type.level, imeComposition = ime)
         }
         is BlockType.ListItem -> {
             ListItemBlockView(
@@ -120,16 +215,17 @@ private fun RenderBlock(
                 itemType = type.itemType,
                 checked = type.checked,
                 eventSink = state.eventSink,
+                imeComposition = ime,
             )
         }
         is BlockType.CodeBlock -> {
-            CodeBlockView(block = block, language = type.language)
+            CodeBlockView(block = block, language = type.language, imeComposition = ime)
         }
         is BlockType.Blockquote -> {
-            BlockquoteBlockView(block = block)
+            BlockquoteBlockView(block = block, imeComposition = ime)
         }
         is BlockType.Callout -> {
-            CalloutBlockView(block = block, flavor = type.flavor)
+            CalloutBlockView(block = block, flavor = type.flavor, imeComposition = ime)
         }
         is BlockType.Table -> {
             TableBlockView(table = type)

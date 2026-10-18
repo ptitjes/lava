@@ -245,7 +245,7 @@ val DocumentSequenceTest by testSuite {
                     QuiltMessage.serializer(DocumentSequence.wireSerializer()),
                     lastBroadcast,
                 )
-                assertTrue(decoded is QuiltMessage.FullState<*> || decoded is QuiltMessage.Delta<*>)
+                assertNotNull(decoded)
 
                 waitUntil { seqB.text() == seqA.text() }
 

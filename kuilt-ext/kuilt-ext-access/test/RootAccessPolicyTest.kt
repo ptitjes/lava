@@ -543,7 +543,7 @@ val RootAccessPolicyTest by testSuite {
 
             val result = policy.verifyCommitAuthorized(viewerPubKey.toHexString())
             assertTrue(result is CommitAuthorizationResult.Rejected)
-            assertEquals(RejectionReason.ViewerCannotWrite, (result as CommitAuthorizationResult.Rejected).reason)
+            assertEquals(RejectionReason.ViewerCannotWrite, result.reason)
         }
 
         test("rejects a non-member from writing.") {
@@ -563,7 +563,7 @@ val RootAccessPolicyTest by testSuite {
 
             val result = policy.verifyCommitAuthorized(intruderPubKey.toHexString())
             assertTrue(result is CommitAuthorizationResult.Rejected)
-            assertEquals(RejectionReason.NotMember, (result as CommitAuthorizationResult.Rejected).reason)
+            assertEquals(RejectionReason.NotMember, result.reason)
         }
 
         test("rejects a revoked member from writing.") {
@@ -603,7 +603,7 @@ val RootAccessPolicyTest by testSuite {
             // Now the editor should be rejected
             val afterResult = policy.verifyCommitAuthorized(editorPubKey.toHexString())
             assertTrue(afterResult is CommitAuthorizationResult.Rejected)
-            assertEquals(RejectionReason.Revoked, (afterResult as CommitAuthorizationResult.Rejected).reason)
+            assertEquals(RejectionReason.Revoked, afterResult.reason)
         }
     }
 

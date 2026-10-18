@@ -46,6 +46,65 @@ public sealed class BlockType {
 }
 
 /**
+ * Local transient IME composition state buffered in local UI state.
+ */
+@Serializable
+public data class ImeCompositionState(
+    val blockId: String,
+    val offsetInBlock: Int,
+    val composingText: String,
+    val selectionStart: Int? = null,
+    val selectionEnd: Int? = null,
+) {
+    public val selectionRange: IntRange?
+        get() = if (selectionStart != null && selectionEnd != null) selectionStart..selectionEnd else null
+}
+
+/**
+ * Editor keyboard shortcuts for instant formatting and block styling.
+ */
+@Serializable
+public enum class EditorShortcut {
+    ToggleBold,
+    ToggleItalic,
+    ToggleUnderline,
+    ToggleStrikethrough,
+    ToggleInlineCode,
+    InsertLink,
+    Heading1,
+    Heading2,
+    Heading3,
+    Heading4,
+    Heading5,
+    Heading6,
+}
+
+/**
+ * Audit record of an applied Markdown auto-transformation for instant Backspace reversion.
+ */
+@Serializable
+public sealed class AutoTransformRecord {
+    @Serializable
+    public data class BlockPrefix(
+        val blockId: String,
+        val prefix: String,
+        val previousType: BlockType,
+        val transformedType: BlockType,
+        val offsetInDoc: Int,
+    ) : AutoTransformRecord()
+
+    @Serializable
+    public data class InlineDelimiter(
+        val spanId: String,
+        val prefixDelimiter: String,
+        val suffixDelimiter: String,
+        val textStartInDoc: Int,
+        val textLength: Int,
+        val style: SpanStyleType,
+    ) : AutoTransformRecord()
+}
+
+/**
  * List item variants.
  */
 @Serializable

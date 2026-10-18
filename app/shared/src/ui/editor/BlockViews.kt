@@ -34,46 +34,95 @@ import io.github.ptitjes.lava.core.circuit.DocumentEditorUiEvent
 import io.github.ptitjes.lava.core.editor.BlockType
 import io.github.ptitjes.lava.core.editor.CalloutFlavor
 import io.github.ptitjes.lava.core.editor.EditorBlock
+import io.github.ptitjes.lava.core.editor.ImeCompositionState
 import io.github.ptitjes.lava.core.editor.ListItemType
 import io.github.ptitjes.lava.core.editor.SpanStyleType
 import io.github.ptitjes.lava.theme.LavaColors
 import io.github.ptitjes.lava.theme.LavaTheme
 
 /**
- * Builds an [AnnotatedString] from block text and active [EditorSpan]s.
+ * Builds an [AnnotatedString] from block text, active [EditorSpan]s, and transient [ImeCompositionState].
  */
-public fun buildAnnotatedBlockText(block: EditorBlock, colors: LavaColors): AnnotatedString {
+public fun buildAnnotatedBlockText(
+    block: EditorBlock,
+    colors: LavaColors,
+    imeComposition: ImeCompositionState? = null,
+): AnnotatedString {
     return buildAnnotatedString {
-        append(block.text)
-        val textLength = block.text.length
-        for (span in block.spans) {
-            val start = span.start.coerceIn(0, textLength)
-            val end = span.end.coerceIn(start, textLength)
-            if (start < end) {
-                val spanStyle = when (val style = span.style) {
-                    is SpanStyleType.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
-                    is SpanStyleType.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
-                    is SpanStyleType.Underline -> SpanStyle(textDecoration = TextDecoration.Underline)
-                    is SpanStyleType.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-                    is SpanStyleType.InlineCode -> SpanStyle(
-                        fontFamily = FontFamily.Monospace,
-                        background = colors.surfaceContainer,
-                    )
-                    is SpanStyleType.Link -> SpanStyle(
-                        color = colors.accentPrimary,
-                        textDecoration = TextDecoration.Underline,
-                    )
-                    is SpanStyleType.Subject,
-                    is SpanStyleType.Predicate,
-                    is SpanStyleType.ClassAnnotation -> SpanStyle(
-                        color = colors.accentPrimary,
-                        background = colors.accentMuted,
-                        fontWeight = FontWeight.Medium,
-                    )
+        val imeActive = imeComposition != null && imeComposition.blockId == block.id
+        val baseText = block.text
+
+        if (!imeActive) {
+            append(baseText)
+            val textLength = baseText.length
+            for (span in block.spans) {
+                val start = span.start.coerceIn(0, textLength)
+                val end = span.end.coerceIn(start, textLength)
+                if (start < end) {
+                    val spanStyle = createSpanStyle(span.style, colors)
+                    addStyle(spanStyle, start, end)
                 }
-                addStyle(spanStyle, start, end)
+            }
+        } else {
+            val offset = imeComposition.offsetInBlock.coerceIn(0, baseText.length)
+            val composing = imeComposition.composingText
+            val fullText = baseText.substring(0, offset) + composing + baseText.substring(offset)
+            append(fullText)
+
+            val shift = composing.length
+            for (span in block.spans) {
+                val origStart = span.start
+                val origEnd = span.end
+                val adjStart = if (origStart >= offset) origStart + shift else origStart
+                val adjEnd = if (origEnd > offset) origEnd + shift else origEnd
+
+                val start = adjStart.coerceIn(0, fullText.length)
+                val end = adjEnd.coerceIn(start, fullText.length)
+                if (start < end) {
+                    val spanStyle = createSpanStyle(span.style, colors)
+                    addStyle(spanStyle, start, end)
+                }
+            }
+
+            // Visual underline for uncommitted IME candidate strokes
+            val imeStart = offset.coerceIn(0, fullText.length)
+            val imeEnd = (offset + shift).coerceIn(imeStart, fullText.length)
+            if (imeStart < imeEnd) {
+                addStyle(
+                    SpanStyle(
+                        textDecoration = TextDecoration.Underline,
+                        color = colors.accentPrimary,
+                        background = colors.accentMuted.copy(alpha = 0.25f),
+                    ),
+                    imeStart,
+                    imeEnd,
+                )
             }
         }
+    }
+}
+
+private fun createSpanStyle(style: SpanStyleType, colors: LavaColors): SpanStyle {
+    return when (style) {
+        is SpanStyleType.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
+        is SpanStyleType.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
+        is SpanStyleType.Underline -> SpanStyle(textDecoration = TextDecoration.Underline)
+        is SpanStyleType.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+        is SpanStyleType.InlineCode -> SpanStyle(
+            fontFamily = FontFamily.Monospace,
+            background = colors.surfaceContainer,
+        )
+        is SpanStyleType.Link -> SpanStyle(
+            color = colors.accentPrimary,
+            textDecoration = TextDecoration.Underline,
+        )
+        is SpanStyleType.Subject,
+        is SpanStyleType.Predicate,
+        is SpanStyleType.ClassAnnotation -> SpanStyle(
+            color = colors.accentPrimary,
+            background = colors.accentMuted,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -81,10 +130,11 @@ public fun buildAnnotatedBlockText(block: EditorBlock, colors: LavaColors): Anno
 public fun ParagraphBlockView(
     block: EditorBlock,
     modifier: Modifier = Modifier,
+    imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val annotated = buildAnnotatedBlockText(block, colors)
+    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     Text(
         text = annotated,
@@ -99,10 +149,11 @@ public fun HeadingBlockView(
     block: EditorBlock,
     level: Int,
     modifier: Modifier = Modifier,
+    imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val annotated = buildAnnotatedBlockText(block, colors)
+    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     val headingStyle = when (level) {
         1 -> TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp)
@@ -128,11 +179,12 @@ public fun ListItemBlockView(
     checked: Boolean?,
     eventSink: ((DocumentEditorUiEvent) -> Unit)?,
     modifier: Modifier = Modifier,
+    imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val annotated = buildAnnotatedBlockText(block, colors)
+    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -186,10 +238,12 @@ public fun CodeBlockView(
     block: EditorBlock,
     language: String,
     modifier: Modifier = Modifier,
+    imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     Column(
         modifier = modifier
@@ -208,7 +262,7 @@ public fun CodeBlockView(
             )
         }
         Text(
-            text = block.text,
+            text = annotated,
             style = typography.codeMono,
             color = colors.textPrimary,
         )
@@ -219,11 +273,12 @@ public fun CodeBlockView(
 public fun BlockquoteBlockView(
     block: EditorBlock,
     modifier: Modifier = Modifier,
+    imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val annotated = buildAnnotatedBlockText(block, colors)
+    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     Row(
         modifier = modifier
@@ -251,11 +306,12 @@ public fun CalloutBlockView(
     block: EditorBlock,
     flavor: CalloutFlavor,
     modifier: Modifier = Modifier,
+    imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val annotated = buildAnnotatedBlockText(block, colors)
+    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     val (flavorColor, flavorTitle) = when (flavor) {
         CalloutFlavor.Note -> colors.accentPrimary to "NOTE"

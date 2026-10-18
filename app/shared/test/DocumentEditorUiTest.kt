@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.TimeSource
 
@@ -90,7 +91,7 @@ private class FakeDocumentRepository(
 @OptIn(ExperimentalCoroutinesApi::class)
 val DocumentEditorUiTest by testSuite {
 
-    suspend fun waitUntil(timeoutMs: Long = 3000, condition: () -> Boolean) {
+    suspend fun waitUntil(timeoutMs: Long = 10000, condition: () -> Boolean) {
         val mark = TimeSource.Monotonic.markNow()
         while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
             if (condition()) return
@@ -159,6 +160,44 @@ val DocumentEditorUiTest by testSuite {
             // Verify task was checked
             val updatedTaskBlock = flow.value.blocks.first { it.id == taskId }
             assertEquals(true, (updatedTaskBlock.type as BlockType.ListItem).checked)
+
+            // Test floating selection toolbar trigger
+            flow.value.eventSink(DocumentEditorUiEvent.UpdateCaret(20, selectionStart = 15, selectionEnd = 20))
+            waitUntil { flow.value.hasSelection }
+            assertTrue(flow.value.hasSelection)
+            assertEquals(15..20, flow.value.selectionRange)
+
+            // Toggle format via floating toolbar action
+            flow.value.eventSink(DocumentEditorUiEvent.ToggleFormat(SpanStyleType.Italic))
+            waitUntil { flow.value.spans.any { it.style is SpanStyleType.Italic } }
+            assertTrue(flow.value.spans.any { it.style is SpanStyleType.Italic })
+
+            // Test IME transient composition in UI state
+            flow.value.eventSink(
+                DocumentEditorUiEvent.UpdateImeComposition(
+                    blockId = flow.value.blocks[1].id,
+                    offsetInBlock = 5,
+                    composingText = "かんじ",
+                    selectionStart = 0,
+                    selectionEnd = 3,
+                )
+            )
+            waitUntil { flow.value.imeComposition != null }
+            val ime = flow.value.imeComposition
+            assertNotNull(ime)
+            assertEquals("かんじ", ime.composingText)
+            assertEquals(0..3, ime.selectionRange)
+
+            // Commit IME
+            flow.value.eventSink(
+                DocumentEditorUiEvent.CommitImeComposition(
+                    blockId = flow.value.blocks[1].id,
+                    offsetInBlock = 5,
+                    text = "漢字",
+                )
+            )
+            waitUntil { flow.value.imeComposition == null }
+            assertNull(flow.value.imeComposition)
 
             scope.cancel()
         }

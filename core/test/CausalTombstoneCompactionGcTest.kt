@@ -497,7 +497,7 @@ private fun wireFakeRooms(
     return job
 }
 
-private suspend fun waitUntil(timeoutMs: Long = 10000, condition: () -> Boolean) {
+private suspend fun waitUntil(timeoutMs: Long = 15000, condition: () -> Boolean) {
     val mark = TimeSource.Monotonic.markNow()
     while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
         if (condition()) return

@@ -415,6 +415,13 @@ public data class TreeNavigatorUiState(
     val eventSink: (TreeNavigatorUiEvent) -> Unit,
 ) : CircuitUiState
 
+private data class RenamingState(
+    val nodeId: String,
+    val initialText: String,
+    val selectionStart: Int,
+    val selectionEnd: Int,
+)
+
 public class TreeNavigatorPresenter(
     private val repository: TreeRepository,
     private val screen: TreeNavigatorScreen,
@@ -433,10 +440,7 @@ public class TreeNavigatorPresenter(
         val draggedRootFlow = MutableStateFlow<String?>(null)
         val draggedNodeFlow = MutableStateFlow<String?>(null)
         val dropTargetFlow = MutableStateFlow<TreeDropTarget?>(null)
-        val renamingNodeFlow = MutableStateFlow<String?>(null)
-        val renamingInitialTextFlow = MutableStateFlow<String?>(null)
-        val renamingSelectionStartFlow = MutableStateFlow(0)
-        val renamingSelectionEndFlow = MutableStateFlow(0)
+        val renamingStateFlow = MutableStateFlow<RenamingState?>(null)
         var autoExpandJob: Job? = null
 
         // Load initial expansion states and observe roots
@@ -894,26 +898,22 @@ public class TreeNavigatorPresenter(
                         }
                         if (currentName != null) {
                             val (start, end) = calculateBaseNameSelection(currentName)
-                            renamingNodeFlow.value = event.nodeId
-                            renamingInitialTextFlow.value = currentName
-                            renamingSelectionStartFlow.value = start
-                            renamingSelectionEndFlow.value = end
+                            renamingStateFlow.value = RenamingState(
+                                nodeId = event.nodeId,
+                                initialText = currentName,
+                                selectionStart = start,
+                                selectionEnd = end,
+                            )
                         }
                     }
                     is TreeNavigatorUiEvent.SubmitRenaming -> {
                         if (event.newName.isNotBlank()) {
                             repository.renameNode(event.rootId, event.nodeId, event.newName)
                         }
-                        renamingNodeFlow.value = null
-                        renamingInitialTextFlow.value = null
-                        renamingSelectionStartFlow.value = 0
-                        renamingSelectionEndFlow.value = 0
+                        renamingStateFlow.value = null
                     }
                     is TreeNavigatorUiEvent.CancelRenaming -> {
-                        renamingNodeFlow.value = null
-                        renamingInitialTextFlow.value = null
-                        renamingSelectionStartFlow.value = 0
-                        renamingSelectionEndFlow.value = 0
+                        renamingStateFlow.value = null
                     }
                     is TreeNavigatorUiEvent.RelinkAlias -> {
                         repository.relinkAlias(
@@ -967,22 +967,6 @@ public class TreeNavigatorPresenter(
             DragTuple(draggedRoot, draggedNode, dropTarget)
         }
 
-        data class RenamingTuple(
-            val renamingNodeId: String?,
-            val renamingInitialText: String?,
-            val selectionStart: Int,
-            val selectionEnd: Int,
-        )
-
-        val renamingFlow = combine(
-            renamingNodeFlow,
-            renamingInitialTextFlow,
-            renamingSelectionStartFlow,
-            renamingSelectionEndFlow,
-        ) { nodeId, initialText, start, end ->
-            RenamingTuple(nodeId, initialText, start, end)
-        }
-
         data class TreeStructureTuple(
             val roots: List<RootItemState>,
             val activeRootId: String?,
@@ -1004,7 +988,7 @@ public class TreeNavigatorPresenter(
                 treeStructureFlow,
                 selectionFlow,
                 dragFlow,
-                renamingFlow,
+                renamingStateFlow,
             ) { tree, sel, drag, rename ->
                 val resolvedRootId = tree.activeRootId ?: tree.roots.firstOrNull()?.rootId
                 val singleRootNodes = if (resolvedRootId != null) tree.nodesMap[resolvedRootId] ?: emptyList() else emptyList()
@@ -1027,10 +1011,10 @@ public class TreeNavigatorPresenter(
                     draggedNodeId = drag.draggedNode,
                     dropTarget = drag.dropTarget,
                     isDragging = drag.draggedNode != null,
-                    renamingNodeId = rename.renamingNodeId,
-                    renamingInitialText = rename.renamingInitialText,
-                    renamingSelectionStart = rename.selectionStart,
-                    renamingSelectionEnd = rename.selectionEnd,
+                    renamingNodeId = rename?.nodeId,
+                    renamingInitialText = rename?.initialText,
+                    renamingSelectionStart = rename?.selectionStart ?: 0,
+                    renamingSelectionEnd = rename?.selectionEnd ?: 0,
                     eventSink = eventSink,
                 )
             }.collect { state ->

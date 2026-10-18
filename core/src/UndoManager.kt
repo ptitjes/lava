@@ -168,7 +168,7 @@ public class UndoManager {
     /**
      * Check if there are undo groups available.
      */
-    public fun canUndo(): Boolean = undoStack.isNotEmpty()
+    public fun canUndo(): Boolean = undoStack.isNotEmpty() || activeGroup.isNotEmpty()
 
     /**
      * Check if there are redo groups available.

@@ -82,7 +82,7 @@ val DomainRepositoriesAndCircuitTest by testSuite {
             // Undo insertion
             val undone = docRepo.undo("root-1", "doc-1")
             assertTrue(undone)
-            waitUntil { flow.value.text == "" }
+            waitUntil { flow.value.text == "" && flow.value.canRedo }
             assertTrue(flow.value.canRedo)
 
             // Redo insertion
@@ -213,12 +213,12 @@ val DomainRepositoriesAndCircuitTest by testSuite {
 
             // Dispatch insert intent via eventSink
             uiStateFlow.value.eventSink(DocumentEditorUiEvent.InsertText(0, "Circuit Flow Content"))
-            waitUntil { uiStateFlow.value.text == "Circuit Flow Content" }
+            waitUntil { uiStateFlow.value.text == "Circuit Flow Content" && uiStateFlow.value.canUndo }
             assertTrue(uiStateFlow.value.canUndo)
 
             // Dispatch Undo intent
             uiStateFlow.value.eventSink(DocumentEditorUiEvent.Undo)
-            waitUntil { uiStateFlow.value.text == "" }
+            waitUntil { uiStateFlow.value.text == "" && uiStateFlow.value.canRedo }
             assertTrue(uiStateFlow.value.canRedo)
 
             scope.cancel()

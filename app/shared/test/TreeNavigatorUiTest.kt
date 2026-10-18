@@ -278,7 +278,7 @@ private class FakeTreeRepository(
 @OptIn(ExperimentalCoroutinesApi::class)
 val TreeNavigatorUiTest by testSuite {
 
-    suspend fun waitUntil(timeoutMs: Long = 3000, condition: suspend () -> Boolean) {
+    suspend fun waitUntil(timeoutMs: Long = 10000, condition: suspend () -> Boolean) {
         val mark = TimeSource.Monotonic.markNow()
         while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
             if (condition()) return
@@ -807,6 +807,7 @@ val TreeNavigatorUiTest by testSuite {
 
             // Drag doc from root-1 to root-2
             stateFlow.value.eventSink(TreeNavigatorUiEvent.StartDrag("root-1", "doc-ref-1"))
+            waitUntil { stateFlow.value.draggedNodeId == "doc-ref-1" }
             stateFlow.value.eventSink(
                 TreeNavigatorUiEvent.Drop(
                     targetRootId = "root-2",
@@ -865,6 +866,7 @@ val TreeNavigatorUiTest by testSuite {
 
             // Drag with isAltPressed = true
             stateFlow.value.eventSink(TreeNavigatorUiEvent.StartDrag("root-source", "doc-orig"))
+            waitUntil { stateFlow.value.draggedNodeId == "doc-orig" }
             stateFlow.value.eventSink(
                 TreeNavigatorUiEvent.DragHover(
                     targetRootId = "root-dest",

@@ -4,10 +4,10 @@
 
 **Blocked by:** 08: Virtualized Block-Segmented Rich-Text Editor and Dual-Coordinate Caret Translation
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Uncommitted IME phonetic candidate strokes remain buffered in local transient UI state with visual underlines, broadcasting zero intermediate CRDT operations until candidate confirmation.
-- [ ] Confirming an IME composition dispatches an atomic insertion batch to the document sequence.
-- [ ] A floating formatting toolbar appears near non-empty text selections providing one-click styling and linking controls.
-- [ ] Keyboard shortcuts instantly apply formatting without input latency.
-- [ ] Typing Markdown syntax prefixes and delimiters automatically transforms block and inline styles, and pressing Backspace immediately reverts auto-transforms to literal characters.
+- [x] Uncommitted IME phonetic candidate strokes remain buffered in local transient UI state with visual underlines, broadcasting zero intermediate CRDT operations until candidate confirmation.
+- [x] Confirming an IME composition dispatches an atomic insertion batch to the document sequence.
+- [x] A floating formatting toolbar appears near non-empty text selections providing one-click styling and linking controls.
+- [x] Keyboard shortcuts instantly apply formatting without input latency.
+- [x] Typing Markdown syntax prefixes and delimiters automatically transforms block and inline styles, and pressing Backspace immediately reverts auto-transforms to literal characters.
