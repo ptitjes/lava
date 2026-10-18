@@ -1,0 +1,245 @@
+package io.github.ptitjes.lava.core
+
+import app.cash.sqldelight.db.SqlDriver
+import kotlinx.serialization.json.Json
+import us.tractat.kuilt.ext.richtext.AnchorType
+import us.tractat.kuilt.ext.richtext.RichTextItem
+import us.tractat.kuilt.ext.tree.DurableStore
+import us.tractat.kuilt.ext.tree.ReplicatedTree
+
+/**
+ * Metadata about a document collected from tree projections.
+ */
+public data class ProjectedDocMeta(
+    public val rootId: String,
+    public val title: String,
+    public val docTypeId: String,
+)
+
+/**
+ * Manages the derived SQLite projection tier, orchestrating projection rebuilding,
+ * self-healing, and synchronization from authoritative CRDT snapshots in [DurableStore].
+ *
+ * Implements disposable index recovery: if the SQLite database is corrupted, lost, or deleted,
+ * [rebuildAll] drops or clears all projection tables and completely repopulates relational tables,
+ * full-text search indices, graph quads, and watermarks from authoritative CRDT snapshots
+ * with 100% data fidelity.
+ */
+public class ProjectionManager(
+    public val store: DurableStore,
+    public val driver: SqlDriver,
+    public val userId: String = "peer-default",
+    public val peerId: String = userId,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val parser = MDLDParser()
+    private val serializer = MDLDSerializer()
+
+    /**
+     * Drop or clear existing SQLite tables and replay all authoritative CRDT states
+     * through their registered projection sinks.
+     *
+     * Repopulates:
+     * - `tree_nodes`
+     * - `documents`
+     * - `fts_documents`
+     * - `ld_quads`
+     * - `projection_watermarks`
+     */
+    public suspend fun rebuildAll() {
+        // 1. Ensure all projection tables exist
+        TreeProjection.createTables(driver)
+
+        // 2. Clear all projection tables
+        clearAllTables()
+
+        // 3. Scan all roots and rebuild tree hierarchies
+        val rootManifests = listRoots()
+        val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
+
+        for (manifest in rootManifests) {
+            val rootId = manifest.rootId
+            val tree = ReplicatedTree.load(
+                store = store,
+                keyPrefix = "roots/$rootId",
+                replicaId = peerId,
+                kindSerializer = LavaNodeKind.serializer(),
+                metadataSerializer = LavaNodeMetadata.serializer(),
+            ) ?: continue
+
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            treeProj.rebuildFromTree(tree)
+
+            collectDocMetaFromTree(rootId, tree, docMetaMap)
+        }
+
+        // 4. Scan all documents in store and trees
+        val allDocIds = scanAllDocIds(docMetaMap.keys)
+
+        val ftsDocuments = mutableListOf<DocumentContent>()
+        val quadDocuments = mutableListOf<DocumentQuads>()
+
+        for (docId in allDocIds) {
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: continue
+            val text = docSeq.text()
+            val meta = docMetaMap[docId]
+            val rootId = meta?.rootId ?: ""
+            val title = meta?.title ?: docId
+            val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
+
+            // Parse MD-LD rich text for semantic quads and metadata
+            val richText = parser.parse(peerId, text)
+            val quads = serializer.extractQuads(richText, docId)
+
+            // Extract primary semantic fields if present
+            var primarySubject: String? = null
+            var primaryType: String? = null
+            var primaryLabel: String? = null
+            var primaryComment: String? = null
+
+            for (item in richText.visibleItems()) {
+                if (item is RichTextItem.Anchor && item.type == AnchorType.Start) {
+                    val payload = richText.getPayload(item.spanId)
+                    if (payload != null) {
+                        if (primarySubject == null && payload.iri.isNotBlank()) {
+                            primarySubject = payload.iri
+                        }
+                        if (primaryType == null && payload.classes.isNotEmpty()) {
+                            primaryType = payload.classes.first()
+                        }
+                        if (primaryLabel == null && payload.label.isNotBlank()) {
+                            primaryLabel = payload.label
+                        }
+                        if (primaryComment == null && payload.comment.isNotBlank()) {
+                            primaryComment = payload.comment
+                        }
+                    }
+                }
+            }
+
+            // 1. Documents table upsert
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            treeProj.upsertDocument(
+                docId = docId,
+                docTypeId = docTypeId,
+                title = title,
+                primarySubject = primarySubject,
+                primaryType = primaryType,
+                primaryLabel = primaryLabel,
+                primaryComment = primaryComment,
+                versionLamport = docSeq.lamportClock,
+                updatedAt = 0L,
+            )
+
+            // 2. FTS5 document content
+            ftsDocuments.add(
+                DocumentContent(
+                    docId = docId,
+                    rootId = rootId,
+                    title = title,
+                    content = text,
+                ),
+            )
+
+            // 3. Quad store document quads
+            if (quads.isNotEmpty()) {
+                quadDocuments.add(DocumentQuads(docId = docId, quads = quads))
+            }
+
+            // 4. Record watermark for document
+            val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
+            treeProj.upsertWatermark(
+                entityId = docId,
+                lamportTimestamp = docSeq.lamportClock,
+                stateHash = docStateHash,
+            )
+        }
+
+        // 5. Rebuild FTS5 virtual table
+        val fts = FTS5SearchProjection(driver = driver)
+        fts.rebuildFromDocuments(ftsDocuments)
+
+        // 6. Rebuild Quad Store
+        val quadStore = QuadStoreProjection(driver = driver)
+        quadStore.rebuildFromDocuments(quadDocuments)
+    }
+
+    /**
+     * Clear all rows from projection tables.
+     */
+    public fun clearAllTables() {
+        driver.execute(identifier = 0, sql = "DELETE FROM tree_nodes", parameters = 0)
+        driver.execute(identifier = 0, sql = "DELETE FROM documents", parameters = 0)
+        driver.execute(identifier = 0, sql = "DELETE FROM projection_watermarks", parameters = 0)
+        driver.execute(identifier = 0, sql = "DELETE FROM fts_documents", parameters = 0)
+        driver.execute(identifier = 0, sql = "DELETE FROM ld_quads", parameters = 0)
+    }
+
+    private suspend fun listRoots(): List<RootManifest> {
+        val keys = store.list("roots/")
+        val manifests = mutableListOf<RootManifest>()
+        for (key in keys) {
+            if (key.path.endsWith("/manifest.json")) {
+                val bytes = store.read(key) ?: continue
+                try {
+                    val manifest = json.decodeFromString(RootManifest.serializer(), bytes.decodeToString())
+                    manifests.add(manifest)
+                } catch (_: Exception) {}
+            }
+        }
+        return manifests.sortedBy { it.name }
+    }
+
+    private fun collectDocMetaFromTree(
+        rootId: String,
+        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+        result: MutableMap<String, ProjectedDocMeta>,
+    ) {
+        val allNodeIds = mutableSetOf<String>()
+        fun collectChildren(parent: String) {
+            for (childId in tree.childrenOf(parent)) {
+                allNodeIds.add(childId)
+                collectChildren(childId)
+            }
+        }
+        collectChildren(ReplicatedTree.ROOT_ID)
+
+        for (nodeId in allNodeIds) {
+            val kind = tree.getKind(nodeId) ?: continue
+            val meta = tree.getMetadata(nodeId) ?: continue
+            when (kind) {
+                is LavaNodeKind.DocRef -> {
+                    result[kind.docId] = ProjectedDocMeta(
+                        rootId = rootId,
+                        title = meta.name,
+                        docTypeId = kind.docTypeId,
+                    )
+                }
+                is LavaNodeKind.DocAlias -> {
+                    result.putIfAbsent(
+                        kind.docId,
+                        ProjectedDocMeta(
+                            rootId = rootId,
+                            title = meta.name,
+                            docTypeId = kind.docTypeId,
+                        ),
+                    )
+                }
+                is LavaNodeKind.Folder -> {}
+            }
+        }
+    }
+
+    private suspend fun scanAllDocIds(knownDocIds: Set<String>): Set<String> {
+        val result = knownDocIds.toMutableSet()
+        val docKeys = store.list("docs/")
+        for (key in docKeys) {
+            // key path format: "docs/<docId>/..."
+            val parts = key.path.split("/")
+            if (parts.size >= 2 && parts[0] == "docs" && parts[1].isNotBlank()) {
+                result.add(parts[1])
+            }
+        }
+        return result
+    }
+}

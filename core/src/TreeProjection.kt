@@ -138,14 +138,26 @@ public class TreeProjection(
         docId: String,
         docTypeId: String,
         title: String,
+        primarySubject: String? = null,
+        primaryType: String? = null,
+        primaryLabel: String? = null,
+        primaryComment: String? = null,
         versionLamport: Long = 0L,
         updatedAt: Long,
     ) {
+        val subjectVal = if (primarySubject != null) "'${esc(primarySubject)}'" else "NULL"
+        val typeVal = if (primaryType != null) "'${esc(primaryType)}'" else "NULL"
+        val labelVal = if (primaryLabel != null) "'${esc(primaryLabel)}'" else "NULL"
+        val commentVal = if (primaryComment != null) "'${esc(primaryComment)}'" else "NULL"
         val sql = """
-            INSERT INTO documents (doc_id, root_id, doc_type_id, title, version_lamport, updated_at)
-            VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(docTypeId)}', '${esc(title)}', $versionLamport, $updatedAt)
+            INSERT INTO documents (doc_id, root_id, doc_type_id, title, primary_subject, primary_type, primary_label, primary_comment, version_lamport, updated_at)
+            VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(docTypeId)}', '${esc(title)}', $subjectVal, $typeVal, $labelVal, $commentVal, $versionLamport, $updatedAt)
             ON CONFLICT(doc_id) DO UPDATE SET
                 title = excluded.title,
+                primary_subject = excluded.primary_subject,
+                primary_type = excluded.primary_type,
+                primary_label = excluded.primary_label,
+                primary_comment = excluded.primary_comment,
                 version_lamport = excluded.version_lamport,
                 updated_at = excluded.updated_at
         """.trimIndent()
@@ -184,7 +196,26 @@ public class TreeProjection(
                 is LavaNodeKind.DocAlias -> Triple("DocAlias", kind.docId, kind.docTypeId)
             }
 
-            upsertNode(nodeId, parentForDb, meta.name, type, targetDocId, docTypeId, meta.sortOrder, 0L)
+            upsertNode(nodeId, parentForDb, meta.name, type, targetDocId, docTypeId, meta.sortOrder, meta.updatedAt)
+
+            if (kind is LavaNodeKind.DocRef) {
+                upsertDocument(
+                    docId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                    title = meta.name,
+                    versionLamport = tree.lamportClock,
+                    updatedAt = meta.updatedAt,
+                )
+                upsertWatermark(
+                    entityId = kind.docId,
+                    lamportTimestamp = tree.lamportClock,
+                    stateHash = "doc:${kind.docId}:${meta.name}".hashCode().toString(),
+                )
+            }
+
+            val stateContent = "${parent}:${meta.name}:${meta.sortOrder}:${kind}"
+            val stateHash = stateContent.hashCode().toString()
+            upsertWatermark(nodeId, tree.lamportClock, stateHash)
         }
     }
 

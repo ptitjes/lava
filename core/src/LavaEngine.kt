@@ -64,6 +64,17 @@ public class LavaEngine(
         QuadStoreProjection(driver = driver, scope = engineScope)
     }
 
+    // Projection manager for self-healing and index reconstruction
+    public val projectionManager: ProjectionManager? = projectionDriver?.let { driver ->
+        ProjectionManager(store = store, driver = driver, userId = userId, peerId = peerId)
+    }
+
+    init {
+        projectionDriver?.let { driver ->
+            TreeProjection.createTables(driver)
+        }
+    }
+
     /**
      * Establish a peer connection via a [Room] and start replicating the specified Root's
      * tree hierarchy over the dedicated channel `"lava:root:<rootId>:tree"`.
@@ -537,6 +548,14 @@ public class LavaEngine(
             }
         }
         return manifests.sortedBy { it.name }
+    }
+
+    /**
+     * Completely rebuild all SQLite projection tables, full-text search indices,
+     * and graph quads from authoritative CRDT snapshots in [store].
+     */
+    public suspend fun rebuildAllProjections() {
+        projectionManager?.rebuildAll()
     }
 
     override fun close() {

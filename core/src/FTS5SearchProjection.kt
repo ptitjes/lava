@@ -92,24 +92,12 @@ public class FTS5SearchProjection(
         val updates = pendingUpdates.toMap()
         if (updates.isEmpty()) return
 
-        // Batch all updates in a single transaction
-        driver.execute(identifier = 0, sql = "BEGIN TRANSACTION", parameters = 0)
-        try {
-            for ((docId, update) in updates) {
-                val sql = """
-                    INSERT OR REPLACE INTO fts_documents (doc_id, root_id, title, content)
-                    VALUES ('${esc(update.docId)}', '${esc(update.rootId)}', '${esc(update.title)}', '${esc(update.content)}')
-                """.trimIndent()
-                driver.execute(identifier = 0, sql = sql, parameters = 0)
-            }
-            driver.execute(identifier = 0, sql = "COMMIT", parameters = 0)
-        } catch (e: Exception) {
-            try {
-                driver.execute(identifier = 0, sql = "ROLLBACK", parameters = 0)
-            } catch (_: Exception) {
-                // Best effort rollback
-            }
-            throw e
+        for ((docId, update) in updates) {
+            val sql = """
+                INSERT OR REPLACE INTO fts_documents (doc_id, root_id, title, content)
+                VALUES ('${esc(update.docId)}', '${esc(update.rootId)}', '${esc(update.title)}', '${esc(update.content)}')
+            """.trimIndent()
+            driver.execute(identifier = 0, sql = sql, parameters = 0)
         }
 
         pendingUpdates.clear()
@@ -171,23 +159,12 @@ public class FTS5SearchProjection(
         driver.execute(identifier = 0, sql = "DELETE FROM fts_documents", parameters = 0)
         if (documents.isEmpty()) return
 
-        driver.execute(identifier = 0, sql = "BEGIN TRANSACTION", parameters = 0)
-        try {
-            for (doc in documents) {
-                val sql = """
-                    INSERT INTO fts_documents (doc_id, root_id, title, content)
-                    VALUES ('${esc(doc.docId)}', '${esc(doc.rootId)}', '${esc(doc.title)}', '${esc(doc.content)}')
-                """.trimIndent()
-                driver.execute(identifier = 0, sql = sql, parameters = 0)
-            }
-            driver.execute(identifier = 0, sql = "COMMIT", parameters = 0)
-        } catch (e: Exception) {
-            try {
-                driver.execute(identifier = 0, sql = "ROLLBACK", parameters = 0)
-            } catch (_: Exception) {
-                // Best effort rollback
-            }
-            throw e
+        for (doc in documents) {
+            val sql = """
+                INSERT INTO fts_documents (doc_id, root_id, title, content)
+                VALUES ('${esc(doc.docId)}', '${esc(doc.rootId)}', '${esc(doc.title)}', '${esc(doc.content)}')
+            """.trimIndent()
+            driver.execute(identifier = 0, sql = sql, parameters = 0)
         }
     }
 

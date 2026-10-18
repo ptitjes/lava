@@ -244,6 +244,18 @@ public class LavaRoot internal constructor(
                     sortOrder = meta.sortOrder,
                     updatedAt = meta.updatedAt,
                 )
+                projection.upsertDocument(
+                    docId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                    title = meta.name,
+                    versionLamport = lamportTimestamp,
+                    updatedAt = meta.updatedAt,
+                )
+                projection.upsertWatermark(
+                    entityId = kind.docId,
+                    lamportTimestamp = lamportTimestamp,
+                    stateHash = "doc:${kind.docId}:${meta.name}".hashCode().toString(),
+                )
             }
             is LavaNodeKind.DocAlias -> {
                 projection.upsertNode(

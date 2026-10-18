@@ -128,38 +128,26 @@ public class QuadStoreProjection(
 
         if (deletions.isEmpty() && updates.isEmpty()) return
 
-        driver.execute(identifier = 0, sql = "BEGIN TRANSACTION", parameters = 0)
-        try {
-            // Delete quads for documents with no active entity spans
-            for (docId in deletions) {
-                val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+        // Delete quads for documents with no active entity spans
+        for (docId in deletions) {
+            val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+            driver.execute(identifier = 0, sql = sql, parameters = 0)
+        }
+
+        // Upsert quads for documents with active entity spans
+        for ((docId, quads) in updates) {
+            // First, delete existing quads for this document to replace with latest
+            val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+            driver.execute(identifier = 0, sql = deleteSql, parameters = 0)
+
+            // Then insert the new quads
+            for (quad in quads) {
+                val sql = """
+                    INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
+                    VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
+                """.trimIndent()
                 driver.execute(identifier = 0, sql = sql, parameters = 0)
             }
-
-            // Upsert quads for documents with active entity spans
-            for ((docId, quads) in updates) {
-                // First, delete existing quads for this document to replace with latest
-                val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
-                driver.execute(identifier = 0, sql = deleteSql, parameters = 0)
-
-                // Then insert the new quads
-                for (quad in quads) {
-                    val sql = """
-                        INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                        VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
-                    """.trimIndent()
-                    driver.execute(identifier = 0, sql = sql, parameters = 0)
-                }
-            }
-
-            driver.execute(identifier = 0, sql = "COMMIT", parameters = 0)
-        } catch (e: Exception) {
-            try {
-                driver.execute(identifier = 0, sql = "ROLLBACK", parameters = 0)
-            } catch (_: Exception) {
-                // Best effort rollback
-            }
-            throw e
         }
     }
 
@@ -271,25 +259,14 @@ public class QuadStoreProjection(
         driver.execute(identifier = 0, sql = "DELETE FROM ld_quads", parameters = 0)
         if (documents.isEmpty()) return
 
-        driver.execute(identifier = 0, sql = "BEGIN TRANSACTION", parameters = 0)
-        try {
-            for (doc in documents) {
-                for (quad in doc.quads) {
-                    val sql = """
-                        INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                        VALUES ('${esc(doc.docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
-                    """.trimIndent()
-                    driver.execute(identifier = 0, sql = sql, parameters = 0)
-                }
+        for (doc in documents) {
+            for (quad in doc.quads) {
+                val sql = """
+                    INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
+                    VALUES ('${esc(doc.docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
+                """.trimIndent()
+                driver.execute(identifier = 0, sql = sql, parameters = 0)
             }
-            driver.execute(identifier = 0, sql = "COMMIT", parameters = 0)
-        } catch (e: Exception) {
-            try {
-                driver.execute(identifier = 0, sql = "ROLLBACK", parameters = 0)
-            } catch (_: Exception) {
-                // Best effort rollback
-            }
-            throw e
         }
     }
 
