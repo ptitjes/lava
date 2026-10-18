@@ -7,7 +7,7 @@ dependencies:
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
 
-test-dependencies@jvm:
+dependencies@jvm:
   - $libs.cryptography.provider.jdk
 
 test-dependencies:

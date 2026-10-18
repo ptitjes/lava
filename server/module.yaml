@@ -4,6 +4,7 @@ dependencies:
   - //core
   - $ktor.server.core
   - $ktor.server.netty
+  - $libs.cryptography.provider.jdk
   - $libs.logback.classic
 
 settings:

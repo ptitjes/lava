@@ -18,12 +18,14 @@ dependencies:
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.serialization.cbor
 
+dependencies@jvm:
+  - $libs.cryptography.provider.jdk
+
 test-dependencies:
   - $libs.testBalloon.framework.core
   - $libs.kuilt.session.test
 
 test-dependencies@jvm:
-  - $libs.cryptography.provider.jdk
   - $libs.sqldelight.sqlite.driver
   - $libs.sqlite.jdbc
   - $libs.logback.classic

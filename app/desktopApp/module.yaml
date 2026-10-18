@@ -4,6 +4,7 @@ dependencies:
   - //app/shared
   - $compose.desktop.currentOs
   - $compose.preview
+  - $libs.cryptography.provider.jdk
   - $libs.kotlinx.coroutines.swing
   - $libs.logback.classic
 

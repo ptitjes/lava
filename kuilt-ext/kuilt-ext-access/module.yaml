@@ -8,7 +8,7 @@ dependencies:
   - $libs.kotlinx.serialization.json
   - $libs.kuilt.crdt
 
-test-dependencies@jvm:
+dependencies@jvm:
   - $libs.cryptography.provider.jdk
 
 test-dependencies:
