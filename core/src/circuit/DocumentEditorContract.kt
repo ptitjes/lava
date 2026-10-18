@@ -41,6 +41,7 @@ import kotlin.time.Clock
 public data class DocumentEditorScreen(
     val rootId: String,
     val docId: String,
+    val initialFragment: String? = null,
 ) : CircuitScreen
 
 public sealed interface DocumentEditorUiEvent : CircuitUiEvent {
@@ -78,6 +79,10 @@ public sealed interface DocumentEditorUiEvent : CircuitUiEvent {
     public data class ToggleIncognito(val enabled: Boolean) : DocumentEditorUiEvent
     public data object ToggleRosterPopover : DocumentEditorUiEvent
     public data object ClearJumpHighlight : DocumentEditorUiEvent
+    public data class NavigateToFragment(val fragment: String) : DocumentEditorUiEvent
+    public data class CopyCanonicalUrl(val fragment: String? = null) : DocumentEditorUiEvent
+    public data class CopyPathAlias(val fragment: String? = null) : DocumentEditorUiEvent
+    public data class UpdateActiveHeading(val heading: String?) : DocumentEditorUiEvent
 }
 
 public data class DocumentEditorUiState(
@@ -110,6 +115,9 @@ public data class DocumentEditorUiState(
     val focusPulseTimestamp: Long = 0L,
     val isRosterPopoverOpen: Boolean = false,
     val scrollbarMarkers: List<ScrollbarMarker> = emptyList(),
+    val activeHeading: String? = null,
+    val activeFragment: String? = null,
+    val lastCopiedUrl: String? = null,
     val eventSink: (DocumentEditorUiEvent) -> Unit,
 ) : CircuitUiState {
     public val hasSelection: Boolean
@@ -142,9 +150,41 @@ public class DocumentEditorPresenter(
         var currentJumpTargetBlockId: String? = null
         var currentFocusPulseTimestamp: Long = 0L
         var isRosterPopoverOpenState = false
+        var currentActiveHeading: String? = null
+        var currentActiveFragment: String? = screen.initialFragment
+        var lastCopiedUrlState: String? = null
 
         lateinit var stateFlow: MutableStateFlow<DocumentEditorUiState>
         lateinit var eventSink: (DocumentEditorUiEvent) -> Unit
+
+        fun computeActiveHeading(blocks: List<EditorBlock>, currentCaret: Int): String? {
+            val blockCoord = translator.unicodeToBlockCoordinate(currentCaret)
+            val activeBlockIndex = blocks.indexOfFirst { it.id == blockCoord.blockId }.takeIf { it >= 0 } ?: 0
+            for (i in activeBlockIndex downTo 0) {
+                val b = blocks.getOrNull(i) ?: continue
+                if (b.type is BlockType.Heading) {
+                    return b.text
+                }
+            }
+            return null
+        }
+
+        fun resolveAndJumpToFragment(fragment: String, currentText: String, blocks: List<EditorBlock>) {
+            val parser = io.github.ptitjes.lava.core.MDLDParser()
+            val richText = parser.parse("local-resolver", currentText)
+            val resolution = io.github.ptitjes.lava.core.FragmentResolver.resolve(richText, fragment)
+            if (resolution != null) {
+                val targetPos = resolution.unicodePosition
+                val targetBlock = blocks.find { block ->
+                    targetPos >= block.docStartIndex && targetPos <= (block.docStartIndex + block.text.length)
+                } ?: blocks.firstOrNull()
+                if (targetBlock != null) {
+                    currentJumpTargetBlockId = targetBlock.id
+                    currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                    currentActiveFragment = fragment
+                }
+            }
+        }
 
         fun computeEmittedQuads(style: SpanStyleType, spanId: String, carrier: String): List<QuadPreview> {
             val quads = mutableListOf<QuadPreview>()
@@ -266,6 +306,8 @@ public class DocumentEditorPresenter(
                 currentFollowingPeerId,
             )
 
+            val activeHeadingValue = currentActiveHeading ?: computeActiveHeading(updatedBlocks, caretOffset)
+
             stateFlow.value = stateFlow.value.copy(
                 text = text,
                 blocks = updatedBlocks,
@@ -286,6 +328,9 @@ public class DocumentEditorPresenter(
                 focusPulseTimestamp = currentFocusPulseTimestamp,
                 isRosterPopoverOpen = isRosterPopoverOpenState,
                 scrollbarMarkers = markers,
+                activeHeading = activeHeadingValue,
+                activeFragment = currentActiveFragment,
+                lastCopiedUrl = lastCopiedUrlState,
             )
         }
 
@@ -903,6 +948,24 @@ public class DocumentEditorPresenter(
                     currentJumpTargetBlockId = null
                     updateEditorState(stateFlow.value.text, currentSpans)
                 }
+                is DocumentEditorUiEvent.NavigateToFragment -> {
+                    resolveAndJumpToFragment(event.fragment, stateFlow.value.text, previousBlocks)
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.CopyCanonicalUrl -> {
+                    val url = io.github.ptitjes.lava.core.navigation.DocumentUrlHelper.buildCanonicalUrl(screen.docId, event.fragment ?: currentActiveFragment)
+                    lastCopiedUrlState = url
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.CopyPathAlias -> {
+                    val url = io.github.ptitjes.lava.core.navigation.DocumentUrlHelper.buildPathAlias(screen.rootId, listOf(screen.docId), event.fragment ?: currentActiveFragment)
+                    lastCopiedUrlState = url
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.UpdateActiveHeading -> {
+                    currentActiveHeading = event.heading
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
                 is DocumentEditorUiEvent.Undo -> {
                     repository.undo(screen.rootId, screen.docId)
                 }
@@ -991,6 +1054,12 @@ public class DocumentEditorPresenter(
                     currentFollowingPeerId,
                 )
 
+                if (screen.initialFragment != null && currentJumpTargetBlockId == null && newBlocks.isNotEmpty()) {
+                    resolveAndJumpToFragment(screen.initialFragment, doc.text, newBlocks)
+                }
+
+                val activeHeadingValue = currentActiveHeading ?: computeActiveHeading(newBlocks, caretOffset)
+
                 DocumentEditorUiState(
                     docId = screen.docId,
                     rootId = screen.rootId,
@@ -1021,6 +1090,9 @@ public class DocumentEditorPresenter(
                     focusPulseTimestamp = currentFocusPulseTimestamp,
                     isRosterPopoverOpen = isRosterPopoverOpenState,
                     scrollbarMarkers = markers,
+                    activeHeading = activeHeadingValue,
+                    activeFragment = currentActiveFragment,
+                    lastCopiedUrl = lastCopiedUrlState,
                     eventSink = eventSink,
                 )
             }.collect { state ->

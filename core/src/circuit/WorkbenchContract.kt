@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import io.github.ptitjes.lava.core.navigation.DocumentUrlHelper
+import io.github.ptitjes.lava.core.navigation.NavPosition
+import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +45,35 @@ public enum class SyncStatus {
 }
 
 @Serializable
+public enum class BreadcrumbKind {
+    ROOT,
+    FOLDER,
+    DOCUMENT,
+    HEADING,
+}
+
+@Serializable
+public data class BreadcrumbSibling(
+    val id: String,
+    val title: String,
+    val rootId: String,
+    val docId: String? = null,
+    val isFolder: Boolean = false,
+    val isSelected: Boolean = false,
+)
+
+@Serializable
+public data class BreadcrumbSegment(
+    val id: String,
+    val title: String,
+    val kind: BreadcrumbKind,
+    val rootId: String? = null,
+    val docId: String? = null,
+    val fragment: String? = null,
+    val siblings: List<BreadcrumbSibling> = emptyList(),
+)
+
+@Serializable
 public data class CursorPosition(
     val line: Int = 1,
     val column: Int = 1,
@@ -50,7 +82,15 @@ public data class CursorPosition(
 
 public sealed interface WorkbenchUiEvent : CircuitUiEvent {
     public data class NavigateTo(val screen: CircuitScreen) : WorkbenchUiEvent
-    public data class SelectDocument(val rootId: String, val docId: String) : WorkbenchUiEvent
+    public data class SelectDocument(val rootId: String, val docId: String, val initialFragment: String? = null) : WorkbenchUiEvent
+    public data object NavigateBack : WorkbenchUiEvent
+    public data object NavigateForward : WorkbenchUiEvent
+    public data class RecordNavPosition(val position: NavPosition) : WorkbenchUiEvent
+    public data class SelectBreadcrumbSibling(val sibling: BreadcrumbSibling) : WorkbenchUiEvent
+    public data class NavigateToBreadcrumb(val segment: BreadcrumbSegment) : WorkbenchUiEvent
+    public data class UpdateActiveHeading(val heading: String?) : WorkbenchUiEvent
+    public data class CopyCanonicalUrl(val docId: String, val fragment: String? = null) : WorkbenchUiEvent
+    public data class CopyPathAlias(val rootId: String, val docId: String, val fragment: String? = null) : WorkbenchUiEvent
     public data object ToggleSidebar : WorkbenchUiEvent
     public data class SetSidebarWidth(val widthDp: Float) : WorkbenchUiEvent
     public data object ToggleInspector : WorkbenchUiEvent
@@ -61,6 +101,7 @@ public sealed interface WorkbenchUiEvent : CircuitUiEvent {
     public data object TriggerQuickSwitcher : WorkbenchUiEvent
     public data object DismissQuickSwitcher : WorkbenchUiEvent
     public data class SetBreadcrumbs(val breadcrumbs: List<String>) : WorkbenchUiEvent
+    public data class SetBreadcrumbSegments(val segments: List<BreadcrumbSegment>) : WorkbenchUiEvent
     public data class SetSyncStatus(val status: SyncStatus) : WorkbenchUiEvent
     public data class UpdateMetrics(
         val networkTopology: String? = null,
@@ -82,8 +123,13 @@ public data class WorkbenchUiState(
     val activeActivity: ActivityItem = ActivityItem.EXPLORER,
     val activeInspectorTab: InspectorTab = InspectorTab.METADATA,
     val breadcrumbs: List<String> = emptyList(),
+    val breadcrumbSegments: List<BreadcrumbSegment> = emptyList(),
     val syncStatus: SyncStatus = SyncStatus.SYNCED,
     val isQuickSwitcherOpen: Boolean = false,
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false,
+    val activeHeading: String? = null,
+    val lastCopiedUrl: String? = null,
     val networkTopology: String = "Mesh (Direct P2P)",
     val collaboratorCount: Int = 1,
     val lamportEpoch: Long = 0L,
@@ -98,11 +144,69 @@ public class WorkbenchPresenter(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<WorkbenchUiState> {
 
+    public val historyManager: NavigationHistoryManager = NavigationHistoryManager()
+
     override fun present(scope: CoroutineScope): StateFlow<WorkbenchUiState> {
         val initialRoot = (initialScreen as? WorkbenchScreen)?.initialRootId
         val initialDoc = (initialScreen as? WorkbenchScreen)?.initialDocId
 
+        if (initialRoot != null && initialDoc != null) {
+            historyManager.recordNavigation(
+                NavPosition(
+                    rootId = initialRoot,
+                    docId = initialDoc,
+                )
+            )
+        }
+
         lateinit var stateFlow: MutableStateFlow<WorkbenchUiState>
+
+        fun buildSegmentsFromStrings(
+            rootId: String?,
+            docId: String?,
+            strings: List<String>,
+            heading: String?,
+        ): List<BreadcrumbSegment> {
+            val list = mutableListOf<BreadcrumbSegment>()
+            if (strings.isNotEmpty()) {
+                strings.forEachIndexed { idx, s ->
+                    val kind = when {
+                        idx == 0 -> BreadcrumbKind.ROOT
+                        idx == strings.lastIndex -> BreadcrumbKind.DOCUMENT
+                        else -> BreadcrumbKind.FOLDER
+                    }
+                    list.add(
+                        BreadcrumbSegment(
+                            id = s,
+                            title = s,
+                            kind = kind,
+                            rootId = rootId,
+                            docId = if (kind == BreadcrumbKind.DOCUMENT) docId else null,
+                        )
+                    )
+                }
+            } else if (rootId != null || docId != null) {
+                if (rootId != null) {
+                    list.add(BreadcrumbSegment(id = rootId, title = rootId, kind = BreadcrumbKind.ROOT, rootId = rootId))
+                }
+                if (docId != null) {
+                    list.add(BreadcrumbSegment(id = docId, title = docId, kind = BreadcrumbKind.DOCUMENT, rootId = rootId, docId = docId))
+                }
+            }
+            if (!heading.isNullOrBlank()) {
+                list.add(
+                    BreadcrumbSegment(
+                        id = "heading-${heading}",
+                        title = heading,
+                        kind = BreadcrumbKind.HEADING,
+                        rootId = rootId,
+                        docId = docId,
+                        fragment = heading,
+                    )
+                )
+            }
+            return list
+        }
 
         val eventSink: (WorkbenchUiEvent) -> Unit = { event ->
             scope.launch(dispatcher) {
@@ -112,16 +216,163 @@ public class WorkbenchPresenter(
                             current.copy(activeScreen = event.screen)
                         }
                         is WorkbenchUiEvent.SelectDocument -> {
-                            val breadcrumbs = if (current.breadcrumbs.isEmpty()) {
+                            historyManager.recordNavigation(
+                                NavPosition(
+                                    rootId = event.rootId,
+                                    docId = event.docId,
+                                    headingFragment = event.initialFragment,
+                                )
+                            )
+                            val breadcrumbStrings = if (current.breadcrumbs.isEmpty()) {
                                 listOfNotNull(event.rootId, event.docId)
                             } else {
                                 current.breadcrumbs
                             }
+                            val segments = buildSegmentsFromStrings(
+                                event.rootId,
+                                event.docId,
+                                breadcrumbStrings,
+                                current.activeHeading,
+                            )
                             current.copy(
                                 activeRootId = event.rootId,
                                 activeDocId = event.docId,
-                                activeScreen = DocumentEditorScreen(rootId = event.rootId, docId = event.docId),
-                                breadcrumbs = breadcrumbs,
+                                activeScreen = DocumentEditorScreen(rootId = event.rootId, docId = event.docId, initialFragment = event.initialFragment),
+                                breadcrumbs = breadcrumbStrings,
+                                breadcrumbSegments = segments,
+                                canGoBack = historyManager.canGoBack,
+                                canGoForward = historyManager.canGoForward,
+                            )
+                        }
+                        is WorkbenchUiEvent.NavigateBack -> {
+                            val previous = historyManager.goBack()
+                            if (previous != null) {
+                                val breadcrumbStrings = listOfNotNull(previous.rootId, previous.docId)
+                                val segments = buildSegmentsFromStrings(
+                                    previous.rootId,
+                                    previous.docId,
+                                    breadcrumbStrings,
+                                    previous.headingFragment,
+                                )
+                                current.copy(
+                                    activeRootId = previous.rootId,
+                                    activeDocId = previous.docId,
+                                    activeScreen = DocumentEditorScreen(rootId = previous.rootId, docId = previous.docId, initialFragment = previous.headingFragment),
+                                    breadcrumbs = breadcrumbStrings,
+                                    breadcrumbSegments = segments,
+                                    canGoBack = historyManager.canGoBack,
+                                    canGoForward = historyManager.canGoForward,
+                                    activeHeading = previous.headingFragment,
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                        is WorkbenchUiEvent.NavigateForward -> {
+                            val next = historyManager.goForward()
+                            if (next != null) {
+                                val breadcrumbStrings = listOfNotNull(next.rootId, next.docId)
+                                val segments = buildSegmentsFromStrings(
+                                    next.rootId,
+                                    next.docId,
+                                    breadcrumbStrings,
+                                    next.headingFragment,
+                                )
+                                current.copy(
+                                    activeRootId = next.rootId,
+                                    activeDocId = next.docId,
+                                    activeScreen = DocumentEditorScreen(rootId = next.rootId, docId = next.docId, initialFragment = next.headingFragment),
+                                    breadcrumbs = breadcrumbStrings,
+                                    breadcrumbSegments = segments,
+                                    canGoBack = historyManager.canGoBack,
+                                    canGoForward = historyManager.canGoForward,
+                                    activeHeading = next.headingFragment,
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                        is WorkbenchUiEvent.RecordNavPosition -> {
+                            historyManager.recordNavigation(event.position)
+                            current.copy(
+                                canGoBack = historyManager.canGoBack,
+                                canGoForward = historyManager.canGoForward,
+                            )
+                        }
+                        is WorkbenchUiEvent.SelectBreadcrumbSibling -> {
+                            val sibling = event.sibling
+                            if (sibling.docId != null) {
+                                historyManager.recordNavigation(
+                                    NavPosition(
+                                        rootId = sibling.rootId,
+                                        docId = sibling.docId,
+                                    )
+                                )
+                                val breadcrumbStrings = listOfNotNull(sibling.rootId, sibling.docId)
+                                val segments = buildSegmentsFromStrings(
+                                    sibling.rootId,
+                                    sibling.docId,
+                                    breadcrumbStrings,
+                                    null,
+                                )
+                                current.copy(
+                                    activeRootId = sibling.rootId,
+                                    activeDocId = sibling.docId,
+                                    activeScreen = DocumentEditorScreen(rootId = sibling.rootId, docId = sibling.docId),
+                                    breadcrumbs = breadcrumbStrings,
+                                    breadcrumbSegments = segments,
+                                    canGoBack = historyManager.canGoBack,
+                                    canGoForward = historyManager.canGoForward,
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                        is WorkbenchUiEvent.NavigateToBreadcrumb -> {
+                            val segment = event.segment
+                            if (segment.docId != null && segment.rootId != null) {
+                                historyManager.recordNavigation(
+                                    NavPosition(
+                                        rootId = segment.rootId,
+                                        docId = segment.docId,
+                                        headingFragment = segment.fragment,
+                                    )
+                                )
+                                current.copy(
+                                    activeRootId = segment.rootId,
+                                    activeDocId = segment.docId,
+                                    activeScreen = DocumentEditorScreen(rootId = segment.rootId, docId = segment.docId, initialFragment = segment.fragment),
+                                    canGoBack = historyManager.canGoBack,
+                                    canGoForward = historyManager.canGoForward,
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                        is WorkbenchUiEvent.UpdateActiveHeading -> {
+                            val segments = buildSegmentsFromStrings(
+                                current.activeRootId,
+                                current.activeDocId,
+                                current.breadcrumbs,
+                                event.heading,
+                            )
+                            current.copy(
+                                activeHeading = event.heading,
+                                breadcrumbSegments = segments,
+                            )
+                        }
+                        is WorkbenchUiEvent.CopyCanonicalUrl -> {
+                            val url = DocumentUrlHelper.buildCanonicalUrl(event.docId, event.fragment)
+                            current.copy(
+                                lastCopiedUrl = url,
+                                statusText = "Copied canonical URL: $url",
+                            )
+                        }
+                        is WorkbenchUiEvent.CopyPathAlias -> {
+                            val url = DocumentUrlHelper.buildPathAlias(event.rootId, listOf(event.docId), event.fragment)
+                            current.copy(
+                                lastCopiedUrl = url,
+                                statusText = "Copied path alias: $url",
                             )
                         }
                         is WorkbenchUiEvent.ToggleSidebar -> {
@@ -158,7 +409,23 @@ public class WorkbenchPresenter(
                             current.copy(isQuickSwitcherOpen = false)
                         }
                         is WorkbenchUiEvent.SetBreadcrumbs -> {
-                            current.copy(breadcrumbs = event.breadcrumbs)
+                            val segments = buildSegmentsFromStrings(
+                                current.activeRootId,
+                                current.activeDocId,
+                                event.breadcrumbs,
+                                current.activeHeading,
+                            )
+                            current.copy(
+                                breadcrumbs = event.breadcrumbs,
+                                breadcrumbSegments = segments,
+                            )
+                        }
+                        is WorkbenchUiEvent.SetBreadcrumbSegments -> {
+                            val strings = event.segments.filter { it.kind != BreadcrumbKind.HEADING }.map { it.title }
+                            current.copy(
+                                breadcrumbSegments = event.segments,
+                                breadcrumbs = strings,
+                            )
                         }
                         is WorkbenchUiEvent.SetSyncStatus -> {
                             current.copy(syncStatus = event.status)
@@ -178,6 +445,7 @@ public class WorkbenchPresenter(
         }
 
         val initialBreadcrumbs = listOfNotNull(initialRoot, initialDoc)
+        val initialSegments = buildSegmentsFromStrings(initialRoot, initialDoc, initialBreadcrumbs, null)
 
         stateFlow = MutableStateFlow(
             WorkbenchUiState(
@@ -191,8 +459,13 @@ public class WorkbenchPresenter(
                 activeActivity = ActivityItem.EXPLORER,
                 activeInspectorTab = InspectorTab.METADATA,
                 breadcrumbs = initialBreadcrumbs,
+                breadcrumbSegments = initialSegments,
                 syncStatus = SyncStatus.SYNCED,
                 isQuickSwitcherOpen = false,
+                canGoBack = historyManager.canGoBack,
+                canGoForward = historyManager.canGoForward,
+                activeHeading = null,
+                lastCopiedUrl = null,
                 networkTopology = "Mesh (Direct P2P)",
                 collaboratorCount = 1,
                 lamportEpoch = 0L,

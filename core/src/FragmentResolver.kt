@@ -57,16 +57,18 @@ public object FragmentResolver {
      * @return the resolution result, or null if the fragment is not found
      */
     public fun resolve(richText: RichText<MDLDPayload>, fragment: String): FragmentResolution? {
+        val cleanFragment = fragment.removePrefix("#")
+
         // Priority 1: Linked Data entity IRIs/anchors
-        val entityMatch = resolveByEntityIRI(richText, fragment)
+        val entityMatch = resolveByEntityIRI(richText, cleanFragment)
         if (entityMatch != null) return entityMatch
 
         // Priority 2: CommonMark heading slugs
-        val headingMatch = resolveByHeadingSlug(richText, fragment)
+        val headingMatch = resolveByHeadingSlug(richText, cleanFragment)
         if (headingMatch != null) return headingMatch
 
-        // Priority 3: CRDT span identifiers
-        val spanMatch = resolveBySpanId(richText, fragment)
+        // Priority 3: CRDT span identifiers / Fugue sequence anchors
+        val spanMatch = resolveBySpanId(richText, cleanFragment)
         if (spanMatch != null) return spanMatch
 
         return null
@@ -76,12 +78,14 @@ public object FragmentResolver {
      * Resolve against Linked Data entity IRIs.
      *
      * Checks if the fragment matches the IRI of any entity annotation.
-     * Also supports matching against the full IRI path (last path segment).
+     * Also supports matching against the full IRI path (last path segment),
+     * or `#=IRI` / `#=entity-id` formats.
      */
     private fun resolveByEntityIRI(
         richText: RichText<MDLDPayload>,
         fragment: String,
     ): FragmentResolution? {
+        val normalized = fragment.removePrefix("=")
         val items = richText.visibleItems()
         var unicodePos = 0
 
@@ -95,20 +99,20 @@ public object FragmentResolver {
                         val payload = richText.getPayload(item.spanId) ?: continue
 
                         // Match against full IRI
-                        if (payload.iri == fragment) {
-                            return FragmentResolution(
-                                type = FragmentType.ENTITY_IRI,
-                                spanId = item.spanId,
-                                unicodePosition = unicodePos,
-                                label = payload.label.ifEmpty { payload.iri },
-                            )
-                        }
-
-                        // Match against last path segment of IRI (e.g., "Concept" from "http://example.org/Concept")
                         if (payload.iri.isNotEmpty()) {
+                            if (payload.iri == fragment || payload.iri == normalized) {
+                                return FragmentResolution(
+                                    type = FragmentType.ENTITY_IRI,
+                                    spanId = item.spanId,
+                                    unicodePosition = unicodePos,
+                                    label = payload.label.ifEmpty { payload.iri },
+                                )
+                            }
+
+                            // Match against last path segment of IRI (e.g., "Concept" from "http://example.org/Concept")
                             val lastSegment = payload.iri.substringAfterLast('/')
                             val lastHash = if ('#' in lastSegment) lastSegment.substringAfterLast('#') else lastSegment
-                            if (lastHash == fragment) {
+                            if (lastHash == fragment || lastHash == normalized) {
                                 return FragmentResolution(
                                     type = FragmentType.ENTITY_IRI,
                                     spanId = item.spanId,
@@ -119,7 +123,7 @@ public object FragmentResolver {
                         }
 
                         // Match against label
-                        if (payload.label.isNotEmpty() && slugify(payload.label) == fragment) {
+                        if (payload.label.isNotEmpty() && (slugify(payload.label) == fragment || slugify(payload.label) == normalized)) {
                             return FragmentResolution(
                                 type = FragmentType.ENTITY_IRI,
                                 spanId = item.spanId,
@@ -135,10 +139,11 @@ public object FragmentResolver {
     }
 
     /**
-     * Resolve against CommonMark heading slugs.
+     * Resolve against CommonMark heading slugs with duplicate disambiguation.
      *
      * Scans the text content for heading patterns (`# Heading`, `## Heading`, etc.)
-     * and matches the slugified heading text against the fragment.
+     * and matches the slugified heading text against the fragment. Duplicate heading
+     * titles are disambiguated deterministically with numerical suffixes (`-1`, `-2`, etc.).
      */
     private fun resolveByHeadingSlug(
         richText: RichText<MDLDPayload>,
@@ -147,14 +152,20 @@ public object FragmentResolver {
         val text = richText.text()
         val lines = text.split('\n')
         var charOffset = 0
+        val slugCounts = mutableMapOf<String, Int>()
 
         for (line in lines) {
             // Match CommonMark ATX headings: ^#{1,6}\s+(.+)$
             val headingMatch = Regex("^(#{1,6})\\s+(.+?)\\s*$").find(line)
             if (headingMatch != null) {
                 val headingText = headingMatch.groupValues[2]
-                val slug = slugify(headingText)
-                if (slug == fragment) {
+                val baseSlug = slugify(headingText)
+                val count = slugCounts.getOrDefault(baseSlug, 0)
+                slugCounts[baseSlug] = count + 1
+
+                val disambiguatedSlug = if (count == 0) baseSlug else "$baseSlug-$count"
+
+                if (fragment == disambiguatedSlug || (count == 0 && fragment == baseSlug)) {
                     return FragmentResolution(
                         type = FragmentType.HEADING_SLUG,
                         spanId = null,
@@ -169,14 +180,16 @@ public object FragmentResolver {
     }
 
     /**
-     * Resolve against CRDT span identifiers.
+     * Resolve against CRDT span identifiers or Fugue sequence anchors.
      *
-     * Checks if the fragment matches any span ID in the document's anchor sequence.
+     * Checks if the fragment matches any span ID in the document's anchor sequence
+     * or sequence anchor format (`#a:peerId-seq` / `a:peerId-seq`).
      */
     private fun resolveBySpanId(
         richText: RichText<MDLDPayload>,
         fragment: String,
     ): FragmentResolution? {
+        val normalized = fragment.removePrefix("a:").removePrefix("span:")
         val items = richText.visibleItems()
         var unicodePos = 0
 
@@ -186,7 +199,9 @@ public object FragmentResolver {
                     unicodePos++
                 }
                 is RichTextItem.Anchor -> {
-                    if (item.type == AnchorType.Start && item.spanId == fragment) {
+                    if (item.type == AnchorType.Start &&
+                        (item.spanId == fragment || item.spanId == normalized || item.spanId == "a:$fragment")
+                    ) {
                         val payload = richText.getPayload(item.spanId)
                         return FragmentResolution(
                             type = FragmentType.SPAN_ID,

@@ -451,7 +451,7 @@ val ImeCompositionAndFormattingTest by testSuite {
             stateFlow.value.eventSink(DocumentEditorUiEvent.HandleBackspace(16))
 
             waitUntil {
-                stateFlow.value.spans.isEmpty() && stateFlow.value.text.contains("**emphasized**")
+                stateFlow.value.spans.isEmpty() && stateFlow.value.text.contains("**emphasized**") && stateFlow.value.lastAutoTransform == null
             }
 
             assertEquals("Draft **emphasized**", stateFlow.value.text)

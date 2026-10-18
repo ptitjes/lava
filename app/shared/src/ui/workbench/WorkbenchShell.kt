@@ -65,9 +65,18 @@ public fun WorkbenchShell(
                         state.eventSink(WorkbenchUiEvent.DismissQuickSwitcher)
                         true
                     }
-                    // Quick Switcher Open (Cmd+P or Cmd+K)
-                    isCmdOrCtrl && (event.key == Key.P || event.key == Key.K) -> {
+                    // Quick Switcher Open (Cmd+P or Cmd+K or Cmd+E or Ctrl+Tab)
+                    isCmdOrCtrl && (event.key == Key.P || event.key == Key.K || event.key == Key.E) || (event.isCtrlPressed && event.key == Key.Tab) -> {
                         state.eventSink(WorkbenchUiEvent.TriggerQuickSwitcher)
+                        true
+                    }
+                    // Back and Forward Navigation (Cmd+[ and Cmd+])
+                    isCmdOrCtrl && event.key == Key.LeftBracket -> {
+                        state.eventSink(WorkbenchUiEvent.NavigateBack)
+                        true
+                    }
+                    isCmdOrCtrl && event.key == Key.RightBracket -> {
+                        state.eventSink(WorkbenchUiEvent.NavigateForward)
                         true
                     }
                     // Toggle Secondary Inspector (Cmd+Alt+B or Ctrl+Alt+B)

@@ -62,7 +62,11 @@ public fun DocumentEditorView(
     val typography = LavaTheme.typography
     val listState = rememberLazyListState()
 
-    // Follow Mode / Jump scroll lock
+    // Follow Mode / Jump scroll lock with animated highlight pulse (300ms fade-in, 1200ms hold, 500ms fade-out)
+    val pulseAlpha = androidx.compose.runtime.remember(state.focusPulseTimestamp) {
+        androidx.compose.animation.core.Animatable(0f)
+    }
+
     LaunchedEffect(state.jumpTargetBlockId, state.focusPulseTimestamp) {
         val targetId = state.jumpTargetBlockId
         if (targetId != null) {
@@ -70,6 +74,16 @@ public fun DocumentEditorView(
             if (blockIndex >= 0) {
                 val itemIndex = if (state.title.isNotEmpty()) blockIndex + 1 else blockIndex
                 listState.animateScrollToItem(itemIndex)
+                pulseAlpha.snapTo(0f)
+                pulseAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                )
+                kotlinx.coroutines.delay(1200)
+                pulseAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = androidx.compose.animation.core.tween(500, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                )
             }
         }
     }
@@ -204,16 +218,17 @@ public fun DocumentEditorView(
                 key = { block -> block.id },
             ) { block ->
                 val isJumpTarget = state.jumpTargetBlockId == block.id
+                val pulse = if (isJumpTarget) pulseAlpha.value else 0f
                 val gutterCollaborators = if (state.presenceDensity == PresenceDensity.SubtleGutter) {
                     state.collaborators.filter { it.activeBlockId == block.id }
                 } else emptyList()
 
-                val blockModifier = if (isJumpTarget) {
+                val blockModifier = if (isJumpTarget && pulse > 0.01f) {
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(spacing.xs))
-                        .background(colors.accentPrimary.copy(alpha = 0.12f))
-                        .border(1.5.dp, colors.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(spacing.xs))
+                        .background(colors.accentPrimary.copy(alpha = 0.12f * pulse))
+                        .border(1.5.dp, colors.accentPrimary.copy(alpha = 0.45f * pulse), RoundedCornerShape(spacing.xs))
                         .padding(vertical = spacing.xs)
                 } else {
                     Modifier

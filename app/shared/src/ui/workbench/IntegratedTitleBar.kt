@@ -13,15 +13,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.core.circuit.BreadcrumbKind
+import io.github.ptitjes.lava.core.circuit.BreadcrumbSegment
 import io.github.ptitjes.lava.core.circuit.SyncStatus
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiEvent
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiState
@@ -46,7 +56,7 @@ public fun IntegratedTitleBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Leading section: Window decoration placeholder & Breadcrumb navigation
+        // Leading section: Window decoration, Back/Forward & Breadcrumb navigation
         Row(
             modifier = Modifier.weight(1f, fill = false),
             verticalAlignment = Alignment.CenterVertically,
@@ -77,21 +87,141 @@ public fun IntegratedTitleBar(
                 )
             }
 
-            Spacer(modifier = Modifier.width(spacing.sm))
+            Spacer(modifier = Modifier.width(spacing.xs))
 
-            // Breadcrumb path
-            if (state.breadcrumbs.isNotEmpty()) {
-                state.breadcrumbs.forEachIndexed { index, segment ->
+            // Back and Forward Navigation buttons
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(enabled = state.canGoBack) {
+                            state.eventSink(WorkbenchUiEvent.NavigateBack)
+                        }
+                        .padding(horizontal = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "‹",
+                        style = typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (state.canGoBack) colors.textPrimary else colors.textMuted.copy(alpha = 0.35f),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(enabled = state.canGoForward) {
+                            state.eventSink(WorkbenchUiEvent.NavigateForward)
+                        }
+                        .padding(horizontal = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "›",
+                        style = typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (state.canGoForward) colors.textPrimary else colors.textMuted.copy(alpha = 0.35f),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(spacing.xs))
+
+            // Interactive Breadcrumb path
+            val segments = if (state.breadcrumbSegments.isNotEmpty()) {
+                state.breadcrumbSegments
+            } else if (state.breadcrumbs.isNotEmpty()) {
+                state.breadcrumbs.mapIndexed { idx, title ->
+                    BreadcrumbSegment(
+                        id = title,
+                        title = title,
+                        kind = if (idx == state.breadcrumbs.lastIndex) BreadcrumbKind.DOCUMENT else BreadcrumbKind.FOLDER,
+                    )
+                }
+            } else {
+                emptyList()
+            }
+
+            if (segments.isNotEmpty()) {
+                segments.forEachIndexed { index, segment ->
                     if (index > 0) {
                         ChevronRightIcon(tint = colors.textMuted, size = 12.dp)
                     }
-                    Text(
-                        text = segment,
-                        style = typography.titleSmall,
-                        color = if (index == state.breadcrumbs.lastIndex) colors.textPrimary else colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+
+                    var isDropdownOpen by remember { mutableStateOf(false) }
+
+                    Box {
+                        val isHeading = segment.kind == BreadcrumbKind.HEADING
+                        val isLast = index == segments.lastIndex
+                        val hasSiblings = segment.siblings.isNotEmpty()
+
+                        val textColor = when {
+                            isHeading -> colors.accentPrimary
+                            isLast -> colors.textPrimary
+                            else -> colors.textSecondary
+                        }
+
+                        val displayText = if (isHeading) "# ${segment.title}" else segment.title
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable {
+                                    if (hasSiblings) {
+                                        isDropdownOpen = true
+                                    } else {
+                                        state.eventSink(WorkbenchUiEvent.NavigateToBreadcrumb(segment))
+                                    }
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = displayText,
+                                style = typography.titleSmall,
+                                fontStyle = if (isHeading) FontStyle.Italic else FontStyle.Normal,
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (hasSiblings) {
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = "▾",
+                                    style = typography.labelSmall,
+                                    color = colors.textMuted,
+                                )
+                            }
+                        }
+
+                        if (hasSiblings) {
+                            DropdownMenu(
+                                expanded = isDropdownOpen,
+                                onDismissRequest = { isDropdownOpen = false },
+                            ) {
+                                segment.siblings.forEach { sibling ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = sibling.title,
+                                                style = typography.bodyMedium,
+                                                fontWeight = if (sibling.isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        onClick = {
+                                            isDropdownOpen = false
+                                            state.eventSink(WorkbenchUiEvent.SelectBreadcrumbSibling(sibling))
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 Text(
@@ -178,6 +308,62 @@ public fun IntegratedTitleBar(
             }
 
             Spacer(modifier = Modifier.width(spacing.sm))
+
+            // Quick copy URL button (when a document is active)
+            val activeDocId = state.activeDocId
+            val activeRootId = state.activeRootId
+            if (activeDocId != null) {
+                var isCopyMenuOpen by remember { mutableStateOf(false) }
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { isCopyMenuOpen = true }
+                            .padding(4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "🔗",
+                            style = typography.labelSmall,
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = isCopyMenuOpen,
+                        onDismissRequest = { isCopyMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Copy Canonical URL (lava:doc:…)", style = typography.bodySmall) },
+                            onClick = {
+                                isCopyMenuOpen = false
+                                state.eventSink(
+                                    WorkbenchUiEvent.CopyCanonicalUrl(
+                                        docId = activeDocId,
+                                        fragment = state.activeHeading,
+                                    )
+                                )
+                            }
+                        )
+                        if (activeRootId != null) {
+                            DropdownMenuItem(
+                                text = { Text("Copy Path Alias (lava:…)", style = typography.bodySmall) },
+                                onClick = {
+                                    isCopyMenuOpen = false
+                                    state.eventSink(
+                                        WorkbenchUiEvent.CopyPathAlias(
+                                            rootId = activeRootId,
+                                            docId = activeDocId,
+                                            fragment = state.activeHeading,
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(spacing.xs))
+            }
 
             // Sidebar toggle button
             Box(
