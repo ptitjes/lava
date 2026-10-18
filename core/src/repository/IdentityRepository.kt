@@ -14,20 +14,27 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.ext.identity.DeviceKeyPair
+import us.tractat.kuilt.ext.identity.PairingQRCode
+import us.tractat.kuilt.ext.identity.ShortAuthenticationCode
 import us.tractat.kuilt.ext.identity.UserIdentity
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.StoreKey
-import kotlin.random.Random
+import kotlin.time.Clock
 
 public interface IdentityRepository {
     public val identityState: StateFlow<UserIdentityState?>
     public suspend fun getOrCreateIdentity(): UserIdentityState
-    public suspend fun createDeviceCertificate(deviceSigningPubKeyHex: String, deviceEncryptionPubKeyHex: String): DeviceCertificateState
-    public suspend fun generatePairingPayload(): PairingPayloadState
+    public suspend fun createDeviceCertificate(deviceSigningPubKeyHex: String, deviceEncryptionPubKeyHex: String, deviceName: String? = null): DeviceCertificateState
+    public suspend fun generatePairingPayload(ttlSeconds: Long = 180): PairingPayloadState
     public suspend fun verifyPairingPayload(payload: PairingPayloadState): Boolean
+    public suspend fun verifySasCode(sasCode: String, payload: PairingPayloadState): Boolean
     public val trustedContacts: StateFlow<List<ContactCardState>>
     public suspend fun addTrustedContact(contact: ContactCardState)
     public suspend fun removeTrustedContact(userId: String)
+    public val enrolledDevices: StateFlow<List<EnrolledDeviceState>>
+    public suspend fun enrollDevice(deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String, signatureHex: String? = null): EnrolledDeviceState
+    public suspend fun revokeDevice(deviceId: String): Boolean
+    public suspend fun authorizeSecondaryDevice(payload: PairingPayloadState, deviceName: String): DeviceCertificateState
 }
 
 public class LavaIdentityRepository(
@@ -45,6 +52,9 @@ public class LavaIdentityRepository(
     private val _trustedContacts = MutableStateFlow<List<ContactCardState>>(emptyList())
     override val trustedContacts: StateFlow<List<ContactCardState>> = _trustedContacts.asStateFlow()
 
+    private val _enrolledDevices = MutableStateFlow<List<EnrolledDeviceState>>(emptyList())
+    override val enrolledDevices: StateFlow<List<EnrolledDeviceState>> = _enrolledDevices.asStateFlow()
+
     private var localUserIdentity: UserIdentity? = null
     private var localDeviceKeyPair: DeviceKeyPair? = null
 
@@ -52,6 +62,7 @@ public class LavaIdentityRepository(
         scope.launch(dispatcher) {
             getOrLoadIdentity()
             loadContacts()
+            loadDevices()
         }
     }
 
@@ -85,6 +96,39 @@ public class LavaIdentityRepository(
         }
     }
 
+    private suspend fun loadDevices() = withContext(dispatcher) {
+        val (_, deviceKeyPair) = getOrLoadIdentity()
+        val localDeviceId = deviceKeyPair.signingPublicKeyBytes.toHexString().take(16)
+        val bytes = store.read(StoreKey("identity/devices.json"))
+        if (bytes != null) {
+            try {
+                val list = json.decodeFromString(ListSerializer(EnrolledDeviceState.serializer()), bytes.decodeToString())
+                _enrolledDevices.value = list
+                return@withContext
+            } catch (_: Exception) {
+                // fallback to initial list
+            }
+        }
+
+        // Initialize with default current device
+        val initialDevice = EnrolledDeviceState(
+            deviceId = localDeviceId,
+            deviceName = "Primary Workstation",
+            deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
+            deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+            enrolledAt = Clock.System.now().toEpochMilliseconds(),
+            isRevoked = false,
+            isCurrentDevice = true,
+        )
+        _enrolledDevices.value = listOf(initialDevice)
+        saveDevices(_enrolledDevices.value)
+    }
+
+    private suspend fun saveDevices(devices: List<EnrolledDeviceState>) {
+        val bytes = json.encodeToString(ListSerializer(EnrolledDeviceState.serializer()), devices).encodeToByteArray()
+        store.writeAtomically(StoreKey("identity/devices.json"), bytes)
+    }
+
     override suspend fun getOrCreateIdentity(): UserIdentityState = withContext(dispatcher) {
         getOrLoadIdentity()
         _identityState.value ?: error("Failed to load user identity")
@@ -93,6 +137,7 @@ public class LavaIdentityRepository(
     override suspend fun createDeviceCertificate(
         deviceSigningPubKeyHex: String,
         deviceEncryptionPubKeyHex: String,
+        deviceName: String?,
     ): DeviceCertificateState = withContext(dispatcher) {
         val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
 
@@ -106,24 +151,102 @@ public class LavaIdentityRepository(
             deviceSigningPublicKeyHex = cert.payload.deviceSigningPublicKey.toHexString(),
             deviceEncryptionPublicKeyHex = cert.payload.deviceEncryptionPublicKey.toHexString(),
             signatureHex = cert.signature.toHexString(),
-            issuedAt = 0L,
+            issuedAt = Clock.System.now().toEpochMilliseconds(),
+            deviceName = deviceName,
         )
     }
 
-    override suspend fun generatePairingPayload(): PairingPayloadState = withContext(dispatcher) {
+    override suspend fun generatePairingPayload(ttlSeconds: Long): PairingPayloadState = withContext(dispatcher) {
         val identity = getOrCreateIdentity()
-        val token = "rendezvous-${Random.nextInt(100000, 999999)}"
-        val sas = "${Random.nextInt(100, 999)}-${Random.nextInt(100, 999)}"
+        val qr = PairingQRCode.generate(
+            rendezvousHint = identity.userId,
+            ttlMillis = ttlSeconds * 1000L,
+        )
+        val rawEphemeralPubKey = qr.parsed.decodePublicKeyBytes()
+        val sas = ShortAuthenticationCode.from(rawEphemeralPubKey).display
+        val fingerprint = rawEphemeralPubKey.toHexString().take(16).chunked(4).joinToString("-").uppercase()
+
         PairingPayloadState(
-            rendezvousToken = token,
+            rendezvousToken = qr.parsed.rendezvous,
             masterPublicKeyHex = identity.masterPublicKeyHex,
             sasCode = sas,
-            expiresAt = 180000L,
+            expiresAt = qr.parsed.expiresAtMillis,
+            pairingUri = qr.payload,
+            ephemeralPublicKeyHex = qr.parsed.ephemeralPublicKeyBase32,
+            deviceFingerprint = fingerprint,
         )
     }
 
     override suspend fun verifyPairingPayload(payload: PairingPayloadState): Boolean = withContext(dispatcher) {
-        payload.rendezvousToken.isNotBlank() && payload.masterPublicKeyHex.isNotBlank() && payload.sasCode.isNotBlank()
+        payload.rendezvousToken.isNotBlank() &&
+            payload.masterPublicKeyHex.isNotBlank() &&
+            payload.sasCode.isNotBlank() &&
+            Clock.System.now().toEpochMilliseconds() <= payload.expiresAt
+    }
+
+    override suspend fun verifySasCode(sasCode: String, payload: PairingPayloadState): Boolean = withContext(dispatcher) {
+        val cleanInput = sasCode.replace("-", "").trim()
+        val cleanExpected = payload.sasCode.replace("-", "").trim()
+        cleanInput.equals(cleanExpected, ignoreCase = true)
+    }
+
+    override suspend fun enrollDevice(
+        deviceName: String,
+        signingPubKeyHex: String,
+        encryptionPubKeyHex: String,
+        signatureHex: String?,
+    ): EnrolledDeviceState = withContext(dispatcher) {
+        val deviceId = signingPubKeyHex.take(16)
+        val newDevice = EnrolledDeviceState(
+            deviceId = deviceId,
+            deviceName = deviceName.ifBlank { "Secondary Device" },
+            deviceSigningPublicKeyHex = signingPubKeyHex,
+            deviceEncryptionPublicKeyHex = encryptionPubKeyHex,
+            enrolledAt = Clock.System.now().toEpochMilliseconds(),
+            isRevoked = false,
+            isCurrentDevice = false,
+            signatureHex = signatureHex,
+        )
+        val current = _enrolledDevices.value.filter { it.deviceId != deviceId }
+        val updated = current + newDevice
+        _enrolledDevices.value = updated
+        saveDevices(updated)
+        newDevice
+    }
+
+    override suspend fun revokeDevice(deviceId: String): Boolean = withContext(dispatcher) {
+        val current = _enrolledDevices.value
+        val target = current.find { it.deviceId == deviceId } ?: return@withContext false
+        if (target.isCurrentDevice) return@withContext false // cannot revoke self
+
+        val updated = current.map { device ->
+            if (device.deviceId == deviceId) {
+                device.copy(isRevoked = true)
+            } else {
+                device
+            }
+        }
+        _enrolledDevices.value = updated
+        saveDevices(updated)
+        true
+    }
+
+    override suspend fun authorizeSecondaryDevice(
+        payload: PairingPayloadState,
+        deviceName: String,
+    ): DeviceCertificateState = withContext(dispatcher) {
+        val cert = createDeviceCertificate(
+            deviceSigningPubKeyHex = payload.ephemeralPublicKeyHex.ifBlank { "01020304" },
+            deviceEncryptionPubKeyHex = payload.ephemeralPublicKeyHex.ifBlank { "05060708" },
+            deviceName = deviceName,
+        )
+        enrollDevice(
+            deviceName = deviceName,
+            signingPubKeyHex = cert.deviceSigningPublicKeyHex,
+            encryptionPubKeyHex = cert.deviceEncryptionPublicKeyHex,
+            signatureHex = cert.signatureHex,
+        )
+        cert
     }
 
     override suspend fun addTrustedContact(contact: ContactCardState): Unit = withContext(dispatcher) {

@@ -115,6 +115,19 @@ public data class DeviceCertificateState(
     val deviceEncryptionPublicKeyHex: String,
     val signatureHex: String,
     val issuedAt: Long = 0L,
+    val deviceName: String? = null,
+)
+
+@Serializable
+public data class EnrolledDeviceState(
+    val deviceId: String,
+    val deviceName: String,
+    val deviceSigningPublicKeyHex: String,
+    val deviceEncryptionPublicKeyHex: String,
+    val enrolledAt: Long = 0L,
+    val isRevoked: Boolean = false,
+    val isCurrentDevice: Boolean = false,
+    val signatureHex: String? = null,
 )
 
 @Serializable
@@ -123,6 +136,9 @@ public data class PairingPayloadState(
     val masterPublicKeyHex: String,
     val sasCode: String,
     val expiresAt: Long,
+    val pairingUri: String = "",
+    val ephemeralPublicKeyHex: String = "",
+    val deviceFingerprint: String = "",
 )
 
 @Serializable

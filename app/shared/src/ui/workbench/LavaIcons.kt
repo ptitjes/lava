@@ -421,3 +421,224 @@ public fun TearOffIcon(
         )
     }
 }
+
+@Composable
+public fun QrCodeIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        // Top-left finder
+        drawRect(color = tint, topLeft = Offset(w * 0.15f, h * 0.15f), size = Size(w * 0.30f, h * 0.30f), style = Stroke(width = stroke))
+        drawRect(color = tint, topLeft = Offset(w * 0.22f, h * 0.22f), size = Size(w * 0.16f, h * 0.16f))
+
+        // Top-right finder
+        drawRect(color = tint, topLeft = Offset(w * 0.55f, h * 0.15f), size = Size(w * 0.30f, h * 0.30f), style = Stroke(width = stroke))
+        drawRect(color = tint, topLeft = Offset(w * 0.62f, h * 0.22f), size = Size(w * 0.16f, h * 0.16f))
+
+        // Bottom-left finder
+        drawRect(color = tint, topLeft = Offset(w * 0.15f, h * 0.55f), size = Size(w * 0.30f, h * 0.30f), style = Stroke(width = stroke))
+        drawRect(color = tint, topLeft = Offset(w * 0.22f, h * 0.62f), size = Size(w * 0.16f, h * 0.16f))
+
+        // Bottom-right data dots
+        drawRect(color = tint, topLeft = Offset(w * 0.55f, h * 0.55f), size = Size(w * 0.12f, h * 0.12f))
+        drawRect(color = tint, topLeft = Offset(w * 0.73f, h * 0.55f), size = Size(w * 0.12f, h * 0.12f))
+        drawRect(color = tint, topLeft = Offset(w * 0.55f, h * 0.73f), size = Size(w * 0.12f, h * 0.12f))
+        drawRect(color = tint, topLeft = Offset(w * 0.73f, h * 0.73f), size = Size(w * 0.12f, h * 0.12f))
+    }
+}
+
+@Composable
+public fun CameraIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.3.dp.toPx()
+
+        val body = Path().apply {
+            moveTo(w * 0.15f, h * 0.35f)
+            lineTo(w * 0.32f, h * 0.35f)
+            lineTo(w * 0.38f, h * 0.22f)
+            lineTo(w * 0.62f, h * 0.22f)
+            lineTo(w * 0.68f, h * 0.35f)
+            lineTo(w * 0.85f, h * 0.35f)
+            lineTo(w * 0.85f, h * 0.78f)
+            lineTo(w * 0.15f, h * 0.78f)
+            close()
+        }
+        drawPath(body, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawCircle(color = tint, radius = w * 0.16f, center = Offset(w * 0.5f, h * 0.56f), style = Stroke(width = stroke))
+    }
+}
+
+@Composable
+public fun TorchIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.3.dp.toPx()
+
+        val torchHead = Path().apply {
+            moveTo(w * 0.30f, h * 0.20f)
+            lineTo(w * 0.70f, h * 0.20f)
+            lineTo(w * 0.60f, h * 0.45f)
+            lineTo(w * 0.40f, h * 0.45f)
+            close()
+        }
+        drawPath(torchHead, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+        val handle = Path().apply {
+            moveTo(w * 0.40f, h * 0.45f)
+            lineTo(w * 0.40f, h * 0.85f)
+            lineTo(w * 0.60f, h * 0.85f)
+            lineTo(w * 0.60f, h * 0.45f)
+        }
+        drawPath(handle, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+public fun DeviceLaptopIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.3.dp.toPx()
+
+        // Screen
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.20f, h * 0.22f),
+            size = Size(w * 0.60f, h * 0.48f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        // Base
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.10f, h * 0.75f),
+            end = Offset(w * 0.90f, h * 0.75f),
+            strokeWidth = stroke * 1.4f,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+public fun DevicePhoneIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.3.dp.toPx()
+
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.28f, h * 0.15f),
+            size = Size(w * 0.44f, h * 0.70f),
+            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.44f, h * 0.22f),
+            end = Offset(w * 0.56f, h * 0.22f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(
+            color = tint,
+            radius = 1.5.dp.toPx(),
+            center = Offset(w * 0.50f, h * 0.77f),
+        )
+    }
+}
+
+@Composable
+public fun TrashIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.3.dp.toPx()
+
+        // Lid
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.20f, h * 0.28f),
+            end = Offset(w * 0.80f, h * 0.28f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        // Handle
+        val handle = Path().apply {
+            moveTo(w * 0.40f, h * 0.28f)
+            lineTo(w * 0.40f, h * 0.18f)
+            lineTo(w * 0.60f, h * 0.18f)
+            lineTo(w * 0.60f, h * 0.28f)
+        }
+        drawPath(handle, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+        // Can
+        val can = Path().apply {
+            moveTo(w * 0.26f, h * 0.28f)
+            lineTo(w * 0.32f, h * 0.82f)
+            lineTo(w * 0.68f, h * 0.82f)
+            lineTo(w * 0.74f, h * 0.28f)
+        }
+        drawPath(can, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+public fun ShieldCheckIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.3.dp.toPx()
+
+        val shield = Path().apply {
+            moveTo(w * 0.50f, h * 0.15f)
+            lineTo(w * 0.82f, h * 0.26f)
+            lineTo(w * 0.82f, h * 0.52f)
+            cubicTo(w * 0.82f, h * 0.72f, w * 0.65f, h * 0.86f, w * 0.50f, h * 0.90f)
+            cubicTo(w * 0.35f, h * 0.86f, w * 0.18f, h * 0.72f, w * 0.18f, h * 0.52f)
+            lineTo(w * 0.18f, h * 0.26f)
+            close()
+        }
+        drawPath(shield, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+        val check = Path().apply {
+            moveTo(w * 0.35f, h * 0.50f)
+            lineTo(w * 0.45f, h * 0.62f)
+            lineTo(w * 0.66f, h * 0.38f)
+        }
+        drawPath(check, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}

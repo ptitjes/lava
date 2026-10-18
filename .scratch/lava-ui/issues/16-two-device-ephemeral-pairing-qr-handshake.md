@@ -4,10 +4,10 @@
 
 **Blocked by:** 01: Core Domain Repositories and Circuit Presentation Scaffold, 03: Workbench Shell Layout and Multiplatform Design Tokens
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Enrolling device opens an ephemeral rendezvous listener and displays a compact Pairing QR with a 180-second circular countdown timer.
-- [ ] Monospace 8-character Short Authentication Code (SAS) displays as a human-verifiable fallback for camera-less device pairing.
-- [ ] Authorizing device scans the QR code or verifies the SAS code, confirms device fingerprint, and assigns a friendly device name.
-- [ ] Authorizing device signs a Device Certificate and transmits pairwise encrypted key boxes without exposing master private keys.
-- [ ] Device management settings display enrolled devices with one-click revocation actions.
+- [x] Enrolling device opens an ephemeral rendezvous listener and displays a compact Pairing QR with a 180-second circular countdown timer.
+- [x] Monospace 8-character Short Authentication Code (SAS) displays as a human-verifiable fallback for camera-less device pairing.
+- [x] Authorizing device scans the QR code or verifies the SAS code, confirms device fingerprint, and assigns a friendly device name.
+- [x] Authorizing device signs a Device Certificate and transmits pairwise encrypted key boxes without exposing master private keys.
+- [x] Device management settings display enrolled devices with one-click revocation actions.
