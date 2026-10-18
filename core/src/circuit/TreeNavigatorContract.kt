@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -211,6 +213,91 @@ public fun projectLinearizedTree(
     return result
 }
 
+@Serializable
+public enum class TreeDropPosition {
+    Above,
+    Into,
+    Below,
+}
+
+@Serializable
+public data class TreeDropTarget(
+    val targetRootId: String,
+    val targetNodeId: String,
+    val position: TreeDropPosition,
+    val isValid: Boolean = true,
+    val errorMessage: String? = null,
+    val isCrossRoot: Boolean = false,
+    val isAliasCreation: Boolean = false,
+)
+
+public fun calculateDropPosition(yRatio: Float, isFolderOrRoot: Boolean): TreeDropPosition {
+    return if (isFolderOrRoot) {
+        when {
+            yRatio < 0.25f -> TreeDropPosition.Above
+            yRatio <= 0.75f -> TreeDropPosition.Into
+            else -> TreeDropPosition.Below
+        }
+    } else {
+        if (yRatio <= 0.5f) TreeDropPosition.Above else TreeDropPosition.Below
+    }
+}
+
+public fun isAncestorOf(
+    nodes: List<TreeNodeItemState>,
+    ancestorId: String,
+    candidateDescendantId: String,
+): Boolean {
+    if (ancestorId == candidateDescendantId) return true
+    val nodesById = nodes.associateBy { it.nodeId }
+    var current = nodesById[candidateDescendantId]
+    while (current != null) {
+        val parentId = current.parentId
+        if (parentId == ancestorId) return true
+        current = if (parentId != null) nodesById[parentId] else null
+    }
+    return false
+}
+
+public fun validateTreeDrop(
+    sourceRootId: String,
+    draggedNodeId: String,
+    targetRootId: String,
+    targetNodeId: String,
+    position: TreeDropPosition,
+    isAltPressed: Boolean = false,
+    nodesByRoot: Map<String, List<TreeNodeItemState>> = emptyMap(),
+): TreeDropTarget {
+    val isCrossRoot = sourceRootId != targetRootId
+    val isAliasCreation = isCrossRoot && isAltPressed
+
+    if (!isCrossRoot) {
+        val nodes = nodesByRoot[sourceRootId] ?: emptyList()
+        val isCycle = isAncestorOf(nodes, ancestorId = draggedNodeId, candidateDescendantId = targetNodeId)
+        if (isCycle) {
+            return TreeDropTarget(
+                targetRootId = targetRootId,
+                targetNodeId = targetNodeId,
+                position = position,
+                isValid = false,
+                errorMessage = "Cannot move folder into its own subfolder",
+                isCrossRoot = false,
+                isAliasCreation = false,
+            )
+        }
+    }
+
+    return TreeDropTarget(
+        targetRootId = targetRootId,
+        targetNodeId = targetNodeId,
+        position = position,
+        isValid = true,
+        errorMessage = null,
+        isCrossRoot = isCrossRoot,
+        isAliasCreation = isAliasCreation,
+    )
+}
+
 public sealed interface TreeNavigatorUiEvent : CircuitUiEvent {
     public data class SelectRoot(val rootId: String) : TreeNavigatorUiEvent
     public data class SelectNode(val nodeId: String) : TreeNavigatorUiEvent
@@ -232,6 +319,13 @@ public sealed interface TreeNavigatorUiEvent : CircuitUiEvent {
     public data class RenameNode(val rootId: String, val nodeId: String, val newName: String) : TreeNavigatorUiEvent
     public data class DeleteNode(val rootId: String, val nodeId: String) : TreeNavigatorUiEvent
     public data class TogglePin(val rootId: String, val nodeId: String) : TreeNavigatorUiEvent
+    public data class StartDrag(val rootId: String, val nodeId: String) : TreeNavigatorUiEvent
+    public data class DragHover(val targetRootId: String, val targetNodeId: String, val yRatio: Float, val isAltPressed: Boolean = false) : TreeNavigatorUiEvent
+    public data class Drop(val targetRootId: String, val targetNodeId: String, val yRatio: Float, val isAltPressed: Boolean = false) : TreeNavigatorUiEvent
+    public data object CancelDrag : TreeNavigatorUiEvent
+    public data class AutoExpandNode(val nodeId: String) : TreeNavigatorUiEvent
+    public data class MoveNodeAcrossRoots(val sourceRootId: String, val nodeId: String, val targetRootId: String, val targetParentId: String?, val sortOrder: Double = 0.0) : TreeNavigatorUiEvent
+    public data class CreateCrossRootAlias(val sourceRootId: String, val nodeId: String, val targetRootId: String, val targetParentId: String?, val sortOrder: Double = 0.0) : TreeNavigatorUiEvent
 }
 
 public data class TreeNavigatorUiState(
@@ -244,6 +338,10 @@ public data class TreeNavigatorUiState(
     val selectedNodeIds: Set<String> = emptySet(),
     val previewDocId: String? = null,
     val activeDocId: String? = null,
+    val draggedRootId: String? = null,
+    val draggedNodeId: String? = null,
+    val dropTarget: TreeDropTarget? = null,
+    val isDragging: Boolean = draggedNodeId != null,
     val eventSink: (TreeNavigatorUiEvent) -> Unit,
 ) : CircuitUiState
 
@@ -262,6 +360,10 @@ public class TreeNavigatorPresenter(
         val previewDocFlow = MutableStateFlow<String?>(null)
         val activeDocFlow = MutableStateFlow<String?>(null)
         val nodesByRootFlow = MutableStateFlow<Map<String, List<TreeNodeItemState>>>(emptyMap())
+        val draggedRootFlow = MutableStateFlow<String?>(null)
+        val draggedNodeFlow = MutableStateFlow<String?>(null)
+        val dropTargetFlow = MutableStateFlow<TreeDropTarget?>(null)
+        var autoExpandJob: Job? = null
 
         // Load initial expansion states and observe roots
         scope.launch(dispatcher) {
@@ -543,6 +645,169 @@ public class TreeNavigatorPresenter(
                         val isPinned = repository.isPinned(event.rootId, event.nodeId)
                         repository.setPinned(event.rootId, event.nodeId, !isPinned)
                     }
+                    is TreeNavigatorUiEvent.StartDrag -> {
+                        draggedRootFlow.value = event.rootId
+                        draggedNodeFlow.value = event.nodeId
+                        dropTargetFlow.value = null
+                    }
+                    is TreeNavigatorUiEvent.DragHover -> {
+                        val srcRoot = draggedRootFlow.value ?: return@launch
+                        val srcNode = draggedNodeFlow.value ?: return@launch
+                        val items = currentLinearized()
+                        val targetItem = items.find { it.id == event.targetNodeId }
+                        val isFolderOrRoot = targetItem is TreeItemRow.FolderRow || targetItem is TreeItemRow.RootRow
+                        val pos = calculateDropPosition(event.yRatio, isFolderOrRoot)
+                        val validated = validateTreeDrop(
+                            sourceRootId = srcRoot,
+                            draggedNodeId = srcNode,
+                            targetRootId = event.targetRootId,
+                            targetNodeId = event.targetNodeId,
+                            position = pos,
+                            isAltPressed = event.isAltPressed,
+                            nodesByRoot = nodesByRootFlow.value,
+                        )
+                        dropTargetFlow.value = validated
+
+                        if (validated.isValid && pos == TreeDropPosition.Into && (targetItem is TreeItemRow.FolderRow || targetItem is TreeItemRow.RootRow)) {
+                            if (!expandedNodesFlow.value.contains(event.targetNodeId)) {
+                                autoExpandJob?.cancel()
+                                autoExpandJob = scope.launch(dispatcher) {
+                                    delay(500)
+                                    if (!expandedNodesFlow.value.contains(event.targetNodeId)) {
+                                        expandedNodesFlow.value = expandedNodesFlow.value + event.targetNodeId
+                                        persistExpansionChange(event.targetNodeId, true)
+                                    }
+                                }
+                            } else {
+                                autoExpandJob?.cancel()
+                            }
+                        } else {
+                            autoExpandJob?.cancel()
+                        }
+                    }
+                    is TreeNavigatorUiEvent.Drop -> {
+                        autoExpandJob?.cancel()
+                        val srcRoot = draggedRootFlow.value
+                        val srcNode = draggedNodeFlow.value
+                        if (srcRoot == null || srcNode == null) return@launch
+                        val items = currentLinearized()
+                        val targetItem = items.find { it.id == event.targetNodeId }
+                        val isFolderOrRoot = targetItem is TreeItemRow.FolderRow || targetItem is TreeItemRow.RootRow
+                        val pos = calculateDropPosition(event.yRatio, isFolderOrRoot)
+                        val validated = validateTreeDrop(
+                            sourceRootId = srcRoot,
+                            draggedNodeId = srcNode,
+                            targetRootId = event.targetRootId,
+                            targetNodeId = event.targetNodeId,
+                            position = pos,
+                            isAltPressed = event.isAltPressed,
+                            nodesByRoot = nodesByRootFlow.value,
+                        )
+                        if (!validated.isValid) {
+                            draggedRootFlow.value = null
+                            draggedNodeFlow.value = null
+                            dropTargetFlow.value = null
+                            return@launch
+                        }
+
+                        val targetNodes = nodesByRootFlow.value[event.targetRootId] ?: emptyList()
+                        val targetNode = targetNodes.find { it.nodeId == event.targetNodeId }
+
+                        val targetParentId: String?
+                        val targetSortOrder: Double
+
+                        when (targetItem) {
+                            is TreeItemRow.RootRow -> {
+                                targetParentId = null
+                                targetSortOrder = 0.0
+                            }
+                            is TreeItemRow.FolderRow -> {
+                                if (pos == TreeDropPosition.Into) {
+                                    targetParentId = targetItem.id
+                                    targetSortOrder = 0.0
+                                } else {
+                                    targetParentId = targetItem.parentId
+                                    val currentOrder = targetNode?.sortOrder ?: 0.0
+                                    targetSortOrder = if (pos == TreeDropPosition.Above) currentOrder - 1.0 else currentOrder + 1.0
+                                }
+                            }
+                            is TreeItemRow.DocRefRow -> {
+                                targetParentId = targetItem.parentId
+                                val currentOrder = targetNode?.sortOrder ?: 0.0
+                                targetSortOrder = if (pos == TreeDropPosition.Above) currentOrder - 1.0 else currentOrder + 1.0
+                            }
+                            is TreeItemRow.DocAliasRow -> {
+                                targetParentId = targetItem.parentId
+                                val currentOrder = targetNode?.sortOrder ?: 0.0
+                                targetSortOrder = if (pos == TreeDropPosition.Above) currentOrder - 1.0 else currentOrder + 1.0
+                            }
+                            null -> {
+                                targetParentId = null
+                                targetSortOrder = 0.0
+                            }
+                        }
+
+                        if (validated.isCrossRoot) {
+                            if (validated.isAliasCreation) {
+                                repository.createCrossRootAlias(
+                                    sourceRootId = srcRoot,
+                                    nodeId = srcNode,
+                                    targetRootId = event.targetRootId,
+                                    targetParentId = targetParentId,
+                                    sortOrder = targetSortOrder,
+                                )
+                            } else {
+                                repository.moveNodeAcrossRoots(
+                                    sourceRootId = srcRoot,
+                                    nodeId = srcNode,
+                                    targetRootId = event.targetRootId,
+                                    targetParentId = targetParentId,
+                                    sortOrder = targetSortOrder,
+                                )
+                            }
+                        } else {
+                            repository.moveNode(
+                                rootId = event.targetRootId,
+                                nodeId = srcNode,
+                                newParentId = targetParentId ?: "",
+                                sortOrder = targetSortOrder,
+                            )
+                        }
+
+                        draggedRootFlow.value = null
+                        draggedNodeFlow.value = null
+                        dropTargetFlow.value = null
+                    }
+                    is TreeNavigatorUiEvent.CancelDrag -> {
+                        autoExpandJob?.cancel()
+                        draggedRootFlow.value = null
+                        draggedNodeFlow.value = null
+                        dropTargetFlow.value = null
+                    }
+                    is TreeNavigatorUiEvent.AutoExpandNode -> {
+                        if (!expandedNodesFlow.value.contains(event.nodeId)) {
+                            expandedNodesFlow.value = expandedNodesFlow.value + event.nodeId
+                            persistExpansionChange(event.nodeId, true)
+                        }
+                    }
+                    is TreeNavigatorUiEvent.MoveNodeAcrossRoots -> {
+                        repository.moveNodeAcrossRoots(
+                            sourceRootId = event.sourceRootId,
+                            nodeId = event.nodeId,
+                            targetRootId = event.targetRootId,
+                            targetParentId = event.targetParentId,
+                            sortOrder = event.sortOrder,
+                        )
+                    }
+                    is TreeNavigatorUiEvent.CreateCrossRootAlias -> {
+                        repository.createCrossRootAlias(
+                            sourceRootId = event.sourceRootId,
+                            nodeId = event.nodeId,
+                            targetRootId = event.targetRootId,
+                            targetParentId = event.targetParentId,
+                            sortOrder = event.sortOrder,
+                        )
+                    }
                 }
             }
         }
@@ -570,31 +835,63 @@ public class TreeNavigatorPresenter(
             SelectionTuple(selected, selectedSet, previewDoc, activeDoc)
         }
 
+        data class DragTuple(
+            val draggedRoot: String?,
+            val draggedNode: String?,
+            val dropTarget: TreeDropTarget?,
+        )
+
+        val dragFlow = combine(
+            draggedRootFlow,
+            draggedNodeFlow,
+            dropTargetFlow,
+        ) { draggedRoot, draggedNode, dropTarget ->
+            DragTuple(draggedRoot, draggedNode, dropTarget)
+        }
+
+        data class TreeStructureTuple(
+            val roots: List<RootItemState>,
+            val activeRootId: String?,
+            val nodesMap: Map<String, List<TreeNodeItemState>>,
+            val expanded: Set<String>,
+        )
+
+        val treeStructureFlow = combine(
+            repository.roots,
+            activeRootFlow,
+            nodesByRootFlow,
+            expandedNodesFlow,
+        ) { roots, activeRootId, nodesMap, expanded ->
+            TreeStructureTuple(roots, activeRootId, nodesMap, expanded)
+        }
+
         scope.launch(dispatcher) {
             combine(
-                repository.roots,
-                activeRootFlow,
-                nodesByRootFlow,
-                expandedNodesFlow,
+                treeStructureFlow,
                 selectionFlow,
-            ) { roots, activeRootId, nodesMap, expanded, sel ->
-                val resolvedRootId = activeRootId ?: roots.firstOrNull()?.rootId
-                val singleRootNodes = if (resolvedRootId != null) nodesMap[resolvedRootId] ?: emptyList() else emptyList()
+                dragFlow,
+            ) { tree, sel, drag ->
+                val resolvedRootId = tree.activeRootId ?: tree.roots.firstOrNull()?.rootId
+                val singleRootNodes = if (resolvedRootId != null) tree.nodesMap[resolvedRootId] ?: emptyList() else emptyList()
                 val linearized = projectLinearizedTree(
-                    roots = roots,
-                    nodesByRoot = nodesMap,
-                    expandedNodeIds = expanded,
+                    roots = tree.roots,
+                    nodesByRoot = tree.nodesMap,
+                    expandedNodeIds = tree.expanded,
                 )
                 TreeNavigatorUiState(
-                    roots = roots,
+                    roots = tree.roots,
                     activeRootId = resolvedRootId,
                     treeNodes = singleRootNodes,
                     linearizedItems = linearized,
-                    expandedNodeIds = expanded,
+                    expandedNodeIds = tree.expanded,
                     selectedNodeId = sel.selected,
                     selectedNodeIds = sel.selectedSet,
                     previewDocId = sel.previewDoc,
                     activeDocId = sel.activeDoc,
+                    draggedRootId = drag.draggedRoot,
+                    draggedNodeId = drag.draggedNode,
+                    dropTarget = drag.dropTarget,
+                    isDragging = drag.draggedNode != null,
                     eventSink = eventSink,
                 )
             }.collect { state ->

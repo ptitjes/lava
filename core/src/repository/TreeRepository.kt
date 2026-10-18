@@ -23,6 +23,8 @@ public interface TreeRepository {
     public suspend fun createDocRef(rootId: String, docId: String, name: String, docTypeId: String = "lava:type:markdown-ld", parentFolderId: String? = null, sortOrder: Double = 0.0): TreeNodeItemState.DocRef
     public suspend fun createDocAlias(rootId: String, docId: String, name: String, docTypeId: String = "lava:type:markdown-ld", parentFolderId: String? = null, sortOrder: Double = 0.0): TreeNodeItemState.DocAlias
     public suspend fun moveNode(rootId: String, nodeId: String, newParentId: String, sortOrder: Double = 0.0): Boolean
+    public suspend fun moveNodeAcrossRoots(sourceRootId: String, nodeId: String, targetRootId: String, targetParentId: String?, sortOrder: Double = 0.0): Boolean
+    public suspend fun createCrossRootAlias(sourceRootId: String, nodeId: String, targetRootId: String, targetParentId: String?, sortOrder: Double = 0.0): TreeNodeItemState.DocAlias?
     public suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean
     public suspend fun deleteNode(rootId: String, nodeId: String): Boolean
     public suspend fun setPinned(rootId: String, nodeId: String, pinned: Boolean)
@@ -217,12 +219,140 @@ public class LavaTreeRepository(
 
     override suspend fun moveNode(rootId: String, nodeId: String, newParentId: String, sortOrder: Double): Boolean = withContext(dispatcher) {
         val root = engine.openRoot(rootId) ?: return@withContext false
-        val success = root.move(nodeId = nodeId, newParentFolderId = newParentId)
+        val parentFolderId = if (newParentId.isEmpty() || newParentId == rootId) null else newParentId
+        val success = root.move(nodeId = nodeId, newParentFolderId = parentFolderId)
         if (success) {
             val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
             updateTreeFlow(rootId, flow)
         }
         success
+    }
+
+    override suspend fun moveNodeAcrossRoots(
+        sourceRootId: String,
+        nodeId: String,
+        targetRootId: String,
+        targetParentId: String?,
+        sortOrder: Double,
+    ): Boolean = withContext(dispatcher) {
+        val sourceRoot = engine.openRoot(sourceRootId) ?: return@withContext false
+        val targetRoot = engine.openRoot(targetRootId) ?: return@withContext false
+
+        fun findNode(parentId: String?): LavaTreeNode? {
+            for (child in sourceRoot.listChildren(parentId)) {
+                if (child.nodeId == nodeId) return child
+                if (child is LavaTreeNode.Folder) {
+                    val found = findNode(child.nodeId)
+                    if (found != null) return found
+                }
+            }
+            return null
+        }
+
+        val sourceNode = findNode(null) ?: return@withContext false
+
+        when (sourceNode) {
+            is LavaTreeNode.DocRefNode -> {
+                targetRoot.createDocRef(
+                    name = sourceNode.name,
+                    docId = sourceNode.docId,
+                    docTypeId = sourceNode.docTypeId,
+                    parentFolderId = targetParentId,
+                    sortOrder = sortOrder,
+                )
+                sourceRoot.deleteNode(nodeId)
+            }
+            is LavaTreeNode.DocAliasNode -> {
+                targetRoot.createDocAlias(
+                    name = sourceNode.name,
+                    docId = sourceNode.docId,
+                    docTypeId = sourceNode.docTypeId,
+                    parentFolderId = targetParentId,
+                    sortOrder = sortOrder,
+                )
+                sourceRoot.deleteNode(nodeId)
+            }
+            is LavaTreeNode.Folder -> {
+                val createdFolder = targetRoot.createFolder(
+                    name = sourceNode.name,
+                    parentFolderId = targetParentId,
+                    sortOrder = sortOrder,
+                )
+                suspend fun copyChildren(srcParent: String, dstParent: String) {
+                    for (c in sourceRoot.listChildren(srcParent)) {
+                        when (c) {
+                            is LavaTreeNode.DocRefNode -> {
+                                targetRoot.createDocRef(c.name, c.docId, c.docTypeId, dstParent, c.sortOrder)
+                            }
+                            is LavaTreeNode.DocAliasNode -> {
+                                targetRoot.createDocAlias(c.name, c.docId, c.docTypeId, dstParent, c.sortOrder)
+                            }
+                            is LavaTreeNode.Folder -> {
+                                val subFolder = targetRoot.createFolder(c.name, dstParent, c.sortOrder)
+                                copyChildren(c.nodeId, subFolder.nodeId)
+                            }
+                        }
+                    }
+                }
+                copyChildren(sourceNode.nodeId, createdFolder.nodeId)
+                sourceRoot.deleteNode(nodeId)
+            }
+        }
+
+        val sourceFlow = treeFlows.getOrPut(sourceRootId) { MutableStateFlow(emptyList()) }
+        updateTreeFlow(sourceRootId, sourceFlow)
+        val targetFlow = treeFlows.getOrPut(targetRootId) { MutableStateFlow(emptyList()) }
+        updateTreeFlow(targetRootId, targetFlow)
+        true
+    }
+
+    override suspend fun createCrossRootAlias(
+        sourceRootId: String,
+        nodeId: String,
+        targetRootId: String,
+        targetParentId: String?,
+        sortOrder: Double,
+    ): TreeNodeItemState.DocAlias? = withContext(dispatcher) {
+        val sourceRoot = engine.openRoot(sourceRootId) ?: return@withContext null
+        val targetRoot = engine.openRoot(targetRootId) ?: return@withContext null
+
+        fun findNode(parentId: String?): LavaTreeNode? {
+            for (child in sourceRoot.listChildren(parentId)) {
+                if (child.nodeId == nodeId) return child
+                if (child is LavaTreeNode.Folder) {
+                    val found = findNode(child.nodeId)
+                    if (found != null) return found
+                }
+            }
+            return null
+        }
+
+        val sourceNode = findNode(null) ?: return@withContext null
+        val (docId, docTypeId) = when (sourceNode) {
+            is LavaTreeNode.DocRefNode -> sourceNode.docId to sourceNode.docTypeId
+            is LavaTreeNode.DocAliasNode -> sourceNode.docId to sourceNode.docTypeId
+            is LavaTreeNode.Folder -> return@withContext null
+        }
+
+        val alias = targetRoot.createDocAlias(
+            name = sourceNode.name,
+            docId = docId,
+            docTypeId = docTypeId,
+            parentFolderId = targetParentId,
+            sortOrder = sortOrder,
+        )
+        val targetFlow = treeFlows.getOrPut(targetRootId) { MutableStateFlow(emptyList()) }
+        updateTreeFlow(targetRootId, targetFlow)
+        TreeNodeItemState.DocAlias(
+            nodeId = alias.nodeId,
+            rootId = targetRootId,
+            parentId = alias.parentId,
+            name = alias.name,
+            sortOrder = alias.sortOrder,
+            isPinned = engine.isPinned(alias.nodeId, targetRootId),
+            docId = alias.docId,
+            docTypeId = alias.docTypeId,
+        )
     }
 
     override suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean = withContext(dispatcher) {

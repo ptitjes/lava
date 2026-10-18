@@ -169,6 +169,8 @@ public fun TreeNavigatorView(
                     onToggleExpand = {
                         state.eventSink(TreeNavigatorUiEvent.ToggleExpand(row.id))
                     },
+                    dropTarget = state.dropTarget,
+                    isDragged = state.draggedNodeId == row.id,
                 )
             }
         }
