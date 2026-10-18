@@ -214,7 +214,7 @@ val SlashCommandAndSemanticPillsTest by testSuite {
                 assertEquals("table", items.first().id)
 
                 stateFlow.value.eventSink(DocumentEditorUiEvent.ExecuteSelectedSlashItem)
-                waitUntil { stateFlow.value.slashMenu == null }
+                waitUntil { stateFlow.value.slashMenu == null && stateFlow.value.blocks.firstOrNull()?.type is BlockType.Table }
 
                 val block = stateFlow.value.blocks.first()
                 assertTrue(block.type is BlockType.Table)

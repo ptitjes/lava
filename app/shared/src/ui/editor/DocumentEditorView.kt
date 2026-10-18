@@ -36,6 +36,7 @@ import io.github.ptitjes.lava.core.editor.BlockType
 import io.github.ptitjes.lava.core.editor.EditorBlock
 import io.github.ptitjes.lava.core.editor.EditorShortcut
 import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.theme.LavaTheme
 
 /**
@@ -209,6 +210,14 @@ public fun DocumentEditorView(
                 .padding(top = spacing.md),
         )
 
+        // Decoupled Presence Overlay Canvas Layer (Carets, Selections & Badges)
+        if (state.remoteCarets.isNotEmpty()) {
+            PresenceOverlay(
+                carets = state.remoteCarets,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
         // Collaborator Carets Bar Overlay
         if (state.remoteCarets.isNotEmpty()) {
             RemoteCollaboratorsOverlay(
@@ -292,15 +301,6 @@ private fun RemoteCollaboratorsOverlay(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    val collaboratorColors = listOf(
-        colors.accentPrimary,
-        colors.syncConnected,
-        colors.warning,
-        colors.error,
-        Color(0xFF9C27B0),
-        Color(0xFF00BCD4),
-    )
-
     Row(
         modifier = modifier
             .clip(CircleShape)
@@ -308,8 +308,8 @@ private fun RemoteCollaboratorsOverlay(
             .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for ((idx, caret) in carets.withIndex()) {
-            val color = collaboratorColors[caret.colorIndex % collaboratorColors.size]
+        for (caret in carets) {
+            val color = CollaboratorThemeColors.colorForSlot(caret.colorIndex, colors.isDark)
             val initial = caret.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "U"
 
             Box(
