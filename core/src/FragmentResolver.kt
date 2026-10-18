@@ -160,7 +160,7 @@ public object FragmentResolver {
             if (headingMatch != null) {
                 val headingText = headingMatch.groupValues[2]
                 val baseSlug = slugify(headingText)
-                val count = slugCounts.getOrDefault(baseSlug, 0)
+                val count = slugCounts[baseSlug] ?: 0
                 slugCounts[baseSlug] = count + 1
 
                 val disambiguatedSlug = if (count == 0) baseSlug else "$baseSlug-$count"

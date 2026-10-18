@@ -171,12 +171,67 @@ public data class SearchResultItemState(
     val lastModified: Long = 0L,
 )
 
+public enum class OutgoingReferenceKind {
+    DOCUMENT,
+    CANONICAL_URL,
+    WEB_LINK,
+    ENTITY,
+}
+
 @Serializable
 public data class BacklinkItemState(
     val sourceDocId: String,
     val sourceTitle: String,
     val predicate: String,
     val snippet: String,
+    val blockId: String? = null,
+    val line: Int = 1,
+    val targetIri: String? = null,
+)
+
+@Serializable
+public data class BacklinkGroupState(
+    val sourceDocId: String,
+    val sourceTitle: String,
+    val isExpanded: Boolean = true,
+    val items: List<BacklinkItemState> = emptyList(),
+)
+
+@Serializable
+public data class OutgoingReferenceState(
+    val target: String,
+    val kind: OutgoingReferenceKind,
+    val label: String,
+    val predicate: String? = null,
+    val line: Int = 1,
+)
+
+@Serializable
+public data class SemanticAssertionItemState(
+    val subject: String,
+    val predicate: String,
+    val obj: String,
+    val graph: String = "",
+    val isSubject: Boolean = true,
+    val subjectLabel: String? = null,
+    val objectLabel: String? = null,
+)
+
+@Serializable
+public data class SemanticAssertionGroupState(
+    val predicate: String,
+    val predicateLabel: String,
+    val assertions: List<SemanticAssertionItemState> = emptyList(),
+)
+
+@Serializable
+public data class UnlinkedMentionItemState(
+    val sourceDocId: String,
+    val sourceTitle: String,
+    val snippet: String,
+    val matchedText: String,
+    val line: Int = 1,
+    val charOffset: Int = 0,
 )
 
 @Serializable

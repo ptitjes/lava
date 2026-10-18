@@ -1,7 +1,9 @@
 package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.LavaEngine
+import io.github.ptitjes.lava.core.Quad
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -24,12 +26,24 @@ public interface SearchRepository {
     public fun observeTypedRelationships(subjectIri: String, debounceMs: Long): Flow<List<TypedRelationshipState>>
     public fun observeTypedRelationships(subjectIriFlow: Flow<String>, debounceMs: Long = 150L): Flow<List<TypedRelationshipState>>
     public suspend fun search(query: String): List<SearchResultItemState>
-    public suspend fun searchComposite(query: String, now: Long = System.currentTimeMillis()): List<SearchResultItemState>
+    public suspend fun searchComposite(query: String, now: Long = Clock.System.now().toEpochMilliseconds()): List<SearchResultItemState>
     public fun registerDocumentMetadata(metadata: SearchDocumentMetadata)
     public fun unregisterDocumentMetadata(docId: String)
     public suspend fun getBacklinks(objectIri: String): List<BacklinkItemState>
     public suspend fun getForwardConnections(subjectIri: String): List<ForwardConnectionState>
     public suspend fun getTypedRelationships(subjectIri: String): List<TypedRelationshipState>
+
+    public fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String> = emptyList()): Flow<List<BacklinkGroupState>>
+    public fun observeOutgoingReferences(docId: String, content: String): Flow<List<OutgoingReferenceState>>
+    public fun observeSemanticAssertionGroups(docId: String, entityIris: List<String> = emptyList()): Flow<List<SemanticAssertionGroupState>>
+    public fun observeUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List<String> = emptyList()): Flow<List<UnlinkedMentionItemState>>
+
+    public suspend fun getIncomingBacklinkGroups(docId: String, entityIris: List<String> = emptyList()): List<BacklinkGroupState>
+    public suspend fun getOutgoingReferences(docId: String, content: String): List<OutgoingReferenceState>
+    public suspend fun getSemanticAssertionGroups(docId: String, entityIris: List<String> = emptyList()): List<SemanticAssertionGroupState>
+    public suspend fun getUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List<String> = emptyList()): List<UnlinkedMentionItemState>
+    public suspend fun convertUnlinkedMentionToLink(rootId: String, sourceDocId: String, offset: Int, length: Int, mentionText: String, targetDocId: String, docRepo: DocumentRepository? = null): Boolean
+    public suspend fun convertUnlinkedMentionToEntity(rootId: String, sourceDocId: String, offset: Int, length: Int, mentionText: String, entityIri: String, predicate: String? = null, docRepo: DocumentRepository? = null): Boolean
 }
 
 public class LavaSearchRepository(
@@ -284,6 +298,320 @@ public class LavaSearchRepository(
                 typeIri = it.obj,
                 typeLabel = it.obj,
             )
+        }
+    }
+
+    override fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String>): Flow<List<BacklinkGroupState>> = flow {
+        emit(getIncomingBacklinkGroups(docId, entityIris))
+    }.flowOn(dispatcher)
+
+    override fun observeOutgoingReferences(docId: String, content: String): Flow<List<OutgoingReferenceState>> = flow {
+        emit(getOutgoingReferences(docId, content))
+    }.flowOn(dispatcher)
+
+    override fun observeSemanticAssertionGroups(docId: String, entityIris: List<String>): Flow<List<SemanticAssertionGroupState>> = flow {
+        emit(getSemanticAssertionGroups(docId, entityIris))
+    }.flowOn(dispatcher)
+
+    override fun observeUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List<String>): Flow<List<UnlinkedMentionItemState>> = flow {
+        emit(getUnlinkedMentions(activeDocId, activeDocTitle, aliases))
+    }.flowOn(dispatcher)
+
+    override suspend fun getIncomingBacklinkGroups(
+        docId: String,
+        entityIris: List<String>,
+    ): List<BacklinkGroupState> = withContext(dispatcher) {
+        val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
+        val allBacklinkQuads = mutableListOf<Quad>()
+        for (target in targetIris) {
+            allBacklinkQuads.addAll(engine.backlinks(target))
+        }
+
+        val items = mutableListOf<BacklinkItemState>()
+        for (quad in allBacklinkQuads) {
+            val srcDocId = quad.graph.ifEmpty { quad.subject }
+            val srcTitle = documentMetadata[srcDocId]?.title ?: srcDocId
+            val snippet = "${quad.subject} ${quad.predicate} ${quad.obj}"
+            items.add(
+                BacklinkItemState(
+                    sourceDocId = srcDocId,
+                    sourceTitle = srcTitle,
+                    predicate = quad.predicate,
+                    snippet = snippet,
+                    targetIri = quad.obj,
+                )
+            )
+        }
+
+        // Search in document texts for explicit links like [Title](lava:doc:docId) or [Title](docId)
+        val linkPattern = Regex("""\[(.*?)\]\((lava:doc:)?(${Regex.escape(docId)})\)""")
+        for (meta in documentMetadata.values) {
+            if (meta.docId == docId) continue
+            val docSeq = engine.openDocuments[meta.docId]
+            val text = docSeq?.text()
+            if (text != null) {
+                val lines = text.lines()
+                lines.forEachIndexed { lineIdx, line ->
+                    if (linkPattern.containsMatchIn(line)) {
+                        val snippet = line.trim()
+                        if (items.none { it.sourceDocId == meta.docId && it.snippet == snippet }) {
+                            items.add(
+                                BacklinkItemState(
+                                    sourceDocId = meta.docId,
+                                    sourceTitle = meta.title,
+                                    predicate = "lava:linksTo",
+                                    snippet = snippet,
+                                    line = lineIdx + 1,
+                                    targetIri = "lava:doc:$docId",
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val groups = items.groupBy { it.sourceDocId }.map { (srcId, backlinkItems) ->
+            val srcTitle = documentMetadata[srcId]?.title ?: srcId
+            BacklinkGroupState(
+                sourceDocId = srcId,
+                sourceTitle = srcTitle,
+                isExpanded = true,
+                items = backlinkItems,
+            )
+        }.sortedBy { it.sourceTitle }
+
+        groups
+    }
+
+    override suspend fun getOutgoingReferences(
+        docId: String,
+        content: String,
+    ): List<OutgoingReferenceState> = withContext(dispatcher) {
+        val results = mutableListOf<OutgoingReferenceState>()
+        val seen = mutableSetOf<String>()
+
+        val linkRegex = Regex("""\[(.*?)\]\((.*?)\)""")
+        val lines = content.lines()
+        lines.forEachIndexed { lineIdx, line ->
+            for (match in linkRegex.findAll(line)) {
+                val label = match.groupValues[1]
+                val target = match.groupValues[2].trim()
+                val kind = when {
+                    target.startsWith("http://", ignoreCase = true) || target.startsWith("https://", ignoreCase = true) ->
+                        OutgoingReferenceKind.WEB_LINK
+                    target.startsWith("lava:doc:", ignoreCase = true) ->
+                        OutgoingReferenceKind.CANONICAL_URL
+                    target.startsWith("lava:type:", ignoreCase = true) || target.startsWith("lava:tag:", ignoreCase = true) ->
+                        OutgoingReferenceKind.ENTITY
+                    else -> OutgoingReferenceKind.DOCUMENT
+                }
+                val key = "$target|$kind|$label"
+                if (seen.add(key)) {
+                    results.add(
+                        OutgoingReferenceState(
+                            target = target,
+                            kind = kind,
+                            label = label.ifEmpty { target },
+                            line = lineIdx + 1,
+                        )
+                    )
+                }
+            }
+        }
+
+        val canonicalRegex = Regex("""(?<!\()lava:doc:([a-zA-Z0-9_\-]+)""")
+        lines.forEachIndexed { lineIdx, line ->
+            for (match in canonicalRegex.findAll(line)) {
+                val target = match.value
+                val key = "$target|${OutgoingReferenceKind.CANONICAL_URL}|$target"
+                if (seen.add(key)) {
+                    results.add(
+                        OutgoingReferenceState(
+                            target = target,
+                            kind = OutgoingReferenceKind.CANONICAL_URL,
+                            label = target,
+                            line = lineIdx + 1,
+                        )
+                    )
+                }
+            }
+        }
+
+        val targetIris = setOf(docId, "lava:doc:$docId")
+        for (target in targetIris) {
+            val forwardQuads = engine.forwardConnections(target)
+            for (quad in forwardQuads) {
+                val key = "${quad.obj}|${OutgoingReferenceKind.ENTITY}|${quad.predicate}"
+                if (seen.add(key)) {
+                    results.add(
+                        OutgoingReferenceState(
+                            target = quad.obj,
+                            kind = OutgoingReferenceKind.ENTITY,
+                            label = quad.obj,
+                            predicate = quad.predicate,
+                        )
+                    )
+                }
+            }
+        }
+
+        results
+    }
+
+    override suspend fun getSemanticAssertionGroups(
+        docId: String,
+        entityIris: List<String>,
+    ): List<SemanticAssertionGroupState> = withContext(dispatcher) {
+        val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
+        val docQuads = engine.quadsForDocument(docId)
+        val allQuads = (docQuads + engine.allQuads().filter { it.graph == docId || it.subject in targetIris || it.obj in targetIris }).distinct()
+
+        val grouped = allQuads.groupBy { it.predicate }
+        grouped.map { (predicate, quads) ->
+            val label = formatPredicateLabel(predicate)
+            val assertions = quads.map { quad ->
+                SemanticAssertionItemState(
+                    subject = quad.subject,
+                    predicate = quad.predicate,
+                    obj = quad.obj,
+                    graph = quad.graph,
+                    isSubject = quad.subject in targetIris || quad.graph == docId,
+                    subjectLabel = formatIriLabel(quad.subject),
+                    objectLabel = formatIriLabel(quad.obj),
+                )
+            }
+            SemanticAssertionGroupState(
+                predicate = predicate,
+                predicateLabel = label,
+                assertions = assertions,
+            )
+        }.sortedBy { it.predicateLabel }
+    }
+
+    override suspend fun getUnlinkedMentions(
+        activeDocId: String,
+        activeDocTitle: String,
+        aliases: List<String>,
+    ): List<UnlinkedMentionItemState> = withContext(dispatcher) {
+        val targets = (listOf(activeDocTitle) + aliases).map { it.trim() }.filter { it.length >= 2 }.distinct()
+        if (targets.isEmpty()) return@withContext emptyList()
+
+        val results = mutableListOf<UnlinkedMentionItemState>()
+
+        for (meta in documentMetadata.values) {
+            if (meta.docId == activeDocId) continue
+            val docSeq = engine.openDocuments[meta.docId]
+            val text = docSeq?.text() ?: ""
+            if (text.isEmpty()) continue
+
+            val lines = text.lines()
+            var currentOffset = 0
+            lines.forEachIndexed { lineIdx, line ->
+                for (target in targets) {
+                    val pattern = Regex("""\b${Regex.escape(target)}\b""", RegexOption.IGNORE_CASE)
+                    for (match in pattern.findAll(line)) {
+                        val matchStart = match.range.first
+                        val matchEnd = match.range.last + 1
+                        val matchedText = match.value
+
+                        val beforeMatch = line.substring(0, matchStart)
+                        val afterMatch = line.substring(matchEnd)
+
+                        val insideMdLink = (beforeMatch.contains("[") && beforeMatch.lastIndexOf("[") > beforeMatch.lastIndexOf("]")) ||
+                            (beforeMatch.contains("(") && afterMatch.contains(")"))
+                        val insideMdLd = (beforeMatch.contains("{") && !beforeMatch.contains("}"))
+
+                        if (!insideMdLink && !insideMdLd) {
+                            val charOffset = currentOffset + matchStart
+                            results.add(
+                                UnlinkedMentionItemState(
+                                    sourceDocId = meta.docId,
+                                    sourceTitle = meta.title,
+                                    snippet = line.trim(),
+                                    matchedText = matchedText,
+                                    line = lineIdx + 1,
+                                    charOffset = charOffset,
+                                )
+                            )
+                        }
+                    }
+                }
+                currentOffset += line.length + 1
+            }
+        }
+
+        results
+    }
+
+    override suspend fun convertUnlinkedMentionToLink(
+        rootId: String,
+        sourceDocId: String,
+        offset: Int,
+        length: Int,
+        mentionText: String,
+        targetDocId: String,
+        docRepo: DocumentRepository?,
+    ): Boolean = withContext(dispatcher) {
+        val replacement = "[$mentionText](lava:doc:$targetDocId)"
+        if (docRepo != null) {
+            docRepo.replaceRange(rootId, sourceDocId, offset, length, replacement)
+            return@withContext true
+        }
+        val docSeq = engine.openDocument(sourceDocId, rootId)
+        repeat(length) { docSeq.removeAt(offset) }
+        for (i in replacement.indices) {
+            docSeq.insertAt(offset + i, replacement[i])
+        }
+        docSeq.flushActiveGroup()
+        engine.indexDocumentText(sourceDocId, rootId, sourceDocId)
+        true
+    }
+
+    override suspend fun convertUnlinkedMentionToEntity(
+        rootId: String,
+        sourceDocId: String,
+        offset: Int,
+        length: Int,
+        mentionText: String,
+        entityIri: String,
+        predicate: String?,
+        docRepo: DocumentRepository?,
+    ): Boolean = withContext(dispatcher) {
+        val predicatePart = if (predicate != null) " {+$predicate}" else ""
+        val replacement = "{=$entityIri$predicatePart}$mentionText{/}"
+        if (docRepo != null) {
+            docRepo.replaceRange(rootId, sourceDocId, offset, length, replacement)
+            return@withContext true
+        }
+        val docSeq = engine.openDocument(sourceDocId, rootId)
+        repeat(length) { docSeq.removeAt(offset) }
+        for (i in replacement.indices) {
+            docSeq.insertAt(offset + i, replacement[i])
+        }
+        docSeq.flushActiveGroup()
+        engine.indexDocumentText(sourceDocId, rootId, sourceDocId)
+        true
+    }
+
+    private fun formatPredicateLabel(predicate: String): String {
+        return when {
+            predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" -> "rdf:type"
+            predicate == "http://www.w3.org/2000/01/rdf-schema#label" -> "rdfs:label"
+            predicate == "http://www.w3.org/2000/01/rdf-schema#comment" -> "rdfs:comment"
+            predicate == "http://www.w3.org/2004/02/skos/core#related" -> "skos:related"
+            predicate.contains("#") -> predicate.substringAfterLast("#")
+            predicate.contains("/") -> predicate.substringAfterLast("/")
+            else -> predicate
+        }
+    }
+
+    private fun formatIriLabel(iri: String): String {
+        return when {
+            iri.startsWith("lava:doc:") -> iri.removePrefix("lava:doc:")
+            iri.contains("#") -> iri.substringAfterLast("#")
+            iri.contains("/") -> iri.substringAfterLast("/")
+            else -> iri
         }
     }
 }

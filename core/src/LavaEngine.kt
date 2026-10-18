@@ -349,6 +349,16 @@ public class LavaEngine(
     }
 
     /**
+     * Query all quads for a specific document.
+     *
+     * @param docId the document identifier
+     * @return list of quads for the document
+     */
+    public fun quadsForDocument(docId: String): List<Quad> {
+        return quadStore?.quadsForDocument(docId) ?: emptyList()
+    }
+
+    /**
      * Resolve a fragment identifier within a document.
      *
      * Fragment URLs (`<docId>#<fragment>`) resolve deterministically in priority order:

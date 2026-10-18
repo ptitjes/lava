@@ -3,6 +3,12 @@ package io.github.ptitjes.lava.core.circuit
 import io.github.ptitjes.lava.core.navigation.DocumentUrlHelper
 import io.github.ptitjes.lava.core.navigation.NavPosition
 import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
+import io.github.ptitjes.lava.core.repository.BacklinkGroupState
+import io.github.ptitjes.lava.core.repository.DocumentRepository
+import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
+import io.github.ptitjes.lava.core.repository.SearchRepository
+import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
+import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +18,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+
+public enum class InspectorSection {
+    INCOMING_BACKLINKS,
+    OUTGOING_REFERENCES,
+    SEMANTIC_ASSERTIONS,
+    UNLINKED_MENTIONS,
+}
 
 @Serializable
 public data class WorkbenchScreen(
@@ -110,6 +123,14 @@ public sealed interface WorkbenchUiEvent : CircuitUiEvent {
         val cursorPosition: CursorPosition? = null,
         val wordCount: Int? = null,
     ) : WorkbenchUiEvent
+    public data class ToggleInspectorSection(val section: InspectorSection) : WorkbenchUiEvent
+    public data class ToggleBacklinkGroup(val sourceDocId: String) : WorkbenchUiEvent
+    public data class SetBacklinkGroups(val groups: List<BacklinkGroupState>) : WorkbenchUiEvent
+    public data class SetOutgoingReferences(val refs: List<OutgoingReferenceState>) : WorkbenchUiEvent
+    public data class SetSemanticAssertions(val assertions: List<SemanticAssertionGroupState>) : WorkbenchUiEvent
+    public data class SetUnlinkedMentions(val mentions: List<UnlinkedMentionItemState>) : WorkbenchUiEvent
+    public data class ConvertUnlinkedMentionToLink(val mention: UnlinkedMentionItemState, val targetDocId: String) : WorkbenchUiEvent
+    public data class ConvertUnlinkedMentionToEntity(val mention: UnlinkedMentionItemState, val entityIri: String, val predicate: String? = null) : WorkbenchUiEvent
 }
 
 public data class WorkbenchUiState(
@@ -136,11 +157,19 @@ public data class WorkbenchUiState(
     val cursorPosition: CursorPosition? = null,
     val wordCount: Int = 0,
     val statusText: String = "Ready",
+    val backlinkGroups: List<BacklinkGroupState> = emptyList(),
+    val outgoingReferences: List<OutgoingReferenceState> = emptyList(),
+    val semanticAssertions: List<SemanticAssertionGroupState> = emptyList(),
+    val unlinkedMentions: List<UnlinkedMentionItemState> = emptyList(),
+    val collapsedInspectorSections: Set<InspectorSection> = emptySet(),
+    val collapsedBacklinkDocIds: Set<String> = emptySet(),
     val eventSink: (WorkbenchUiEvent) -> Unit,
 ) : CircuitUiState
 
 public class WorkbenchPresenter(
     private val initialScreen: CircuitScreen = WorkbenchScreen(),
+    private val searchRepository: SearchRepository? = null,
+    private val documentRepository: DocumentRepository? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<WorkbenchUiState> {
 
@@ -438,6 +467,94 @@ public class WorkbenchPresenter(
                                 cursorPosition = event.cursorPosition ?: current.cursorPosition,
                                 wordCount = event.wordCount ?: current.wordCount,
                             )
+                        }
+                        is WorkbenchUiEvent.ToggleInspectorSection -> {
+                            val updated = if (current.collapsedInspectorSections.contains(event.section)) {
+                                current.collapsedInspectorSections - event.section
+                            } else {
+                                current.collapsedInspectorSections + event.section
+                            }
+                            current.copy(collapsedInspectorSections = updated)
+                        }
+                        is WorkbenchUiEvent.ToggleBacklinkGroup -> {
+                            val updated = if (current.collapsedBacklinkDocIds.contains(event.sourceDocId)) {
+                                current.collapsedBacklinkDocIds - event.sourceDocId
+                            } else {
+                                current.collapsedBacklinkDocIds + event.sourceDocId
+                            }
+                            current.copy(collapsedBacklinkDocIds = updated)
+                        }
+                        is WorkbenchUiEvent.SetBacklinkGroups -> {
+                            current.copy(backlinkGroups = event.groups)
+                        }
+                        is WorkbenchUiEvent.SetOutgoingReferences -> {
+                            current.copy(outgoingReferences = event.refs)
+                        }
+                        is WorkbenchUiEvent.SetSemanticAssertions -> {
+                            current.copy(semanticAssertions = event.assertions)
+                        }
+                        is WorkbenchUiEvent.SetUnlinkedMentions -> {
+                            current.copy(unlinkedMentions = event.mentions)
+                        }
+                        is WorkbenchUiEvent.ConvertUnlinkedMentionToLink -> {
+                            val root = current.activeRootId ?: ""
+                            val targetDoc = event.targetDocId
+                            scope.launch(dispatcher) {
+                                searchRepository?.convertUnlinkedMentionToLink(
+                                    rootId = root,
+                                    sourceDocId = event.mention.sourceDocId,
+                                    offset = event.mention.charOffset,
+                                    length = event.mention.matchedText.length,
+                                    mentionText = event.mention.matchedText,
+                                    targetDocId = targetDoc,
+                                    docRepo = documentRepository,
+                                )
+                                if (current.activeDocId != null) {
+                                    val backlinks = searchRepository?.getIncomingBacklinkGroups(current.activeDocId) ?: emptyList()
+                                    val outgoing = searchRepository?.getOutgoingReferences(current.activeDocId, "") ?: emptyList()
+                                    val semantic = searchRepository?.getSemanticAssertionGroups(current.activeDocId) ?: emptyList()
+                                    val unlinked = searchRepository?.getUnlinkedMentions(current.activeDocId, current.activeDocId) ?: emptyList()
+                                    stateFlow.update { s ->
+                                        s.copy(
+                                            backlinkGroups = backlinks,
+                                            outgoingReferences = outgoing,
+                                            semanticAssertions = semantic,
+                                            unlinkedMentions = unlinked,
+                                        )
+                                    }
+                                }
+                            }
+                            current.copy(statusText = "Converted mention to link: [${event.mention.matchedText}]")
+                        }
+                        is WorkbenchUiEvent.ConvertUnlinkedMentionToEntity -> {
+                            val root = current.activeRootId ?: ""
+                            scope.launch(dispatcher) {
+                                searchRepository?.convertUnlinkedMentionToEntity(
+                                    rootId = root,
+                                    sourceDocId = event.mention.sourceDocId,
+                                    offset = event.mention.charOffset,
+                                    length = event.mention.matchedText.length,
+                                    mentionText = event.mention.matchedText,
+                                    entityIri = event.entityIri,
+                                    predicate = event.predicate,
+                                    docRepo = documentRepository,
+                                )
+                                if (current.activeDocId != null) {
+                                    val backlinks = searchRepository?.getIncomingBacklinkGroups(current.activeDocId) ?: emptyList()
+                                    val outgoing = searchRepository?.getOutgoingReferences(current.activeDocId, "") ?: emptyList()
+                                    val semantic = searchRepository?.getSemanticAssertionGroups(current.activeDocId) ?: emptyList()
+                                    val unlinked = searchRepository?.getUnlinkedMentions(current.activeDocId, current.activeDocId) ?: emptyList()
+                                    stateFlow.update { s ->
+                                        s.copy(
+                                            backlinkGroups = backlinks,
+                                            outgoingReferences = outgoing,
+                                            semanticAssertions = semantic,
+                                            unlinkedMentions = unlinked,
+                                        )
+                                    }
+                                }
+                            }
+                            current.copy(statusText = "Converted mention to entity: {=${event.entityIri}}")
                         }
                     }
                 }

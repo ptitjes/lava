@@ -20,6 +20,10 @@ public interface DocumentRepository {
     public fun observeDocument(rootId: String, docId: String): StateFlow<DocumentState>
     public suspend fun insertText(rootId: String, docId: String, offset: Int, text: String)
     public suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int)
+    public suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String) {
+        deleteText(rootId, docId, offset, length)
+        insertText(rootId, docId, offset, replacement)
+    }
     public suspend fun undo(rootId: String, docId: String): Boolean
     public suspend fun redo(rootId: String, docId: String): Boolean
     public suspend fun saveDocument(rootId: String, docId: String)
@@ -86,6 +90,16 @@ public class LavaDocumentRepository(
         applyChange(rootId, docId) { docSeq ->
             repeat(length) {
                 docSeq.removeAt(offset)
+            }
+        }
+
+    override suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String): Unit =
+        applyChange(rootId, docId) { docSeq ->
+            repeat(length) {
+                docSeq.removeAt(offset)
+            }
+            for (i in replacement.indices) {
+                docSeq.insertAt(offset + i, replacement[i])
             }
         }
 
