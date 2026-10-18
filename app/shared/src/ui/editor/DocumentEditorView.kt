@@ -1,21 +1,27 @@
 package io.github.ptitjes.lava.ui.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +41,7 @@ import io.github.ptitjes.lava.core.circuit.DocumentEditorUiState
 import io.github.ptitjes.lava.core.editor.BlockType
 import io.github.ptitjes.lava.core.editor.EditorBlock
 import io.github.ptitjes.lava.core.editor.EditorShortcut
+import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.theme.LavaTheme
@@ -54,6 +61,18 @@ public fun DocumentEditorView(
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
     val listState = rememberLazyListState()
+
+    // Follow Mode / Jump scroll lock
+    LaunchedEffect(state.jumpTargetBlockId, state.focusPulseTimestamp) {
+        val targetId = state.jumpTargetBlockId
+        if (targetId != null) {
+            val blockIndex = state.blocks.indexOfFirst { it.id == targetId }
+            if (blockIndex >= 0) {
+                val itemIndex = if (state.title.isNotEmpty()) blockIndex + 1 else blockIndex
+                listState.animateScrollToItem(itemIndex)
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -184,15 +203,48 @@ public fun DocumentEditorView(
                 items = state.blocks,
                 key = { block -> block.id },
             ) { block ->
-                Box(
-                    modifier = Modifier
+                val isJumpTarget = state.jumpTargetBlockId == block.id
+                val gutterCollaborators = if (state.presenceDensity == PresenceDensity.SubtleGutter) {
+                    state.collaborators.filter { it.activeBlockId == block.id }
+                } else emptyList()
+
+                val blockModifier = if (isJumpTarget) {
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(spacing.xs))
+                        .background(colors.accentPrimary.copy(alpha = 0.12f))
+                        .border(1.5.dp, colors.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(spacing.xs))
+                        .padding(vertical = spacing.xs)
+                } else {
+                    Modifier
                         .fillMaxWidth()
                         .padding(vertical = spacing.xs)
+                }
+
+                Row(
+                    modifier = blockModifier,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RenderBlock(
-                        block = block,
-                        state = state,
-                    )
+                    if (state.presenceDensity == PresenceDensity.SubtleGutter) {
+                        Box(
+                            modifier = Modifier
+                                .width(12.dp)
+                                .padding(end = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val primaryCollaborator = gutterCollaborators.firstOrNull()
+                            if (primaryCollaborator != null) {
+                                GutterPresenceDot(colorSlot = primaryCollaborator.colorSlot)
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        RenderBlock(
+                            block = block,
+                            state = state,
+                        )
+                    }
                 }
             }
 
@@ -211,20 +263,43 @@ public fun DocumentEditorView(
         )
 
         // Decoupled Presence Overlay Canvas Layer (Carets, Selections & Badges)
-        if (state.remoteCarets.isNotEmpty()) {
+        if (state.presenceDensity == PresenceDensity.FullAwareness && state.remoteCarets.isNotEmpty()) {
             PresenceOverlay(
                 carets = state.remoteCarets,
                 modifier = Modifier.fillMaxSize(),
             )
         }
 
-        // Collaborator Carets Bar Overlay
-        if (state.remoteCarets.isNotEmpty()) {
-            RemoteCollaboratorsOverlay(
-                carets = state.remoteCarets,
+        // Document Toolbar: Header Roster & Presence Density Controls
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PresenceDensityToolbar(
+                currentDensity = state.presenceDensity,
+                isIncognito = state.isIncognito,
+                eventSink = state.eventSink,
+            )
+
+            if (state.collaborators.isNotEmpty()) {
+                CollaboratorHeaderRoster(
+                    collaborators = state.collaborators,
+                    isPopoverOpen = state.isRosterPopoverOpen,
+                    eventSink = state.eventSink,
+                )
+            }
+        }
+
+        // Scrollbar Awareness Markers along right edge
+        if (state.scrollbarMarkers.isNotEmpty()) {
+            ScrollbarAwarenessTrack(
+                markers = state.scrollbarMarkers,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(spacing.md),
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 2.dp),
             )
         }
 

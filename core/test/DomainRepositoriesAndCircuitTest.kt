@@ -208,7 +208,7 @@ val DomainRepositoriesAndCircuitTest by testSuite {
             val uiStateFlow = presenter.present(scope)
 
             // Initial state
-            waitUntil { uiStateFlow.value.docId == "doc-circuit-1" }
+            waitUntil { uiStateFlow.value.isLoaded }
             assertEquals("", uiStateFlow.value.text)
 
             // Dispatch insert intent via eventSink

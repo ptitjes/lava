@@ -136,3 +136,84 @@ public object PresenceCaretMotion {
         }
     }
 }
+
+/**
+ * Three-tier cognitive presence density controls.
+ */
+@Serializable
+public enum class PresenceDensity {
+    FullAwareness,
+    SubtleGutter,
+    DistractionFree,
+}
+
+/**
+ * Collaborator roster item representing an active participant in the document session.
+ */
+@Serializable
+public data class CollaboratorRosterItem(
+    val peerId: String,
+    val displayName: String,
+    val colorSlot: Int,
+    val pingLatencyMs: Long = 0L,
+    val activeBlockId: String? = null,
+    val cursorOffset: Int = 0,
+    val lastActiveTimestamp: Long = 0L,
+    val lifecycleState: PresenceLifecycleState = PresenceLifecycleState.Active,
+    val isFollowed: Boolean = false,
+)
+
+/**
+ * Scrollbar awareness marker positioning miniature colored pips on the editor scrollbar track.
+ */
+@Serializable
+public data class ScrollbarMarker(
+    val peerId: String,
+    val colorSlot: Int,
+    val normalizedPosition: Float,
+    val blockId: String? = null,
+)
+
+/**
+ * Utility calculator for scrollbar awareness markers.
+ */
+public object ScrollbarMarkerCalculator {
+    public fun calculateNormalizedPosition(offset: Int, totalLength: Int): Float {
+        if (totalLength <= 0) return 0f
+        return (offset.toFloat() / totalLength.toFloat()).coerceIn(0f, 1f)
+    }
+
+    public fun calculateBlockNormalizedPosition(
+        blockIndex: Int,
+        totalBlocks: Int,
+        offsetInBlock: Int = 0,
+        blockLength: Int = 1,
+    ): Float {
+        if (totalBlocks <= 0) return 0f
+        val blockProgress = if (blockLength > 0) (offsetInBlock.toFloat() / blockLength.toFloat()).coerceIn(0f, 1f) else 0f
+        return ((blockIndex.toFloat() + blockProgress) / totalBlocks.toFloat()).coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * Coordinator for continuous Follow Mode viewport synchronization and soft detachment rules.
+ */
+public object FollowModeCoordinator {
+    /**
+     * Determines whether a local interaction should softly disengage follow mode.
+     */
+    public fun shouldDisengage(isLocalAction: Boolean): Boolean {
+        return isLocalAction
+    }
+
+    /**
+     * Finds the target block ID for a given collaborator's cursor offset.
+     */
+    public fun findTargetBlockId(
+        cursorOffset: Int,
+        blockRanges: List<Pair<String, IntRange>>,
+    ): String? {
+        val matching = blockRanges.firstOrNull { (_, range) -> cursorOffset in range }
+        return matching?.first ?: blockRanges.lastOrNull()?.first
+    }
+}

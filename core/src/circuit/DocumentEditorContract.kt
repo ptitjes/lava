@@ -18,6 +18,12 @@ import io.github.ptitjes.lava.core.editor.SlashCommandCatalog
 import io.github.ptitjes.lava.core.editor.SlashMenuItem
 import io.github.ptitjes.lava.core.editor.SlashMenuState
 import io.github.ptitjes.lava.core.editor.SpanStyleType
+import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
+import io.github.ptitjes.lava.core.presence.FollowModeCoordinator
+import io.github.ptitjes.lava.core.presence.PresenceDensity
+import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
+import io.github.ptitjes.lava.core.presence.ScrollbarMarker
+import io.github.ptitjes.lava.core.presence.ScrollbarMarkerCalculator
 import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import kotlinx.coroutines.CoroutineDispatcher
@@ -29,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlin.time.Clock
 
 @Serializable
 public data class DocumentEditorScreen(
@@ -64,6 +71,13 @@ public sealed interface DocumentEditorUiEvent : CircuitUiEvent {
     public data class InspectQuad(val spanId: String) : DocumentEditorUiEvent
     public data class UpdateQuadSpan(val spanId: String, val newStyle: SpanStyleType) : DocumentEditorUiEvent
     public data object CloseQuadInspector : DocumentEditorUiEvent
+    public data class JumpToCollaborator(val peerId: String) : DocumentEditorUiEvent
+    public data class FollowCollaborator(val peerId: String) : DocumentEditorUiEvent
+    public data object StopFollowingCollaborator : DocumentEditorUiEvent
+    public data class SetPresenceDensity(val density: PresenceDensity) : DocumentEditorUiEvent
+    public data class ToggleIncognito(val enabled: Boolean) : DocumentEditorUiEvent
+    public data object ToggleRosterPopover : DocumentEditorUiEvent
+    public data object ClearJumpHighlight : DocumentEditorUiEvent
 }
 
 public data class DocumentEditorUiState(
@@ -88,6 +102,14 @@ public data class DocumentEditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val remoteCarets: List<PresenceCaret> = emptyList(),
+    val collaborators: List<CollaboratorRosterItem> = emptyList(),
+    val presenceDensity: PresenceDensity = PresenceDensity.FullAwareness,
+    val isIncognito: Boolean = false,
+    val followingPeerId: String? = null,
+    val jumpTargetBlockId: String? = null,
+    val focusPulseTimestamp: Long = 0L,
+    val isRosterPopoverOpen: Boolean = false,
+    val scrollbarMarkers: List<ScrollbarMarker> = emptyList(),
     val eventSink: (DocumentEditorUiEvent) -> Unit,
 ) : CircuitUiState {
     public val hasSelection: Boolean
@@ -113,6 +135,13 @@ public class DocumentEditorPresenter(
         var activeSlashMenu: SlashMenuState? = null
         var activeQuadInspector: QuadInspectorState? = null
         var pendingOverrideBlocks: List<EditorBlock>? = null
+
+        var currentDensity = PresenceDensity.FullAwareness
+        var isIncognitoMode = false
+        var currentFollowingPeerId: String? = null
+        var currentJumpTargetBlockId: String? = null
+        var currentFocusPulseTimestamp: Long = 0L
+        var isRosterPopoverOpenState = false
 
         lateinit var stateFlow: MutableStateFlow<DocumentEditorUiState>
         lateinit var eventSink: (DocumentEditorUiEvent) -> Unit
@@ -170,6 +199,44 @@ public class DocumentEditorPresenter(
             return remainingSpans
         }
 
+        fun computeCollaboratorsAndMarkers(
+            carets: List<PresenceCaret>,
+            blocks: List<EditorBlock>,
+            text: String,
+            followedPeerId: String?,
+        ): Pair<List<CollaboratorRosterItem>, List<ScrollbarMarker>> {
+            val blockRanges = blocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
+            val now = Clock.System.now().toEpochMilliseconds()
+
+            val roster = carets.map { caret ->
+                val lifecycle = PresenceLifecycleCalculator.computeState(caret.lastActiveTimestamp, now)
+                val targetBlock = FollowModeCoordinator.findTargetBlockId(caret.offset, blockRanges)
+                CollaboratorRosterItem(
+                    peerId = caret.peerId,
+                    displayName = caret.displayName,
+                    colorSlot = caret.colorIndex,
+                    pingLatencyMs = caret.pingLatencyMs,
+                    activeBlockId = targetBlock,
+                    cursorOffset = caret.offset,
+                    lastActiveTimestamp = caret.lastActiveTimestamp,
+                    lifecycleState = lifecycle,
+                    isFollowed = (caret.peerId == followedPeerId),
+                )
+            }
+
+            val markers = carets.map { caret ->
+                val normalizedPos = ScrollbarMarkerCalculator.calculateNormalizedPosition(caret.offset, text.length)
+                val targetBlock = FollowModeCoordinator.findTargetBlockId(caret.offset, blockRanges)
+                ScrollbarMarker(
+                    peerId = caret.peerId,
+                    colorSlot = caret.colorIndex,
+                    normalizedPosition = normalizedPos,
+                    blockId = targetBlock,
+                )
+            }
+            return roster to markers
+        }
+
         fun updateEditorState(
             text: String,
             spans: List<EditorSpan>,
@@ -191,6 +258,14 @@ public class DocumentEditorPresenter(
             val blockCoord = translator.unicodeToBlockCoordinate(caretOffset)
             val entityIdx = translator.unicodeToEntityIndex(caretOffset)
 
+            val currentCarets = stateFlow.value.remoteCarets
+            val (roster, markers) = computeCollaboratorsAndMarkers(
+                currentCarets,
+                updatedBlocks,
+                text,
+                currentFollowingPeerId,
+            )
+
             stateFlow.value = stateFlow.value.copy(
                 text = text,
                 blocks = updatedBlocks,
@@ -203,10 +278,49 @@ public class DocumentEditorPresenter(
                 lastAutoTransform = autoTransform,
                 slashMenu = slashMenu,
                 quadInspector = quadInspector,
+                collaborators = roster,
+                presenceDensity = currentDensity,
+                isIncognito = isIncognitoMode,
+                followingPeerId = currentFollowingPeerId,
+                jumpTargetBlockId = currentJumpTargetBlockId,
+                focusPulseTimestamp = currentFocusPulseTimestamp,
+                isRosterPopoverOpen = isRosterPopoverOpenState,
+                scrollbarMarkers = markers,
             )
         }
 
         suspend fun handleEvent(event: DocumentEditorUiEvent) {
+            val isLocalModification = when (event) {
+                is DocumentEditorUiEvent.InsertText,
+                is DocumentEditorUiEvent.DeleteText,
+                is DocumentEditorUiEvent.UpdateCaret,
+                is DocumentEditorUiEvent.ApplyFormat,
+                is DocumentEditorUiEvent.RemoveFormat,
+                is DocumentEditorUiEvent.ToggleFormat,
+                is DocumentEditorUiEvent.ClearFormatting,
+                is DocumentEditorUiEvent.ToggleTaskItem,
+                is DocumentEditorUiEvent.ChangeBlockType,
+                is DocumentEditorUiEvent.SplitBlock,
+                is DocumentEditorUiEvent.CommitImeComposition,
+                is DocumentEditorUiEvent.HandleShortcut,
+                is DocumentEditorUiEvent.HandleBackspace,
+                is DocumentEditorUiEvent.Undo,
+                is DocumentEditorUiEvent.Redo,
+                is DocumentEditorUiEvent.SelectSlashItem,
+                is DocumentEditorUiEvent.ExecuteSelectedSlashItem -> true
+                else -> false
+            }
+
+            if (isLocalModification && currentFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
+                currentFollowingPeerId = null
+            }
+
+            suspend fun broadcastCaret(offset: Int, start: Int? = selStart, end: Int? = selEnd) {
+                if (!isIncognitoMode) {
+                    repository.updateLocalCaret(screen.docId, offset, start, end)
+                }
+            }
+
             when (event) {
                 is DocumentEditorUiEvent.InsertText -> {
                     val oldText = stateFlow.value.text
@@ -227,7 +341,7 @@ public class DocumentEditorPresenter(
                             val transformedDocText = BlockDecomposer.reconstructText(strippedBlocks)
                             activeAutoTransform = prefixResult.record
                             caretOffset = activeBlock.docStartIndex
-                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            broadcastCaret(caretOffset)
                             updateEditorState(transformedDocText, currentSpans, autoTransform = activeAutoTransform, overrideBlocks = strippedBlocks)
                             transformHandled = true
                         }
@@ -240,7 +354,7 @@ public class DocumentEditorPresenter(
                             activeAutoTransform = inlineResult.record
                             caretOffset = inlineResult.newCaretOffset
                             repository.insertText(screen.rootId, screen.docId, inlineResult.contentStart, inlineResult.content)
-                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            broadcastCaret(caretOffset)
                             updateEditorState(inlineResult.newDocText, currentSpans, autoTransform = activeAutoTransform)
                             transformHandled = true
                         }
@@ -280,7 +394,7 @@ public class DocumentEditorPresenter(
                         activeAutoTransform = null
                         caretOffset = event.offset + event.text.length
                         repository.insertText(screen.rootId, screen.docId, event.offset, event.text)
-                        repository.updateLocalCaret(screen.docId, caretOffset)
+                        broadcastCaret(caretOffset)
                         updateEditorState(insertedDocText, currentSpans, autoTransform = null)
                     }
                 }
@@ -310,7 +424,7 @@ public class DocumentEditorPresenter(
 
                     repository.deleteText(screen.rootId, screen.docId, event.offset, event.length)
                     caretOffset = event.offset
-                    repository.updateLocalCaret(screen.docId, caretOffset)
+                    broadcastCaret(caretOffset)
                     activeAutoTransform = null
                     updateEditorState(newText, currentSpans)
                 }
@@ -318,14 +432,29 @@ public class DocumentEditorPresenter(
                     caretOffset = event.offset
                     selStart = event.selectionStart
                     selEnd = event.selectionEnd
-                    repository.updateLocalCaret(screen.docId, event.offset, event.selectionStart, event.selectionEnd)
+                    broadcastCaret(event.offset, event.selectionStart, event.selectionEnd)
                     val entityIdx = translator.unicodeToEntityIndex(event.offset)
                     val blockCoord = translator.unicodeToBlockCoordinate(event.offset)
+                    val currentCarets = stateFlow.value.remoteCarets
+                    val (roster, markers) = computeCollaboratorsAndMarkers(
+                        currentCarets,
+                        previousBlocks,
+                        stateFlow.value.text,
+                        currentFollowingPeerId,
+                    )
                     stateFlow.value = stateFlow.value.copy(
                         caretUnicodeIndex = event.offset,
                         caretEntityIndex = entityIdx,
                         activeBlockId = blockCoord.blockId,
                         selectionRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else null,
+                        collaborators = roster,
+                        presenceDensity = currentDensity,
+                        isIncognito = isIncognitoMode,
+                        followingPeerId = currentFollowingPeerId,
+                        jumpTargetBlockId = currentJumpTargetBlockId,
+                        focusPulseTimestamp = currentFocusPulseTimestamp,
+                        isRosterPopoverOpen = isRosterPopoverOpenState,
+                        scrollbarMarkers = markers,
                     )
                 }
                 is DocumentEditorUiEvent.ApplyFormat -> {
@@ -425,7 +554,7 @@ public class DocumentEditorPresenter(
 
                     caretOffset = docOffset + event.text.length
                     repository.insertText(screen.rootId, screen.docId, docOffset, event.text)
-                    repository.updateLocalCaret(screen.docId, caretOffset)
+                    broadcastCaret(caretOffset)
                     updateEditorState(insertedDocText, currentSpans, ime = null)
                 }
                 is DocumentEditorUiEvent.CancelImeComposition -> {
@@ -494,7 +623,7 @@ public class DocumentEditorPresenter(
 
                                     caretOffset = autoTransform.offsetInDoc + autoTransform.prefix.length
                                     activeAutoTransform = null
-                                    repository.updateLocalCaret(screen.docId, caretOffset)
+                                    broadcastCaret(caretOffset)
                                     updateEditorState(restoredText, currentSpans, autoTransform = null, overrideBlocks = updatedBlocks)
                                 }
                             }
@@ -513,7 +642,7 @@ public class DocumentEditorPresenter(
 
                                 caretOffset = autoTransform.textStartInDoc + autoTransform.prefixDelimiter.length + autoTransform.textLength + autoTransform.suffixDelimiter.length
                                 activeAutoTransform = null
-                                repository.updateLocalCaret(screen.docId, caretOffset)
+                                broadcastCaret(caretOffset)
                                 updateEditorState(restored, currentSpans, autoTransform = null)
                             }
                         }
@@ -544,7 +673,7 @@ public class DocumentEditorPresenter(
 
                             repository.deleteText(screen.rootId, screen.docId, event.offset - 1, 1)
                             caretOffset = event.offset - 1
-                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            broadcastCaret(caretOffset)
                             updateEditorState(newText, currentSpans)
                         }
                     }
@@ -607,7 +736,7 @@ public class DocumentEditorPresenter(
                             }
                             repository.insertText(screen.rootId, screen.docId, 0, newText)
                             caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            broadcastCaret(caretOffset)
                             updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                         }
                         is SlashAction.InsertBlock -> {
@@ -621,7 +750,7 @@ public class DocumentEditorPresenter(
                             }
                             repository.insertText(screen.rootId, screen.docId, 0, newText)
                             caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            broadcastCaret(caretOffset)
                             updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                         }
                         is SlashAction.InsertTable -> {
@@ -635,7 +764,7 @@ public class DocumentEditorPresenter(
                             }
                             repository.insertText(screen.rootId, screen.docId, 0, newText)
                             caretOffset = targetBlock?.docStartIndex ?: 0
-                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            broadcastCaret(caretOffset)
                             updateEditorState(newText, currentSpans, overrideBlocks = updatedBlocks)
                         }
                         is SlashAction.InsertSemanticPill -> {
@@ -663,7 +792,7 @@ public class DocumentEditorPresenter(
                             )
                             currentSpans = currentSpans + newSpan
                             caretOffset = clampedPos + initialText.length
-                            repository.updateLocalCaret(screen.docId, caretOffset)
+                            broadcastCaret(caretOffset)
                             updateEditorState(newDocText, currentSpans)
                             handleEvent(DocumentEditorUiEvent.InspectQuad(spanId))
                         }
@@ -723,6 +852,54 @@ public class DocumentEditorPresenter(
                     activeQuadInspector = null
                     updateEditorState(stateFlow.value.text, currentSpans)
                 }
+                is DocumentEditorUiEvent.JumpToCollaborator -> {
+                    val caret = stateFlow.value.remoteCarets.firstOrNull { it.peerId == event.peerId }
+                    if (caret != null) {
+                        val blockRanges = previousBlocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
+                        val targetBlock = FollowModeCoordinator.findTargetBlockId(caret.offset, blockRanges)
+                        currentJumpTargetBlockId = targetBlock
+                        currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                        updateEditorState(stateFlow.value.text, currentSpans)
+                    }
+                }
+                is DocumentEditorUiEvent.FollowCollaborator -> {
+                    if (currentFollowingPeerId == event.peerId) {
+                        currentFollowingPeerId = null
+                    } else {
+                        currentFollowingPeerId = event.peerId
+                        val caret = stateFlow.value.remoteCarets.firstOrNull { it.peerId == event.peerId }
+                        if (caret != null) {
+                            val blockRanges = previousBlocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
+                            val targetBlock = FollowModeCoordinator.findTargetBlockId(caret.offset, blockRanges)
+                            currentJumpTargetBlockId = targetBlock
+                            currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                        }
+                    }
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.StopFollowingCollaborator -> {
+                    currentFollowingPeerId = null
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.SetPresenceDensity -> {
+                    currentDensity = event.density
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.ToggleIncognito -> {
+                    isIncognitoMode = event.enabled
+                    if (!isIncognitoMode) {
+                        broadcastCaret(caretOffset, selStart, selEnd)
+                    }
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.ToggleRosterPopover -> {
+                    isRosterPopoverOpenState = !isRosterPopoverOpenState
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
+                is DocumentEditorUiEvent.ClearJumpHighlight -> {
+                    currentJumpTargetBlockId = null
+                    updateEditorState(stateFlow.value.text, currentSpans)
+                }
                 is DocumentEditorUiEvent.Undo -> {
                     repository.undo(screen.rootId, screen.docId)
                 }
@@ -759,6 +936,12 @@ public class DocumentEditorPresenter(
                 layoutCache = layoutCache,
                 translator = translator,
                 isLoaded = false,
+                presenceDensity = currentDensity,
+                isIncognito = isIncognitoMode,
+                followingPeerId = currentFollowingPeerId,
+                jumpTargetBlockId = currentJumpTargetBlockId,
+                focusPulseTimestamp = currentFocusPulseTimestamp,
+                isRosterPopoverOpen = isRosterPopoverOpenState,
                 eventSink = eventSink,
             )
         )
@@ -786,6 +969,25 @@ public class DocumentEditorPresenter(
                 val blockCoord = translator.unicodeToBlockCoordinate(caretOffset)
                 val entityIdx = translator.unicodeToEntityIndex(caretOffset)
 
+                if (currentFollowingPeerId != null) {
+                    val followedCaret = presence.remoteCarets.firstOrNull { it.peerId == currentFollowingPeerId }
+                    if (followedCaret != null) {
+                        val blockRanges = newBlocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
+                        val targetBlock = FollowModeCoordinator.findTargetBlockId(followedCaret.offset, blockRanges)
+                        if (targetBlock != null && targetBlock != currentJumpTargetBlockId) {
+                            currentJumpTargetBlockId = targetBlock
+                            currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                        }
+                    }
+                }
+
+                val (roster, markers) = computeCollaboratorsAndMarkers(
+                    presence.remoteCarets,
+                    newBlocks,
+                    doc.text,
+                    currentFollowingPeerId,
+                )
+
                 DocumentEditorUiState(
                     docId = screen.docId,
                     rootId = screen.rootId,
@@ -808,6 +1010,14 @@ public class DocumentEditorPresenter(
                     canUndo = doc.canUndo,
                     canRedo = doc.canRedo,
                     remoteCarets = presence.remoteCarets,
+                    collaborators = roster,
+                    presenceDensity = currentDensity,
+                    isIncognito = isIncognitoMode,
+                    followingPeerId = currentFollowingPeerId,
+                    jumpTargetBlockId = currentJumpTargetBlockId,
+                    focusPulseTimestamp = currentFocusPulseTimestamp,
+                    isRosterPopoverOpen = isRosterPopoverOpenState,
+                    scrollbarMarkers = markers,
                     eventSink = eventSink,
                 )
             }.collect { state ->

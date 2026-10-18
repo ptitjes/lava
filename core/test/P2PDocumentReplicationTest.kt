@@ -216,6 +216,7 @@ val P2PDocumentReplicationTest by testSuite {
                 // Base sync before partition over the channel
                 seqA.appendText("Lava CRDT")
                 waitUntil { seqB.text() == "Lava CRDT" }
+                delay(50)
 
                 // Enable partition (drop frames)
                 partitionActive.store(true)

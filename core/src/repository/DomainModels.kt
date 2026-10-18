@@ -24,6 +24,8 @@ public data class PresenceCaret(
     val selectionEnd: Int? = null,
     val colorIndex: Int = 0,
     val lastActiveTimestamp: Long = 0L,
+    val pingLatencyMs: Long = 20L,
+    val activeBlockId: String? = null,
 )
 
 @Serializable
