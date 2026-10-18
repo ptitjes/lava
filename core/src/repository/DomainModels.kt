@@ -161,6 +161,7 @@ public data class KeyRatchetState(
     val newEpoch: Long,
     val previousEpoch: Long,
     val revokedUserId: String,
+    val encapsulatedMembers: List<String> = emptyList(),
 )
 
 @Serializable

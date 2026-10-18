@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import us.tractat.kuilt.ext.access.AccessRole
 import us.tractat.kuilt.ext.access.CommitAuthorizationResult
@@ -29,6 +31,7 @@ public class LavaAccessRepository(
 ) : AccessRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val mutationMutex = Mutex()
     private val policyFlows = mutableMapOf<String, MutableStateFlow<RootAccessPolicyState>>()
     private val userKeyToId = mutableMapOf<String, String>()
     private val userIdToKey = mutableMapOf<String, String>()
@@ -77,59 +80,65 @@ public class LavaAccessRepository(
     }
 
     override suspend fun grantAccess(rootId: String, userId: String, role: AccessRole): Unit = withContext(dispatcher) {
-        val root = engine.openRoot(rootId) ?: return@withContext
-        var policy = root.accessPolicy
-        if (policy == null) {
-            val ownerKey = UserIdentity.generate().publicKeyBytes
-            policy = RootAccessPolicy(
-                rootId = rootId,
-                ownerId = ownerKey,
-            )
-            root.setAccessPolicy(policy)
+        mutationMutex.withLock {
+            val root = engine.openRoot(rootId) ?: return@withLock
+            var policy = root.accessPolicy
+            if (policy == null) {
+                val ownerKey = DeviceKeyPair.generate().encryptionPublicKeyBytes
+                policy = RootAccessPolicy(
+                    rootId = rootId,
+                    ownerId = ownerKey,
+                )
+                root.setAccessPolicy(policy)
+            }
+
+            val existingKeyHex = userIdToKey[userId]
+            if (existingKeyHex != null && policy.members.entries.containsKey(existingKeyHex)) {
+                policy.updateMemberRole(
+                    replicaId = engine.peerId,
+                    memberKeyHex = existingKeyHex,
+                    newRole = role,
+                )
+            } else {
+                val deviceKeyPair = DeviceKeyPair.generate()
+                val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
+                val keyHex = dummyMemberKey.toHexString()
+                userKeyToId[keyHex] = userId
+                userIdToKey[userId] = keyHex
+
+                policy.addMember(
+                    replicaId = engine.peerId,
+                    memberEncryptionPublicKey = dummyMemberKey,
+                    role = role,
+                    rootContentKey = ByteArray(32),
+                )
+            }
+
+            val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
+            updatePolicyFlow(rootId, flow)
         }
-
-        val existingKeyHex = userIdToKey[userId]
-        if (existingKeyHex != null && policy.members.entries.containsKey(existingKeyHex)) {
-            policy.updateMemberRole(
-                replicaId = engine.peerId,
-                memberKeyHex = existingKeyHex,
-                newRole = role,
-            )
-        } else {
-            val deviceKeyPair = DeviceKeyPair.generate()
-            val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
-            val keyHex = dummyMemberKey.toHexString()
-            userKeyToId[keyHex] = userId
-            userIdToKey[userId] = keyHex
-
-            policy.addMember(
-                replicaId = engine.peerId,
-                memberEncryptionPublicKey = dummyMemberKey,
-                role = role,
-                rootContentKey = ByteArray(32),
-            )
-        }
-
-        val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
-        updatePolicyFlow(rootId, flow)
     }
 
     override suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState? = withContext(dispatcher) {
-        val root = engine.openRoot(rootId) ?: return@withContext null
-        val policy = root.accessPolicy ?: return@withContext null
-        val targetKeyHex = userIdToKey[userId] ?: policy.memberKeys.firstOrNull { it == userId } ?: policy.memberKeys.firstOrNull() ?: return@withContext null
-        val result = policy.revokeMemberWithRatchet(
-            replicaId = engine.peerId,
-            memberKeyHex = targetKeyHex,
-            newRootContentKey = ByteArray(32),
-        )
-        val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
-        updatePolicyFlow(rootId, flow)
-        KeyRatchetState(
-            newEpoch = result.newEpoch,
-            previousEpoch = result.previousEpoch,
-            revokedUserId = userId,
-        )
+        mutationMutex.withLock {
+            val root = engine.openRoot(rootId) ?: return@withLock null
+            val policy = root.accessPolicy ?: return@withLock null
+            val targetKeyHex = userIdToKey[userId] ?: policy.memberKeys.firstOrNull { it == userId } ?: policy.memberKeys.firstOrNull() ?: return@withLock null
+            val result = policy.revokeMemberWithRatchet(
+                replicaId = engine.peerId,
+                memberKeyHex = targetKeyHex,
+                newRootContentKey = ByteArray(32),
+            )
+            val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
+            updatePolicyFlow(rootId, flow)
+            val remainingMembers = policy.members.entries.filter { it.value.revokedAt == null }.map { userKeyToId[it.key] ?: it.key }
+            KeyRatchetState(
+                newEpoch = result.newEpoch,
+                previousEpoch = result.previousEpoch,
+                revokedUserId = userId,
+                encapsulatedMembers = remainingMembers,
+            )
+        }
     }
 
     override suspend fun checkWriteAccess(rootId: String, userId: String): Boolean = withContext(dispatcher) {

@@ -138,7 +138,10 @@ val DevicePairingAndDelegationTest by testSuite {
 
             // Switch mode to scanner authorization
             state.eventSink(DevicePairingUiEvent.SetMode(PairingMode.SCANNER_AUTHORIZE))
-            waitUntil { stateFlow.value.mode == PairingMode.SCANNER_AUTHORIZE }
+            waitUntil {
+                stateFlow.value.mode == PairingMode.SCANNER_AUTHORIZE &&
+                    stateFlow.value.selectedTab == PairingTab.CAMERA_SCANNER
+            }
             assertEquals(PairingTab.CAMERA_SCANNER, stateFlow.value.selectedTab)
 
             scope.cancel()
