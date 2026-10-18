@@ -5,6 +5,7 @@ import us.tractat.kuilt.ext.richtext.AnchorType
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichTextItem
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 val MDLDParserTest by testSuite {
@@ -24,11 +25,13 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{=http://example.org/Concept}")
 
             assertEquals("http://example.org/Concept", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<MDLDPayload>>()
+            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
             assertEquals(2, anchors.size) // Start + End
 
             val startAnchor = anchors.first { it.type == AnchorType.Start }
-            assertEquals("http://example.org/Concept", startAnchor.payload.iri)
+            val payload = rt.getPayload(startAnchor.spanId)
+            assertNotNull(payload)
+            assertEquals("http://example.org/Concept", payload.iri)
             assertEquals(ExpandBehavior.None, startAnchor.expand)
         }
 
@@ -37,11 +40,13 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{.schema:Person}")
 
             assertEquals("schema:Person", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<MDLDPayload>>()
+            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
             assertEquals(2, anchors.size)
 
             val startAnchor = anchors.first { it.type == AnchorType.Start }
-            assertEquals(setOf("schema:Person"), startAnchor.payload.classes)
+            val payload = rt.getPayload(startAnchor.spanId)
+            assertNotNull(payload)
+            assertEquals(setOf("schema:Person"), payload.classes)
         }
 
         test("parses mixed prose with entity annotations.") {
@@ -59,11 +64,13 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{:My Label}")
 
             assertEquals("My Label", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<MDLDPayload>>()
+            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
             assertEquals(2, anchors.size)
 
             val startAnchor = anchors.first { it.type == AnchorType.Start }
-            assertEquals("My Label", startAnchor.payload.label)
+            val payload = rt.getPayload(startAnchor.spanId)
+            assertNotNull(payload)
+            assertEquals("My Label", payload.label)
         }
 
         test("parses {#comment} comment pattern.") {
@@ -71,11 +78,13 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{#A comment}")
 
             assertEquals("A comment", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<MDLDPayload>>()
+            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
             assertEquals(2, anchors.size)
 
             val startAnchor = anchors.first { it.type == AnchorType.Start }
-            assertEquals("A comment", startAnchor.payload.comment)
+            val payload = rt.getPayload(startAnchor.spanId)
+            assertNotNull(payload)
+            assertEquals("A comment", payload.comment)
         }
 
         test("preserves newlines in parsed text.") {
@@ -91,7 +100,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{=http://a.org/A}{=http://b.org/B}")
 
             assertEquals("http://a.org/Ahttp://b.org/B", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<MDLDPayload>>()
+            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
             assertEquals(4, anchors.size) // 2 spans x 2 anchors each
         }
 
@@ -100,7 +109,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "Hello {unknown} world")
 
             assertEquals("Hello {unknown} world", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<MDLDPayload>>()
+            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
             assertEquals(0, anchors.size)
         }
 

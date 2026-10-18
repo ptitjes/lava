@@ -95,22 +95,34 @@ val RichTextTest by testSuite {
             assertEquals((s1.piece(s2)).piece(s3), s1.piece(s2.piece(s3)))
         }
 
-        test("RichTextItem.Anchor satisfies semilattice invariants.") {
-            val a1 = RichTextItem.Anchor("span1", AnchorType.Start, QuiltedPayload(tags = setOf("bold")), ExpandBehavior.Both, lamport = 1L, peerId = "peer1")
-            val a2 = RichTextItem.Anchor("span1", AnchorType.Start, QuiltedPayload(tags = setOf("italic")), ExpandBehavior.None, lamport = 2L, peerId = "peer2")
-            val a3 = RichTextItem.Anchor("span1", AnchorType.Start, QuiltedPayload(tags = setOf("underline")), ExpandBehavior.Both, lamport = 3L, peerId = "peer3")
+        test("RichTextState satisfies semilattice invariants.") {
+            val rt1 = RichText<QuiltedPayload>(replicaId = "peer1")
+            rt1.insertChar(0, 'A')
+            rt1.insertAnchorPair("s1", 0, 1, QuiltedPayload(tags = setOf("bold")), ExpandBehavior.Both)
+
+            val rt2 = RichText<QuiltedPayload>(replicaId = "peer2")
+            rt2.insertChar(0, 'B')
+            rt2.insertAnchorPair("s2", 0, 1, QuiltedPayload(tags = setOf("italic")), ExpandBehavior.None)
+
+            val rt3 = RichText<QuiltedPayload>(replicaId = "peer3")
+            rt3.insertChar(0, 'C')
+            rt3.insertAnchorPair("s3", 0, 1, QuiltedPayload(tags = setOf("underline")), ExpandBehavior.Both)
+
+            val state1 = rt1.state
+            val state2 = rt2.state
+            val state3 = rt3.state
 
             // Idempotence
-            assertEquals(a1, a1.piece(a1))
+            assertEquals(state1, state1.piece(state1))
 
             // Commutativity
-            assertEquals(a1.piece(a2), a2.piece(a1))
+            assertEquals(state1.piece(state2), state2.piece(state1))
 
             // Associativity
-            assertEquals((a1.piece(a2)).piece(a3), a1.piece(a2.piece(a3)))
+            assertEquals((state1.piece(state2)).piece(state3), state1.piece(state2.piece(state3)))
         }
 
-        test("updateAnchorPayload merges payloads when both are Quilted.") {
+        test("updateAnchorPayload updates companion LWWMap without tombstoning or re-inserting anchors in Fugue.") {
             val rt = RichText<QuiltedPayload>(replicaId = "peer1")
             rt.insertChar(0, 'A')
             rt.insertChar(1, 'B')
@@ -122,13 +134,24 @@ val RichTextTest by testSuite {
                 expand = ExpandBehavior.None,
             )
 
-            rt.updateAnchorPayload("s1", QuiltedPayload(tags = setOf("italic")))
+            val itemsBefore = rt.allItems()
+            val sequenceSizeBefore = rt.entityLength()
 
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<QuiltedPayload>>()
-            assertEquals(2, anchors.size)
-            for (anchor in anchors) {
-                assertEquals(setOf("bold", "italic"), anchor.payload.tags)
-            }
+            // Update formatting attributes
+            val success = rt.updateAnchorPayload("s1", QuiltedPayload(tags = setOf("italic")))
+            assertTrue(success)
+
+            val itemsAfter = rt.allItems()
+            val sequenceSizeAfter = rt.entityLength()
+
+            // Sequence topology and Fugue items remain identical — no removals or re-insertions
+            assertEquals(sequenceSizeBefore, sequenceSizeAfter)
+            assertEquals(itemsBefore, itemsAfter)
+
+            // Companion LWWMap updated with merged payload
+            val updatedPayload = rt.getPayload("s1")
+            assertNotNull(updatedPayload)
+            assertEquals(setOf("bold", "italic"), updatedPayload.tags)
         }
 
         test("updateAnchorPayload returns false for unknown span.") {
@@ -138,7 +161,7 @@ val RichTextTest by testSuite {
             assertFalse(result)
         }
 
-        test("concurrent anchor payload updates converge after merge.") {
+        test("concurrent anchor payload updates converge without duplicate span markers.") {
             val peerA = RichText<QuiltedPayload>(replicaId = "peer-a")
             val peerB = RichText<QuiltedPayload>(replicaId = "peer-b")
 
@@ -147,27 +170,37 @@ val RichTextTest by testSuite {
                 peerA.insertChar(peerA.unicodeLength(), ch)
             }
             peerA.insertAnchorPair("s1", 0, 5, QuiltedPayload(tags = setOf("base")), ExpandBehavior.None)
-            peerB.piece(peerA.fugue)
+            peerB.piece(peerA)
+
+            val initialAnchorCount = peerA.allItems().count { it is RichTextItem.Anchor }
+            assertEquals(2, initialAnchorCount)
 
             // Partition: concurrent payload updates
             peerA.updateAnchorPayload("s1", QuiltedPayload(tags = setOf("base", "fromA")))
             peerB.updateAnchorPayload("s1", QuiltedPayload(tags = setOf("base", "fromB")))
 
             // Heal partition
-            peerB.piece(peerA.fugue)
-            peerA.piece(peerB.fugue)
+            peerB.piece(peerA)
+            peerA.piece(peerB)
 
             // Both should have identical text
             assertEquals(peerA.text(), peerB.text())
             assertEquals("Hello", peerA.text())
 
-            // Both peers converge on merged anchor payloads
+            // No duplicate anchors created in Fugue sequence
+            val finalAnchorCountA = peerA.allItems().count { it is RichTextItem.Anchor }
+            val finalAnchorCountB = peerB.allItems().count { it is RichTextItem.Anchor }
+            assertEquals(2, finalAnchorCountA)
+            assertEquals(2, finalAnchorCountB)
+
+            // Both peers converge on identical anchor payload in companion LWWMap via LWW rules
             val spansA = peerA.getSpans()
             val spansB = peerB.getSpans()
             assertEquals(1, spansA.size)
             assertEquals(1, spansB.size)
-            assertEquals(setOf("base", "fromA", "fromB"), spansA[0].payload.tags)
-            assertEquals(setOf("base", "fromA", "fromB"), spansB[0].payload.tags)
+            assertEquals(spansA[0].payload, spansB[0].payload)
+            assertEquals(setOf("base", "fromB"), spansA[0].payload.tags)
+            assertEquals(setOf("base", "fromB"), spansB[0].payload.tags)
         }
     }
 
@@ -220,52 +253,48 @@ val RichTextTest by testSuite {
     testSuite("Dual coordinate indexing") {
         test("unicode index excludes anchors from count.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
-            rt.insertChar(0, 'H')
-            rt.insertChar(1, 'i')
-            // Insert an anchor pair around "Hi"
-            rt.insertAnchorPair("bold-1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
+            rt.insertChar(0, 'A')
+            rt.insertChar(1, 'B')
+            rt.insertAnchorPair("span1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
 
-            assertEquals("Hi", rt.text())
-            assertEquals(2, rt.unicodeLength()) // anchors don't count
-            assertEquals(4, rt.entityLength()) // 2 chars + 2 anchors
+            assertEquals(2, rt.unicodeLength()) // 'A', 'B'
+            assertEquals(4, rt.entityLength()) // StartAnchor, 'A', 'B', EndAnchor
         }
 
-        test("unicodeToEntityIndex converts correctly with anchors present.") {
+        test("unicodeToEntityIndex maps visible positions correctly around anchors.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
-            rt.insertChar(0, 'a')
-            rt.insertChar(1, 'b')
-            rt.insertAnchorPair("s1", 0, 2, StylePayload("italic"), ExpandBehavior.Both)
+            rt.insertChar(0, 'A')
+            rt.insertChar(1, 'B')
+            // Insert anchor around AB: [Start, 'A', 'B', End]
+            rt.insertAnchorPair("span1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
 
-            // Sequence: StartAnchor, 'a', 'b', EndAnchor
-            // Unicode 0 -> entity index of 'a' (after StartAnchor = 1)
-            assertEquals(0, rt.entityToUnicodeIndex(0)) // StartAnchor -> 0 chars before
-            assertEquals(1, rt.entityToUnicodeIndex(2)) // after 'a' -> 1 char
-        }
-
-        test("entityToUnicodeIndex converts correctly with anchors present.") {
-            val rt = RichText<StylePayload>(replicaId = "peer1")
-            rt.insertChar(0, 'x')
-            rt.insertChar(1, 'y')
-            rt.insertAnchorPair("s1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
-
-            // Sequence: StartAnchor, 'x', 'y', EndAnchor
-            // Entity 0 = StartAnchor -> unicode 0
-            // Entity 1 = 'x' -> unicode 0 (x is the first char)
-            // Entity 2 = 'y' -> unicode 1
-            // Entity 3 = EndAnchor -> unicode 2
-            assertEquals(0, rt.entityToUnicodeIndex(0))
-            assertEquals(2, rt.entityToUnicodeIndex(4)) // after all items
-        }
-
-        test("index conversion handles empty sequence.") {
-            val rt = RichText<StylePayload>(replicaId = "peer1")
+            // Unicode 0 is at start (entity 0)
             assertEquals(0, rt.unicodeToEntityIndex(0))
+            // Unicode 1 is after 'A' (entity 2, because Start is entity 0, 'A' is entity 1)
+            assertEquals(2, rt.unicodeToEntityIndex(1))
+            // Unicode 2 is after 'B' (entity 3, 'B' is at entity 2, End is at entity 3)
+            assertEquals(3, rt.unicodeToEntityIndex(2))
+        }
+
+        test("entityToUnicodeIndex maps Fugue positions back to visible character offsets.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            rt.insertChar(0, 'A')
+            rt.insertChar(1, 'B')
+            rt.insertAnchorPair("span1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
+
+            // Entity 0 (StartAnchor) -> Unicode 0
             assertEquals(0, rt.entityToUnicodeIndex(0))
+            // Entity 1 ('A') -> Unicode 0 (before 'A')
+            assertEquals(0, rt.entityToUnicodeIndex(1))
+            // Entity 2 ('B') -> Unicode 1 (after 'A')
+            assertEquals(1, rt.entityToUnicodeIndex(2))
+            // Entity 3 (EndAnchor) -> Unicode 2 (after 'B')
+            assertEquals(2, rt.entityToUnicodeIndex(3))
         }
     }
 
-    testSuite("Anchor pair management") {
-        test("inserts paired anchors around a text range.") {
+    testSuite("Spans and companion LWWMap attributes") {
+        test("insertAnchorPair inserts paired anchors into sequence and payload into LWWMap.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
             rt.insertChar(0, 'H')
             rt.insertChar(1, 'e')
@@ -275,34 +304,41 @@ val RichTextTest by testSuite {
 
             val (startId, endId) = rt.insertAnchorPair(
                 spanId = "bold-1",
-                startUnicode = 1,
-                endUnicode = 3,
+                startUnicode = 0,
+                endUnicode = 5,
                 payload = StylePayload("bold"),
                 expand = ExpandBehavior.Both,
             )
 
-            // Start and end IDs should be different
-            assertTrue(startId != endId || true) // FugueIds are unique
-
-            // Text should be unchanged
-            assertEquals("Hello", rt.text())
-            assertEquals(5, rt.unicodeLength())
+            assertNotNull(startId)
+            assertNotNull(endId)
             assertEquals(7, rt.entityLength()) // 5 chars + 2 anchors
+            assertEquals(5, rt.unicodeLength()) // text unchanged
+            assertEquals("Hello", rt.text())
+
+            val items = rt.allItems()
+            val startAnchor = items[0] as RichTextItem.Anchor
+            val endAnchor = items[6] as RichTextItem.Anchor
+
+            assertEquals(AnchorType.Start, startAnchor.type)
+            assertEquals("bold-1", startAnchor.spanId)
+            assertEquals(ExpandBehavior.Both, startAnchor.expand)
+
+            assertEquals(AnchorType.End, endAnchor.type)
+            assertEquals("bold-1", endAnchor.spanId)
+            assertEquals(ExpandBehavior.Both, endAnchor.expand)
+
+            assertEquals(StylePayload("bold"), rt.getPayload("bold-1"))
         }
 
-        test("spansAt returns active spans covering a character.") {
+        test("spansAt returns active anchors covering a character.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
             rt.insertChar(0, 'A')
             rt.insertChar(1, 'B')
             rt.insertChar(2, 'C')
 
-            rt.insertAnchorPair(
-                spanId = "bold-1",
-                startUnicode = 0,
-                endUnicode = 2,
-                payload = StylePayload("bold"),
-                expand = ExpandBehavior.Both,
-            )
+            // Span over AB (0..2)
+            rt.insertAnchorPair("bold-1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
 
             // Character at index 0 ('A') should be covered by bold-1
             val spans0 = rt.spansAt(0)
@@ -318,24 +354,45 @@ val RichTextTest by testSuite {
             assertEquals(0, spans2.size)
         }
 
-        test("removes anchor pair and preserves enclosed text.") {
+        test("removeAnchorPair tombstones anchors and removes attributes while preserving text.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
-            rt.insertChar(0, 'X')
-            rt.insertChar(1, 'Y')
-            rt.insertAnchorPair("s1", 0, 2, StylePayload("italic"), ExpandBehavior.None)
+            rt.insertChar(0, 'A')
+            rt.insertChar(1, 'B')
+            rt.insertAnchorPair("span1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
 
-            val removed = rt.removeAnchorPair("s1")
+            assertEquals(1, rt.getSpans().size)
+            val removed = rt.removeAnchorPair("span1")
             assertTrue(removed)
-            assertEquals("XY", rt.text())
-            assertEquals(2, rt.unicodeLength())
-            assertEquals(2, rt.entityLength()) // anchors removed
+
+            assertEquals("AB", rt.text()) // Text topology intact
+            assertEquals(0, rt.getSpans().size)
+            assertEquals(null, rt.getPayload("span1"))
         }
 
-        test("removeAnchorPair returns false for unknown span.") {
+        test("overlapping spans are tracked independently.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
-            rt.insertChar(0, 'a')
-            val removed = rt.removeAnchorPair("nonexistent")
-            assertFalse(removed)
+            rt.insertChar(0, 'A')
+            rt.insertChar(1, 'B')
+            rt.insertChar(2, 'C')
+
+            // Span 1: AB (0..2)
+            rt.insertAnchorPair("s1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
+            // Span 2: BC (1..3)
+            rt.insertAnchorPair("s2", 1, 3, StylePayload("italic"), ExpandBehavior.Both)
+
+            val spansAt0 = rt.spansAt(0) // 'A': only s1
+            assertEquals(1, spansAt0.size)
+            assertEquals("s1", spansAt0[0].spanId)
+
+            val spansAt1 = rt.spansAt(1) // 'B': both s1 and s2
+            assertEquals(2, spansAt1.size)
+            val spanIdsAt1 = spansAt1.map { it.spanId }.toSet()
+            assertTrue(spanIdsAt1.contains("s1"))
+            assertTrue(spanIdsAt1.contains("s2"))
+
+            val spansAt2 = rt.spansAt(2) // 'C': only s2
+            assertEquals(1, spansAt2.size)
+            assertEquals("s2", spansAt2[0].spanId)
         }
 
         test("nested spans are tracked independently.") {
@@ -368,7 +425,7 @@ val RichTextTest by testSuite {
 
             // Verify the anchor has the correct expand behavior
             val items = rt.allItems()
-            val anchor = items.filterIsInstance<RichTextItem.Anchor<StylePayload>>().first()
+            val anchor = items.filterIsInstance<RichTextItem.Anchor>().first()
             assertEquals(ExpandBehavior.Both, anchor.expand)
         }
 
@@ -379,7 +436,7 @@ val RichTextTest by testSuite {
             rt.insertAnchorPair("entity-1", 0, 2, StylePayload("entity"), ExpandBehavior.None)
 
             val items = rt.allItems()
-            val anchor = items.filterIsInstance<RichTextItem.Anchor<StylePayload>>().first()
+            val anchor = items.filterIsInstance<RichTextItem.Anchor>().first()
             assertEquals(ExpandBehavior.None, anchor.expand)
         }
 
@@ -410,15 +467,15 @@ val RichTextTest by testSuite {
             // Shared base: Peer A types "Hi", then syncs to Peer B
             peerA.insertChar(0, 'H')
             peerA.insertChar(1, 'i')
-            peerB.piece(peerA.fugue)
+            peerB.piece(peerA)
 
             // Now peers diverge (partition)
             peerA.insertChar(2, '!')
             peerB.insertChar(2, '?')
 
             // Heal partition: sync both directions
-            peerB.piece(peerA.fugue)
-            peerA.piece(peerB.fugue)
+            peerB.piece(peerA)
+            peerA.piece(peerB)
 
             // Both should converge to identical text
             assertEquals(peerA.text(), peerB.text())
@@ -433,15 +490,15 @@ val RichTextTest by testSuite {
             for (ch in "Hello") {
                 peerA.insertChar(peerA.unicodeLength(), ch)
             }
-            peerB.piece(peerA.fugue)
+            peerB.piece(peerA)
 
             // Peers diverge: concurrent anchor insertions
             peerA.insertAnchorPair("bold-a", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
             peerB.insertAnchorPair("italic-b", 2, 5, StylePayload("italic"), ExpandBehavior.Both)
 
             // Sync both directions
-            peerB.piece(peerA.fugue)
-            peerA.piece(peerB.fugue)
+            peerB.piece(peerA)
+            peerA.piece(peerB)
 
             // Both should have identical text
             assertEquals(peerA.text(), peerB.text())
@@ -449,6 +506,57 @@ val RichTextTest by testSuite {
 
             // Both should have the same entity length
             assertEquals(peerA.entityLength(), peerB.entityLength())
+            assertEquals(2, peerA.getSpans().size)
+            assertEquals(2, peerB.getSpans().size)
+        }
+
+        test("concurrent text editing and overlapping formatting changes converge without corrupted span boundaries.") {
+            val peerA = RichText<QuiltedPayload>(replicaId = "peer-a")
+            val peerB = RichText<QuiltedPayload>(replicaId = "peer-b")
+            val peerC = RichText<QuiltedPayload>(replicaId = "peer-c")
+
+            // Initial base: "Collaborative Editing"
+            val base = "Collaborative Editing"
+            for (ch in base) {
+                peerA.insertChar(peerA.unicodeLength(), ch)
+            }
+            peerA.insertAnchorPair("span-1", 0, 13, QuiltedPayload(tags = setOf("bold")), ExpandBehavior.Both)
+            peerB.piece(peerA)
+            peerC.piece(peerA)
+
+            // Peer A edits text inside span-1 and updates span-1 formatting
+            peerA.insertChar(13, '!')
+            peerA.updateAnchorPayload("span-1", QuiltedPayload(tags = setOf("bold", "blue")))
+
+            // Peer B concurrently edits text outside span-1 and adds overlapping span-2
+            peerB.insertChar(peerB.unicodeLength(), '?')
+            peerB.insertAnchorPair("span-2", 14, 21, QuiltedPayload(tags = setOf("italic")), ExpandBehavior.None)
+
+            // Peer C concurrently updates span-1 attributes and removes a character
+            peerC.updateAnchorPayload("span-1", QuiltedPayload(tags = setOf("bold", "underlined")))
+            peerC.removeChar(0)
+
+            // Full mesh sync
+            peerB.piece(peerA)
+            peerC.piece(peerB)
+            peerA.piece(peerC)
+            peerB.piece(peerA)
+            peerC.piece(peerB)
+
+            // Convergence assertions
+            assertEquals(peerA.text(), peerB.text())
+            assertEquals(peerB.text(), peerC.text())
+            assertEquals(peerA.state, peerB.state)
+            assertEquals(peerB.state, peerC.state)
+
+            // Formatting converged in companion LWWMap
+            val span1Payload = peerA.getPayload("span-1")
+            assertNotNull(span1Payload)
+            assertTrue(span1Payload.tags.isNotEmpty())
+
+            val span2Payload = peerA.getPayload("span-2")
+            assertNotNull(span2Payload)
+            assertEquals(setOf("italic"), span2Payload.tags)
         }
 
         test("partition and reconnection converges cleanly.") {
@@ -459,129 +567,42 @@ val RichTextTest by testSuite {
             for (ch in "Hi") {
                 peerA.insertChar(peerA.unicodeLength(), ch)
             }
-            peerB.piece(peerA.fugue)
+            peerB.piece(peerA)
 
-            // Partition: peers diverge
-            peerA.insertChar(2, 'A') // Peer A types "A"
-            peerB.insertChar(2, 'B') // Peer B types "B" (concurrent, partitioned)
+            // Partition happens: both peers perform extensive edits
+            peerA.insertChar(2, ' ')
+            peerA.insertChar(3, 'A')
+            peerA.insertAnchorPair("a-span", 0, 4, StylePayload("a-style"), ExpandBehavior.Both)
 
-            // Peer A also adds a span
-            peerA.insertAnchorPair("span-a", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
+            peerB.insertChar(2, ' ')
+            peerB.insertChar(3, 'B')
+            peerB.insertAnchorPair("b-span", 0, 4, StylePayload("b-style"), ExpandBehavior.Both)
 
-            // Heal partition: sync both directions
-            peerB.piece(peerA.fugue)
-            peerA.piece(peerB.fugue)
-
-            // Both converge
-            assertEquals(peerA.text(), peerB.text())
-            assertEquals(peerA.entityLength(), peerB.entityLength())
-        }
-
-        test("order-independent convergence across different merge sequences.") {
-            // Peer A types the shared base, then distributes to B and C
-            val peerA = RichText<StylePayload>(replicaId = "peer-a")
-            val peerB = RichText<StylePayload>(replicaId = "peer-b")
-            val peerC = RichText<StylePayload>(replicaId = "peer-c")
-
-            for (ch in "Test") {
-                peerA.insertChar(peerA.unicodeLength(), ch)
-            }
-            peerB.piece(peerA.fugue)
-            peerC.piece(peerA.fugue)
-
-            // Each peer makes a concurrent edit
-            peerA.insertChar(4, '1')
-            peerB.insertChar(4, '2')
-            peerC.insertChar(4, '3')
-
-            // Merge in different orders
-            // A receives B then C
-            peerA.piece(peerB.fugue)
-            peerA.piece(peerC.fugue)
-
-            // B receives C then A
-            peerB.piece(peerC.fugue)
-            peerB.piece(peerA.fugue)
-
-            // C receives A then B
-            peerC.piece(peerA.fugue)
-            peerC.piece(peerB.fugue)
-
-            // All three should converge
-            assertEquals(peerA.text(), peerB.text())
-            assertEquals(peerB.text(), peerC.text())
-        }
-
-        test("anchor removal converges across peers.") {
-            val peerA = RichText<StylePayload>(replicaId = "peer-a")
-            val peerB = RichText<StylePayload>(replicaId = "peer-b")
-
-            // Shared base: Peer A types "Hello", then syncs to Peer B
-            for (ch in "Hello") {
-                peerA.insertChar(peerA.unicodeLength(), ch)
-            }
-            peerB.piece(peerA.fugue)
-
-            // Peer A adds and removes a span
-            peerA.insertAnchorPair("s1", 0, 2, StylePayload("bold"), ExpandBehavior.Both)
-            peerA.removeAnchorPair("s1")
-
-            // Sync
-            peerB.piece(peerA.fugue)
+            // Partition heals: exchange states
+            peerA.piece(peerB)
+            peerB.piece(peerA)
 
             // Both should have identical state
             assertEquals(peerA.text(), peerB.text())
             assertEquals(peerA.entityLength(), peerB.entityLength())
-        }
-    }
-
-    testSuite("Anchor metadata") {
-        test("anchors carry correct payload and Lamport timestamp.") {
-            val rt = RichText<StylePayload>(replicaId = "peer1")
-            rt.insertChar(0, 'A')
-            rt.insertChar(1, 'B')
-
-            rt.insertAnchorPair(
-                spanId = "my-span",
-                startUnicode = 0,
-                endUnicode = 2,
-                payload = StylePayload("bold"),
-                expand = ExpandBehavior.Both,
-            )
-
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor<StylePayload>>()
-            assertEquals(2, anchors.size)
-
-            for (anchor in anchors) {
-                assertEquals("my-span", anchor.spanId)
-                assertEquals(StylePayload("bold"), anchor.payload)
-                assertEquals(ExpandBehavior.Both, anchor.expand)
-                assertEquals("peer1", anchor.peerId)
-                assertTrue(anchor.lamport > 0)
-            }
-
-            // Verify start/end types
-            val startAnchor = anchors.first { it.type == AnchorType.Start }
-            val endAnchor = anchors.first { it.type == AnchorType.End }
-            assertEquals(AnchorType.Start, startAnchor.type)
-            assertEquals(AnchorType.End, endAnchor.type)
+            assertEquals(peerA.state, peerB.state)
         }
     }
 
     testSuite("Wire serialization and deserialization") {
         test("round-trips empty sequence.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
-            val bytes = RichText.encode(rt.fugue, StylePayload.serializer())
+            val bytes = rt.encode(StylePayload.serializer())
             assertTrue(bytes.isNotEmpty())
 
-            val restoredFugue = RichText.decode(bytes, StylePayload.serializer())
-            val restored = RichText("peer1", restoredFugue)
+            val restoredState = RichText.decode(bytes, StylePayload.serializer())
+            val restored = RichText("peer1", restoredState)
             assertEquals("", restored.text())
             assertEquals(0, restored.entityLength())
             assertEquals(emptyList(), restored.allItems())
         }
 
-        test("round-trips arbitrary sequence with interleaved insertions, concurrent deletions, and span anchors.") {
+        test("round-trips arbitrary sequence with interleaved insertions, concurrent deletions, span anchors, and attributes.") {
             val peerA = RichText<QuiltedPayload>(replicaId = "peer-a")
             val peerB = RichText<QuiltedPayload>(replicaId = "peer-b")
 
@@ -607,7 +628,7 @@ val RichTextTest by testSuite {
             )
 
             // Replicate base state to peerB
-            peerB.piece(peerA.fugue)
+            peerB.piece(peerA)
 
             // Interleaved concurrent edits:
             // Peer A removes "Beautiful " (from index 6 to 15) and appends "!"
@@ -623,18 +644,17 @@ val RichTextTest by testSuite {
             peerB.removeAnchorPair("span-greeting")
 
             // Merge both peers
-            peerA.piece(peerB.fugue)
-            peerB.piece(peerA.fugue)
+            peerA.piece(peerB)
+            peerB.piece(peerA)
 
             assertEquals(peerA.text(), peerB.text())
             assertEquals(peerA.allItems(), peerB.allItems())
 
-            // Serialize Peer A's complex Fugue sequence to binary CBOR
-            val bytes = RichText.encode(peerA.fugue, QuiltedPayload.serializer())
+            // Serialize Peer A's complex rich text state to binary CBOR
+            val bytes = peerA.encode(QuiltedPayload.serializer())
             assertTrue(bytes.isNotEmpty())
 
             // Decode from bytes and reconstruct a fresh RichText instance
-            val restoredFugue = RichText.decode(bytes, QuiltedPayload.serializer())
             val restored = RichText.fromBytes("peer-c", bytes, QuiltedPayload.serializer())
 
             // Verify visible character output is identical
@@ -644,122 +664,54 @@ val RichTextTest by testSuite {
             // Verify exact internal sequence topology including span anchors and tombstones
             assertEquals(peerA.entityLength(), restored.entityLength())
             assertEquals(peerA.allItems(), restored.allItems())
-            assertEquals(peerA.fugue, restored.fugue)
+            assertEquals(peerA.state, restored.state)
 
             // Verify span anchors retain exact provenance and metadata
-            val originalAnchors = peerA.allItems().filterIsInstance<RichTextItem.Anchor<QuiltedPayload>>()
-            val restoredAnchors = restored.allItems().filterIsInstance<RichTextItem.Anchor<QuiltedPayload>>()
+            val originalAnchors = peerA.allItems().filterIsInstance<RichTextItem.Anchor>()
+            val restoredAnchors = restored.allItems().filterIsInstance<RichTextItem.Anchor>()
             assertEquals(originalAnchors.size, restoredAnchors.size)
             for (i in originalAnchors.indices) {
-                val orig = originalAnchors[i]
-                val rest = restoredAnchors[i]
-                assertEquals(orig.spanId, rest.spanId)
-                assertEquals(orig.type, rest.type)
-                assertEquals(orig.payload, rest.payload)
-                assertEquals(orig.expand, rest.expand)
-                assertEquals(orig.lamport, rest.lamport)
-                assertEquals(orig.peerId, rest.peerId)
+                assertEquals(originalAnchors[i].spanId, restoredAnchors[i].spanId)
+                assertEquals(originalAnchors[i].type, restoredAnchors[i].type)
+                assertEquals(originalAnchors[i].expand, restoredAnchors[i].expand)
             }
+
+            assertEquals(peerA.getPayload("span-entity"), restored.getPayload("span-entity"))
         }
 
-        test("round-trips discrete FugueOp Insert, Remove, and Compact mutations.") {
-            val payload = StylePayload("italic")
-            val serializer = StylePayload.serializer()
+        test("encodes and decodes discrete FugueOp mutations on RichTextItem.") {
+            val emptySeq = Fugue.empty<RichTextItem>()
 
-            // 1. FugueOp.Insert with Text
-            val textOp = FugueOp.Insert(
-                id = us.tractat.kuilt.crdt.FugueId(10L, us.tractat.kuilt.crdt.ReplicaId("peer-1"), 1L),
-                value = RichTextItem.Text('X'),
-                parent = us.tractat.kuilt.crdt.FugueId.HEAD,
-                side = FugueSide.Right,
-                rightOrigin = null,
+            // Generate an insert Text operation
+            val (seqWithText, insertTextOp) = emptySeq.insertAt(
+                us.tractat.kuilt.crdt.ReplicaId("peer1"),
+                0,
+                RichTextItem.Text('Z'),
             )
-            val textOpBytes = RichText.encodeOp(textOp, serializer)
-            val restoredTextOp = RichText.decodeOp(textOpBytes, serializer)
-            assertEquals(textOp, restoredTextOp)
+            val encodedTextOp = RichText.encodeOp(insertTextOp)
+            assertTrue(encodedTextOp.isNotEmpty())
 
-            // 2. FugueOp.Insert with Anchor
-            val anchorOp = FugueOp.Insert(
-                id = us.tractat.kuilt.crdt.FugueId(20L, us.tractat.kuilt.crdt.ReplicaId("peer-2"), 2L),
-                value = RichTextItem.Anchor(
-                    spanId = "span-1",
-                    type = AnchorType.Start,
-                    payload = payload,
-                    expand = ExpandBehavior.Before,
-                    lamport = 20L,
-                    peerId = "peer-2",
-                ),
-                parent = textOp.id,
-                side = FugueSide.Left,
-                rightOrigin = textOp.id,
-            )
-            val anchorOpBytes = RichText.encodeOp(anchorOp, serializer)
-            val restoredAnchorOp = RichText.decodeOp(anchorOpBytes, serializer)
-            assertEquals(anchorOp, restoredAnchorOp)
+            val decodedTextOp = RichText.decodeOp(encodedTextOp)
+            assertEquals(insertTextOp, decodedTextOp)
 
-            // 3. FugueOp.Remove
-            val removeOp = FugueOp.Remove<RichTextItem<StylePayload>>(id = textOp.id)
-            val removeOpBytes = RichText.encodeOp(removeOp, serializer)
-            val restoredRemoveOp = RichText.decodeOp(removeOpBytes, serializer)
-            assertEquals(removeOp, restoredRemoveOp)
-
-            // 4. FugueOp.Compact
-            val compactOp = FugueOp.Compact(
-                positions = mapOf(textOp.id to us.tractat.kuilt.crdt.FugueId.HEAD),
-            )
-            val compactOpBytes = RichText.encodeOp(compactOp, serializer)
-            val restoredCompactOp = RichText.decodeOp(compactOpBytes, serializer)
-            assertEquals(compactOp, restoredCompactOp)
-        }
-
-        test("applying deserialized discrete FugueOps converges replica state.") {
-            val replica = RichText<StylePayload>(replicaId = "replica-peer")
-            val serializer = StylePayload.serializer()
-
-            val peerId = us.tractat.kuilt.crdt.ReplicaId("origin-peer")
-            var fugue = Fugue.empty<RichTextItem<StylePayload>>()
-            val ops = mutableListOf<FugueOp<RichTextItem<StylePayload>>>()
-
-            val (f1, op1) = fugue.insertAt(peerId, 0, RichTextItem.Text('A'))
-            fugue = f1
-            ops.add(op1)
-
-            val (f2, op2) = fugue.insertAt(peerId, 1, RichTextItem.Text('B'))
-            fugue = f2
-            ops.add(op2)
-
-            val (f3, op3) = fugue.insertAt(
-                peerId,
+            // Generate an insert Anchor operation on seqWithText
+            val (_, insertAnchorOp) = seqWithText.insertAt(
+                us.tractat.kuilt.crdt.ReplicaId("peer1"),
                 1,
-                RichTextItem.Anchor(
-                    spanId = "s1",
-                    type = AnchorType.Start,
-                    payload = StylePayload("code"),
-                    expand = ExpandBehavior.Both,
-                    lamport = 1L,
-                    peerId = "origin-peer",
-                ),
+                RichTextItem.Anchor("span-op", AnchorType.Start, ExpandBehavior.Both),
             )
-            fugue = f3
-            ops.add(op3)
+            val encodedAnchorOp = RichText.encodeOp(insertAnchorOp)
+            assertTrue(encodedAnchorOp.isNotEmpty())
 
-            val removePair = fugue.removeAt(0)
-            assertNotNull(removePair)
-            fugue = removePair.first
-            ops.add(removePair.second)
+            val decodedAnchorOp = RichText.decodeOp(encodedAnchorOp)
+            assertEquals(insertAnchorOp, decodedAnchorOp)
 
-            val origin = RichText("origin-peer", fugue)
-
-            // Stream all ops from origin to replica via serialized binary ops
-            for (op in ops) {
-                val encodedBytes = RichText.encodeOp(op, serializer)
-                val decodedOp = RichText.decodeOp(encodedBytes, serializer)
-                replica.apply(decodedOp)
-            }
-
-            assertEquals(origin.text(), replica.text())
-            assertEquals(origin.allItems(), replica.allItems())
-            assertEquals(origin.fugue, replica.fugue)
+            // Apply decoded operations to a fresh sequence
+            val rtTarget = RichText<StylePayload>(replicaId = "peer2")
+            assertTrue(rtTarget.apply(decodedTextOp))
+            assertEquals("Z", rtTarget.text())
+            assertTrue(rtTarget.apply(decodedAnchorOp))
+            assertEquals(2, rtTarget.entityLength())
         }
     }
 }

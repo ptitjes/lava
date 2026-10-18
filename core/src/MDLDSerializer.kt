@@ -32,24 +32,29 @@ public class MDLDSerializer {
         val sb = StringBuilder()
 
         // Track open spans for proper closing
-        val openSpans = mutableListOf<RichTextItem.Anchor<MDLDPayload>>()
+        val openSpans = mutableListOf<RichTextItem.Anchor>()
 
         for (item in items) {
             when (item) {
                 is RichTextItem.Text -> {
                     sb.append(item.char)
                 }
-                is RichTextItem.Anchor<MDLDPayload> -> {
+                is RichTextItem.Anchor -> {
                     when (item.type) {
                         AnchorType.Start -> {
                             // Emit the opening MD-LD tag
-                            sb.append(emitOpeningTag(item.payload))
+                            val payload = richText.getPayload(item.spanId)
+                            if (payload != null) {
+                                sb.append(emitOpeningTag(payload))
+                            }
                             openSpans.add(item)
                         }
                         AnchorType.End -> {
                             // Emit the closing tag
                             sb.append("{/}")
-                            openSpans.removeAt(openSpans.lastIndex)
+                            if (openSpans.isNotEmpty()) {
+                                openSpans.removeAt(openSpans.lastIndex)
+                            }
                         }
                     }
                 }
@@ -79,7 +84,7 @@ public class MDLDSerializer {
 
         // Walk the sequence and collect active spans with their text carriers
         val spanTexts = mutableMapOf<String, StringBuilder>()
-        val activeSpans = mutableListOf<RichTextItem.Anchor<MDLDPayload>>()
+        val activeSpans = mutableListOf<RichTextItem.Anchor>()
 
         for (item in items) {
             when (item) {
@@ -89,10 +94,10 @@ public class MDLDSerializer {
                         spanTexts.getOrPut(anchor.spanId) { StringBuilder() }.append(item.char)
                     }
                 }
-                is RichTextItem.Anchor<MDLDPayload> -> {
+                is RichTextItem.Anchor -> {
                     when (item.type) {
                         AnchorType.Start -> activeSpans.add(item)
-                        AnchorType.End -> activeSpans.removeAt(activeSpans.lastIndex)
+                        AnchorType.End -> if (activeSpans.isNotEmpty()) activeSpans.removeAt(activeSpans.lastIndex)
                     }
                 }
             }
@@ -100,8 +105,8 @@ public class MDLDSerializer {
 
         // Generate quads for each span
         for (item in items) {
-            if (item is RichTextItem.Anchor<MDLDPayload> && item.type == AnchorType.Start) {
-                val payload = item.payload
+            if (item is RichTextItem.Anchor && item.type == AnchorType.Start) {
+                val payload = richText.getPayload(item.spanId) ?: continue
                 val subject = payload.iri.ifEmpty { item.spanId }
                 val textCarrier = spanTexts[item.spanId]?.toString()?.trim().orEmpty()
 

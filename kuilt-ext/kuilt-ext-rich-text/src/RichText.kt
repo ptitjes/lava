@@ -18,6 +18,7 @@ import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -116,7 +117,7 @@ internal fun <T> mergeAnchorPayload(
  * Type of anchor within a paired span.
  *
  * Anchors always appear in matching [Start]/[End] pairs sharing the same
- * [RichTextItem.Anchor.spanId].  The [Start] anchor marks the left boundary
+ * [RichTextItem.Anchor.spanId]. The [Start] anchor marks the left boundary
  * of a formatting style or entity annotation, and the [End] anchor marks the
  * right boundary.
  */
@@ -149,184 +150,143 @@ public enum class ExpandBehavior {
 }
 
 /**
- * Custom [KSerializer] for [RichTextItem]<[T]>.
- *
- * Deterministically encodes either [RichTextItem.Text] or [RichTextItem.Anchor]
- * using a compact type discriminator tag.
- */
-public class RichTextItemSerializer<T>(
-    private val payloadSerializer: KSerializer<T>,
-) : KSerializer<RichTextItem<T>> {
-
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("us.tractat.kuilt.ext.richtext.RichTextItem") {
-        element<Int>("t")
-        element("char", Char.serializer().descriptor, isOptional = true)
-        element<String>("spanId", isOptional = true)
-        element("type", AnchorType.serializer().descriptor, isOptional = true)
-        element("payload", payloadSerializer.descriptor, isOptional = true)
-        element("expand", ExpandBehavior.serializer().descriptor, isOptional = true)
-        element<Long>("lamport", isOptional = true)
-        element<String>("peerId", isOptional = true)
-    }
-
-    override fun serialize(encoder: Encoder, value: RichTextItem<T>) {
-        encoder.encodeStructure(descriptor) {
-            when (value) {
-                is RichTextItem.Text -> {
-                    encodeIntElement(descriptor, 0, TYPE_TEXT)
-                    encodeSerializableElement(descriptor, 1, Char.serializer(), value.char)
-                }
-                is RichTextItem.Anchor -> {
-                    encodeIntElement(descriptor, 0, TYPE_ANCHOR)
-                    encodeStringElement(descriptor, 2, value.spanId)
-                    encodeSerializableElement(descriptor, 3, AnchorType.serializer(), value.type)
-                    encodeSerializableElement(descriptor, 4, payloadSerializer, value.payload)
-                    encodeSerializableElement(descriptor, 5, ExpandBehavior.serializer(), value.expand)
-                    encodeLongElement(descriptor, 6, value.lamport)
-                    encodeStringElement(descriptor, 7, value.peerId)
-                }
-            }
-        }
-    }
-
-    override fun deserialize(decoder: Decoder): RichTextItem<T> {
-        return decoder.decodeStructure(descriptor) {
-            var type: Int? = null
-            var char: Char? = null
-            var spanId: String? = null
-            var anchorType: AnchorType? = null
-            var payload: T? = null
-            var expand: ExpandBehavior? = null
-            var lamport: Long? = null
-            var peerId: String? = null
-
-            while (true) {
-                when (val index = decodeElementIndex(descriptor)) {
-                    CompositeDecoder.DECODE_DONE -> break
-                    0 -> type = decodeIntElement(descriptor, 0)
-                    1 -> char = decodeSerializableElement(descriptor, 1, Char.serializer())
-                    2 -> spanId = decodeStringElement(descriptor, 2)
-                    3 -> anchorType = decodeSerializableElement(descriptor, 3, AnchorType.serializer())
-                    4 -> payload = decodeSerializableElement(descriptor, 4, payloadSerializer)
-                    5 -> expand = decodeSerializableElement(descriptor, 5, ExpandBehavior.serializer())
-                    6 -> lamport = decodeLongElement(descriptor, 6)
-                    7 -> peerId = decodeStringElement(descriptor, 7)
-                    else -> throw SerializationException("Unknown index: $index")
-                }
-            }
-
-            when (type) {
-                TYPE_TEXT -> RichTextItem.Text(char ?: throw SerializationException("Missing char for Text"))
-                TYPE_ANCHOR -> RichTextItem.Anchor(
-                    spanId = spanId ?: throw SerializationException("Missing spanId for Anchor"),
-                    type = anchorType ?: throw SerializationException("Missing type for Anchor"),
-                    payload = payload ?: throw SerializationException("Missing payload for Anchor"),
-                    expand = expand ?: throw SerializationException("Missing expand for Anchor"),
-                    lamport = lamport ?: throw SerializationException("Missing lamport for Anchor"),
-                    peerId = peerId ?: throw SerializationException("Missing peerId for Anchor"),
-                )
-                else -> throw SerializationException("Unknown RichTextItem type discriminator: $type")
-            }
-        }
-    }
-
-    public companion object {
-        private const val TYPE_TEXT = 0
-        private const val TYPE_ANCHOR = 1
-    }
-}
-
-/**
  * A single element in a [RichText] sequence.
  *
- * The sequence is governed by a [Fugue] CRDT tree that orders both character
- * tokens and zero-length control anchors within a single unified topology.
+ * The sequence is governed by a [Fugue] CRDT tree that orders character tokens
+ * and zero-length control anchors within a single immutable structural topology.
  *
  * - [Text] carries a single visible character (Unicode length 1, entity length 1).
- * - [Anchor] is a zero-length control token (Unicode length 0, entity length 1)
- *   that marks the boundary of a formatting style or entity annotation.
- *
- * The type parameter [T] is the anchor payload — domain-agnostic metadata or
- * a CRDT data structure that resolves concurrent attribute mutations.
+ * - [Anchor] is an immutable zero-length structural anchor (Unicode length 0, entity length 1)
+ *   that marks the boundary of a formatting style or entity annotation without embedded mutable style payloads.
  */
-public sealed interface RichTextItem<out T> {
-
-    public companion object {
-        public fun <T> serializer(payloadSerializer: KSerializer<T>): KSerializer<RichTextItem<T>> =
-            RichTextItemSerializer(payloadSerializer)
-    }
+@Serializable
+public sealed interface RichTextItem {
 
     /**
      * A single visible character in the rich-text sequence.
      */
-    public data class Text(val char: Char) : RichTextItem<Nothing>
+    @Serializable
+    public data class Text(val char: Char) : RichTextItem
 
     /**
-     * A zero-length control anchor marking a span boundary.
+     * A zero-length structural control anchor marking a span boundary.
+     *
+     * Anchors represent immutable structural positions in the [Fugue] sequence
+     * without embedded mutable style payloads. Style formatting payloads and
+     * Linked Data annotations are maintained in a companion [LWWMap].
      *
      * Anchors are paired: a [AnchorType.Start] and [AnchorType.End] share
-     * the same [spanId] to identify the span they bound.
-     * Conforms to [Quilted] semilattice interface.
+     * the same [spanId] to identify the span boundary they mark.
      *
      * @param spanId unique identifier for the span this anchor belongs to
      * @param type whether this is the left (Start) or right (End) boundary
-     * @param payload domain-agnostic metadata or CRDT payload
      * @param expand how characters typed at this anchor's boundary are absorbed
-     * @param lamport Lamport timestamp for causal ordering and LWW tie-breaking
-     * @param peerId the peer that created this anchor
      */
     @Serializable
-    public data class Anchor<T>(
+    public data class Anchor(
         val spanId: String,
         val type: AnchorType,
-        val payload: T,
-        val expand: ExpandBehavior,
-        val lamport: Long,
-        val peerId: String,
-    ) : RichTextItem<T>, Quilted<Anchor<T>> {
+        val expand: ExpandBehavior = ExpandBehavior.Both,
+    ) : RichTextItem
+}
 
-        override fun piece(other: Anchor<T>): Anchor<T> {
-            require(spanId == other.spanId) { "Cannot piece anchors with different spanId: $spanId != ${other.spanId}" }
-            require(type == other.type) { "Cannot piece anchors with different type: $type != ${other.type}" }
+/**
+ * Custom [KSerializer] for [RichTextState]<[T]>.
+ *
+ * Deterministically encodes both the underlying [Fugue] sequence topology and
+ * companion [LWWMap] span attributes.
+ */
+public class RichTextStateSerializer<T : Any>(
+    private val payloadSerializer: KSerializer<T>,
+) : KSerializer<RichTextState<T>> {
 
-            val mergedPayload = mergeAnchorPayload(payload, other.payload, lamport, other.lamport, peerId, other.peerId)
-            val maxLamport = maxOf(lamport, other.lamport)
-            val winnerPeer = if (lamport > other.lamport) {
-                peerId
-            } else if (lamport < other.lamport) {
-                other.peerId
-            } else {
-                maxOf(peerId, other.peerId)
+    private val sequenceSerializer = Fugue.wireSerializer(RichTextItem.serializer())
+    private val attributesSerializer = LWWMap.serializer(String.serializer(), payloadSerializer)
+
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("us.tractat.kuilt.ext.richtext.RichTextState") {
+        element("sequence", sequenceSerializer.descriptor)
+        element("attributes", attributesSerializer.descriptor)
+    }
+
+    override fun serialize(encoder: Encoder, value: RichTextState<T>) {
+        encoder.encodeStructure(descriptor) {
+            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.sequence)
+            encodeSerializableElement(descriptor, 1, attributesSerializer, value.attributes)
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): RichTextState<T> {
+        return decoder.decodeStructure(descriptor) {
+            var seq: Fugue<RichTextItem>? = null
+            var attr: LWWMap<String, T>? = null
+
+            while (true) {
+                when (val index = decodeElementIndex(descriptor)) {
+                    CompositeDecoder.DECODE_DONE -> break
+                    0 -> seq = decodeSerializableElement(descriptor, 0, sequenceSerializer)
+                    1 -> attr = decodeSerializableElement(descriptor, 1, attributesSerializer)
+                    else -> throw SerializationException("Unknown index: $index")
+                }
             }
-            val winnerExpand = if (lamport > other.lamport) {
-                expand
-            } else if (lamport < other.lamport) {
-                other.expand
-            } else {
-                if (peerId >= other.peerId) expand else other.expand
-            }
-            return Anchor(
-                spanId = spanId,
-                type = type,
-                payload = mergedPayload,
-                expand = winnerExpand,
-                lamport = maxLamport,
-                peerId = winnerPeer,
+
+            RichTextState(
+                sequence = seq ?: Fugue.empty(),
+                attributes = attr ?: LWWMap.empty(),
             )
         }
-
-        override fun causalDots(): Set<Dot> = (payload as? Quilted<*>)?.causalDots() ?: emptySet()
-        override fun causalFloor(): VersionVector = (payload as? Quilted<*>)?.causalFloor() ?: VersionVector()
     }
 }
 
 /**
- * Polymorphic rich-text sequence over [Fugue]<[RichTextItem]<T>>.
+ * Composite CRDT state combining [Fugue] sequence topology and companion [LWWMap]
+ * span formatting attributes into a single unified join-semilattice conforming to [Quilted].
  *
- * Provides character-level editing with paired zero-length anchors for
- * formatting styles and entity annotations.  Boundary expansion rules
- * ([ExpandBehavior]) ensure that formatting expands naturally to new typing
- * while entity boundaries remain strictly non-expanding.
+ * Merging satisfies semilattice invariants:
+ * - Commutativity: `a.piece(b) == b.piece(a)`
+ * - Associativity: `(a.piece(b)).piece(c) == a.piece(b.piece(c))`
+ * - Idempotence: `a.piece(a) == a`
+ *
+ * @param sequence the [Fugue] sequence governing text characters and zero-length structural anchors
+ * @param attributes the companion [LWWMap] governing span formatting payloads and semantic annotations
+ */
+@Serializable(with = RichTextStateSerializer::class)
+public data class RichTextState<T : Any>(
+    val sequence: Fugue<RichTextItem> = Fugue.empty(),
+    val attributes: LWWMap<String, T> = LWWMap.empty(),
+) : Quilted<RichTextState<T>> {
+
+    override fun piece(other: RichTextState<T>): RichTextState<T> {
+        val mergedSequence = sequence.piece(other.sequence)
+        val mergedAttributes = attributes.piece(other.attributes)
+        return RichTextState(
+            sequence = mergedSequence,
+            attributes = mergedAttributes,
+        )
+    }
+
+    override fun causalDots(): Set<Dot> = sequence.causalDots() + attributes.causalDots()
+
+    override fun causalFloor(): VersionVector = sequence.causalFloor().ceilWith(attributes.causalFloor())
+
+    public companion object {
+        public fun <T : Any> empty(): RichTextState<T> = RichTextState()
+    }
+}
+
+public typealias CompositeRichTextState<T> = RichTextState<T>
+
+/**
+ * Polymorphic dual-CRDT rich-text sequence combining [Fugue]<[RichTextItem]>
+ * and companion [LWWMap]<String, T> attribute CRDT.
+ *
+ * In this dual-CRDT architecture:
+ * - Structural positions (characters and zero-length span anchors) are ordered
+ *   in an immutable [Fugue] sequence.
+ * - Span formatting payloads, style attributes, and Linked Data annotations
+ *   are maintained in a companion [LWWMap] keyed by unique span ID.
+ * - Modifying the formatting or attributes of an existing span updates the companion
+ *   [LWWMap] without tombstoning, deleting, or re-inserting anchors in the [Fugue] sequence.
+ * - The composite [RichTextState] entity conforms to [Quilted] and replicates atomically.
  *
  * Maintains dual coordinate indexing:
  * - **Unicode index**: length 1 for text, 0 for anchors — used for UI caret placement.
@@ -337,15 +297,31 @@ public sealed interface RichTextItem<out T> {
  */
 public class RichText<T : Any>(
     public val replicaId: String,
-    initialFugue: Fugue<RichTextItem<T>> = Fugue.empty(),
+    initialState: RichTextState<T> = RichTextState.empty(),
+    initialLamportClock: Long = 0L,
 ) {
-    public var fugue: Fugue<RichTextItem<T>> = initialFugue
+    public constructor(
+        replicaId: String,
+        initialFugue: Fugue<RichTextItem>,
+        initialAttributes: LWWMap<String, T> = LWWMap.empty(),
+        initialLamportClock: Long = 0L,
+    ) : this(
+        replicaId = replicaId,
+        initialState = RichTextState(initialFugue, initialAttributes),
+        initialLamportClock = initialLamportClock,
+    )
+
+    public var state: RichTextState<T> = initialState
+        private set
+
+    public val sequence: Fugue<RichTextItem> get() = state.sequence
+    public val fugue: Fugue<RichTextItem> get() = state.sequence
+    public val attributes: LWWMap<String, T> get() = state.attributes
+
+    public var lamportClock: Long = initialLamportClock
         private set
 
     private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
-
-    public var lamportClock: Long = 0L
-        private set
 
     /**
      * Return the visible text content, excluding zero-length anchors.
@@ -362,17 +338,17 @@ public class RichText<T : Any>(
      * Return the entity length — the total number of all items including anchors.
      * This corresponds to the [Fugue] sequence size.
      */
-    public fun entityLength(): Int = fugue.size
+    public fun entityLength(): Int = sequence.size
 
     /**
-     * Return all items in sequence order, including tombstoned elements.
+     * Return all items in sequence order.
      */
-    public fun allItems(): List<RichTextItem<T>> = fugue.toList()
+    public fun allItems(): List<RichTextItem> = sequence.toList()
 
     /**
      * Return only visible (non-tombstoned) items in sequence order.
      */
-    public fun visibleItems(): List<RichTextItem<T>> = allItems()
+    public fun visibleItems(): List<RichTextItem> = allItems()
 
     /**
      * Convert a Unicode index (visible character offset) to an entity index
@@ -420,7 +396,7 @@ public class RichText<T : Any>(
      * Insert a character at the given Unicode [index].
      *
      * The character is inserted into the [Fugue] sequence at the correct
-     * entity position.  Boundary expansion rules are applied: if the insertion
+     * entity position. Boundary expansion rules are applied: if the insertion
      * point is adjacent to an anchor with [ExpandBehavior.None], the character
      * is placed outside the span to protect entity boundaries.
      *
@@ -439,15 +415,15 @@ public class RichText<T : Any>(
         val items = allItems()
         while (entityIdx < items.size) {
             val item = items[entityIdx]
-            if (item is RichTextItem.Anchor<*> && item.type == AnchorType.End && item.expand == ExpandBehavior.None) {
+            if (item is RichTextItem.Anchor && item.type == AnchorType.End && item.expand == ExpandBehavior.None) {
                 entityIdx++
             } else {
                 break
             }
         }
 
-        val (newFugue, insertOp) = fugue.insertAt(kuiltReplicaId, entityIdx, RichTextItem.Text(ch))
-        fugue = newFugue
+        val (newFugue, insertOp) = sequence.insertAt(kuiltReplicaId, entityIdx, RichTextItem.Text(ch))
+        state = state.copy(sequence = newFugue)
         return insertOp.id
     }
 
@@ -458,9 +434,9 @@ public class RichText<T : Any>(
      * @return the [FugueId] of the tombstoned element, or null if [index] is out of bounds
      */
     public fun removeChar(index: Int): FugueId? {
-        val pair = fugue.removeAt(index) ?: return null
+        val pair = sequence.removeAt(index) ?: return null
         val (newFugue, removeOp) = pair
-        fugue = newFugue
+        state = state.copy(sequence = newFugue)
         return removeOp.id
     }
 
@@ -468,13 +444,8 @@ public class RichText<T : Any>(
      * Insert a paired anchor span around the text range [startUnicode] (inclusive)
      * to [endUnicode] (exclusive).
      *
-     * This inserts a [RichTextItem.Anchor.Start] before the first character and
-     * a [RichTextItem.Anchor.End] after the last character, both sharing the same
-     * [spanId].  The [expand] behavior determines how future typing at the boundary
-     * is absorbed.
-     *
-     * For formatting styles, use [ExpandBehavior.Both] or [ExpandBehavior.After].
-     * For entity annotations, use [ExpandBehavior.None].
+     * This inserts structural [RichTextItem.Anchor.Start] and [RichTextItem.Anchor.End]
+     * markers in the [Fugue] sequence and stores the payload in the companion [LWWMap].
      *
      * @param spanId unique identifier for this span
      * @param startUnicode the inclusive Unicode index of the span start
@@ -488,7 +459,7 @@ public class RichText<T : Any>(
         startUnicode: Int,
         endUnicode: Int,
         payload: T,
-        expand: ExpandBehavior,
+        expand: ExpandBehavior = ExpandBehavior.Both,
     ): Pair<FugueId, FugueId> {
         require(startUnicode <= endUnicode) { "Start $startUnicode must not exceed end $endUnicode" }
         require(startUnicode in 0..unicodeLength()) { "Start $startUnicode out of bounds" }
@@ -501,37 +472,35 @@ public class RichText<T : Any>(
         val endEntityIdx = unicodeToEntityIndex(endUnicode)
 
         // Insert end anchor first (at higher entity index) so the start index remains valid
-        val endAnchor = RichTextItem.Anchor<T>(
+        val endAnchor = RichTextItem.Anchor(
             spanId = spanId,
             type = AnchorType.End,
-            payload = payload,
             expand = expand,
-            lamport = lamportClock,
-            peerId = replicaId,
         )
-        val (fugueAfterEnd, endOp) = fugue.insertAt(kuiltReplicaId, endEntityIdx, endAnchor)
+        val (fugueAfterEnd, endOp) = sequence.insertAt(kuiltReplicaId, endEntityIdx, endAnchor)
 
         // Insert start anchor (at lower entity index — unaffected by end anchor insertion)
-        val startAnchor = RichTextItem.Anchor<T>(
+        val startAnchor = RichTextItem.Anchor(
             spanId = spanId,
             type = AnchorType.Start,
-            payload = payload,
             expand = expand,
-            lamport = lamportClock,
-            peerId = replicaId,
         )
         val (fugueAfterStart, startOp) = fugueAfterEnd.insertAt(kuiltReplicaId, startEntityIdx, startAnchor)
-        fugue = fugueAfterStart
+
+        // Store payload in companion LWWMap
+        val patch = state.attributes.set(kuiltReplicaId, lamportClock, spanId, payload)
+        val newAttributes = state.attributes.piece(patch.delta)
+
+        state = RichTextState(
+            sequence = fugueAfterStart,
+            attributes = newAttributes,
+        )
 
         return startOp.id to endOp.id
     }
 
     /**
-     * Tombstone both anchors of a span identified by [spanId].
-     *
-     * This removes the formatting or semantic annotation while leaving the
-     * enclosed text topology intact.  Returns true if the span was found and
-     * tombstoned.
+     * Tombstone both anchors of a span identified by [spanId] and remove its attributes.
      *
      * @param spanId the span identifier to remove
      * @return true if both anchors were found and tombstoned
@@ -542,7 +511,7 @@ public class RichText<T : Any>(
         var endIdx = -1
 
         for ((i, item) in items.withIndex()) {
-            if (item is RichTextItem.Anchor<*> && item.spanId == spanId) {
+            if (item is RichTextItem.Anchor && item.spanId == spanId) {
                 when (item.type) {
                     AnchorType.Start -> startIdx = i
                     AnchorType.End -> endIdx = i
@@ -550,33 +519,81 @@ public class RichText<T : Any>(
             }
         }
 
-        if (startIdx < 0 || endIdx < 0) return false
+        if (startIdx < 0 && endIdx < 0 && state.attributes.get(spanId) == null) return false
 
-        // Remove end first (higher entity index) to preserve start index
-        val pair1 = fugue.removeAt(if (endIdx > startIdx) endIdx else startIdx)
-        if (pair1 == null) return false
-        fugue = pair1.first
+        var currentFugue = sequence
+        if (startIdx >= 0 && endIdx >= 0) {
+            val pair1 = currentFugue.removeAt(if (endIdx > startIdx) endIdx else startIdx)
+            if (pair1 != null) {
+                currentFugue = pair1.first
+                val otherIdx = if (endIdx > startIdx) startIdx else if (endIdx == startIdx) endIdx - 1 else endIdx
+                val pair2 = currentFugue.removeAt(otherIdx)
+                if (pair2 != null) {
+                    currentFugue = pair2.first
+                }
+            }
+        }
 
-        // Adjust the other index if needed
-        val otherIdx = if (endIdx > startIdx) startIdx else if (endIdx == startIdx) endIdx - 1 else endIdx
-        val pair2 = fugue.removeAt(otherIdx)
-        if (pair2 == null) return false
-        fugue = pair2.first
+        lamportClock++
+        val patch = state.attributes.remove(kuiltReplicaId, lamportClock, spanId)
+        val newAttributes = state.attributes.piece(patch.delta)
 
+        state = RichTextState(
+            sequence = currentFugue,
+            attributes = newAttributes,
+        )
         return true
     }
 
     /**
-     * Merge the remote peer's [Fugue] state into this instance using semilattice composition.
+     * Update the formatting payload or semantic attributes of an existing span identified by [spanId].
      *
-     * @param other the remote peer's Fugue state
+     * This updates the companion [LWWMap] without tombstoning, deleting, or re-inserting anchors
+     * in the [Fugue] sequence.
+     *
+     * If the payload conforms to [Quilted], the new payload is merged with the existing
+     * one via semilattice composition ([Quilted.piece]). Otherwise, deterministic
+     * tie-breaking is applied according to LWW rules.
+     *
+     * @param spanId the span identifier to update
+     * @param newPayload the new payload to merge or set
+     * @return true if the span was found and updated
+     */
+    public fun updateAnchorPayload(spanId: String, newPayload: T): Boolean {
+        val spanExists = state.attributes.get(spanId) != null ||
+            allItems().any { it is RichTextItem.Anchor && it.spanId == spanId }
+        if (!spanExists) return false
+
+        lamportClock++
+        val currentPayload = state.attributes.get(spanId)
+        val payloadToSet = if (currentPayload != null) {
+            mergeAnchorPayload(
+                a = newPayload,
+                b = currentPayload,
+                lamportA = lamportClock,
+                lamportB = lamportClock - 1,
+                peerA = replicaId,
+                peerB = replicaId,
+            )
+        } else {
+            newPayload
+        }
+
+        val patch = state.attributes.set(kuiltReplicaId, lamportClock, spanId, payloadToSet)
+        state = state.copy(attributes = state.attributes.piece(patch.delta))
+        return true
+    }
+
+    /**
+     * Merge the remote peer's composite [RichTextState] into this instance using semilattice composition.
+     *
+     * @param other the remote composite state
      * @return true if any changes were applied
      */
-    public fun piece(other: Fugue<RichTextItem<T>>): Boolean {
-        val merged = fugue.piece(other)
-        val changed = merged !== fugue
-        fugue = merged
-        mergeAnchorPayloads()
+    public fun piece(other: RichTextState<T>): Boolean {
+        val merged = state.piece(other)
+        val changed = merged != state
+        state = merged
         return changed
     }
 
@@ -587,72 +604,88 @@ public class RichText<T : Any>(
      * @return true if any changes were applied
      */
     public fun piece(other: RichText<T>): Boolean {
-        val changed = piece(other.fugue)
+        val changed = piece(other.state)
         lamportClock = maxOf(lamportClock, other.lamportClock)
         return changed
     }
 
     /**
-     * Merge the remote peer's [Fugue] state into this instance.
-     * Replaced by idiomatic [.piece].
+     * Merge the remote peer's [Fugue] sequence into this instance.
      *
-     * @param remoteFugue the remote peer's Fugue state
+     * @param other the remote peer's Fugue sequence
      * @return true if any changes were applied
      */
+    public fun piece(other: Fugue<RichTextItem>): Boolean {
+        val mergedSeq = sequence.piece(other)
+        val changed = mergedSeq !== sequence
+        state = state.copy(sequence = mergedSeq)
+        return changed
+    }
+
     @Deprecated("Use piece(other) instead", ReplaceWith("piece(remoteFugue)"))
-    public fun merge(remoteFugue: Fugue<RichTextItem<T>>): Boolean {
+    public fun merge(remoteFugue: Fugue<RichTextItem>): Boolean {
         return piece(remoteFugue)
     }
 
     /**
      * Return all logical spans present in the rich text sequence.
-     * Concurrent anchor updates for the same span are composed via [Quilted.piece].
      */
     public fun getSpans(): List<RichTextSpan<T>> {
         val items = allItems()
-        val startAnchors = items.filterIsInstance<RichTextItem.Anchor<T>>().filter { it.type == AnchorType.Start }
-        val spansById = mutableMapOf<String, RichTextSpan<T>>()
-        for (anchor in startAnchors) {
-            val span = RichTextSpan(
+        val startAnchors = items.filterIsInstance<RichTextItem.Anchor>().filter { it.type == AnchorType.Start }
+        return startAnchors.mapNotNull { anchor ->
+            val payload = state.attributes.get(anchor.spanId) ?: return@mapNotNull null
+            RichTextSpan(
                 spanId = anchor.spanId,
-                payload = anchor.payload,
+                payload = payload,
                 expand = anchor.expand,
-                lamport = anchor.lamport,
-                peerId = anchor.peerId,
+                lamport = lamportClock,
+                peerId = replicaId,
             )
-            val existing = spansById[anchor.spanId]
-            spansById[anchor.spanId] = if (existing != null) existing.piece(span) else span
         }
-        return spansById.values.toList()
     }
 
     /**
-     * Return the active spans covering the character at the given Unicode [index].
-     *
-     * A span covers a character if its start anchor appears before the character
-     * and its end anchor appears after the character in the sequence order.
+     * Query the payload for a given span identifier.
+     */
+    public fun getPayload(spanId: String): T? = state.attributes.get(spanId)
+
+    /**
+     * Return the span with the given [spanId], or null if not found.
+     */
+    public fun getSpan(spanId: String): RichTextSpan<T>? {
+        val anchor = allItems().filterIsInstance<RichTextItem.Anchor>().firstOrNull { it.spanId == spanId && it.type == AnchorType.Start }
+        val payload = state.attributes.get(spanId) ?: return null
+        return RichTextSpan(
+            spanId = spanId,
+            payload = payload,
+            expand = anchor?.expand ?: ExpandBehavior.Both,
+            lamport = lamportClock,
+            peerId = replicaId,
+        )
+    }
+
+    /**
+     * Return the active start anchors covering the character at the given Unicode [index].
      *
      * @param index the Unicode index of the character
      * @return list of start anchors that form active spans covering this position
      */
-    public fun spansAt(index: Int): List<RichTextItem.Anchor<T>> {
+    public fun spansAt(index: Int): List<RichTextItem.Anchor> {
         if (index < 0 || index >= unicodeLength()) return emptyList()
 
         val items = allItems()
-        // Walk the sequence and track open spans. When we reach the target character,
-        // return the currently open spans.
-        val openSpans = mutableMapOf<String, RichTextItem.Anchor<T>>()
+        val openSpans = mutableMapOf<String, RichTextItem.Anchor>()
         var charCount = 0
         for (item in items) {
             when (item) {
                 is RichTextItem.Text -> {
                     if (charCount == index) {
-                        // Found the target character — return open spans
                         return openSpans.values.toList()
                     }
                     charCount++
                 }
-                is RichTextItem.Anchor<T> -> {
+                is RichTextItem.Anchor -> {
                     when (item.type) {
                         AnchorType.Start -> openSpans[item.spanId] = item
                         AnchorType.End -> openSpans.remove(item.spanId)
@@ -664,202 +697,19 @@ public class RichText<T : Any>(
     }
 
     /**
-     * Update the payload of an existing anchor span identified by [spanId].
-     *
-     * If the payload conforms to [Quilted], the new payload is merged with the existing
-     * one via semilattice composition ([Quilted.piece]). Otherwise, deterministic
-     * tie-breaking is applied.
-     *
-     * Both the [AnchorType.Start] and [AnchorType.End] anchors of the span
-     * are updated with the merged payload.
-     *
-     * @param spanId the span identifier to update
-     * @param newPayload the new payload to merge or set
-     * @return true if the span was found and updated
+     * Return active [RichTextSpan] instances covering the character at the given Unicode [index].
      */
-    public fun updateAnchorPayload(spanId: String, newPayload: T): Boolean {
-        val items = allItems()
-        val anchorIndices = mutableListOf<Int>()
-
-        for ((i, item) in items.withIndex()) {
-            if (item is RichTextItem.Anchor<*> && item.spanId == spanId) {
-                anchorIndices.add(i)
-            }
+    public fun richSpansAt(index: Int): List<RichTextSpan<T>> {
+        return spansAt(index).mapNotNull { anchor ->
+            val payload = state.attributes.get(anchor.spanId) ?: return@mapNotNull null
+            RichTextSpan(
+                spanId = anchor.spanId,
+                payload = payload,
+                expand = anchor.expand,
+                lamport = lamportClock,
+                peerId = replicaId,
+            )
         }
-
-        if (anchorIndices.isEmpty()) return false
-
-        // Build a new Fugue with updated payloads
-        var currentFugue = fugue
-        val newClock = lamportClock++
-        for (idx in anchorIndices) {
-            val existingItem = currentFugue.toList()[idx]
-            if (existingItem is RichTextItem.Anchor<T>) {
-                val mergedPayload: T = mergeAnchorPayload(
-                    a = newPayload,
-                    b = existingItem.payload,
-                    lamportA = newClock,
-                    lamportB = existingItem.lamport,
-                    peerA = replicaId,
-                    peerB = existingItem.peerId,
-                )
-                val updatedAnchor = RichTextItem.Anchor<T>(
-                    spanId = existingItem.spanId,
-                    type = existingItem.type,
-                    payload = mergedPayload,
-                    expand = existingItem.expand,
-                    lamport = maxOf(existingItem.lamport, newClock),
-                    peerId = replicaId,
-                )
-                // Replace at index by removing and re-inserting
-                val removeResult = currentFugue.removeAt(idx)
-                if (removeResult != null) {
-                    currentFugue = removeResult.first
-                    val (newFugue, _) = currentFugue.insertAt(kuiltReplicaId, idx, updatedAnchor)
-                    currentFugue = newFugue
-                }
-            }
-        }
-
-        fugue = currentFugue
-        return true
-    }
-
-    /**
-     * Merge anchor payloads after a [piece] operation.
-     *
-     * When two peers concurrently update the payload of the same span,
-     * this method resolves the conflict by merging payloads using [Quilted]
-     * semilattice composition or deterministic tie-breaking.
-     *
-     * @return the number of spans whose payloads were merged
-     */
-    public fun mergeAnchorPayloads(): Int {
-        val items = allItems()
-        val spanAnchors = mutableMapOf<String, MutableList<RichTextItem.Anchor<T>>>()
-
-        for (item in items) {
-            if (item is RichTextItem.Anchor<T>) {
-                spanAnchors.getOrPut(item.spanId) { mutableListOf() }.add(item)
-            }
-        }
-
-        var mergedCount = 0
-        for ((spanId, anchors) in spanAnchors) {
-            if (anchors.isEmpty()) continue
-
-            // If any anchors have different payloads, combine them
-            val distinctPayloads = anchors.map { it.payload }.distinct()
-            if (distinctPayloads.size > 1) {
-                var mergedPayload = anchors[0].payload
-                var maxLamport = anchors[0].lamport
-                var winnerPeer = anchors[0].peerId
-                for (i in 1 until anchors.size) {
-                    val next = anchors[i]
-                    mergedPayload = mergeAnchorPayload(
-                        mergedPayload,
-                        next.payload,
-                        maxLamport,
-                        next.lamport,
-                        winnerPeer,
-                        next.peerId,
-                    )
-                    maxLamport = maxOf(maxLamport, next.lamport)
-                    winnerPeer = if (maxLamport == next.lamport) next.peerId else winnerPeer
-                }
-
-                var currentFugue = fugue
-                var modified = false
-                val allCurrent = allItems()
-                for (anchor in anchors) {
-                    if (anchor.payload != mergedPayload) {
-                        val idx = allCurrent.indexOfFirst { it === anchor }
-                        if (idx >= 0) {
-                            val updated = anchor.copy(
-                                payload = mergedPayload,
-                                lamport = maxLamport,
-                            )
-                            val removeResult = currentFugue.removeAt(idx)
-                            if (removeResult != null) {
-                                currentFugue = removeResult.first
-                                val (newFugue, _) = currentFugue.insertAt(kuiltReplicaId, idx, updated)
-                                currentFugue = newFugue
-                                modified = true
-                            }
-                        }
-                    }
-                }
-                if (modified) {
-                    fugue = currentFugue
-                    mergedCount++
-                }
-            }
-
-            // Deduplicate redundant start and end anchors for the same span
-            val currentItems = allItems()
-            val starts = currentItems.filterIsInstance<RichTextItem.Anchor<T>>().filter { it.spanId == spanId && it.type == AnchorType.Start }
-            if (starts.size > 1) {
-                val winner = starts.maxWithOrNull(compareBy({ it.lamport }, { it.peerId })) ?: starts[0]
-                var currentFugue = fugue
-                for (start in starts) {
-                    if (start !== winner) {
-                        val idx = currentFugue.toList().indexOfFirst { it === start }
-                        if (idx >= 0) {
-                            val rem = currentFugue.removeAt(idx)
-                            if (rem != null) {
-                                currentFugue = rem.first
-                            }
-                        }
-                    }
-                }
-                fugue = currentFugue
-            }
-
-            val currentItemsAfterStart = allItems()
-            val ends = currentItemsAfterStart.filterIsInstance<RichTextItem.Anchor<T>>().filter { it.spanId == spanId && it.type == AnchorType.End }
-            if (ends.size > 1) {
-                val winner = ends.maxWithOrNull(compareBy({ it.lamport }, { it.peerId })) ?: ends[0]
-                var currentFugue = fugue
-                for (end in ends) {
-                    if (end !== winner) {
-                        val idx = currentFugue.toList().indexOfFirst { it === end }
-                        if (idx >= 0) {
-                            val rem = currentFugue.removeAt(idx)
-                            if (rem != null) {
-                                currentFugue = rem.first
-                            }
-                        }
-                    }
-                }
-                fugue = currentFugue
-            }
-        }
-
-        return mergedCount
-    }
-
-    /**
-     * Apply boundary expansion: when a character is inserted at a position
-     * adjacent to an anchor, check whether the anchor's [ExpandBehavior]
-     * absorbs the new character into the span.
-     *
-     * This is called internally after [insertChar] to reposition anchors
-     * according to expansion rules.
-     *
-     * @param unicodeIndex the Unicode index where the character was inserted
-     */
-    internal fun applyBoundaryExpansion(unicodeIndex: Int) {
-        // Expansion is handled by the spansAt mechanism:
-        // Characters typed at the boundary are checked against adjacent anchors.
-        // If an anchor has ExpandBehavior.Both or ExpandBehavior.After,
-        // and the insertion is at the right boundary, the end anchor moves right.
-        // If ExpandBehavior.Before, and insertion is at the left, the start anchor moves left.
-        // ExpandBehavior.None prevents any movement.
-        //
-        // In the Fugue model, this is achieved by the insertion position relative to anchors.
-        // Since we insert at the entity index derived from unicodeToEntityIndex,
-        // the character lands at the correct position relative to anchors.
-        // The key invariant is that ExpandBehavior.None anchors are treated as hard boundaries.
     }
 
     /**
@@ -868,64 +718,84 @@ public class RichText<T : Any>(
      * @param op the mutation operation to apply
      * @return true if the sequence state changed
      */
-    public fun apply(op: FugueOp<RichTextItem<T>>): Boolean {
-        val updated = fugue.apply(op)
-        val changed = updated !== fugue
-        fugue = updated
+    public fun apply(op: FugueOp<RichTextItem>): Boolean {
+        val updated = sequence.apply(op)
+        val changed = updated !== sequence
+        state = state.copy(sequence = updated)
         return changed
     }
 
     /**
-     * Encode this rich-text sequence to deterministic binary CBOR bytes.
+     * Encode this rich-text state to deterministic binary CBOR bytes.
      *
-     * @param tSerializer the serializer for the anchor payload type [T]
-     * @return binary CBOR representation of the full sequence
+     * @param payloadSerializer the serializer for the anchor payload type [T]
+     * @return binary CBOR representation of the full composite state
      */
-    public fun encode(tSerializer: KSerializer<T>): ByteArray =
-        encode(fugue, tSerializer)
+    public fun encode(payloadSerializer: KSerializer<T>): ByteArray =
+        encode(state, payloadSerializer)
 
     public companion object {
         /**
-         * Returns a first-class [KSerializer] for [Fugue]`<RichTextItem<T>>` using
-         * Kuilt's [Fugue.wireSerializer].
+         * Returns a first-class [KSerializer] for [RichTextState]`<T>`.
          */
-        public fun <T : Any> wireSerializer(tSerializer: KSerializer<T>): KSerializer<Fugue<RichTextItem<T>>> =
-            Fugue.wireSerializer(RichTextItem.serializer(tSerializer))
+        public fun <T : Any> wireSerializer(payloadSerializer: KSerializer<T>): KSerializer<RichTextState<T>> =
+            RichTextStateSerializer(payloadSerializer)
 
         /**
-         * Returns a first-class [KSerializer] for [FugueOp]`<RichTextItem<T>>` using
+         * Returns a first-class [KSerializer] for [FugueOp]`<RichTextItem>` using
          * Kuilt's [Fugue.opSerializer].
          */
-        public fun <T : Any> opSerializer(tSerializer: KSerializer<T>): KSerializer<FugueOp<RichTextItem<T>>> =
-            Fugue.opSerializer(RichTextItem.serializer(tSerializer))
+        public fun opSerializer(): KSerializer<FugueOp<RichTextItem>> =
+            Fugue.opSerializer(RichTextItem.serializer())
+
+        @Deprecated("Use opSerializer() without arguments instead", ReplaceWith("opSerializer()"))
+        public fun <T : Any> opSerializer(payloadSerializer: KSerializer<T>): KSerializer<FugueOp<RichTextItem>> =
+            opSerializer()
 
         /**
-         * Encode a complete [Fugue]`<RichTextItem<T>>` sequence to deterministic binary CBOR bytes.
+         * Encode a complete [RichTextState]`<T>` to deterministic binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
-        public fun <T : Any> encode(fugue: Fugue<RichTextItem<T>>, tSerializer: KSerializer<T>): ByteArray =
-            Cbor.encodeToByteArray(wireSerializer(tSerializer), fugue)
+        public fun <T : Any> encode(state: RichTextState<T>, payloadSerializer: KSerializer<T>): ByteArray =
+            Cbor.encodeToByteArray(wireSerializer(payloadSerializer), state)
 
         /**
-         * Decode a complete [Fugue]`<RichTextItem<T>>` sequence from binary CBOR bytes.
+         * Encode a complete [Fugue]`<RichTextItem>` sequence to deterministic binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
-        public fun <T : Any> decode(bytes: ByteArray, tSerializer: KSerializer<T>): Fugue<RichTextItem<T>> =
-            Cbor.decodeFromByteArray(wireSerializer(tSerializer), bytes)
+        public fun encodeSequence(sequence: Fugue<RichTextItem>): ByteArray =
+            Cbor.encodeToByteArray(Fugue.wireSerializer(RichTextItem.serializer()), sequence)
 
         /**
-         * Encode a discrete [FugueOp]`<RichTextItem<T>>` mutation operation to deterministic binary CBOR bytes.
+         * Decode a complete [RichTextState]`<T>` from binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
-        public fun <T : Any> encodeOp(op: FugueOp<RichTextItem<T>>, tSerializer: KSerializer<T>): ByteArray =
-            Cbor.encodeToByteArray(opSerializer(tSerializer), op)
+        public fun <T : Any> decode(bytes: ByteArray, payloadSerializer: KSerializer<T>): RichTextState<T> =
+            Cbor.decodeFromByteArray(wireSerializer(payloadSerializer), bytes)
 
         /**
-         * Decode a discrete [FugueOp]`<RichTextItem<T>>` mutation operation from binary CBOR bytes.
+         * Encode a discrete [FugueOp]`<RichTextItem>` mutation operation to deterministic binary CBOR bytes.
          */
         @OptIn(ExperimentalSerializationApi::class)
-        public fun <T : Any> decodeOp(bytes: ByteArray, tSerializer: KSerializer<T>): FugueOp<RichTextItem<T>> =
-            Cbor.decodeFromByteArray(opSerializer(tSerializer), bytes)
+        public fun encodeOp(op: FugueOp<RichTextItem>): ByteArray =
+            Cbor.encodeToByteArray(opSerializer(), op)
+
+        @OptIn(ExperimentalSerializationApi::class)
+        @Deprecated("Use encodeOp(op) without payloadSerializer instead", ReplaceWith("encodeOp(op)"))
+        public fun <T : Any> encodeOp(op: FugueOp<RichTextItem>, payloadSerializer: KSerializer<T>): ByteArray =
+            encodeOp(op)
+
+        /**
+         * Decode a discrete [FugueOp]`<RichTextItem>` mutation operation from binary CBOR bytes.
+         */
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun decodeOp(bytes: ByteArray): FugueOp<RichTextItem> =
+            Cbor.decodeFromByteArray(opSerializer(), bytes)
+
+        @OptIn(ExperimentalSerializationApi::class)
+        @Deprecated("Use decodeOp(bytes) without payloadSerializer instead", ReplaceWith("decodeOp(bytes)"))
+        public fun <T : Any> decodeOp(bytes: ByteArray, payloadSerializer: KSerializer<T>): FugueOp<RichTextItem> =
+            decodeOp(bytes)
 
         /**
          * Reconstruct a [RichText] sequence from binary CBOR bytes.
@@ -933,10 +803,10 @@ public class RichText<T : Any>(
         public fun <T : Any> fromBytes(
             replicaId: String,
             bytes: ByteArray,
-            tSerializer: KSerializer<T>,
+            payloadSerializer: KSerializer<T>,
         ): RichText<T> = RichText(
             replicaId = replicaId,
-            initialFugue = decode(bytes, tSerializer),
+            initialState = decode(bytes, payloadSerializer),
         )
     }
 }

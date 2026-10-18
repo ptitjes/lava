@@ -90,9 +90,9 @@ public object FragmentResolver {
                 is RichTextItem.Text -> {
                     unicodePos++
                 }
-                is RichTextItem.Anchor<MDLDPayload> -> {
+                is RichTextItem.Anchor -> {
                     if (item.type == AnchorType.Start) {
-                        val payload = item.payload
+                        val payload = richText.getPayload(item.spanId) ?: continue
 
                         // Match against full IRI
                         if (payload.iri == fragment) {
@@ -185,13 +185,14 @@ public object FragmentResolver {
                 is RichTextItem.Text -> {
                     unicodePos++
                 }
-                is RichTextItem.Anchor<MDLDPayload> -> {
+                is RichTextItem.Anchor -> {
                     if (item.type == AnchorType.Start && item.spanId == fragment) {
+                        val payload = richText.getPayload(item.spanId)
                         return FragmentResolution(
                             type = FragmentType.SPAN_ID,
                             spanId = item.spanId,
                             unicodePosition = unicodePos,
-                            label = item.payload.label.ifEmpty { item.spanId },
+                            label = payload?.label?.ifEmpty { item.spanId } ?: item.spanId,
                         )
                     }
                 }

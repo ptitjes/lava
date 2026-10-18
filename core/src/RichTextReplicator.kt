@@ -1,0 +1,93 @@
+package io.github.ptitjes.lava.core
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.plus
+import kotlinx.serialization.KSerializer
+import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.ext.richtext.RichText
+import us.tractat.kuilt.ext.richtext.RichTextState
+import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
+import us.tractat.kuilt.session.Room
+import us.tractat.kuilt.session.RoomReplicator
+
+/**
+ * Replicates a [RichText] composite document state (Fugue sequence topology + companion
+ * LWWMap span attributes) over a [Room] using the dedicated Content Channel
+ * `"lava:doc:<docId>:content"`.
+ *
+ * Uses Kuilt's [RoomReplicator] and [Quilter] to replicate causal CRDT deltas,
+ * buffer out-of-order frames, handle gap resends, and reconcile diverging partitions
+ * via Merkle anti-entropy digests.
+ */
+public class RichTextReplicator<T : Any>(
+    public val docId: String = "",
+    private val richText: RichText<T>,
+    private val room: Room,
+    private val payloadSerializer: KSerializer<T>,
+    scope: CoroutineScope,
+    config: QuilterConfig = QuilterConfig(),
+) {
+    public constructor(
+        richText: RichText<T>,
+        room: Room,
+        payloadSerializer: KSerializer<T>,
+        scope: CoroutineScope,
+        config: QuilterConfig = QuilterConfig(),
+    ) : this(
+        docId = "",
+        richText = richText,
+        room = room,
+        payloadSerializer = payloadSerializer,
+        scope = scope,
+        config = config,
+    )
+
+    public val channelId: String = "lava:doc:$docId:content"
+
+    private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
+    private val replicatorScope = scope + replicatorJob
+
+    private val _quilter: Quilter<RichTextState<T>> = RoomReplicator(
+        room = room,
+        id = channelId,
+        initial = richText.state,
+        stateSerializer = RichTextState.serializer(payloadSerializer),
+        scope = replicatorScope,
+        config = config,
+    )
+
+    public val quilter: Quilter<RichTextState<T>> get() = _quilter
+
+    init {
+        // Observe Quilter state updates (applied from remote peers) and piece into richText
+        _quilter.state
+            .onEach { remoteState ->
+                richText.piece(remoteState)
+            }
+            .launchIn(replicatorScope)
+    }
+
+    /**
+     * Broadcast the full composite rich text state to all connected peers via [Quilter].
+     */
+    public suspend fun broadcastFullState() {
+        _quilter.apply(Patch(richText.state))
+    }
+
+    /**
+     * Broadcast the current composite rich text state after a local mutation.
+     */
+    public suspend fun broadcastMutation() {
+        _quilter.apply(Patch(richText.state))
+    }
+
+    public fun close() {
+        _quilter.close()
+        replicatorJob.cancel()
+    }
+}

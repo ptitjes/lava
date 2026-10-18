@@ -88,8 +88,8 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
                 expand = ExpandBehavior.None,
             )
 
-            richTextB.piece(richTextA.fugue)
-            richTextC.piece(richTextA.fugue)
+            richTextB.piece(richTextA)
+            richTextC.piece(richTextA)
 
             // Concurrent rich-text mutations during partition:
             // Peer A appends text and adds a new predicate to the entity span
@@ -113,8 +113,11 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
                 "span-entity",
                 MDLDPayload(
                     iri = "http://example.org/CRDT",
-                    predicates = listOf(MDLDPredicate("http://schema.org/status", "Active")),
-                    classes = setOf("schema:Semilattice"),
+                    predicates = listOf(
+                        MDLDPredicate("http://schema.org/category", "System"),
+                        MDLDPredicate("http://schema.org/status", "Active"),
+                    ),
+                    classes = setOf("schema:Concept", "schema:CRDT", "schema:Semilattice"),
                 )
             )
 
@@ -148,10 +151,10 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             assertEquals("Design Doc v2", treeA.getMetadata(docRef)?.name)
 
             // Sync rich text state: A -> B, B -> C, C -> A, and back
-            richTextB.piece(richTextA.fugue)
-            richTextC.piece(richTextB.fugue)
-            richTextA.piece(richTextC.fugue)
-            richTextB.piece(richTextA.fugue)
+            richTextB.piece(richTextA)
+            richTextC.piece(richTextB)
+            richTextA.piece(richTextC)
+            richTextB.piece(richTextA)
 
             // Verify rich text convergence properties without data loss:
             assertEquals(richTextA.text(), richTextB.text())
