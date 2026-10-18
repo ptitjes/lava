@@ -1,7 +1,9 @@
 package io.github.ptitjes.lava.core
 
+import io.github.ptitjes.lava.core.coalescing.framePaced
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,6 +90,13 @@ public class PresenceChannel(
 
     /** Exposes the current presence state as a read-only [StateFlow]. */
     public val presence: StateFlow<Map<String, PeerPresence>> = presenceState.asStateFlow()
+
+    /** Exposes a 16ms frame-paced stream of presence updates matching 60fps refresh rate. */
+    public val framePacedPresence: Flow<Map<String, PeerPresence>> = presence.framePaced(16L)
+
+    /** Observe presence updates conflated to a custom frame duration. */
+    public fun observeFramePaced(frameDurationMs: Long = 16L): Flow<Map<String, PeerPresence>> =
+        presence.framePaced(frameDurationMs)
 
     /** The current heartbeat interval in milliseconds. */
     private var heartbeatIntervalMs = ACTIVE_HEARTBEAT_MS

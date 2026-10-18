@@ -1,0 +1,263 @@
+package io.github.ptitjes.lava.core
+
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.coalescing.debounceQuery
+import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
+import io.github.ptitjes.lava.core.repository.LavaSearchRepository
+import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import io.github.ptitjes.lava.core.session.DocumentSessionStatus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlin.time.TimeSource
+
+@OptIn(ExperimentalCoroutinesApi::class)
+val DocumentSessionManagerAndCoalescingTest by testSuite {
+
+    suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
+        val mark = TimeSource.Monotonic.markNow()
+        while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
+            if (condition()) return
+            delay(10)
+        }
+        assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
+    }
+
+    testSuite("Reference-Counted Multi-Window Document Session Scoping") {
+        test("multiple tabs or detached windows viewing the same document share a single underlying Document Session without duplicate CRDT instances.") {
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-session-1")
+            engine.createRoot("Workspace", rootId = "root-1")
+            val sessionManager = engine.sessionManager
+
+            // Tab 1 opens doc-1
+            val handleTab1 = sessionManager.acquireSession("root-1", "doc-1")
+            val session1 = handleTab1.session
+            assertEquals(1, session1.refCount.value)
+            assertEquals(DocumentSessionStatus.ACTIVE, session1.status.value)
+
+            // Tab 2 opens same doc-1 in a split pane or second window
+            val handleTab2 = sessionManager.acquireSession("root-1", "doc-1")
+            val session2 = handleTab2.session
+
+            // Verify both handles share the exact same underlying DocumentSession and CRDT DocumentSequence
+            assertSame(session1, session2, "Both tabs must share the identical DocumentSession instance")
+            assertSame(session1.documentSequence, session2.documentSequence, "Both tabs must share the identical CRDT DocumentSequence")
+            assertEquals(2, session1.refCount.value)
+            assertEquals(1, sessionManager.activeSessionCount())
+
+            // Mutate via Tab 1
+            handleTab1.session.insertText(0, "Collaborative Text")
+            waitUntil { session1.contentState.value.text == "Collaborative Text" }
+
+            // Verify Tab 2 immediately sees the exact same state without disk reload
+            assertEquals("Collaborative Text", handleTab2.session.contentState.value.text)
+
+            // Tab 1 closes
+            handleTab1.close()
+            assertTrue(handleTab1.isReleased)
+            assertFalse(handleTab2.isReleased)
+            assertEquals(1, session1.refCount.value)
+            assertEquals(DocumentSessionStatus.ACTIVE, session1.status.value)
+
+            // Tab 2 closes
+            handleTab2.close()
+            assertTrue(handleTab2.isReleased)
+            assertEquals(0, session1.refCount.value)
+            assertEquals(DocumentSessionStatus.EVICTING, session1.status.value)
+
+            engine.close()
+        }
+
+        test("closing the last tab initiates a graceful eviction timer and cancels eviction if reopened before timeout.") {
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-session-2")
+            engine.createRoot("Workspace", rootId = "root-2")
+
+            // Use a short eviction timeout of 100ms for deterministic test verification
+            val sessionManager = DocumentSessionManager(
+                engine = engine,
+                evictionTimeoutMs = 100L,
+            )
+
+            // Open tab
+            val handle1 = sessionManager.acquireSession("root-2", "doc-evict-1")
+            val session = handle1.session
+            assertEquals(1, session.refCount.value)
+            assertEquals(DocumentSessionStatus.ACTIVE, session.status.value)
+
+            // Close tab -> eviction timer starts
+            handle1.close()
+            assertEquals(0, session.refCount.value)
+            assertEquals(DocumentSessionStatus.EVICTING, session.status.value)
+            assertTrue(sessionManager.isEvictionPending("doc-evict-1"))
+
+            // Rapidly reopen tab before 100ms eviction expires
+            delay(30)
+            assertTrue(sessionManager.isEvictionPending("doc-evict-1"))
+
+            val handle2 = sessionManager.acquireSession("root-2", "doc-evict-1")
+            // Verify existing session is reclaimed and eviction timer is cancelled
+            assertSame(session, handle2.session)
+            assertEquals(1, session.refCount.value)
+            assertEquals(DocumentSessionStatus.ACTIVE, session.status.value)
+            assertFalse(sessionManager.isEvictionPending("doc-evict-1"))
+
+            // Close tab again and allow full eviction timer to expire
+            handle2.close()
+            assertEquals(0, session.refCount.value)
+            assertEquals(DocumentSessionStatus.EVICTING, session.status.value)
+
+            waitUntil(timeoutMs = 1000) {
+                !sessionManager.isSessionActive("doc-evict-1") && session.isDisposed
+            }
+
+            assertEquals(0, sessionManager.activeSessionCount())
+            assertTrue(session.isDisposed)
+
+            sessionManager.close()
+            engine.close()
+        }
+
+        test("DocumentRepository integrates seamlessly with reference-counted session manager.") {
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-session-3")
+            engine.createRoot("Workspace", rootId = "root-3")
+            val docRepo = LavaDocumentRepository(engine)
+
+            val handle = docRepo.acquireSession("root-3", "doc-repo-1")
+            val session = handle.session
+            assertEquals(1, session.refCount.value)
+
+            docRepo.insertText("root-3", "doc-repo-1", 0, "Hello via repo")
+            waitUntil { session.contentState.value.text == "Hello via repo" }
+
+            val docState = docRepo.observeDocument("root-3", "doc-repo-1").value
+            assertEquals("Hello via repo", docState.text)
+
+            handle.close()
+            assertEquals(0, session.refCount.value)
+
+            engine.close()
+        }
+    }
+
+    testSuite("Tiered State Coalescing & Rate Pacing") {
+        test("volatile collaborator presence updates are conflated into a 16ms frame-paced flow.") {
+            val upstreamFlow = MutableSharedFlow<Int>(replay = 1, extraBufferCapacity = 64)
+            val pacedFlow = upstreamFlow.framePaced(frameDurationMs = 16L)
+
+            val receivedValues = mutableListOf<Int>()
+            val job = launch {
+                pacedFlow.collect { value ->
+                    receivedValues.add(value)
+                }
+            }
+
+            // Wait until collector is subscribed to upstreamFlow
+            waitUntil { upstreamFlow.subscriptionCount.value > 0 }
+
+            // Rapid burst of 20 updates fired immediately in tight loop
+            for (i in 1..20) {
+                upstreamFlow.emit(i)
+            }
+
+            // Allow frame-paced timer to process emissions
+            waitUntil(timeoutMs = 1000) {
+                receivedValues.isNotEmpty() && receivedValues.last() == 20
+            }
+
+            // Assert that downstream was conflated (did not receive all 20 discrete frames)
+            assertTrue(
+                receivedValues.size < 20,
+                "High-frequency emissions must be conflated, received ${receivedValues.size} frames instead of < 20",
+            )
+            // Assert that the latest value (20) was delivered
+            assertEquals(20, receivedValues.last(), "Last delivered value must be the latest conflated item")
+
+            job.cancel()
+        }
+
+        test("secondary SQLite projection queries are debounced to eliminate disk contention during rapid input.") {
+            val executedQueries = mutableListOf<String>()
+            val queryFlow = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 64)
+
+            // Simulate secondary SQLite query observation with 60ms debounce window
+            val debouncedQueryFlow = queryFlow.debounceQuery(debounceMs = 60L) { query ->
+                executedQueries.add(query)
+                query
+            }
+
+            val collectedResults = mutableListOf<String>()
+            val job = launch {
+                debouncedQueryFlow.collect { res ->
+                    collectedResults.add(res)
+                }
+            }
+
+            // Wait until collector is subscribed
+            waitUntil { queryFlow.subscriptionCount.value > 0 }
+
+            // Rapid typing burst: "L", "La", "Lav", "Lava" within 30ms (less than 60ms debounce window)
+            queryFlow.emit("L")
+            delay(10)
+            queryFlow.emit("La")
+            delay(10)
+            queryFlow.emit("Lav")
+            delay(10)
+            queryFlow.emit("Lava")
+
+            // Wait for debounce window to fire
+            waitUntil(timeoutMs = 1000) {
+                collectedResults.isNotEmpty()
+            }
+
+            // Verify only the final debounced query produced a query execution
+            assertEquals(1, executedQueries.size, "Intermediate typing queries must be debounced into a single execution")
+            assertEquals("Lava", executedQueries[0])
+            assertEquals(listOf("Lava"), collectedResults)
+
+            job.cancel()
+        }
+
+        test("SearchRepository exposes debounced reactive query flows.") {
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-search-debounced")
+            val searchRepo = LavaSearchRepository(engine)
+
+            val queryFlow = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 64)
+            val debouncedSearchFlow = searchRepo.observeSearch(queryFlow, debounceMs = 50L)
+
+            val collectedResults = mutableListOf<List<*>>()
+            val job = launch {
+                debouncedSearchFlow.collect { results ->
+                    collectedResults.add(results)
+                }
+            }
+
+            waitUntil { queryFlow.subscriptionCount.value > 0 }
+
+            queryFlow.emit("search-1")
+            delay(10)
+            queryFlow.emit("search-2")
+            delay(10)
+            queryFlow.emit("search-final")
+
+            waitUntil(timeoutMs = 1000) {
+                collectedResults.isNotEmpty()
+            }
+
+            assertEquals(1, collectedResults.size)
+
+            job.cancel()
+            engine.close()
+        }
+    }
+}

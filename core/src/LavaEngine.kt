@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -68,6 +69,9 @@ public class LavaEngine(
     public val projectionManager: ProjectionManager? = projectionDriver?.let { driver ->
         ProjectionManager(store = store, driver = driver, userId = userId, peerId = peerId)
     }
+
+    // Centralized reference-counted DocumentSessionManager
+    public val sessionManager: DocumentSessionManager = DocumentSessionManager(this, scope = engineScope)
 
     init {
         projectionDriver?.let { driver ->
@@ -560,6 +564,7 @@ public class LavaEngine(
 
     override fun close() {
         engineScope.cancel()
+        sessionManager.close()
         replicators.values.forEach { it.close() }
         replicators.clear()
         docReplicators.values.forEach { it.close() }
