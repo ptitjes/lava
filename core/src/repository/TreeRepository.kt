@@ -15,6 +15,7 @@ import us.tractat.kuilt.ext.access.AccessRole
 
 public interface TreeRepository {
     public val roots: StateFlow<List<RootItemState>>
+    public val expansionStorage: TreeExpansionStorage
     public suspend fun refreshRoots()
     public fun observeTree(rootId: String): StateFlow<List<TreeNodeItemState>>
     public suspend fun createRoot(name: String, rootId: String? = null): RootItemState
@@ -26,12 +27,19 @@ public interface TreeRepository {
     public suspend fun deleteNode(rootId: String, nodeId: String): Boolean
     public suspend fun setPinned(rootId: String, nodeId: String, pinned: Boolean)
     public suspend fun isPinned(rootId: String, nodeId: String): Boolean
+    public suspend fun getExpandedNodes(rootId: String): Set<String>
+    public suspend fun setNodeExpanded(rootId: String, nodeId: String, isExpanded: Boolean)
+    public suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>)
 }
 
 public class LavaTreeRepository(
     private val engine: LavaEngine,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : TreeRepository {
+
+    override val expansionStorage: TreeExpansionStorage = engine.projectionDriver?.let {
+        SqliteTreeExpansionStorage(it, dispatcher)
+    } ?: InMemoryTreeExpansionStorage()
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _roots = MutableStateFlow<List<RootItemState>>(emptyList())
@@ -247,5 +255,17 @@ public class LavaTreeRepository(
 
     override suspend fun isPinned(rootId: String, nodeId: String): Boolean = withContext(dispatcher) {
         engine.isPinned(nodeId, rootId)
+    }
+
+    override suspend fun getExpandedNodes(rootId: String): Set<String> = withContext(dispatcher) {
+        expansionStorage.loadExpandedNodes(rootId)
+    }
+
+    override suspend fun setNodeExpanded(rootId: String, nodeId: String, isExpanded: Boolean): Unit = withContext(dispatcher) {
+        expansionStorage.setNodeExpanded(rootId, nodeId, isExpanded)
+    }
+
+    override suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>): Unit = withContext(dispatcher) {
+        expansionStorage.saveExpandedNodes(rootId, expandedNodeIds)
     }
 }

@@ -56,10 +56,21 @@ public class TreeProjection(
             )
         """
 
+        private val CREATE_TREE_EXPANSION_STATES: String = """
+            CREATE TABLE IF NOT EXISTS tree_expansion_states (
+                root_id TEXT NOT NULL,
+                node_id TEXT NOT NULL,
+                is_expanded INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (root_id, node_id)
+            )
+        """
+
         public fun createTables(driver: SqlDriver) {
             driver.execute(identifier = 0, sql = CREATE_TREE_NODES, parameters = 0)
             driver.execute(identifier = 0, sql = CREATE_DOCUMENTS, parameters = 0)
             driver.execute(identifier = 0, sql = CREATE_PROJECTION_WATERMARKS, parameters = 0)
+            driver.execute(identifier = 0, sql = CREATE_TREE_EXPANSION_STATES, parameters = 0)
             FTS5SearchProjection.createTables(driver)
             QuadStoreProjection.createTables(driver)
         }
