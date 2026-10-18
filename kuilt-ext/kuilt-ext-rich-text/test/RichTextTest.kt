@@ -714,4 +714,204 @@ val RichTextTest by testSuite {
             assertEquals(2, rtTarget.entityLength())
         }
     }
+
+    testSuite("Single-peer undo/redo and keystroke coalescing for rich text") {
+        test("undoing typing removes inserted characters.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            rt.insertChar(0, 'H')
+            rt.insertChar(1, 'i')
+            assertEquals("Hi", rt.text())
+            assertTrue(rt.undo())
+            assertEquals("", rt.text())
+            assertTrue(rt.redo())
+            assertEquals("Hi", rt.text())
+        }
+
+        test("undoing deletion revives deleted character.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            rt.insertChar(0, 'A')
+            rt.insertChar(1, 'B')
+            rt.flushActiveGroup()
+            rt.removeChar(0)
+            assertEquals("B", rt.text())
+            assertTrue(rt.undo())
+            assertEquals("AB", rt.text())
+        }
+    }
+
+    testSuite("Topological text inversion and multi-peer deletion tracking") {
+        test("multi-peer simulation: Peer A types hello, Peer B deletes ll concurrently while Peer A types world, Peer B undos -> hello world converges deterministically.") {
+            val peerA = RichText<StylePayload>(replicaId = "peer-a")
+            val peerB = RichText<StylePayload>(replicaId = "peer-b")
+
+            for (ch in "hello") {
+                peerA.insertChar(peerA.unicodeLength(), ch)
+            }
+            peerB.piece(peerA)
+            assertEquals("hello", peerB.text())
+
+            // Peer B deletes "ll"
+            peerB.removeChar(2) // removes first 'l'
+            peerB.removeChar(2) // removes second 'l'
+            assertEquals("heo", peerB.text())
+
+            // Concurrently, Peer A types " world"
+            for (ch in " world") {
+                peerA.insertChar(peerA.unicodeLength(), ch)
+            }
+            assertEquals("hello world", peerA.text())
+
+            // Exchange updates
+            peerA.piece(peerB)
+            peerB.piece(peerA)
+            assertEquals("heo world", peerA.text())
+            assertEquals("heo world", peerB.text())
+
+            // Peer B undos deletion
+            assertTrue(peerB.undo())
+            assertEquals("hello world", peerB.text())
+
+            // Sync undeletion to Peer A
+            peerA.piece(peerB)
+            assertEquals("hello world", peerA.text())
+            assertEquals("hello world", peerB.text())
+        }
+
+        test("concurrent deletions from multiple peers require all peers to undo before character revives.") {
+            val peerA = RichText<StylePayload>(replicaId = "peer-a")
+            val peerB = RichText<StylePayload>(replicaId = "peer-b")
+
+            peerA.insertChar(0, 'X')
+            peerB.piece(peerA)
+
+            // Both peers delete 'X' concurrently
+            peerA.removeChar(0)
+            peerB.removeChar(0)
+
+            peerA.piece(peerB)
+            peerB.piece(peerA)
+            assertEquals("", peerA.text())
+            assertEquals("", peerB.text())
+
+            // Peer A undos deletion — but Peer B's deletion is still active
+            assertTrue(peerA.undo())
+            assertEquals("", peerA.text()) // still deleted because Peer B deletingPeers contains peer-b
+
+            peerB.piece(peerA)
+            assertEquals("", peerB.text())
+
+            // Now Peer B also undos deletion
+            assertTrue(peerB.undo())
+            assertEquals("X", peerB.text())
+
+            peerA.piece(peerB)
+            assertEquals("X", peerA.text())
+        }
+
+        test("undoing edit inverts only local peer actions leaving concurrent typing in same paragraph intact.") {
+            val peerA = RichText<StylePayload>(replicaId = "peer-a")
+            val peerB = RichText<StylePayload>(replicaId = "peer-b")
+
+            for (ch in "The brown fox") {
+                peerA.insertChar(peerA.unicodeLength(), ch)
+            }
+            peerB.piece(peerA)
+
+            // Peer A inserts "quick " at index 4 ("The quick brown fox")
+            for ((idx, ch) in "quick ".withIndex()) {
+                peerA.insertChar(4 + idx, ch)
+            }
+
+            // Peer B concurrently inserts " jumps" at the end ("The brown fox jumps")
+            for (ch in " jumps") {
+                peerB.insertChar(peerB.unicodeLength(), ch)
+            }
+
+            // Sync
+            peerA.piece(peerB)
+            peerB.piece(peerA)
+            assertEquals("The quick brown fox jumps", peerA.text())
+            assertEquals("The quick brown fox jumps", peerB.text())
+
+            // Peer A undos the insertion of "quick "
+            assertTrue(peerA.undo())
+            assertEquals("The brown fox jumps", peerA.text())
+
+            // Sync to Peer B
+            peerB.piece(peerA)
+            assertEquals("The brown fox jumps", peerB.text())
+        }
+    }
+
+    testSuite("Paired anchor inversion for style and linked data spans") {
+        test("undoing an applied style tombstones both StartAnchor and EndAnchor while leaving enclosed text visible and intact.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            for (ch in "Hello World") {
+                rt.insertChar(rt.unicodeLength(), ch)
+            }
+
+            rt.insertAnchorPair(
+                spanId = "bold-1",
+                startUnicode = 0,
+                endUnicode = 5,
+                payload = StylePayload("bold"),
+                expand = ExpandBehavior.Both,
+            )
+
+            assertEquals(1, rt.getSpans().size)
+            assertEquals(1, rt.spansAt(0).size)
+            assertEquals("Hello World", rt.text())
+
+            // Undo the formatting
+            assertTrue(rt.undo())
+
+            // Text remains completely intact
+            assertEquals("Hello World", rt.text())
+            assertEquals(11, rt.unicodeLength())
+            // Spans are removed
+            assertEquals(0, rt.getSpans().size)
+            assertEquals(0, rt.spansAt(0).size)
+
+            // Redo revives the anchor pair
+            assertTrue(rt.redo())
+            assertEquals("Hello World", rt.text())
+            assertEquals(1, rt.getSpans().size)
+            assertEquals("bold-1", rt.getSpans()[0].spanId)
+            assertEquals(1, rt.spansAt(0).size)
+        }
+
+        test("undoing formatting preserves concurrent co-author formatting and typing.") {
+            val peerA = RichText<StylePayload>(replicaId = "peer-a")
+            val peerB = RichText<StylePayload>(replicaId = "peer-b")
+
+            for (ch in "Collaborative Document") {
+                peerA.insertChar(peerA.unicodeLength(), ch)
+            }
+            peerB.piece(peerA)
+
+            // Peer A applies bold to "Collaborative" (0..13)
+            peerA.insertAnchorPair("bold-a", 0, 13, StylePayload("bold"), ExpandBehavior.Both)
+
+            // Peer B concurrently applies italic to "Document" (14..22)
+            peerB.insertAnchorPair("italic-b", 14, 22, StylePayload("italic"), ExpandBehavior.Both)
+
+            // Sync
+            peerA.piece(peerB)
+            peerB.piece(peerA)
+            assertEquals(2, peerA.getSpans().size)
+            assertEquals(2, peerB.getSpans().size)
+
+            // Peer A undos bold-a
+            assertTrue(peerA.undo())
+            assertEquals(1, peerA.getSpans().size)
+            assertEquals("italic-b", peerA.getSpans()[0].spanId)
+            assertEquals("Collaborative Document", peerA.text())
+
+            // Sync to Peer B
+            peerB.piece(peerA)
+            assertEquals(1, peerB.getSpans().size)
+            assertEquals("italic-b", peerB.getSpans()[0].spanId)
+            assertEquals("Collaborative Document", peerB.text())
+        }
+    }
 }

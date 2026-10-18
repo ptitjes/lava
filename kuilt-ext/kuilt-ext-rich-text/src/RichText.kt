@@ -4,6 +4,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -22,6 +23,51 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+
+/**
+ * Record of a peer's deletion state for a specific CRDT node.
+ *
+ * @param deleted whether the node is marked as deleted by the peer
+ * @param lamport Lamport timestamp for LWW resolution of deletion/undeletion toggles
+ */
+@Serializable
+public data class DeletionRecord(
+    val deleted: Boolean,
+    val lamport: Long = 0L,
+)
+
+/**
+ * Merges two maps of peer deletions deterministically using LWW per (FugueId, peerId).
+ */
+internal fun mergePeerDeletions(
+    a: Map<FugueId, Map<String, DeletionRecord>>,
+    b: Map<FugueId, Map<String, DeletionRecord>>,
+): Map<FugueId, Map<String, DeletionRecord>> {
+    if (a.isEmpty()) return b
+    if (b.isEmpty()) return a
+    val allIds = a.keys + b.keys
+    val result = mutableMapOf<FugueId, Map<String, DeletionRecord>>()
+    for (id in allIds) {
+        val mapA = a[id] ?: emptyMap()
+        val mapB = b[id] ?: emptyMap()
+        val allPeers = mapA.keys + mapB.keys
+        val mergedPeers = mutableMapOf<String, DeletionRecord>()
+        for (peer in allPeers) {
+            val recA = mapA[peer]
+            val recB = mapB[peer]
+            mergedPeers[peer] = when {
+                recA == null -> recB!!
+                recB == null -> recA
+                recA.lamport > recB.lamport -> recA
+                recB.lamport > recA.lamport -> recB
+                recA.deleted == recB.deleted -> recA
+                else -> if (recA.deleted) recA else recB
+            }
+        }
+        result[id] = mergedPeers
+    }
+    return result
+}
 
 /**
  * A logical span of rich-text attributes bounded by paired start and end anchors.
@@ -202,16 +248,28 @@ public class RichTextStateSerializer<T : Any>(
 
     private val sequenceSerializer = Fugue.wireSerializer(RichTextItem.serializer())
     private val attributesSerializer = LWWMap.serializer(String.serializer(), payloadSerializer)
+    private val deletionsSerializer = MapSerializer(
+        FugueId.serializer(),
+        MapSerializer(String.serializer(), DeletionRecord.serializer()),
+    )
 
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("us.tractat.kuilt.ext.richtext.RichTextState") {
         element("sequence", sequenceSerializer.descriptor)
         element("attributes", attributesSerializer.descriptor)
+        element("peerDeletions", deletionsSerializer.descriptor, isOptional = true)
+        element("baseSequence", sequenceSerializer.descriptor, isOptional = true)
     }
 
     override fun serialize(encoder: Encoder, value: RichTextState<T>) {
         encoder.encodeStructure(descriptor) {
             encodeSerializableElement(descriptor, 0, sequenceSerializer, value.sequence)
             encodeSerializableElement(descriptor, 1, attributesSerializer, value.attributes)
+            if (value.peerDeletions.isNotEmpty()) {
+                encodeSerializableElement(descriptor, 2, deletionsSerializer, value.peerDeletions)
+            }
+            if (value.baseSequence != value.sequence) {
+                encodeSerializableElement(descriptor, 3, sequenceSerializer, value.baseSequence)
+            }
         }
     }
 
@@ -219,19 +277,35 @@ public class RichTextStateSerializer<T : Any>(
         return decoder.decodeStructure(descriptor) {
             var seq: Fugue<RichTextItem>? = null
             var attr: LWWMap<String, T>? = null
+            var del: Map<FugueId, Map<String, DeletionRecord>>? = null
+            var baseSeq: Fugue<RichTextItem>? = null
 
             while (true) {
                 when (val index = decodeElementIndex(descriptor)) {
                     CompositeDecoder.DECODE_DONE -> break
                     0 -> seq = decodeSerializableElement(descriptor, 0, sequenceSerializer)
                     1 -> attr = decodeSerializableElement(descriptor, 1, attributesSerializer)
+                    2 -> del = decodeSerializableElement(descriptor, 2, deletionsSerializer)
+                    3 -> baseSeq = decodeSerializableElement(descriptor, 3, sequenceSerializer)
                     else -> throw SerializationException("Unknown index: $index")
                 }
             }
 
+            val finalSeq = seq ?: Fugue.empty()
+            val finalBase = baseSeq ?: finalSeq
+            val finalDel = del ?: emptyMap()
+            val activeDeleted = finalDel.filterValues { map -> map.values.any { it.deleted } }.keys
+            val activeSeq = if (activeDeleted.isNotEmpty()) {
+                activeDeleted.fold(finalBase) { f, id -> f.apply(FugueOp.Remove(id)) }
+            } else {
+                finalSeq
+            }
+
             RichTextState(
-                sequence = seq ?: Fugue.empty(),
+                sequence = activeSeq,
                 attributes = attr ?: LWWMap.empty(),
+                peerDeletions = finalDel,
+                baseSequence = finalBase,
             )
         }
     }
@@ -248,25 +322,44 @@ public class RichTextStateSerializer<T : Any>(
  *
  * @param sequence the [Fugue] sequence governing text characters and zero-length structural anchors
  * @param attributes the companion [LWWMap] governing span formatting payloads and semantic annotations
+ * @param peerDeletions multi-peer deletion tracking mapping node FugueId to peer deletion records
+ * @param baseSequence the full underlying Fugue tree of all inserted nodes without local tombstones
  */
 @Serializable(with = RichTextStateSerializer::class)
 public data class RichTextState<T : Any>(
     val sequence: Fugue<RichTextItem> = Fugue.empty(),
     val attributes: LWWMap<String, T> = LWWMap.empty(),
+    val peerDeletions: Map<FugueId, Map<String, DeletionRecord>> = emptyMap(),
+    val baseSequence: Fugue<RichTextItem> = sequence,
 ) : Quilted<RichTextState<T>> {
 
+    public fun deletingPeers(id: FugueId): Set<String> =
+        peerDeletions[id]?.filterValues { it.deleted }?.keys ?: emptySet()
+
+    public fun isDeleted(id: FugueId): Boolean = deletingPeers(id).isNotEmpty()
+
+    public fun allDeletedIds(): Set<FugueId> =
+        peerDeletions.filterValues { map -> map.values.any { it.deleted } }.keys
+
     override fun piece(other: RichTextState<T>): RichTextState<T> {
-        val mergedSequence = sequence.piece(other.sequence)
+        val thisBase = if (baseSequence.size >= sequence.size) baseSequence else sequence
+        val otherBase = if (other.baseSequence.size >= other.sequence.size) other.baseSequence else other.sequence
+        val mergedBase = thisBase.piece(otherBase)
         val mergedAttributes = attributes.piece(other.attributes)
+        val mergedDeletions = mergePeerDeletions(peerDeletions, other.peerDeletions)
+        val activeDeleted = mergedDeletions.filterValues { map -> map.values.any { it.deleted } }.keys
+        val activeSeq = activeDeleted.fold(mergedBase) { f, id -> f.apply(FugueOp.Remove(id)) }
         return RichTextState(
-            sequence = mergedSequence,
+            sequence = activeSeq,
             attributes = mergedAttributes,
+            peerDeletions = mergedDeletions,
+            baseSequence = mergedBase,
         )
     }
 
-    override fun causalDots(): Set<Dot> = sequence.causalDots() + attributes.causalDots()
+    override fun causalDots(): Set<Dot> = (if (baseSequence.size >= sequence.size) baseSequence else sequence).causalDots() + attributes.causalDots()
 
-    override fun causalFloor(): VersionVector = sequence.causalFloor().ceilWith(attributes.causalFloor())
+    override fun causalFloor(): VersionVector = (if (baseSequence.size >= sequence.size) baseSequence else sequence).causalFloor().ceilWith(attributes.causalFloor())
 
     public companion object {
         public fun <T : Any> empty(): RichTextState<T> = RichTextState()
@@ -274,6 +367,42 @@ public data class RichTextState<T : Any>(
 }
 
 public typealias CompositeRichTextState<T> = RichTextState<T>
+
+public enum class RichTextEditType {
+    INSERT_TEXT,
+    DELETE_TEXT,
+    FORMAT_SPAN,
+    UNFORMAT_SPAN,
+}
+
+public data class RichTextUndoEntry<T>(
+    public val editType: RichTextEditType,
+    public val fugueId: FugueId,
+    public val char: Char? = null,
+    public val index: Int = 0,
+    public val timestamp: Long = 0L,
+    public val spanId: String? = null,
+    public val startAnchorId: FugueId? = null,
+    public val endAnchorId: FugueId? = null,
+    public val payload: T? = null,
+    public val expand: ExpandBehavior? = null,
+)
+
+public data class RichTextUndoGroup<T>(
+    public val entries: List<RichTextUndoEntry<T>>,
+) {
+    public val editType: RichTextEditType = entries.first().editType
+    public val timestamp: Long = entries.last().timestamp
+}
+
+private fun applyDeletions(base: Fugue<RichTextItem>, deletions: Map<FugueId, Map<String, DeletionRecord>>): Fugue<RichTextItem> {
+    val activeDeleted = deletions.filterValues { map -> map.values.any { it.deleted } }.keys
+    return if (activeDeleted.isEmpty()) {
+        base
+    } else {
+        activeDeleted.fold(base) { f, id -> f.apply(FugueOp.Remove(id)) }
+    }
+}
 
 /**
  * Polymorphic dual-CRDT rich-text sequence combining [Fugue]<[RichTextItem]>
@@ -323,6 +452,66 @@ public class RichText<T : Any>(
 
     private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
 
+    private val undoStack: MutableList<RichTextUndoGroup<T>> = mutableListOf()
+    private val redoStack: MutableList<RichTextUndoGroup<T>> = mutableListOf()
+    private var activeGroup: MutableList<RichTextUndoEntry<T>> = mutableListOf()
+
+    public fun undoStackDepth(): Int = undoStack.size + if (activeGroup.isNotEmpty()) 1 else 0
+    public fun redoStackDepth(): Int = redoStack.size
+    public fun canUndo(): Boolean = undoStack.isNotEmpty() || activeGroup.isNotEmpty()
+    public fun canRedo(): Boolean = redoStack.isNotEmpty()
+
+    public fun flushActiveGroup() {
+        if (activeGroup.isNotEmpty()) {
+            pushUndoGroup(RichTextUndoGroup(activeGroup.toList()))
+            activeGroup.clear()
+        }
+    }
+
+    private fun pushUndoGroup(group: RichTextUndoGroup<T>) {
+        undoStack.add(group)
+        while (undoStack.size > 200) {
+            undoStack.removeAt(0)
+        }
+    }
+
+    private fun recordEdit(entry: RichTextUndoEntry<T>) {
+        redoStack.clear()
+        val isFormatting = entry.editType == RichTextEditType.FORMAT_SPAN || entry.editType == RichTextEditType.UNFORMAT_SPAN
+        if (isFormatting) {
+            if (activeGroup.isNotEmpty()) {
+                pushUndoGroup(RichTextUndoGroup(activeGroup.toList()))
+                activeGroup.clear()
+            }
+            pushUndoGroup(RichTextUndoGroup(listOf(entry)))
+            return
+        }
+
+        val shouldCoalesce = activeGroup.isNotEmpty() &&
+            activeGroup.last().editType == entry.editType &&
+            (entry.timestamp - activeGroup.last().timestamp) <= 750L &&
+            (entry.index == activeGroup.last().index || entry.index == activeGroup.last().index + 1)
+
+        if (shouldCoalesce) {
+            activeGroup.add(entry)
+        } else {
+            if (activeGroup.isNotEmpty()) {
+                pushUndoGroup(RichTextUndoGroup(activeGroup.toList()))
+            }
+            activeGroup = mutableListOf(entry)
+        }
+    }
+
+    private fun nowMs(): Long = 0L
+
+    public fun deletingPeers(id: FugueId): Set<String> = state.deletingPeers(id)
+    public fun isDeleted(id: FugueId): Boolean = state.isDeleted(id)
+
+    public fun visibleOps(): List<FugueOp.Insert<RichTextItem>> {
+        val allOps = sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+        return allOps.filter { !state.isDeleted(it.id) }
+    }
+
     /**
      * Return the visible text content, excluding zero-length anchors.
      */
@@ -338,7 +527,7 @@ public class RichText<T : Any>(
      * Return the entity length — the total number of all items including anchors.
      * This corresponds to the [Fugue] sequence size.
      */
-    public fun entityLength(): Int = sequence.size
+    public fun entityLength(): Int = allItems().size
 
     /**
      * Return all items in sequence order.
@@ -348,7 +537,7 @@ public class RichText<T : Any>(
     /**
      * Return only visible (non-tombstoned) items in sequence order.
      */
-    public fun visibleItems(): List<RichTextItem> = allItems()
+    public fun visibleItems(): List<RichTextItem> = sequence.toList()
 
     /**
      * Convert a Unicode index (visible character offset) to an entity index
@@ -422,8 +611,23 @@ public class RichText<T : Any>(
             }
         }
 
-        val (newFugue, insertOp) = sequence.insertAt(kuiltReplicaId, entityIdx, RichTextItem.Text(ch))
-        state = state.copy(sequence = newFugue)
+        val (newBase, insertOp) = state.baseSequence.insertAt(kuiltReplicaId, entityIdx, RichTextItem.Text(ch))
+        val newSeq = applyDeletions(newBase, state.peerDeletions)
+        state = state.copy(
+            sequence = newSeq,
+            baseSequence = newBase,
+        )
+
+        recordEdit(
+            RichTextUndoEntry(
+                editType = RichTextEditType.INSERT_TEXT,
+                fugueId = insertOp.id,
+                char = ch,
+                index = index,
+                timestamp = nowMs(),
+            )
+        )
+
         return insertOp.id
     }
 
@@ -435,9 +639,23 @@ public class RichText<T : Any>(
      */
     public fun removeChar(index: Int): FugueId? {
         val pair = sequence.removeAt(index) ?: return null
-        val (newFugue, removeOp) = pair
-        state = state.copy(sequence = newFugue)
-        return removeOp.id
+        val removeId = pair.second.id
+        val char = (allItems().getOrNull(index) as? RichTextItem.Text)?.char
+
+        deleteText(removeId, replicaId)
+
+        if (char != null) {
+            recordEdit(
+                RichTextUndoEntry(
+                    editType = RichTextEditType.DELETE_TEXT,
+                    fugueId = removeId,
+                    char = char,
+                    index = index,
+                    timestamp = nowMs(),
+                )
+            )
+        }
+        return removeId
     }
 
     /**
@@ -477,7 +695,7 @@ public class RichText<T : Any>(
             type = AnchorType.End,
             expand = expand,
         )
-        val (fugueAfterEnd, endOp) = sequence.insertAt(kuiltReplicaId, endEntityIdx, endAnchor)
+        val (baseAfterEnd, endOp) = state.baseSequence.insertAt(kuiltReplicaId, endEntityIdx, endAnchor)
 
         // Insert start anchor (at lower entity index — unaffected by end anchor insertion)
         val startAnchor = RichTextItem.Anchor(
@@ -485,15 +703,31 @@ public class RichText<T : Any>(
             type = AnchorType.Start,
             expand = expand,
         )
-        val (fugueAfterStart, startOp) = fugueAfterEnd.insertAt(kuiltReplicaId, startEntityIdx, startAnchor)
+        val (baseAfterStart, startOp) = baseAfterEnd.insertAt(kuiltReplicaId, startEntityIdx, startAnchor)
 
         // Store payload in companion LWWMap
         val patch = state.attributes.set(kuiltReplicaId, lamportClock, spanId, payload)
         val newAttributes = state.attributes.piece(patch.delta)
 
-        state = RichTextState(
-            sequence = fugueAfterStart,
+        val newSeq = applyDeletions(baseAfterStart, state.peerDeletions)
+
+        state = state.copy(
+            sequence = newSeq,
+            baseSequence = baseAfterStart,
             attributes = newAttributes,
+        )
+
+        recordEdit(
+            RichTextUndoEntry(
+                editType = RichTextEditType.FORMAT_SPAN,
+                fugueId = startOp.id,
+                spanId = spanId,
+                startAnchorId = startOp.id,
+                endAnchorId = endOp.id,
+                payload = payload,
+                expand = expand,
+                timestamp = nowMs(),
+            )
         )
 
         return startOp.id to endOp.id
@@ -507,41 +741,138 @@ public class RichText<T : Any>(
      */
     public fun removeAnchorPair(spanId: String): Boolean {
         val items = allItems()
-        var startIdx = -1
-        var endIdx = -1
+        val anchors = items.filterIsInstance<RichTextItem.Anchor>().filter { it.spanId == spanId }
+        val existingPayload = state.attributes.get(spanId)
+        if (anchors.isEmpty() && existingPayload == null) return false
 
-        for ((i, item) in items.withIndex()) {
-            if (item is RichTextItem.Anchor && item.spanId == spanId) {
-                when (item.type) {
-                    AnchorType.Start -> startIdx = i
-                    AnchorType.End -> endIdx = i
-                }
-            }
-        }
+        val startAnchor = anchors.firstOrNull { it.type == AnchorType.Start }
+        val endAnchor = anchors.firstOrNull { it.type == AnchorType.End }
+        val expand = startAnchor?.expand ?: ExpandBehavior.Both
 
-        if (startIdx < 0 && endIdx < 0 && state.attributes.get(spanId) == null) return false
+        val startId = state.baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
+            .firstOrNull { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId && (it.value as RichTextItem.Anchor).type == AnchorType.Start }?.id
+        val endId = state.baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
+            .firstOrNull { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId && (it.value as RichTextItem.Anchor).type == AnchorType.End }?.id
 
-        var currentFugue = sequence
-        if (startIdx >= 0 && endIdx >= 0) {
-            val pair1 = currentFugue.removeAt(if (endIdx > startIdx) endIdx else startIdx)
-            if (pair1 != null) {
-                currentFugue = pair1.first
-                val otherIdx = if (endIdx > startIdx) startIdx else if (endIdx == startIdx) endIdx - 1 else endIdx
-                val pair2 = currentFugue.removeAt(otherIdx)
-                if (pair2 != null) {
-                    currentFugue = pair2.first
-                }
-            }
-        }
+        deleteAnchorPair(spanId, replicaId)
 
+        recordEdit(
+            RichTextUndoEntry(
+                editType = RichTextEditType.UNFORMAT_SPAN,
+                fugueId = startId ?: FugueId.HEAD,
+                spanId = spanId,
+                startAnchorId = startId,
+                endAnchorId = endId,
+                payload = existingPayload,
+                expand = expand,
+                timestamp = nowMs(),
+            )
+        )
+        return true
+    }
+
+    public fun deleteText(id: FugueId, peerId: String = replicaId): Boolean {
         lamportClock++
+        val nodeMap = state.peerDeletions[id]?.toMutableMap() ?: mutableMapOf()
+        nodeMap[peerId] = DeletionRecord(deleted = true, lamport = lamportClock)
+        val newDeletions = state.peerDeletions + (id to nodeMap)
+        val newSeq = applyDeletions(state.baseSequence, newDeletions)
+        state = state.copy(
+            sequence = newSeq,
+            peerDeletions = newDeletions,
+        )
+        return true
+    }
+
+    public fun undeleteText(id: FugueId, peerId: String = replicaId): Boolean {
+        lamportClock++
+        val nodeMap = state.peerDeletions[id]?.toMutableMap() ?: mutableMapOf()
+        nodeMap[peerId] = DeletionRecord(deleted = false, lamport = lamportClock)
+        val newDeletions = state.peerDeletions + (id to nodeMap)
+        val newSeq = applyDeletions(state.baseSequence, newDeletions)
+        state = state.copy(
+            sequence = newSeq,
+            peerDeletions = newDeletions,
+        )
+        return true
+    }
+
+    public fun deleteAnchorPair(spanId: String, peerId: String = replicaId): Boolean {
+        val items = state.baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+        val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
+        if (anchors.isEmpty() && state.attributes.get(spanId) == null) return false
+        lamportClock++
+        var updatedDeletions = state.peerDeletions
+        for (anchor in anchors) {
+            val nodeMap = updatedDeletions[anchor.id]?.toMutableMap() ?: mutableMapOf()
+            nodeMap[peerId] = DeletionRecord(deleted = true, lamport = lamportClock)
+            updatedDeletions = updatedDeletions + (anchor.id to nodeMap)
+        }
         val patch = state.attributes.remove(kuiltReplicaId, lamportClock, spanId)
         val newAttributes = state.attributes.piece(patch.delta)
-
-        state = RichTextState(
-            sequence = currentFugue,
+        val newSeq = applyDeletions(state.baseSequence, updatedDeletions)
+        state = state.copy(
+            sequence = newSeq,
             attributes = newAttributes,
+            peerDeletions = updatedDeletions,
         )
+        return true
+    }
+
+    public fun reviveAnchorPair(spanId: String, payload: T? = null, peerId: String = replicaId): Boolean {
+        val items = state.baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+        val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
+        if (anchors.isEmpty() && payload == null) return false
+        lamportClock++
+        var updatedDeletions = state.peerDeletions
+        for (anchor in anchors) {
+            val nodeMap = updatedDeletions[anchor.id]?.toMutableMap() ?: mutableMapOf()
+            nodeMap[peerId] = DeletionRecord(deleted = false, lamport = lamportClock)
+            updatedDeletions = updatedDeletions + (anchor.id to nodeMap)
+        }
+        var newAttributes = state.attributes
+        val targetPayload = payload ?: state.attributes.get(spanId)
+        if (targetPayload != null) {
+            val patch = state.attributes.set(kuiltReplicaId, lamportClock, spanId, targetPayload)
+            newAttributes = state.attributes.piece(patch.delta)
+        }
+        val newSeq = applyDeletions(state.baseSequence, updatedDeletions)
+        state = state.copy(
+            sequence = newSeq,
+            attributes = newAttributes,
+            peerDeletions = updatedDeletions,
+        )
+        return true
+    }
+
+    public fun undo(): Boolean {
+        flushActiveGroup()
+        if (undoStack.isEmpty()) return false
+        val group = undoStack.removeAt(undoStack.size - 1)
+        redoStack.add(group)
+        for (entry in group.entries.asReversed()) {
+            when (entry.editType) {
+                RichTextEditType.INSERT_TEXT -> deleteText(entry.fugueId, replicaId)
+                RichTextEditType.DELETE_TEXT -> undeleteText(entry.fugueId, replicaId)
+                RichTextEditType.FORMAT_SPAN -> deleteAnchorPair(entry.spanId ?: "", replicaId)
+                RichTextEditType.UNFORMAT_SPAN -> reviveAnchorPair(entry.spanId ?: "", entry.payload, replicaId)
+            }
+        }
+        return true
+    }
+
+    public fun redo(): Boolean {
+        if (redoStack.isEmpty()) return false
+        val group = redoStack.removeAt(redoStack.size - 1)
+        undoStack.add(group)
+        for (entry in group.entries) {
+            when (entry.editType) {
+                RichTextEditType.INSERT_TEXT -> undeleteText(entry.fugueId, replicaId)
+                RichTextEditType.DELETE_TEXT -> deleteText(entry.fugueId, replicaId)
+                RichTextEditType.FORMAT_SPAN -> reviveAnchorPair(entry.spanId ?: "", entry.payload, replicaId)
+                RichTextEditType.UNFORMAT_SPAN -> deleteAnchorPair(entry.spanId ?: "", replicaId)
+            }
+        }
         return true
     }
 
