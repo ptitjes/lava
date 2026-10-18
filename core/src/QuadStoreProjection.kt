@@ -101,9 +101,13 @@ public class QuadStoreProjection(
 
         // Cancel any pending debounce and schedule a new one (trailing-edge)
         debounceJob?.cancel()
-        debounceJob = scope.launch {
-            delay(debounceMs)
+        if (debounceMs <= 0L) {
             flushPending()
+        } else {
+            debounceJob = scope.launch {
+                delay(debounceMs)
+                flushPending()
+            }
         }
     }
 
@@ -119,6 +123,8 @@ public class QuadStoreProjection(
     private fun flushPending() {
         val deletions = pendingDocDeletions.toSet()
         val updates = pendingQuads.toMap()
+        pendingQuads.clear()
+        pendingDocDeletions.clear()
 
         if (deletions.isEmpty() && updates.isEmpty()) return
 
@@ -155,9 +161,6 @@ public class QuadStoreProjection(
             }
             throw e
         }
-
-        pendingQuads.clear()
-        pendingDocDeletions.clear()
     }
 
     /**

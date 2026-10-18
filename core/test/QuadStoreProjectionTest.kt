@@ -8,6 +8,8 @@ import de.infix.testBalloon.framework.core.testSuite
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -26,12 +28,12 @@ private data class TestQuadRecord(
     val lamport: Long,
 )
 
+@OptIn(ExperimentalAtomicApi::class)
 private class InMemoryQuadDriver : SqlDriver {
-    @Volatile
-    private var quadsList: MutableList<TestQuadRecord> = mutableListOf()
+    private val quadsRef = AtomicReference<List<TestQuadRecord>>(emptyList())
 
-    private fun getQuads(): List<TestQuadRecord> = synchronized(this) { quadsList.toList() }
-    private fun setQuads(newQuads: List<TestQuadRecord>) = synchronized(this) { quadsList = newQuads.toMutableList() }
+    private fun getQuads(): List<TestQuadRecord> = quadsRef.load()
+    private fun setQuads(newQuads: List<TestQuadRecord>) { quadsRef.store(newQuads) }
 
     override fun execute(
         identifier: Int?,
@@ -62,13 +64,14 @@ private class InMemoryQuadDriver : SqlDriver {
         // Handle DELETE FROM ld_quads WHERE doc_id = '...'
         if (upper.contains("DELETE FROM") && upper.contains("LD_QUADS")) {
             val docId = extractSingleValue(sql, "doc_id")
-            synchronized(this) {
-                if (docId != null) {
-                    quadsList.removeAll { it.docId == docId }
-                } else {
-                    // DELETE FROM ld_quads (no WHERE) — clear all
-                    quadsList.clear()
+            if (docId != null) {
+                while (true) {
+                    val current = quadsRef.load()
+                    val updated = current.filterNot { it.docId == docId }
+                    if (quadsRef.compareAndSet(current, updated)) break
                 }
+            } else {
+                quadsRef.store(emptyList())
             }
             return 0L
         }
@@ -85,15 +88,16 @@ private class InMemoryQuadDriver : SqlDriver {
                     graph = values[4],
                     lamport = values[5].toLongOrNull() ?: 0L,
                 )
-                synchronized(this) {
-                    val toRemove = quadsList.filter {
+                while (true) {
+                    val current = quadsRef.load()
+                    val filtered = current.filterNot {
                         it.docId == newRecord.docId &&
                         it.subject == newRecord.subject &&
                         it.predicate == newRecord.predicate &&
                         it.`object` == newRecord.`object`
                     }
-                    quadsList.removeAll(toRemove)
-                    quadsList.add(newRecord)
+                    val updated = filtered + newRecord
+                    if (quadsRef.compareAndSet(current, updated)) break
                 }
             }
             return 0L
@@ -147,13 +151,11 @@ private class InMemoryQuadDriver : SqlDriver {
         val objVal = extractSingleValue(sql, "object")
         val predicate = extractSingleValue(sql, "predicate")
 
-        synchronized(this) {
-            return quadsList.filter {
-                (docId == null || it.docId == docId) &&
-                (subject == null || it.subject == subject) &&
-                (objVal == null || it.`object` == objVal) &&
-                (predicate == null || it.predicate == predicate)
-            }
+        return quadsRef.load().filter {
+            (docId == null || it.docId == docId) &&
+            (subject == null || it.subject == subject) &&
+            (objVal == null || it.`object` == objVal) &&
+            (predicate == null || it.predicate == predicate)
         }
     }
 
