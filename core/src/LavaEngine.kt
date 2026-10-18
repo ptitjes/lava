@@ -359,6 +359,7 @@ public class LavaEngine(
     public fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator? {
         val docSeq = openDocuments[docId] ?: return null
         val replicator = DocumentReplicator(
+            docId = docId,
             documentSequence = docSeq,
             room = room,
             scope = engineScope,

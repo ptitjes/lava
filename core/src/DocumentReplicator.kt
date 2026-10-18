@@ -2,104 +2,119 @@ package io.github.ptitjes.lava.core
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
+import us.tractat.kuilt.session.RoomReplicator
 
 /**
- * Replicates a [DocumentSequence] (Fugue<Char>) over a [Room] using the
- * channel namespace `"lava:doc:<docId>:content"`.
+ * Replicates a [DocumentSequence] (Fugue<Char>) over a [Room] using the dedicated
+ * Content Channel `"lava:doc:<docId>:content"`.
  *
- * On construction, the replicator broadcasts the full local state so that late
- * joiners converge immediately.  Subsequent local mutations trigger incremental
- * broadcasts.  Incoming frames from peers are merged into the local CRDT state,
- * ensuring deterministic convergence even after network partitions.
+ * Uses Kuilt's [RoomReplicator] and [Quilter] to replicate causal CRDT deltas,
+ * buffer out-of-order frames, handle gap resends, and reconcile diverging partitions
+ * via Merkle anti-entropy digests.
  *
- * Document synchronization paths utilize Kuilt's first-class binary serializers
- * ([DocumentSequence.wireSerializer] and [DocumentSequence.opSerializer]) to exchange
- * complete sequences and discrete mutation operations without data loss.
+ * Local text mutations produce incremental delta operations transmitted across the channel,
+ * and remote delta frames apply directly to the local Fugue sequence.
  */
 public class DocumentReplicator(
+    public val docId: String = "",
     private val documentSequence: DocumentSequence,
     private val room: Room,
     scope: CoroutineScope,
+    config: QuilterConfig = QuilterConfig(),
 ) {
+    public constructor(
+        documentSequence: DocumentSequence,
+        room: Room,
+        scope: CoroutineScope,
+        config: QuilterConfig = QuilterConfig(),
+    ) : this(
+        docId = "",
+        documentSequence = documentSequence,
+        room = room,
+        scope = scope,
+        config = config,
+    )
 
-    private val incomingJob: Job = room.incoming
-        .onEach { frame ->
-            try {
-                handleIncoming(frame.payload)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-        .launchIn(scope)
+    public val channelId: String = "lava:doc:$docId:content"
 
-    private val initJob: Job = scope.launch {
-        broadcast()
+    private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
+    private val replicatorScope = scope + replicatorJob
+
+    private val _quilter: Quilter<Fugue<Char>> = RoomReplicator(
+        room = room,
+        id = channelId,
+        initial = documentSequence.fugue,
+        stateSerializer = DocumentSequence.wireSerializer(),
+        scope = replicatorScope,
+        config = config,
+    )
+
+    public val quilter: Quilter<Fugue<Char>> get() = _quilter
+
+    private val mutationListener: (FugueOp<Char>) -> Unit = { op ->
+        val delta = Fugue.empty<Char>().apply(op)
+        _quilter.apply(Patch(delta))
     }
 
-    private fun handleIncoming(payload: ByteArray) {
-        if (payload.isEmpty()) return
-        when (payload[0]) {
-            TAG_FULL -> {
-                val remoteFugue = DocumentSequence.decode(payload.copyOfRange(1, payload.size))
+    init {
+        // Observe Quilter state updates (applied from remote peers) and merge into documentSequence
+        _quilter.state
+            .onEach { remoteFugue ->
                 documentSequence.merge(remoteFugue)
             }
-            TAG_OP -> {
-                val op = DocumentSequence.decodeOp(payload.copyOfRange(1, payload.size))
-                documentSequence.apply(op)
-            }
-            else -> {
-                // Backward-compatibility / untagged fallback: try decoding as full state, then op
-                try {
-                    val remoteFugue = DocumentSequence.decode(payload)
-                    documentSequence.merge(remoteFugue)
-                } catch (_: Exception) {
-                    val op = DocumentSequence.decodeOp(payload)
-                    documentSequence.apply(op)
-                }
-            }
-        }
+            .launchIn(replicatorScope)
+
+        // Automatically transmit local mutations as incremental delta operations
+        documentSequence.addMutationListener(mutationListener)
     }
 
     /**
      * Broadcast the current full document state to all connected peers.
      */
     public suspend fun broadcast() {
-        val state = DocumentSequence.encode(documentSequence.fugue)
-        room.broadcast(byteArrayOf(TAG_FULL) + state)
+        broadcastFullState()
     }
 
     /**
-     * Broadcast a discrete mutation operation to all connected peers.
+     * Broadcast the full document state to all connected peers via [Quilter].
+     */
+    public suspend fun broadcastFullState() {
+        _quilter.apply(Patch(documentSequence.fugue))
+    }
+
+    /**
+     * Broadcast a discrete mutation operation as an incremental delta to all connected peers.
      */
     public suspend fun broadcastOp(op: FugueOp<Char>) {
-        val opBytes = DocumentSequence.encodeOp(op)
-        room.broadcast(byteArrayOf(TAG_OP) + opBytes)
+        val delta = Fugue.empty<Char>().apply(op)
+        _quilter.apply(Patch(delta))
     }
 
     /**
      * Broadcast after a local mutation.
-     * If an [op] is provided, broadcasts the discrete mutation; otherwise broadcasts full state.
+     * If an [op] is provided, broadcasts the incremental delta; otherwise broadcasts full state.
      */
     public suspend fun broadcastMutation(op: FugueOp<Char>? = null) {
         if (op != null) {
             broadcastOp(op)
         } else {
-            broadcast()
+            broadcastFullState()
         }
     }
 
     public fun close() {
-        incomingJob.cancel()
-        initJob.cancel()
-    }
-
-    public companion object {
-        public const val TAG_FULL: Byte = 0x01
-        public const val TAG_OP: Byte = 0x02
+        documentSequence.removeMutationListener(mutationListener)
+        _quilter.close()
+        replicatorJob.cancel()
     }
 }

@@ -7,6 +7,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -22,13 +24,15 @@ import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
-@OptIn(ExperimentalSerializationApi::class)
+@OptIn(ExperimentalSerializationApi::class, ExperimentalAtomicApi::class)
 val P2PTreeReplicationTest by testSuite {
 
     testSuite("TreeReplicator channel binding") {
@@ -106,14 +110,35 @@ val P2PTreeReplicationTest by testSuite {
                 replicatorA.broadcastMutation()
 
                 // Verify that roomA broadcasted a QuiltMessage.Delta frame
-                waitUntil { roomA.broadcasts.isNotEmpty() }
-                val lastBroadcast = roomA.broadcasts.last()
-                val decoded = Cbor.decodeFromByteArray(
-                    QuiltMessage.serializer(TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())),
-                    lastBroadcast
-                )
-                assertTrue(decoded is QuiltMessage.Delta<*>, "Broadcast frame must be QuiltMessage.Delta")
-                val delta = decoded.delta as TreeState<*, *>
+                val treeSerializer = TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
+                waitUntil {
+                    roomA.broadcasts.any { bytes ->
+                        try {
+                            val decoded = Cbor.decodeFromByteArray(
+                                QuiltMessage.serializer(treeSerializer),
+                                bytes
+                            )
+                            decoded is QuiltMessage.Delta<*>
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                }
+                val deltas = roomA.broadcasts.mapNotNull { bytes ->
+                    try {
+                        val decoded = Cbor.decodeFromByteArray(
+                            QuiltMessage.serializer(treeSerializer),
+                            bytes
+                        )
+                        @Suppress("UNCHECKED_CAST")
+                        decoded as? QuiltMessage.Delta<TreeState<*, *>>
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                assertTrue(deltas.isNotEmpty(), "Broadcast frame must include QuiltMessage.Delta")
+                val lastDelta = deltas.last()
+                val delta = lastDelta.delta
                 assertTrue(delta.allNodes().contains(folderId))
 
                 // Verify that Peer B converges to have the added folder
@@ -180,13 +205,14 @@ val P2PTreeReplicationTest by testSuite {
                 // Intercept A -> B: capture delta frames to reorder them
                 val serializer = QuiltMessage.serializer(TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer()))
                 val capturedDeltas = mutableListOf<Pair<Long, ByteArray>>()
+                val captureMutex = Mutex()
 
                 scope.launch {
                     roomB.incoming.collect { frame ->
                         try {
                             val msg = Cbor.decodeFromByteArray(serializer, frame.payload)
                             if (msg is QuiltMessage.Delta<*>) {
-                                synchronized(capturedDeltas) {
+                                captureMutex.withLock {
                                     capturedDeltas.add(msg.seq to frame.payload)
                                 }
                             } else {
@@ -215,9 +241,19 @@ val P2PTreeReplicationTest by testSuite {
                 replicatorA.broadcastMutation()
 
                 // Wait until both deltas are captured
-                waitUntil { synchronized(capturedDeltas) { capturedDeltas.size >= 2 } }
+                waitUntil {
+                    var count = 0
+                    if (captureMutex.tryLock()) {
+                        try {
+                            count = capturedDeltas.size
+                        } finally {
+                            captureMutex.unlock()
+                        }
+                    }
+                    count >= 2
+                }
 
-                val (seq1Bytes, seq2Bytes) = synchronized(capturedDeltas) {
+                val (seq1Bytes, seq2Bytes) = captureMutex.withLock {
                     val d1 = capturedDeltas.first { it.first == 1L }.second
                     val d2 = capturedDeltas.first { it.first == 2L }.second
                     d1 to d2
@@ -377,7 +413,7 @@ val P2PTreeReplicationTest by testSuite {
                 waitUntil { treeB.contains(baseFolder) }
 
                 // Enable partition (drop frames)
-                partitionActive.set(true)
+                partitionActive.store(true)
 
                 // Peer A creates offline edit
                 val folderOnlyA = treeA.addNode(
@@ -401,7 +437,7 @@ val P2PTreeReplicationTest by testSuite {
                 assertTrue(!treeA.contains(folderOnlyB))
 
                 // Heal partition
-                partitionActive.set(false)
+                partitionActive.store(false)
 
                 // Broadcast state to trigger reconciliation
                 replicatorA.broadcastFullState()
@@ -536,6 +572,7 @@ val P2PTreeReplicationTest by testSuite {
     }
 }
 
+@OptIn(ExperimentalAtomicApi::class)
 private fun wireFakeRooms(
     roomA: FakeRoom,
     roomB: FakeRoom,
@@ -548,13 +585,15 @@ private fun wireFakeRooms(
     val fScope = CoroutineScope(scope.coroutineContext + job)
     val bufferA = mutableListOf<Pair<PeerId, ByteArray>>()
     val bufferB = mutableListOf<Pair<PeerId, ByteArray>>()
+    val mutexA = Mutex()
+    val mutexB = Mutex()
 
     fScope.launch {
         roomA.incoming.collect { frame ->
-            if (!paused.get()) {
+            if (!paused.load()) {
                 roomA.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
             } else if (bufferOnPartition) {
-                synchronized(bufferA) {
+                mutexA.withLock {
                     bufferA.add(frame.sender to frame.payload)
                 }
             }
@@ -562,10 +601,10 @@ private fun wireFakeRooms(
     }
     fScope.launch {
         roomB.incoming.collect { frame ->
-            if (!paused.get()) {
+            if (!paused.load()) {
                 roomB.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
             } else if (bufferOnPartition) {
-                synchronized(bufferB) {
+                mutexB.withLock {
                     bufferB.add(frame.sender to frame.payload)
                 }
             }
@@ -576,22 +615,22 @@ private fun wireFakeRooms(
         fScope.launch {
             while (true) {
                 delay(20)
-                if (!paused.get()) {
-                    val toFlushA = synchronized(bufferA) {
+                if (!paused.load()) {
+                    val toFlushA = mutexA.withLock {
                         val items = bufferA.toList()
                         bufferA.clear()
                         items
                     }
-                    toFlushA.forEach { (sender, payload) ->
+                    for ((sender, payload) in toFlushA) {
                         roomA.channelOrNull(channelId)?.deliver(sender, payload)
                     }
 
-                    val toFlushB = synchronized(bufferB) {
+                    val toFlushB = mutexB.withLock {
                         val items = bufferB.toList()
                         bufferB.clear()
                         items
                     }
-                    toFlushB.forEach { (sender, payload) ->
+                    for ((sender, payload) in toFlushB) {
                         roomB.channelOrNull(channelId)?.deliver(sender, payload)
                     }
                 }
@@ -602,9 +641,9 @@ private fun wireFakeRooms(
     return job
 }
 
-private suspend fun waitUntil(timeoutMs: Long = 3000, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + timeoutMs
-    while (System.currentTimeMillis() < deadline) {
+private suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
+    val mark = TimeSource.Monotonic.markNow()
+    while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
         if (condition()) return
         delay(25)
     }

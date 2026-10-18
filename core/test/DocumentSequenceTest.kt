@@ -1,7 +1,14 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueOp
@@ -9,11 +16,14 @@ import us.tractat.kuilt.crdt.FugueSide
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.StoreKey
+import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
 
+@OptIn(ExperimentalSerializationApi::class)
 val DocumentSequenceTest by testSuite {
 
     testSuite("CRDT merge") {
@@ -208,59 +218,94 @@ val DocumentSequenceTest by testSuite {
 
     testSuite("Document replicator") {
         test("document replicator broadcasts binary state and converges peer.") {
-            val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-            val seqA = DocumentSequence(replicaId = "peer-a")
-            seqA.appendText("Replicated Document Content")
-            seqA.removeAt(0) // tombstone 'R'
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val seqA = DocumentSequence(replicaId = "peer-a")
+                seqA.appendText("Replicated Document Content")
+                seqA.removeAt(0) // tombstone 'R'
 
-            val seqB = DocumentSequence(replicaId = "peer-b")
-            val repA = DocumentReplicator(seqA, roomA, this)
-            val repB = DocumentReplicator(seqB, roomB, this)
+                val seqB = DocumentSequence(replicaId = "peer-b")
+                val repA = DocumentReplicator(seqA, roomA, scope)
+                val repB = DocumentReplicator(seqB, roomB, scope)
 
-            repA.broadcast()
+                scope.launch {
+                    roomA.incoming.collect { roomA.channelOrNull(repA.channelId)?.deliver(it.sender, it.payload) }
+                }
+                scope.launch {
+                    roomB.incoming.collect { roomB.channelOrNull(repB.channelId)?.deliver(it.sender, it.payload) }
+                }
 
-            // Verify broadcast frames use TAG_FULL binary CBOR prefix rather than toString()
-            assertTrue(roomA.broadcasts.isNotEmpty())
-            assertEquals(DocumentReplicator.TAG_FULL, roomA.broadcasts.first()[0])
+                repA.broadcast()
 
-            yield()
-            yield()
+                waitUntil { roomA.broadcasts.isNotEmpty() }
+                val lastBroadcast = roomA.broadcasts.last()
+                val decoded = Cbor.decodeFromByteArray(
+                    QuiltMessage.serializer(DocumentSequence.wireSerializer()),
+                    lastBroadcast,
+                )
+                assertTrue(decoded is QuiltMessage.FullState<*> || decoded is QuiltMessage.Delta<*>)
 
-            assertEquals(seqA.text(), seqB.text())
-            assertEquals(seqA.fugue, seqB.fugue)
+                waitUntil { seqB.text() == seqA.text() }
 
-            repA.close()
-            repB.close()
+                assertEquals(seqA.text(), seqB.text())
+                assertEquals(seqA.fugue, seqB.fugue)
+
+                repA.close()
+                repB.close()
+            } finally {
+                testJob.cancel()
+            }
         }
 
         test("document replicator broadcasts and applies discrete mutation ops.") {
-            val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-            val seqA = DocumentSequence(replicaId = "peer-a")
-            val seqB = DocumentSequence(replicaId = "peer-b")
-            val repA = DocumentReplicator(seqA, roomA, this)
-            val repB = DocumentReplicator(seqB, roomB, this)
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val seqA = DocumentSequence(replicaId = "peer-a")
+                val seqB = DocumentSequence(replicaId = "peer-b")
+                val repA = DocumentReplicator(seqA, roomA, scope)
+                val repB = DocumentReplicator(seqB, roomB, scope)
 
-            // Initial text
-            seqA.appendText("Base")
-            repA.broadcast()
+                scope.launch {
+                    roomA.incoming.collect { roomA.channelOrNull(repA.channelId)?.deliver(it.sender, it.payload) }
+                }
+                scope.launch {
+                    roomB.incoming.collect { roomB.channelOrNull(repB.channelId)?.deliver(it.sender, it.payload) }
+                }
 
-            yield()
-            yield()
-            assertEquals("Base", seqB.text())
+                // Initial text
+                seqA.appendText("Base")
+                repA.broadcast()
 
-            // Mutate with discrete op
-            val (newFugue, op) = seqA.fugue.insertAt(ReplicaId("peer-a"), seqA.length(), '!')
-            seqA.apply(op)
-            repA.broadcastOp(op)
+                waitUntil { seqB.text() == "Base" }
+                assertEquals("Base", seqB.text())
 
-            yield()
-            yield()
+                // Mutate with discrete op
+                val (newFugue, op) = seqA.fugue.insertAt(ReplicaId("peer-a"), seqA.length(), '!')
+                seqA.apply(op)
+                repA.broadcastOp(op)
 
-            assertEquals("Base!", seqB.text())
-            assertEquals(seqA.fugue, seqB.fugue)
+                waitUntil { seqB.text() == "Base!" }
+                assertEquals("Base!", seqB.text())
+                assertEquals(seqA.fugue, seqB.fugue)
 
-            repA.close()
-            repB.close()
+                repA.close()
+                repB.close()
+            } finally {
+                testJob.cancel()
+            }
         }
     }
+}
+
+private suspend fun waitUntil(timeoutMs: Long = 3000, condition: () -> Boolean) {
+    val mark = TimeSource.Monotonic.markNow()
+    while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
+        if (condition()) return
+        delay(25)
+    }
+    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

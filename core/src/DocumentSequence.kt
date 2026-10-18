@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core
 
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.serializer
@@ -23,14 +25,36 @@ import us.tractat.kuilt.ext.tree.StoreKey
  * that coalesce into [UndoGroup] instances based on a [COALESCE_WINDOW_MS]
  * inactivity window, caret position, and edit type.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class DocumentSequence(
     public val replicaId: String,
     initialFugue: Fugue<Char> = Fugue.empty(),
 ) {
-    public var fugue: Fugue<Char> = initialFugue
-        private set
+    private val _fugue: AtomicReference<Fugue<Char>> = AtomicReference(initialFugue)
+
+    public var fugue: Fugue<Char>
+        get() = _fugue.load()
+        private set(value) {
+            _fugue.store(value)
+        }
 
     private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
+
+    private val mutationListeners = mutableListOf<(FugueOp<Char>) -> Unit>()
+
+    public fun addMutationListener(listener: (FugueOp<Char>) -> Unit) {
+        mutationListeners.add(listener)
+    }
+
+    public fun removeMutationListener(listener: (FugueOp<Char>) -> Unit) {
+        mutationListeners.remove(listener)
+    }
+
+    private fun notifyMutation(op: FugueOp<Char>) {
+        for (listener in mutationListeners.toList()) {
+            listener(op)
+        }
+    }
 
     private fun nowMs(): Long = 0L // Platform-agnostic timestamp for coalescing
 
@@ -43,12 +67,14 @@ public class DocumentSequence(
     /**
      * Return the visible text content.
      */
-    public fun text(): String = fugue.toList().joinToString("")
+    public fun text(): String =
+        fugue.toList().joinToString("")
 
     /**
      * Return the number of visible characters.
      */
-    public fun length(): Int = fugue.size
+    public fun length(): Int =
+        fugue.size
 
     /**
      * Append a string of characters at the end of the document.
@@ -58,10 +84,8 @@ public class DocumentSequence(
      * @param chars the string to insert
      */
     public fun appendText(chars: String) {
-        var idx = length()
         for (ch in chars) {
-            insertAt(idx, ch)
-            idx++
+            insertAtInternal(fugue.size, ch)
         }
     }
 
@@ -76,7 +100,10 @@ public class DocumentSequence(
      * @return the [FugueId] of the newly inserted element
      * @throws IllegalArgumentException if [index] is out of bounds
      */
-    public fun insertAt(index: Int, ch: Char): FugueId {
+    public fun insertAt(index: Int, ch: Char): FugueId =
+        insertAtInternal(index, ch)
+
+    private fun insertAtInternal(index: Int, ch: Char): FugueId {
         val (newFugue, insertOp) = fugue.insertAt(kuiltReplicaId, index, ch)
         fugue = newFugue
 
@@ -89,6 +116,7 @@ public class DocumentSequence(
                 timestamp = nowMs(),
             ),
         )
+        notifyMutation(insertOp)
         return insertOp.id
     }
 
@@ -103,8 +131,9 @@ public class DocumentSequence(
      */
     public fun removeAt(index: Int): FugueId? {
         // Capture the character value before removal
-        val removedChar = fugue.toList().getOrNull(index) ?: return null
-        val pair = fugue.removeAt(index) ?: return null
+        val currentFugue = fugue
+        val removedChar = currentFugue.toList().getOrNull(index) ?: return null
+        val pair = currentFugue.removeAt(index) ?: return null
         val (newFugue, removeOp) = pair
         fugue = newFugue
 
@@ -117,6 +146,7 @@ public class DocumentSequence(
                 timestamp = nowMs(),
             ),
         )
+        notifyMutation(removeOp)
         return removeOp.id
     }
 
@@ -127,10 +157,14 @@ public class DocumentSequence(
      * @return true if any changes were applied
      */
     public fun merge(remoteFugue: Fugue<Char>): Boolean {
-        val merged = fugue.piece(remoteFugue)
-        val changed = merged !== fugue
-        fugue = merged
-        return changed
+        while (true) {
+            val current = _fugue.load()
+            val merged = current.piece(remoteFugue)
+            if (merged === current) return false
+            if (_fugue.compareAndSet(current, merged)) {
+                return true
+            }
+        }
     }
 
     /**
@@ -148,13 +182,17 @@ public class DocumentSequence(
                     val idx = findVisibleIndexByValue(entry.value, entry.index)
                     if (idx >= 0) {
                         val pair = fugue.removeAt(idx)
-                        if (pair != null) fugue = pair.first
+                        if (pair != null) {
+                            fugue = pair.first
+                            notifyMutation(pair.second)
+                        }
                     }
                 }
                 EditType.DELETE -> {
                     // Undoing a delete: re-insert the character at the original position
-                    val (newFugue, _) = fugue.insertAt(kuiltReplicaId, entry.index, entry.value)
+                    val (newFugue, insertOp) = fugue.insertAt(kuiltReplicaId, entry.index, entry.value)
                     fugue = newFugue
+                    notifyMutation(insertOp)
                 }
             }
         }
@@ -171,15 +209,19 @@ public class DocumentSequence(
             when (entry.editType) {
                 EditType.INSERT -> {
                     // Re-applying an insert: insert the character again
-                    val (newFugue, _) = fugue.insertAt(kuiltReplicaId, entry.index, entry.value)
+                    val (newFugue, insertOp) = fugue.insertAt(kuiltReplicaId, entry.index, entry.value)
                     fugue = newFugue
+                    notifyMutation(insertOp)
                 }
                 EditType.DELETE -> {
                     // Re-applying a delete: tombstone the character again
                     val idx = findVisibleIndexByValue(entry.value, entry.index)
                     if (idx >= 0) {
                         val pair = fugue.removeAt(idx)
-                        if (pair != null) fugue = pair.first
+                        if (pair != null) {
+                            fugue = pair.first
+                            notifyMutation(pair.second)
+                        }
                     }
                 }
             }
