@@ -240,13 +240,10 @@ public class RichTextStateSerializer<T : Any>(
 
     override fun serialize(encoder: Encoder, value: RichTextState<T>) {
         encoder.encodeStructure(descriptor) {
-            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.sequence)
+            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.baseSequence)
             encodeSerializableElement(descriptor, 1, attributesSerializer, value.attributes)
             if (value.peerDeletions.entries.isNotEmpty()) {
                 encodeSerializableElement(descriptor, 2, deletionsSerializer, value.peerDeletions)
-            }
-            if (value.baseSequence != value.sequence) {
-                encodeSerializableElement(descriptor, 3, sequenceSerializer, value.baseSequence)
             }
         }
     }
@@ -269,24 +266,14 @@ public class RichTextStateSerializer<T : Any>(
                 }
             }
 
-            val finalSeq = seq ?: Fugue.empty()
-            val finalBase = baseSeq ?: finalSeq
+            val finalBase = baseSeq ?: seq ?: Fugue.empty()
             val finalDel = del ?: LWWMap.empty()
-            val activeDeleted = finalDel.entries
-                .filter { it.value }
-                .map { it.key.opId }
-                .toSet()
-            val activeSeq = if (activeDeleted.isNotEmpty()) {
-                activeDeleted.fold(finalBase) { f, id -> f.apply(FugueOp.Remove(id)) }
-            } else {
-                finalSeq
-            }
+            val finalAttr = attr ?: LWWMap.empty()
 
             RichTextState(
-                sequence = activeSeq,
-                attributes = attr ?: LWWMap.empty(),
-                peerDeletions = finalDel,
                 baseSequence = finalBase,
+                attributes = finalAttr,
+                peerDeletions = finalDel,
             )
         }
     }
@@ -301,18 +288,30 @@ public class RichTextStateSerializer<T : Any>(
  * - Associativity: `(a.piece(b)).piece(c) == a.piece(b.piece(c))`
  * - Idempotence: `a.piece(a) == a`
  *
- * @param sequence the [Fugue] sequence governing text characters and zero-length structural anchors
+ * @param baseSequence the full underlying Fugue tree of all inserted nodes
  * @param attributes the companion [LWWMap] governing span formatting payloads and semantic annotations
  * @param peerDeletions multi-peer deletion tracking mapping node FugueId to peer deletion records
- * @param baseSequence the full underlying Fugue tree of all inserted nodes without local tombstones
  */
 @Serializable(with = RichTextStateSerializer::class)
-public data class RichTextState<T : Any>(
-    val sequence: Fugue<RichTextItem> = Fugue.empty(),
-    val attributes: LWWMap<String, T> = LWWMap.empty(),
-    val peerDeletions: LWWMap<DeletionKey, Boolean> = LWWMap.empty(),
-    val baseSequence: Fugue<RichTextItem> = sequence,
+public class RichTextState<T : Any> private constructor(
+    public val baseSequence: Fugue<RichTextItem>,
+    public val attributes: LWWMap<String, T>,
+    public val peerDeletions: LWWMap<DeletionKey, Boolean>,
+    private val cachedSequence: Fugue<RichTextItem>,
 ) : Quilted<RichTextState<T>> {
+
+    public val sequence: Fugue<RichTextItem> get() = cachedSequence
+
+    public constructor(
+        baseSequence: Fugue<RichTextItem> = Fugue.empty(),
+        attributes: LWWMap<String, T> = LWWMap.empty(),
+        peerDeletions: LWWMap<DeletionKey, Boolean> = LWWMap.empty(),
+    ) : this(
+        baseSequence = baseSequence,
+        attributes = attributes,
+        peerDeletions = peerDeletions,
+        cachedSequence = computeActiveSequence(baseSequence, peerDeletions),
+    )
 
     public fun deletingPeers(id: FugueId): Set<PeerId> =
         peerDeletions.entries
@@ -329,41 +328,471 @@ public data class RichTextState<T : Any>(
             .map { it.key.opId }
             .toSet()
 
+    public fun visibleOps(): List<FugueOp.Insert<RichTextItem>> {
+        val allOps = sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+        return allOps.filter { !isDeleted(it.id) }
+    }
+
+    /**
+     * Return the visible text content, excluding zero-length anchors.
+     */
+    public fun text(): String = allItems().filterIsInstance<RichTextItem.Text>().map { it.char }.joinToString("")
+
+    /**
+     * Return the Unicode length — the number of visible characters.
+     * Anchors contribute 0 to this count.
+     */
+    public fun unicodeLength(): Int = allItems().count { it is RichTextItem.Text }
+
+    /**
+     * Return the entity length — the total number of all items including anchors.
+     * This corresponds to the [Fugue] sequence size.
+     */
+    public fun entityLength(): Int = allItems().size
+
+    /**
+     * Return all items in sequence order.
+     */
+    public fun allItems(): List<RichTextItem> = sequence.toList()
+
+    /**
+     * Return only visible (non-tombstoned) items in sequence order.
+     */
+    public fun visibleItems(): List<RichTextItem> = sequence.toList()
+
+    /**
+     * Convert a Unicode index (visible character offset) to an entity index
+     * (position in the [Fugue] sequence including anchors).
+     *
+     * @param unicodeIndex the visible character position (0-based)
+     * @return the corresponding entity index, or -1 if out of bounds
+     */
+    public fun unicodeToEntityIndex(unicodeIndex: Int): Int {
+        if (unicodeIndex < 0 || unicodeIndex > unicodeLength()) return -1
+        if (unicodeIndex == 0) return 0
+
+        var charCount = 0
+        for ((i, item) in allItems().withIndex()) {
+            if (item is RichTextItem.Text) {
+                charCount++
+                if (charCount == unicodeIndex) {
+                    return i + 1
+                }
+            }
+        }
+        return allItems().size
+    }
+
+    /**
+     * Convert an entity index (position in the [Fugue] sequence) to a Unicode index
+     * (visible character offset).
+     *
+     * @param entityIndex the position in the Fugue sequence (0-based)
+     * @return the corresponding Unicode index, or -1 if out of bounds
+     */
+    public fun entityToUnicodeIndex(entityIndex: Int): Int {
+        if (entityIndex < 0 || entityIndex > entityLength()) return -1
+        var charCount = 0
+        for (i in 0 until entityIndex) {
+            if (allItems().getOrNull(i) is RichTextItem.Text) {
+                charCount++
+            }
+        }
+        return charCount
+    }
+
+    /**
+     * Insert a character at the given Unicode [index].
+     *
+     * @param replicaId the local replica ID
+     * @param index the visible Unicode position to insert at (0-based, must be in `0..unicodeLength()`)
+     * @param ch the character to insert
+     * @return a pair of updated [RichTextState] and the [FugueId] of the inserted item
+     */
+    public fun insertChar(replicaId: ReplicaId, index: Int, ch: Char): Pair<RichTextState<T>, FugueId> {
+        require(index in 0..unicodeLength()) { "Index $index out of bounds for unicode length ${unicodeLength()}" }
+
+        var entityIdx = unicodeToEntityIndex(index)
+
+        // Apply boundary expansion: skip past EndAnchors with ExpandBehavior.None
+        val items = allItems()
+        while (entityIdx < items.size) {
+            val item = items[entityIdx]
+            if (item is RichTextItem.Anchor && item.type == AnchorType.End && item.expand == ExpandBehavior.None) {
+                entityIdx++
+            } else {
+                break
+            }
+        }
+
+        val (newBase, insertOp) = baseSequence.insertAt(replicaId, entityIdx, RichTextItem.Text(ch))
+        val newCached = computeActiveSequence(newBase, peerDeletions)
+        val newState = RichTextState(
+            baseSequence = newBase,
+            attributes = attributes,
+            peerDeletions = peerDeletions,
+            cachedSequence = newCached,
+        )
+        return newState to insertOp.id
+    }
+
+    /**
+     * Remove (tombstone) the visible character at the given Unicode [index].
+     *
+     * @param replicaId the local replica ID
+     * @param lamport the Lamport timestamp for the deletion record
+     * @param index the visible position to remove (0-based)
+     * @param peerId the peer ID recording the deletion
+     * @return a pair of updated [RichTextState] and the [FugueId] of the tombstoned element (or null if out of bounds)
+     */
+    public fun removeChar(
+        replicaId: ReplicaId,
+        lamport: Long,
+        index: Int,
+        peerId: PeerId = replicaId.value,
+    ): Pair<RichTextState<T>, FugueId?> {
+        if (index < 0 || index >= unicodeLength()) return this to null
+        val textOps = sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
+            .filter { !isDeleted(it.id) && it.value is RichTextItem.Text }
+            .toList()
+        val targetOp = textOps.getOrNull(index) ?: return this to null
+        val removeId = targetOp.id
+        val (newState, _) = deleteText(replicaId, lamport, removeId, peerId)
+        return newState to removeId
+    }
+
+    public fun deleteText(
+        replicaId: ReplicaId,
+        lamport: Long,
+        id: FugueId,
+        peerId: PeerId = replicaId.value,
+    ): Pair<RichTextState<T>, Boolean> {
+        val patch = peerDeletions.set(replicaId, lamport, DeletionKey(id, peerId), true)
+        val newDeletions = peerDeletions.piece(patch.delta)
+        val newCached = computeActiveSequence(baseSequence, newDeletions)
+        val newState = RichTextState(
+            baseSequence = baseSequence,
+            attributes = attributes,
+            peerDeletions = newDeletions,
+            cachedSequence = newCached,
+        )
+        return newState to true
+    }
+
+    public fun undeleteText(
+        replicaId: ReplicaId,
+        lamport: Long,
+        id: FugueId,
+        peerId: PeerId = replicaId.value,
+    ): Pair<RichTextState<T>, Boolean> {
+        val patch = peerDeletions.set(replicaId, lamport, DeletionKey(id, peerId), false)
+        val newDeletions = peerDeletions.piece(patch.delta)
+        val newCached = computeActiveSequence(baseSequence, newDeletions)
+        val newState = RichTextState(
+            baseSequence = baseSequence,
+            attributes = attributes,
+            peerDeletions = newDeletions,
+            cachedSequence = newCached,
+        )
+        return newState to true
+    }
+
+    public fun insertAnchorPair(
+        replicaId: ReplicaId,
+        lamport: Long,
+        spanId: String,
+        startUnicode: Int,
+        endUnicode: Int,
+        payload: T,
+        expand: ExpandBehavior = ExpandBehavior.Both,
+    ): Pair<RichTextState<T>, Pair<FugueId, FugueId>> {
+        require(startUnicode <= endUnicode) { "Start $startUnicode must not exceed end $endUnicode" }
+        require(startUnicode in 0..unicodeLength()) { "Start $startUnicode out of bounds" }
+        require(endUnicode in 0..unicodeLength()) { "End $endUnicode out of bounds" }
+
+        val startEntityIdx = unicodeToEntityIndex(startUnicode)
+        val endEntityIdx = unicodeToEntityIndex(endUnicode)
+
+        val endAnchor = RichTextItem.Anchor(
+            spanId = spanId,
+            type = AnchorType.End,
+            expand = expand,
+        )
+        val (baseAfterEnd, endOp) = baseSequence.insertAt(replicaId, endEntityIdx, endAnchor)
+
+        val startAnchor = RichTextItem.Anchor(
+            spanId = spanId,
+            type = AnchorType.Start,
+            expand = expand,
+        )
+        val (baseAfterStart, startOp) = baseAfterEnd.insertAt(replicaId, startEntityIdx, startAnchor)
+
+        val patch = attributes.set(replicaId, lamport, spanId, payload)
+        val newAttributes = attributes.piece(patch.delta)
+        val newCached = computeActiveSequence(baseAfterStart, peerDeletions)
+
+        val newState = RichTextState(
+            baseSequence = baseAfterStart,
+            attributes = newAttributes,
+            peerDeletions = peerDeletions,
+            cachedSequence = newCached,
+        )
+        return newState to (startOp.id to endOp.id)
+    }
+
+    public fun deleteAnchorPair(
+        replicaId: ReplicaId,
+        lamport: Long,
+        spanId: String,
+        peerId: PeerId = replicaId.value,
+    ): Pair<RichTextState<T>, Boolean> {
+        val items = baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+        val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
+        if (anchors.isEmpty() && attributes.get(spanId) == null) return this to false
+
+        var updatedDeletions = peerDeletions
+        for (anchor in anchors) {
+            val patch = updatedDeletions.set(replicaId, lamport, DeletionKey(anchor.id, peerId), true)
+            updatedDeletions = updatedDeletions.piece(patch.delta)
+        }
+        val patch = attributes.remove(replicaId, lamport, spanId)
+        val newAttributes = attributes.piece(patch.delta)
+        val newCached = computeActiveSequence(baseSequence, updatedDeletions)
+
+        val newState = RichTextState(
+            baseSequence = baseSequence,
+            attributes = newAttributes,
+            peerDeletions = updatedDeletions,
+            cachedSequence = newCached,
+        )
+        return newState to true
+    }
+
+    public fun reviveAnchorPair(
+        replicaId: ReplicaId,
+        lamport: Long,
+        spanId: String,
+        payload: T? = null,
+        peerId: PeerId = replicaId.value,
+    ): Pair<RichTextState<T>, Boolean> {
+        val items = baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+        val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
+        if (anchors.isEmpty() && payload == null) return this to false
+
+        var updatedDeletions = peerDeletions
+        for (anchor in anchors) {
+            val patch = updatedDeletions.set(replicaId, lamport, DeletionKey(anchor.id, peerId), false)
+            updatedDeletions = updatedDeletions.piece(patch.delta)
+        }
+        var newAttributes = attributes
+        val targetPayload = payload ?: attributes.get(spanId)
+        if (targetPayload != null) {
+            val patch = attributes.set(replicaId, lamport, spanId, targetPayload)
+            newAttributes = attributes.piece(patch.delta)
+        }
+        val newCached = computeActiveSequence(baseSequence, updatedDeletions)
+
+        val newState = RichTextState(
+            baseSequence = baseSequence,
+            attributes = newAttributes,
+            peerDeletions = updatedDeletions,
+            cachedSequence = newCached,
+        )
+        return newState to true
+    }
+
+    public fun removeAnchorPair(
+        replicaId: ReplicaId,
+        lamport: Long,
+        spanId: String,
+        peerId: PeerId = replicaId.value,
+    ): Pair<RichTextState<T>, Boolean> =
+        deleteAnchorPair(replicaId, lamport, spanId, peerId)
+
+    public fun updateAnchorPayload(
+        replicaId: ReplicaId,
+        lamport: Long,
+        spanId: String,
+        newPayload: T,
+    ): Pair<RichTextState<T>, Boolean> {
+        val spanExists = attributes.get(spanId) != null ||
+            allItems().any { it is RichTextItem.Anchor && it.spanId == spanId }
+        if (!spanExists) return this to false
+
+        val currentPayload = attributes.get(spanId)
+        val payloadToSet = if (currentPayload != null) {
+            mergeAnchorPayload(
+                a = newPayload,
+                b = currentPayload,
+                lamportA = lamport,
+                lamportB = lamport - 1,
+                peerA = replicaId.value,
+                peerB = replicaId.value,
+            )
+        } else {
+            newPayload
+        }
+
+        val patch = attributes.set(replicaId, lamport, spanId, payloadToSet)
+        val newAttributes = attributes.piece(patch.delta)
+        val newState = RichTextState(
+            baseSequence = baseSequence,
+            attributes = newAttributes,
+            peerDeletions = peerDeletions,
+            cachedSequence = cachedSequence,
+        )
+        return newState to true
+    }
+
+    public fun apply(op: FugueOp<RichTextItem>): Pair<RichTextState<T>, Boolean> {
+        val newBase = baseSequence.apply(op)
+        if (newBase === baseSequence) return this to false
+        val newCached = computeActiveSequence(newBase, peerDeletions)
+        val newState = RichTextState(
+            baseSequence = newBase,
+            attributes = attributes,
+            peerDeletions = peerDeletions,
+            cachedSequence = newCached,
+        )
+        return newState to true
+    }
+
+    public fun piece(other: Fugue<RichTextItem>): Pair<RichTextState<T>, Boolean> {
+        val mergedBase = baseSequence.piece(other)
+        if (mergedBase === baseSequence) return this to false
+        val mergedCached = computeActiveSequence(mergedBase, peerDeletions)
+        val newState = RichTextState(
+            baseSequence = mergedBase,
+            attributes = attributes,
+            peerDeletions = peerDeletions,
+            cachedSequence = mergedCached,
+        )
+        return newState to true
+    }
+
     override fun piece(other: RichTextState<T>): RichTextState<T> {
-        val thisBase = if (baseSequence.size >= sequence.size) baseSequence else sequence
-        val otherBase = if (other.baseSequence.size >= other.sequence.size) other.baseSequence else other.sequence
-        val mergedBase = thisBase.piece(otherBase)
+        val mergedBase = baseSequence.piece(other.baseSequence)
         val mergedAttributes = attributes.piece(other.attributes)
         val mergedDeletions = peerDeletions.piece(other.peerDeletions)
-        val activeDeleted = mergedDeletions.entries
-            .filter { it.value }
-            .map { it.key.opId }
-            .toSet()
-        val activeSeq = if (activeDeleted.isEmpty()) {
-            mergedBase
-        } else {
-            activeDeleted.fold(mergedBase) { f, id -> f.apply(FugueOp.Remove(id)) }
-        }
+        val mergedCached = computeActiveSequence(mergedBase, mergedDeletions)
         return RichTextState(
-            sequence = activeSeq,
+            baseSequence = mergedBase,
             attributes = mergedAttributes,
             peerDeletions = mergedDeletions,
-            baseSequence = mergedBase,
+            cachedSequence = mergedCached,
         )
     }
 
     override fun causalDots(): Set<Dot> =
-        (if (baseSequence.size >= sequence.size) baseSequence else sequence).causalDots() +
-            attributes.causalDots() +
-            peerDeletions.causalDots()
+        baseSequence.causalDots() + attributes.causalDots() + peerDeletions.causalDots()
 
     override fun causalFloor(): VersionVector =
-        (if (baseSequence.size >= sequence.size) baseSequence else sequence).causalFloor()
+        baseSequence.causalFloor()
             .ceilWith(attributes.causalFloor())
             .ceilWith(peerDeletions.causalFloor())
 
+    public fun getSpans(lamport: Long = 0L, peerId: PeerId = ""): List<RichTextSpan<T>> {
+        val items = allItems()
+        val startAnchors = items.filterIsInstance<RichTextItem.Anchor>().filter { it.type == AnchorType.Start }
+        return startAnchors.mapNotNull { anchor ->
+            val payload = attributes.get(anchor.spanId) ?: return@mapNotNull null
+            RichTextSpan(
+                spanId = anchor.spanId,
+                payload = payload,
+                expand = anchor.expand,
+                lamport = lamport,
+                peerId = peerId,
+            )
+        }
+    }
+
+    public fun getPayload(spanId: String): T? = attributes.get(spanId)
+
+    public fun getSpan(spanId: String, lamport: Long = 0L, peerId: PeerId = ""): RichTextSpan<T>? {
+        val anchor = allItems().filterIsInstance<RichTextItem.Anchor>().firstOrNull { it.spanId == spanId && it.type == AnchorType.Start }
+        val payload = attributes.get(spanId) ?: return null
+        return RichTextSpan(
+            spanId = spanId,
+            payload = payload,
+            expand = anchor?.expand ?: ExpandBehavior.Both,
+            lamport = lamport,
+            peerId = peerId,
+        )
+    }
+
+    public fun spansAt(index: Int): List<RichTextItem.Anchor> {
+        if (index < 0 || index >= unicodeLength()) return emptyList()
+
+        val items = allItems()
+        val openSpans = mutableMapOf<String, RichTextItem.Anchor>()
+        var charCount = 0
+        for (item in items) {
+            when (item) {
+                is RichTextItem.Text -> {
+                    if (charCount == index) {
+                        return openSpans.values.toList()
+                    }
+                    charCount++
+                }
+                is RichTextItem.Anchor -> {
+                    when (item.type) {
+                        AnchorType.Start -> openSpans[item.spanId] = item
+                        AnchorType.End -> openSpans.remove(item.spanId)
+                    }
+                }
+            }
+        }
+        return emptyList()
+    }
+
+    public fun richSpansAt(index: Int, lamport: Long = 0L, peerId: PeerId = ""): List<RichTextSpan<T>> {
+        return spansAt(index).mapNotNull { anchor ->
+            val payload = attributes.get(anchor.spanId) ?: return@mapNotNull null
+            RichTextSpan(
+                spanId = anchor.spanId,
+                payload = payload,
+                expand = anchor.expand,
+                lamport = lamport,
+                peerId = peerId,
+            )
+        }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is RichTextState<*>) return false
+        return baseSequence == other.baseSequence &&
+            attributes == other.attributes &&
+            peerDeletions == other.peerDeletions
+    }
+
+    override fun hashCode(): Int {
+        var result = baseSequence.hashCode()
+        result = 31 * result + attributes.hashCode()
+        result = 31 * result + peerDeletions.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "RichTextState(text='${text()}', spans=${getSpans().size}, deleted=${allDeletedIds().size})"
+
     public companion object {
         public fun <T : Any> empty(): RichTextState<T> = RichTextState()
+
+        internal fun computeActiveSequence(
+            base: Fugue<RichTextItem>,
+            deletions: LWWMap<DeletionKey, Boolean>,
+        ): Fugue<RichTextItem> {
+            val activeDeleted = deletions.entries
+                .filter { it.value }
+                .map { it.key.opId }
+                .toSet()
+            return if (activeDeleted.isEmpty()) {
+                base
+            } else {
+                activeDeleted.fold(base) { f, id -> f.apply(FugueOp.Remove(id)) }
+            }
+        }
     }
 }
 
@@ -396,38 +825,6 @@ public data class RichTextUndoGroup<T>(
     public val timestamp: Long = entries.last().timestamp
 }
 
-private fun applyDeletions(base: Fugue<RichTextItem>, deletions: LWWMap<DeletionKey, Boolean>): Fugue<RichTextItem> {
-    val activeDeleted = deletions.entries
-        .filter { it.value }
-        .map { it.key.opId }
-        .toSet()
-    return if (activeDeleted.isEmpty()) {
-        base
-    } else {
-        activeDeleted.fold(base) { f, id -> f.apply(FugueOp.Remove(id)) }
-    }
-}
-
-/**
- * Polymorphic dual-CRDT rich-text sequence combining [Fugue]<[RichTextItem]>
- * and companion [LWWMap]<String, T> attribute CRDT.
- *
- * In this dual-CRDT architecture:
- * - Structural positions (characters and zero-length span anchors) are ordered
- *   in an immutable [Fugue] sequence.
- * - Span formatting payloads, style attributes, and Linked Data annotations
- *   are maintained in a companion [LWWMap] keyed by unique span ID.
- * - Modifying the formatting or attributes of an existing span updates the companion
- *   [LWWMap] without tombstoning, deleting, or re-inserting anchors in the [Fugue] sequence.
- * - The composite [RichTextState] entity conforms to [Quilted] and replicates atomically.
- *
- * Maintains dual coordinate indexing:
- * - **Unicode index**: length 1 for text, 0 for anchors — used for UI caret placement.
- * - **Entity index**: length 1 for all items — used for CRDT positioning within [Fugue].
- *
- * @param replicaId the local peer identifier for CRDT operations
- * @param T the anchor payload type — may be a simple data class or a CRDT datatype
- */
 public class RichText<T : Any>(
     public val replicaId: String,
     initialState: RichTextState<T> = RichTextState.empty(),
@@ -508,40 +905,37 @@ public class RichText<T : Any>(
 
     private fun nowMs(): Long = 0L
 
-    public fun deletingPeers(id: FugueId): Set<String> = state.deletingPeers(id)
+    public fun deletingPeers(id: FugueId): Set<PeerId> = state.deletingPeers(id)
     public fun isDeleted(id: FugueId): Boolean = state.isDeleted(id)
 
-    public fun visibleOps(): List<FugueOp.Insert<RichTextItem>> {
-        val allOps = sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
-        return allOps.filter { !state.isDeleted(it.id) }
-    }
+    public fun visibleOps(): List<FugueOp.Insert<RichTextItem>> = state.visibleOps()
 
     /**
      * Return the visible text content, excluding zero-length anchors.
      */
-    public fun text(): String = allItems().filterIsInstance<RichTextItem.Text>().map { it.char }.joinToString("")
+    public fun text(): String = state.text()
 
     /**
      * Return the Unicode length — the number of visible characters.
      * Anchors contribute 0 to this count.
      */
-    public fun unicodeLength(): Int = allItems().count { it is RichTextItem.Text }
+    public fun unicodeLength(): Int = state.unicodeLength()
 
     /**
      * Return the entity length — the total number of all items including anchors.
      * This corresponds to the [Fugue] sequence size.
      */
-    public fun entityLength(): Int = allItems().size
+    public fun entityLength(): Int = state.entityLength()
 
     /**
      * Return all items in sequence order.
      */
-    public fun allItems(): List<RichTextItem> = sequence.toList()
+    public fun allItems(): List<RichTextItem> = state.allItems()
 
     /**
      * Return only visible (non-tombstoned) items in sequence order.
      */
-    public fun visibleItems(): List<RichTextItem> = sequence.toList()
+    public fun visibleItems(): List<RichTextItem> = state.visibleItems()
 
     /**
      * Convert a Unicode index (visible character offset) to an entity index
@@ -550,22 +944,7 @@ public class RichText<T : Any>(
      * @param unicodeIndex the visible character position (0-based)
      * @return the corresponding entity index, or -1 if out of bounds
      */
-    public fun unicodeToEntityIndex(unicodeIndex: Int): Int {
-        if (unicodeIndex < 0 || unicodeIndex > unicodeLength()) return -1
-        if (unicodeIndex == 0) return 0
-
-        var charCount = 0
-        for ((i, item) in allItems().withIndex()) {
-            if (item is RichTextItem.Text) {
-                charCount++
-                if (charCount == unicodeIndex) {
-                    return i + 1
-                }
-            }
-        }
-        // At the end
-        return allItems().size
-    }
+    public fun unicodeToEntityIndex(unicodeIndex: Int): Int = state.unicodeToEntityIndex(unicodeIndex)
 
     /**
      * Convert an entity index (position in the [Fugue] sequence) to a Unicode index
@@ -574,16 +953,7 @@ public class RichText<T : Any>(
      * @param entityIndex the position in the Fugue sequence (0-based)
      * @return the corresponding Unicode index, or -1 if out of bounds
      */
-    public fun entityToUnicodeIndex(entityIndex: Int): Int {
-        if (entityIndex < 0 || entityIndex > entityLength()) return -1
-        var charCount = 0
-        for (i in 0 until entityIndex) {
-            if (allItems().getOrNull(i) is RichTextItem.Text) {
-                charCount++
-            }
-        }
-        return charCount
-    }
+    public fun entityToUnicodeIndex(entityIndex: Int): Int = state.entityToUnicodeIndex(entityIndex)
 
     /**
      * Insert a character at the given Unicode [index].
@@ -599,40 +969,20 @@ public class RichText<T : Any>(
      * @throws IllegalArgumentException if [index] is out of bounds
      */
     public fun insertChar(index: Int, ch: Char): FugueId {
-        require(index in 0..unicodeLength()) { "Index $index out of bounds for unicode length ${unicodeLength()}" }
-
-        var entityIdx = unicodeToEntityIndex(index)
-
-        // Apply boundary expansion: skip past EndAnchors with ExpandBehavior.None
-        // so the character lands outside the entity span.
-        val items = allItems()
-        while (entityIdx < items.size) {
-            val item = items[entityIdx]
-            if (item is RichTextItem.Anchor && item.type == AnchorType.End && item.expand == ExpandBehavior.None) {
-                entityIdx++
-            } else {
-                break
-            }
-        }
-
-        val (newBase, insertOp) = state.baseSequence.insertAt(kuiltReplicaId, entityIdx, RichTextItem.Text(ch))
-        val newSeq = applyDeletions(newBase, state.peerDeletions)
-        state = state.copy(
-            sequence = newSeq,
-            baseSequence = newBase,
-        )
+        val (newState, opId) = state.insertChar(kuiltReplicaId, index, ch)
+        state = newState
 
         recordEdit(
             RichTextUndoEntry(
                 editType = RichTextEditType.INSERT_TEXT,
-                fugueId = insertOp.id,
+                fugueId = opId,
                 char = ch,
                 index = index,
                 timestamp = nowMs(),
             )
         )
 
-        return insertOp.id
+        return opId
     }
 
     /**
@@ -642,11 +992,11 @@ public class RichText<T : Any>(
      * @return the [FugueId] of the tombstoned element, or null if [index] is out of bounds
      */
     public fun removeChar(index: Int): FugueId? {
-        val pair = sequence.removeAt(index) ?: return null
-        val removeId = pair.second.id
         val char = (allItems().getOrNull(index) as? RichTextItem.Text)?.char
-
-        deleteText(removeId, replicaId)
+        lamportClock++
+        val (newState, removeId) = state.removeChar(kuiltReplicaId, lamportClock, index, replicaId)
+        if (removeId == null) return null
+        state = newState
 
         if (char != null) {
             recordEdit(
@@ -683,58 +1033,32 @@ public class RichText<T : Any>(
         payload: T,
         expand: ExpandBehavior = ExpandBehavior.Both,
     ): Pair<FugueId, FugueId> {
-        require(startUnicode <= endUnicode) { "Start $startUnicode must not exceed end $endUnicode" }
-        require(startUnicode in 0..unicodeLength()) { "Start $startUnicode out of bounds" }
-        require(endUnicode in 0..unicodeLength()) { "End $endUnicode out of bounds" }
-
         lamportClock++
-
-        // Compute both entity indices from the current state before any insertion
-        val startEntityIdx = unicodeToEntityIndex(startUnicode)
-        val endEntityIdx = unicodeToEntityIndex(endUnicode)
-
-        // Insert end anchor first (at higher entity index) so the start index remains valid
-        val endAnchor = RichTextItem.Anchor(
+        val (newState, pair) = state.insertAnchorPair(
+            replicaId = kuiltReplicaId,
+            lamport = lamportClock,
             spanId = spanId,
-            type = AnchorType.End,
+            startUnicode = startUnicode,
+            endUnicode = endUnicode,
+            payload = payload,
             expand = expand,
         )
-        val (baseAfterEnd, endOp) = state.baseSequence.insertAt(kuiltReplicaId, endEntityIdx, endAnchor)
-
-        // Insert start anchor (at lower entity index — unaffected by end anchor insertion)
-        val startAnchor = RichTextItem.Anchor(
-            spanId = spanId,
-            type = AnchorType.Start,
-            expand = expand,
-        )
-        val (baseAfterStart, startOp) = baseAfterEnd.insertAt(kuiltReplicaId, startEntityIdx, startAnchor)
-
-        // Store payload in companion LWWMap
-        val patch = state.attributes.set(kuiltReplicaId, lamportClock, spanId, payload)
-        val newAttributes = state.attributes.piece(patch.delta)
-
-        val newSeq = applyDeletions(baseAfterStart, state.peerDeletions)
-
-        state = state.copy(
-            sequence = newSeq,
-            baseSequence = baseAfterStart,
-            attributes = newAttributes,
-        )
+        state = newState
 
         recordEdit(
             RichTextUndoEntry(
                 editType = RichTextEditType.FORMAT_SPAN,
-                fugueId = startOp.id,
+                fugueId = pair.first,
                 spanId = spanId,
-                startAnchorId = startOp.id,
-                endAnchorId = endOp.id,
+                startAnchorId = pair.first,
+                endAnchorId = pair.second,
                 payload = payload,
                 expand = expand,
                 timestamp = nowMs(),
             )
         )
 
-        return startOp.id to endOp.id
+        return pair
     }
 
     /**
@@ -777,72 +1101,30 @@ public class RichText<T : Any>(
 
     public fun deleteText(id: FugueId, peerId: PeerId = replicaId): Boolean {
         lamportClock++
-        val patch = state.peerDeletions.set(ReplicaId(peerId), lamportClock, DeletionKey(id, peerId), true)
-        val newDeletions = state.peerDeletions.piece(patch.delta)
-        val newSeq = applyDeletions(state.baseSequence, newDeletions)
-        state = state.copy(
-            sequence = newSeq,
-            peerDeletions = newDeletions,
-        )
-        return true
+        val (newState, result) = state.deleteText(ReplicaId(peerId), lamportClock, id, peerId)
+        state = newState
+        return result
     }
 
     public fun undeleteText(id: FugueId, peerId: PeerId = replicaId): Boolean {
         lamportClock++
-        val patch = state.peerDeletions.set(ReplicaId(peerId), lamportClock, DeletionKey(id, peerId), false)
-        val newDeletions = state.peerDeletions.piece(patch.delta)
-        val newSeq = applyDeletions(state.baseSequence, newDeletions)
-        state = state.copy(
-            sequence = newSeq,
-            peerDeletions = newDeletions,
-        )
-        return true
+        val (newState, result) = state.undeleteText(ReplicaId(peerId), lamportClock, id, peerId)
+        state = newState
+        return result
     }
 
     public fun deleteAnchorPair(spanId: String, peerId: PeerId = replicaId): Boolean {
-        val items = state.baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
-        val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
-        if (anchors.isEmpty() && state.attributes.get(spanId) == null) return false
         lamportClock++
-        var updatedDeletions = state.peerDeletions
-        for (anchor in anchors) {
-            val patch = updatedDeletions.set(ReplicaId(peerId), lamportClock, DeletionKey(anchor.id, peerId), true)
-            updatedDeletions = updatedDeletions.piece(patch.delta)
-        }
-        val patch = state.attributes.remove(kuiltReplicaId, lamportClock, spanId)
-        val newAttributes = state.attributes.piece(patch.delta)
-        val newSeq = applyDeletions(state.baseSequence, updatedDeletions)
-        state = state.copy(
-            sequence = newSeq,
-            attributes = newAttributes,
-            peerDeletions = updatedDeletions,
-        )
-        return true
+        val (newState, result) = state.deleteAnchorPair(kuiltReplicaId, lamportClock, spanId, peerId)
+        state = newState
+        return result
     }
 
     public fun reviveAnchorPair(spanId: String, payload: T? = null, peerId: PeerId = replicaId): Boolean {
-        val items = state.baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
-        val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
-        if (anchors.isEmpty() && payload == null) return false
         lamportClock++
-        var updatedDeletions = state.peerDeletions
-        for (anchor in anchors) {
-            val patch = updatedDeletions.set(ReplicaId(peerId), lamportClock, DeletionKey(anchor.id, peerId), false)
-            updatedDeletions = updatedDeletions.piece(patch.delta)
-        }
-        var newAttributes = state.attributes
-        val targetPayload = payload ?: state.attributes.get(spanId)
-        if (targetPayload != null) {
-            val patch = state.attributes.set(kuiltReplicaId, lamportClock, spanId, targetPayload)
-            newAttributes = state.attributes.piece(patch.delta)
-        }
-        val newSeq = applyDeletions(state.baseSequence, updatedDeletions)
-        state = state.copy(
-            sequence = newSeq,
-            attributes = newAttributes,
-            peerDeletions = updatedDeletions,
-        )
-        return true
+        val (newState, result) = state.reviveAnchorPair(kuiltReplicaId, lamportClock, spanId, payload, peerId)
+        state = newState
+        return result
     }
 
     public fun undo(): Boolean {
@@ -891,28 +1173,10 @@ public class RichText<T : Any>(
      * @return true if the span was found and updated
      */
     public fun updateAnchorPayload(spanId: String, newPayload: T): Boolean {
-        val spanExists = state.attributes.get(spanId) != null ||
-            allItems().any { it is RichTextItem.Anchor && it.spanId == spanId }
-        if (!spanExists) return false
-
         lamportClock++
-        val currentPayload = state.attributes.get(spanId)
-        val payloadToSet = if (currentPayload != null) {
-            mergeAnchorPayload(
-                a = newPayload,
-                b = currentPayload,
-                lamportA = lamportClock,
-                lamportB = lamportClock - 1,
-                peerA = replicaId,
-                peerB = replicaId,
-            )
-        } else {
-            newPayload
-        }
-
-        val patch = state.attributes.set(kuiltReplicaId, lamportClock, spanId, payloadToSet)
-        state = state.copy(attributes = state.attributes.piece(patch.delta))
-        return true
+        val (newState, result) = state.updateAnchorPayload(kuiltReplicaId, lamportClock, spanId, newPayload)
+        state = newState
+        return result
     }
 
     /**
@@ -947,9 +1211,8 @@ public class RichText<T : Any>(
      * @return true if any changes were applied
      */
     public fun piece(other: Fugue<RichTextItem>): Boolean {
-        val mergedSeq = sequence.piece(other)
-        val changed = mergedSeq !== sequence
-        state = state.copy(sequence = mergedSeq)
+        val (newState, changed) = state.piece(other)
+        state = newState
         return changed
     }
 
@@ -961,40 +1224,17 @@ public class RichText<T : Any>(
     /**
      * Return all logical spans present in the rich text sequence.
      */
-    public fun getSpans(): List<RichTextSpan<T>> {
-        val items = allItems()
-        val startAnchors = items.filterIsInstance<RichTextItem.Anchor>().filter { it.type == AnchorType.Start }
-        return startAnchors.mapNotNull { anchor ->
-            val payload = state.attributes.get(anchor.spanId) ?: return@mapNotNull null
-            RichTextSpan(
-                spanId = anchor.spanId,
-                payload = payload,
-                expand = anchor.expand,
-                lamport = lamportClock,
-                peerId = replicaId,
-            )
-        }
-    }
+    public fun getSpans(): List<RichTextSpan<T>> = state.getSpans(lamportClock, replicaId)
 
     /**
      * Query the payload for a given span identifier.
      */
-    public fun getPayload(spanId: String): T? = state.attributes.get(spanId)
+    public fun getPayload(spanId: String): T? = state.getPayload(spanId)
 
     /**
      * Return the span with the given [spanId], or null if not found.
      */
-    public fun getSpan(spanId: String): RichTextSpan<T>? {
-        val anchor = allItems().filterIsInstance<RichTextItem.Anchor>().firstOrNull { it.spanId == spanId && it.type == AnchorType.Start }
-        val payload = state.attributes.get(spanId) ?: return null
-        return RichTextSpan(
-            spanId = spanId,
-            payload = payload,
-            expand = anchor?.expand ?: ExpandBehavior.Both,
-            lamport = lamportClock,
-            peerId = replicaId,
-        )
-    }
+    public fun getSpan(spanId: String): RichTextSpan<T>? = state.getSpan(spanId, lamportClock, replicaId)
 
     /**
      * Return the active start anchors covering the character at the given Unicode [index].
@@ -1002,46 +1242,12 @@ public class RichText<T : Any>(
      * @param index the Unicode index of the character
      * @return list of start anchors that form active spans covering this position
      */
-    public fun spansAt(index: Int): List<RichTextItem.Anchor> {
-        if (index < 0 || index >= unicodeLength()) return emptyList()
-
-        val items = allItems()
-        val openSpans = mutableMapOf<String, RichTextItem.Anchor>()
-        var charCount = 0
-        for (item in items) {
-            when (item) {
-                is RichTextItem.Text -> {
-                    if (charCount == index) {
-                        return openSpans.values.toList()
-                    }
-                    charCount++
-                }
-                is RichTextItem.Anchor -> {
-                    when (item.type) {
-                        AnchorType.Start -> openSpans[item.spanId] = item
-                        AnchorType.End -> openSpans.remove(item.spanId)
-                    }
-                }
-            }
-        }
-        return emptyList()
-    }
+    public fun spansAt(index: Int): List<RichTextItem.Anchor> = state.spansAt(index)
 
     /**
      * Return active [RichTextSpan] instances covering the character at the given Unicode [index].
      */
-    public fun richSpansAt(index: Int): List<RichTextSpan<T>> {
-        return spansAt(index).mapNotNull { anchor ->
-            val payload = state.attributes.get(anchor.spanId) ?: return@mapNotNull null
-            RichTextSpan(
-                spanId = anchor.spanId,
-                payload = payload,
-                expand = anchor.expand,
-                lamport = lamportClock,
-                peerId = replicaId,
-            )
-        }
-    }
+    public fun richSpansAt(index: Int): List<RichTextSpan<T>> = state.richSpansAt(index, lamportClock, replicaId)
 
     /**
      * Apply a discrete remote [FugueOp] mutation operation to this rich-text sequence.
@@ -1050,9 +1256,8 @@ public class RichText<T : Any>(
      * @return true if the sequence state changed
      */
     public fun apply(op: FugueOp<RichTextItem>): Boolean {
-        val updated = sequence.apply(op)
-        val changed = updated !== sequence
-        state = state.copy(sequence = updated)
+        val (newState, changed) = state.apply(op)
+        state = newState
         return changed
     }
 

@@ -82,7 +82,7 @@ public class RichTextReplicator<T : Any>(
         applyCompaction = { patch ->
             if (replicatorJob.isActive) {
                 try {
-                    _quilter.apply(Patch(RichTextState(sequence = patch.delta, attributes = LWWMap.empty())))
+                    _quilter.apply(Patch(RichTextState(baseSequence = patch.delta, attributes = LWWMap.empty())))
                 } catch (_: IllegalStateException) {
                     // Ignored if replicator is closing
                 }

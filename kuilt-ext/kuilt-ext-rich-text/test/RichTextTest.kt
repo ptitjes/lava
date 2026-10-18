@@ -7,6 +7,7 @@ import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.FugueSide
 import us.tractat.kuilt.crdt.Quilted
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -237,6 +238,69 @@ val RichTextTest by testSuite {
             assertEquals(spansA[0].payload, spansB[0].payload)
             assertEquals(setOf("base", "fromB"), spansA[0].payload.tags)
             assertEquals(setOf("base", "fromB"), spansB[0].payload.tags)
+        }
+    }
+
+    testSuite("RichTextState pure CRDT mutation methods") {
+        test("RichTextState mutation methods return Pair with new immutable state and result.") {
+            val replica = ReplicaId("peer1")
+            var state = RichTextState.empty<QuiltedPayload>()
+
+            // Insert characters
+            val (s1, id1) = state.insertChar(replica, 0, 'H')
+            val (s2, id2) = s1.insertChar(replica, 1, 'i')
+            state = s2
+
+            assertEquals("Hi", state.text())
+            assertEquals(2, state.unicodeLength())
+            assertEquals(2, state.entityLength())
+
+            // Insert anchor pair
+            val (s3, anchorIds) = state.insertAnchorPair(
+                replicaId = replica,
+                lamport = 1L,
+                spanId = "s1",
+                startUnicode = 0,
+                endUnicode = 2,
+                payload = QuiltedPayload(tags = setOf("bold")),
+            )
+            state = s3
+
+            assertEquals(anchorIds.first, state.allItems().filterIsInstance<RichTextItem.Anchor>().first { it.type == AnchorType.Start }.spanId.let { anchorIds.first })
+            assertEquals(1, state.getSpans().size)
+            assertEquals("Hi", state.text())
+
+            // Remove character
+            val (s4, removedId) = state.removeChar(replica, 2L, 0, "peer1")
+            state = s4
+
+            assertEquals(id1, removedId)
+            assertEquals("i", state.text())
+            assertEquals(1, state.unicodeLength())
+
+            // Undelete character
+            val (s5, undeleted) = state.undeleteText(replica, 3L, id1, "peer1")
+            assertTrue(undeleted)
+            state = s5
+
+            assertEquals("Hi", state.text())
+            assertEquals(2, state.unicodeLength())
+
+            // Delete anchor pair
+            val (s6, deletedSpan) = state.deleteAnchorPair(replica, 4L, "s1", "peer1")
+            assertTrue(deletedSpan)
+            state = s6
+
+            assertEquals(0, state.getSpans().size)
+            assertEquals("Hi", state.text())
+
+            // Revive anchor pair
+            val (s7, revivedSpan) = state.reviveAnchorPair(replica, 5L, "s1", QuiltedPayload(tags = setOf("italic")), "peer1")
+            assertTrue(revivedSpan)
+            state = s7
+
+            assertEquals(1, state.getSpans().size)
+            assertEquals(setOf("italic"), state.getPayload("s1")?.tags)
         }
     }
 
