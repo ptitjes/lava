@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.repository
 
+import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
@@ -24,7 +25,13 @@ public interface DocumentRepository {
     public suspend fun saveDocument(rootId: String, docId: String)
     public fun observePresence(docId: String): StateFlow<PresenceState>
     public fun observePresenceFramePaced(docId: String, frameDurationMs: Long = 16L): Flow<PresenceState>
-    public suspend fun updateLocalCaret(docId: String, offset: Int, selectionStart: Int? = null, selectionEnd: Int? = null)
+    public suspend fun updateLocalCaret(
+        docId: String,
+        offset: Int,
+        selectionStart: Int? = null,
+        selectionEnd: Int? = null
+    )
+
     public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle
 }
 
@@ -48,154 +55,103 @@ public class LavaDocumentRepository(
             return existingSession.contentState
         }
 
-        return documentFlows.getOrPut(docId) {
-            val initial = DocumentState(
+        val documentFlow = getDocumentFlow(docId, rootId, false)
+
+        scope.launch(dispatcher) {
+            val docSeq = engine.openDocument(docId, rootId)
+            val text = docSeq.text()
+            documentFlow.value = DocumentState(
                 docId = docId,
                 rootId = rootId,
                 title = docId,
-                text = "",
-                isLoaded = false,
-            )
-            val flow = MutableStateFlow(initial)
-            scope.launch(dispatcher) {
-                val docSeq = engine.openDocument(docId, rootId)
-                val text = docSeq.text()
-                flow.value = DocumentState(
-                    docId = docId,
-                    rootId = rootId,
-                    title = docId,
-                    text = text,
-                    lamportClock = docSeq.lamportClock,
-                    isLoaded = true,
-                    canUndo = docSeq.undoManager.canUndo(),
-                    canRedo = docSeq.undoManager.canRedo(),
-                )
-            }
-            flow
-        }.asStateFlow()
-    }
-
-    override suspend fun insertText(rootId: String, docId: String, offset: Int, text: String): Unit = withContext(dispatcher) {
-        val existingSession = sessionManager.getSession(docId)
-        if (existingSession != null && !existingSession.isDisposed) {
-            existingSession.insertText(offset, text)
-            return@withContext
-        }
-
-        val docSeq = engine.openDocument(docId, rootId)
-        for (i in text.indices) {
-            docSeq.insertAt(offset + i, text[i])
-        }
-        docSeq.flushActiveGroup()
-        engine.indexDocumentText(docId, rootId, docId)
-
-        val flow = documentFlows.getOrPut(docId) {
-            MutableStateFlow(DocumentState(docId = docId, rootId = rootId, title = docId, text = ""))
-        }
-        flow.value = DocumentState(
-            docId = docId,
-            rootId = rootId,
-            title = docId,
-            text = docSeq.text(),
-            lamportClock = docSeq.lamportClock,
-            isLoaded = true,
-            canUndo = docSeq.undoManager.canUndo(),
-            canRedo = docSeq.undoManager.canRedo(),
-        )
-    }
-
-    override suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int): Unit = withContext(dispatcher) {
-        val existingSession = sessionManager.getSession(docId)
-        if (existingSession != null && !existingSession.isDisposed) {
-            existingSession.deleteText(offset, length)
-            return@withContext
-        }
-
-        val docSeq = engine.openDocument(docId, rootId)
-        repeat(length) {
-            docSeq.removeAt(offset)
-        }
-        docSeq.flushActiveGroup()
-        engine.indexDocumentText(docId, rootId, docId)
-
-        val flow = documentFlows.getOrPut(docId) {
-            MutableStateFlow(DocumentState(docId = docId, rootId = rootId, title = docId, text = ""))
-        }
-        flow.value = DocumentState(
-            docId = docId,
-            rootId = rootId,
-            title = docId,
-            text = docSeq.text(),
-            lamportClock = docSeq.lamportClock,
-            isLoaded = true,
-            canUndo = docSeq.undoManager.canUndo(),
-            canRedo = docSeq.undoManager.canRedo(),
-        )
-    }
-
-    override suspend fun undo(rootId: String, docId: String): Boolean = withContext(dispatcher) {
-        val existingSession = sessionManager.getSession(docId)
-        if (existingSession != null && !existingSession.isDisposed) {
-            return@withContext existingSession.undo()
-        }
-
-        val docSeq = engine.openDocument(docId, rootId)
-        val success = docSeq.undo()
-        if (success) {
-            engine.indexDocumentText(docId, rootId, docId)
-            val flow = documentFlows.getOrPut(docId) {
-                MutableStateFlow(DocumentState(docId = docId, rootId = rootId, title = docId, text = ""))
-            }
-            flow.value = DocumentState(
-                docId = docId,
-                rootId = rootId,
-                title = docId,
-                text = docSeq.text(),
+                text = text,
                 lamportClock = docSeq.lamportClock,
                 isLoaded = true,
                 canUndo = docSeq.undoManager.canUndo(),
                 canRedo = docSeq.undoManager.canRedo(),
             )
         }
-        success
+
+        return documentFlow.asStateFlow()
     }
 
-    override suspend fun redo(rootId: String, docId: String): Boolean = withContext(dispatcher) {
-        val existingSession = sessionManager.getSession(docId)
-        if (existingSession != null && !existingSession.isDisposed) {
-            return@withContext existingSession.redo()
-        }
-
-        val docSeq = engine.openDocument(docId, rootId)
-        val success = docSeq.redo()
-        if (success) {
-            engine.indexDocumentText(docId, rootId, docId)
-            val flow = documentFlows.getOrPut(docId) {
-                MutableStateFlow(DocumentState(docId = docId, rootId = rootId, title = docId, text = ""))
+    override suspend fun insertText(rootId: String, docId: String, offset: Int, text: String): Unit =
+        applyChange(rootId, docId) { docSeq ->
+            for (i in text.indices) {
+                docSeq.insertAt(offset + i, text[i])
             }
-            flow.value = DocumentState(
-                docId = docId,
-                rootId = rootId,
-                title = docId,
-                text = docSeq.text(),
-                lamportClock = docSeq.lamportClock,
-                isLoaded = true,
-                canUndo = docSeq.undoManager.canUndo(),
-                canRedo = docSeq.undoManager.canRedo(),
-            )
         }
-        success
-    }
+
+    override suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int): Unit =
+        applyChange(rootId, docId) { docSeq ->
+            repeat(length) {
+                docSeq.removeAt(offset)
+            }
+        }
+
+    override suspend fun undo(rootId: String, docId: String): Boolean =
+        applyChange(rootId, docId, flush = false) { docSeq ->
+            docSeq.undo()
+        }
+
+    override suspend fun redo(rootId: String, docId: String): Boolean =
+        applyChange(rootId, docId, flush = false) { docSeq ->
+            docSeq.redo()
+        }
 
     override suspend fun saveDocument(rootId: String, docId: String): Unit = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)
-        if (existingSession != null && !existingSession.isDisposed) {
-            existingSession.save()
-            return@withContext
+        val docSeq = if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.documentSequence
+        } else {
+            engine.openDocument(docId, rootId)
+        }
+        docSeq.save(engine.store, docId)
+    }
+
+    private suspend fun <T> applyChange(
+        rootId: String,
+        docId: String,
+        flush: Boolean = true,
+        block: (DocumentSequence) -> T,
+    ): T = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        val docSeq = if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.documentSequence
+        } else {
+            engine.openDocument(docId, rootId)
         }
 
-        val docSeq = engine.openDocument(docId, rootId)
-        docSeq.save(engine.store, docId)
+        val result = block(docSeq)
+        if (result != false) {
+            if (flush) {
+                docSeq.flushActiveGroup()
+            }
+            engine.indexDocumentText(docId, rootId, docId)
+            existingSession?.updateContentState()
+
+            val flow = getDocumentFlow(docId, rootId, isLoaded = true)
+
+            flow.value = DocumentState(
+                docId = docId,
+                rootId = rootId,
+                title = docId,
+                text = docSeq.text(),
+                lamportClock = docSeq.lamportClock,
+                isLoaded = true,
+                canUndo = docSeq.undoManager.canUndo(),
+                canRedo = docSeq.undoManager.canRedo(),
+            )
+        }
+        result
+    }
+
+    private fun getDocumentFlow(
+        docId: String,
+        rootId: String,
+        isLoaded: Boolean
+    ): MutableStateFlow<DocumentState> = documentFlows.getOrPut(docId) {
+        MutableStateFlow(DocumentState(docId = docId, rootId = rootId, title = docId, text = "", isLoaded = isLoaded))
     }
 
     override fun observePresence(docId: String): StateFlow<PresenceState> {

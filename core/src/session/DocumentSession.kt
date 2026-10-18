@@ -266,7 +266,7 @@ public class DocumentSession(
         }
     }
 
-    private fun updateContentState() {
+    internal fun updateContentState() {
         _contentState.value = DocumentState(
             docId = docId,
             rootId = rootId,
