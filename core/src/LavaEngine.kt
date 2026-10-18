@@ -596,4 +596,19 @@ public class LavaEngine(
         val suffix = (1..6).map { ('a'..'z').random() }.joinToString("")
         return if (clean.isNotBlank()) "$clean-$suffix" else "root-$suffix"
     }
+
+    public companion object {
+        public fun createInMemory(
+            peerId: String = "peer-desktop-1",
+            userId: String = peerId,
+            projectionDriver: SqlDriver? = null,
+        ): LavaEngine {
+            return LavaEngine(
+                store = us.tractat.kuilt.ext.tree.InMemoryDurableStore(),
+                peerId = peerId,
+                userId = userId,
+                projectionDriver = projectionDriver,
+            )
+        }
+    }
 }

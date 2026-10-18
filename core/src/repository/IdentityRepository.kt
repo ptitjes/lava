@@ -42,6 +42,11 @@ public class LavaIdentityRepository(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : IdentityRepository {
 
+    public constructor(
+        engine: io.github.ptitjes.lava.core.LavaEngine,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(engine.store, dispatcher)
+
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
     private val identityMutex = Mutex()
