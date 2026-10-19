@@ -196,8 +196,8 @@ val MDLDParserTest by testSuite {
             // Insert anchor pair with no text carrier
             rt.insertAnchorPair(
                 spanId = "empty-span",
-                startUnicode = 0,
-                endUnicode = 0,
+                start = 0,
+                end = 0,
                 payload = MDLDPayload(iri = "http://example.org/Empty"),
                 expand = us.tractat.kuilt.ext.richtext.ExpandBehavior.None,
             )

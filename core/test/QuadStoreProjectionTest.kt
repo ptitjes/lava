@@ -478,8 +478,8 @@ val FragmentResolverTest by testSuite {
             richText.insertChar(6, 'd')
             richText.insertAnchorPair(
                 spanId = "span-1",
-                startUnicode = 2,
-                endUnicode = 7,
+                start = 2,
+                end = 7,
                 payload = MDLDPayload(iri = "http://example.org/World"),
                 expand = ExpandBehavior.None,
             )
@@ -535,8 +535,8 @@ val FragmentResolverTest by testSuite {
             richText.insertChar(5, 'r')
             richText.insertAnchorPair(
                 spanId = "custom-span-id",
-                startUnicode = 3,
-                endUnicode = 6,
+                start = 3,
+                end = 6,
                 payload = MDLDPayload(label = "Test"),
                 expand = ExpandBehavior.None,
             )
@@ -589,8 +589,8 @@ val FragmentResolverTest by testSuite {
             richText.insertChar(3, 't')
             richText.insertAnchorPair(
                 spanId = "span-label",
-                startUnicode = 1,
-                endUnicode = 4,
+                start = 1,
+                end = 4,
                 payload = MDLDPayload(iri = "http://example.org/Concept", label = "My Concept"),
                 expand = ExpandBehavior.None,
             )

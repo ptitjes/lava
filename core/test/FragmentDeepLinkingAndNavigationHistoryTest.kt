@@ -52,8 +52,8 @@ val FragmentDeepLinkingAndNavigationHistoryTest by testSuite {
 
             richText.insertAnchorPair(
                 spanId = "entity-span-1",
-                startUnicode = 27,
-                endUnicode = 34,
+                start = 27,
+                end = 34,
                 payload = MDLDPayload(iri = "http://example.org/Concept", label = "Concept"),
                 expand = ExpandBehavior.None,
             )
@@ -108,8 +108,8 @@ val FragmentDeepLinkingAndNavigationHistoryTest by testSuite {
 
             richText.insertAnchorPair(
                 spanId = "a:peer-1-42",
-                startUnicode = 6,
-                endUnicode = 15,
+                start = 6,
+                end = 15,
                 payload = MDLDPayload(),
                 expand = ExpandBehavior.None,
             )
