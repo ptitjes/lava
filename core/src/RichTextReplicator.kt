@@ -12,11 +12,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import kotlinx.serialization.KSerializer
 import us.tractat.kuilt.crdt.Fugue
-import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.crdt.Quilted
+import us.tractat.kuilt.ext.richtext.ReversibleDeletions
 import us.tractat.kuilt.ext.richtext.RichText
-import us.tractat.kuilt.ext.richtext.RichTextItem
 import us.tractat.kuilt.ext.richtext.RichTextCrdt
+import us.tractat.kuilt.ext.richtext.RichTextItem
+import us.tractat.kuilt.ext.richtext.SpanAttributeMap
 import us.tractat.kuilt.quilter.FugueGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
@@ -25,14 +27,14 @@ import us.tractat.kuilt.session.RoomReplicator
 
 /**
  * Replicates a [RichText] composite document state (Fugue sequence topology + companion
- * LWWMap span attributes) over a [Room] using the dedicated Content Channel
+ * [SpanAttributeMap] span attributes) over a [Room] using the dedicated Content Channel
  * `"lava:doc:<docId>:content"`.
  *
  * Uses Kuilt's [RoomReplicator] and [Quilter] to replicate causal CRDT deltas,
  * buffer out-of-order frames, handle gap resends, and reconcile diverging partitions
  * via Merkle anti-entropy digests.
  */
-public class RichTextReplicator<T : Any>(
+public class RichTextReplicator<T : Quilted<T>>(
     public val docId: String = "",
     private val richText: RichText<T>,
     private val room: Room,
@@ -82,7 +84,15 @@ public class RichTextReplicator<T : Any>(
         applyCompaction = { patch ->
             if (replicatorJob.isActive) {
                 try {
-                    _quilter.apply(Patch(RichTextCrdt(fullSequence = patch.delta, attributes = LWWMap.empty())))
+                    _quilter.apply(
+                        Patch(
+                            RichTextCrdt(
+                                fullSequence = patch.delta,
+                                attributes = SpanAttributeMap.empty(),
+                                deletions = ReversibleDeletions.empty(),
+                            )
+                        )
+                    )
                 } catch (_: IllegalStateException) {
                     // Ignored if replicator is closing
                 }
@@ -107,6 +117,13 @@ public class RichTextReplicator<T : Any>(
      */
     public suspend fun broadcastFullState() {
         _quilter.apply(Patch(richText.state))
+    }
+
+    /**
+     * Broadcast a minimal delta patch after a local mutation.
+     */
+    public suspend fun broadcastMutation(patch: Patch<RichTextCrdt<T>>) {
+        _quilter.apply(patch)
     }
 
     /**

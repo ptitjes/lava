@@ -163,9 +163,9 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             assertTrue(richTextA.text().contains("with Quilted"))
             assertTrue(richTextA.text().startsWith("# "))
 
-            val spansA = richTextA.getSpans().associateBy { it.spanId }
-            val spansB = richTextB.getSpans().associateBy { it.spanId }
-            val spansC = richTextC.getSpans().associateBy { it.spanId }
+            val spansA = richTextA.getSpans().associateBy { it.spanId.value }
+            val spansB = richTextB.getSpans().associateBy { it.spanId.value }
+            val spansC = richTextC.getSpans().associateBy { it.spanId.value }
 
             assertEquals(spansA.keys, spansB.keys)
             assertEquals(spansB.keys, spansC.keys)

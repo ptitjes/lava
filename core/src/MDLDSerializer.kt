@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import us.tractat.kuilt.ext.richtext.AnchorType
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextItem
+import us.tractat.kuilt.ext.richtext.SpanId
 
 /**
  * Serializes a [RichText] sequence with [MDLDPayload] anchors back into
@@ -83,7 +84,7 @@ public class MDLDSerializer {
         val items = richText.visibleItems()
 
         // Walk the sequence and collect active spans with their text carriers
-        val spanTexts = mutableMapOf<String, StringBuilder>()
+        val spanTexts = mutableMapOf<SpanId, StringBuilder>()
         val activeSpans = mutableListOf<RichTextItem.Anchor>()
 
         for (item in items) {
@@ -107,7 +108,7 @@ public class MDLDSerializer {
         for (item in items) {
             if (item is RichTextItem.Anchor && item.type == AnchorType.Start) {
                 val payload = richText.getPayload(item.spanId) ?: continue
-                val subject = payload.iri.ifEmpty { item.spanId }
+                val subject = payload.iri.ifEmpty { item.spanId.value }
                 val textCarrier = spanTexts[item.spanId]?.toString()?.trim().orEmpty()
 
                 // Only emit quads if the text carrier is non-empty

@@ -22,11 +22,11 @@ import us.tractat.kuilt.crdt.VersionVector
  * Custom [KSerializer] for [UndoableFugue].
  */
 public class UndoableFugueSerializer<V : Any>(
-    private val valueSerializer: KSerializer<V>,
+    valueSerializer: KSerializer<V>,
 ) : KSerializer<UndoableFugue<V>> {
 
     private val sequenceSerializer = Fugue.wireSerializer(valueSerializer)
-    private val deletionsSerializer = ReversibleDeletions.serializer(FugueId.serializer())
+    private val deletionsSerializer = ReversibleDeletionsSerializer(FugueId.serializer())
 
     override val descriptor: SerialDescriptor =
         buildClassSerialDescriptor("us.tractat.kuilt.ext.richtext.UndoableFugue") {
@@ -117,6 +117,8 @@ public class UndoableFugue<V : Any> private constructor(
     /** Return all element IDs currently in deleted state. */
     public fun allDeletedIds(): Set<FugueId> = deletions.allDeleted()
 
+    public val lamport: Long get() = maxLamport()
+
     /**
      * Retrieve the [FugueId] of the visible element at [index].
      */
@@ -131,7 +133,7 @@ public class UndoableFugue<V : Any> private constructor(
     public fun indexOf(id: FugueId): Int {
         if (deletions.isDeleted(id)) return -1
         for (idx in 0 until activeSequence.size) {
-            if (activeSequence.removeAt(idx)?.second?.id == id) {
+            if (idAt(idx) == id) {
                 return idx
             }
         }
@@ -142,9 +144,9 @@ public class UndoableFugue<V : Any> private constructor(
      * Return all visible insert operations in sequence order.
      */
     public fun visibleOps(): List<FugueOp.Insert<V>> {
-        val opsById = activeSequence.operations().filterIsInstance<FugueOp.Insert<V>>().associateBy { it.id }
+        val opsById = baseSequence.operations().filterIsInstance<FugueOp.Insert<V>>().associateBy { it.id }
         return (0 until activeSequence.size).mapNotNull { idx ->
-            val id = activeSequence.removeAt(idx)?.second?.id ?: return@mapNotNull null
+            val id = idAt(idx) ?: return@mapNotNull null
             opsById[id]
         }
     }
@@ -160,7 +162,7 @@ public class UndoableFugue<V : Any> private constructor(
     /**
      * Insert [value] at visible position [index].
      *
-     * Origins [leftOrigin] and [rightOrigin] are resolved against [activeSequence],
+     * Origins are resolved against [activeSequence],
      * and the resulting [FugueOp.Insert] is applied to both [baseSequence] and [activeSequence].
      */
     public fun insertAt(
@@ -245,6 +247,18 @@ public class UndoableFugue<V : Any> private constructor(
      */
     public fun apply(op: FugueOp<V>): Pair<UndoableFugue<V>, Boolean> {
         val newBase = baseSequence.apply(op)
+        if (newBase === baseSequence) return this to false
+        val newActive = computeActiveSequence(newBase, deletions)
+        val newState = UndoableFugue(
+            baseSequence = newBase,
+            deletions = deletions,
+            activeSequence = newActive,
+        )
+        return newState to true
+    }
+
+    public fun piece(other: Fugue<V>): Pair<UndoableFugue<V>, Boolean> {
+        val newBase = baseSequence.piece(other)
         if (newBase === baseSequence) return this to false
         val newActive = computeActiveSequence(newBase, deletions)
         val newState = UndoableFugue(

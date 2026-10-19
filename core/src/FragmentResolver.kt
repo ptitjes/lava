@@ -103,7 +103,7 @@ public object FragmentResolver {
                             if (payload.iri == fragment || payload.iri == normalized) {
                                 return FragmentResolution(
                                     type = FragmentType.ENTITY_IRI,
-                                    spanId = item.spanId,
+                                    spanId = item.spanId.value,
                                     unicodePosition = unicodePos,
                                     label = payload.label.ifEmpty { payload.iri },
                                 )
@@ -115,7 +115,7 @@ public object FragmentResolver {
                             if (lastHash == fragment || lastHash == normalized) {
                                 return FragmentResolution(
                                     type = FragmentType.ENTITY_IRI,
-                                    spanId = item.spanId,
+                                    spanId = item.spanId.value,
                                     unicodePosition = unicodePos,
                                     label = payload.label.ifEmpty { payload.iri },
                                 )
@@ -126,7 +126,7 @@ public object FragmentResolver {
                         if (payload.label.isNotEmpty() && (slugify(payload.label) == fragment || slugify(payload.label) == normalized)) {
                             return FragmentResolution(
                                 type = FragmentType.ENTITY_IRI,
-                                spanId = item.spanId,
+                                spanId = item.spanId.value,
                                 unicodePosition = unicodePos,
                                 label = payload.label,
                             )
@@ -200,14 +200,14 @@ public object FragmentResolver {
                 }
                 is RichTextItem.Anchor -> {
                     if (item.type == AnchorType.Start &&
-                        (item.spanId == fragment || item.spanId == normalized || item.spanId == "a:$fragment")
+                        (item.spanId.value == fragment || item.spanId.value == normalized || item.spanId.value == "a:$fragment")
                     ) {
                         val payload = richText.getPayload(item.spanId)
                         return FragmentResolution(
                             type = FragmentType.SPAN_ID,
-                            spanId = item.spanId,
+                            spanId = item.spanId.value,
                             unicodePosition = unicodePos,
-                            label = payload?.label?.ifEmpty { item.spanId } ?: item.spanId,
+                            label = payload?.label?.ifEmpty { item.spanId.value } ?: item.spanId.value,
                         )
                     }
                 }

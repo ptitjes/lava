@@ -10,10 +10,36 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
 import us.tractat.kuilt.crdt.Dot
+import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+
+public typealias PeerId = String
+
+/**
+ * Record representing a deletion or undeletion operation authored by a replica at a Lamport timestamp.
+ */
+@Serializable
+public data class DeletionRecord(
+    public val deleted: Boolean,
+    public val lamport: Long,
+)
+
+/**
+ * Composite key identifying a deletion record for a specific operation and peer.
+ */
+@Serializable
+public data class DeletionKey(
+    public val opId: FugueId,
+    public val peerId: PeerId,
+) : Comparable<DeletionKey> {
+    override fun compareTo(other: DeletionKey): Int {
+        val opCmp = opId.compareTo(other.opId)
+        return if (opCmp != 0) opCmp else peerId.compareTo(other.peerId)
+    }
+}
 
 /**
  * Custom serializer for [ReversibleDeletions].
@@ -22,13 +48,14 @@ public class ReversibleDeletionsSerializer<Id : Comparable<Id>>(
     private val idSerializer: KSerializer<Id>,
 ) : KSerializer<ReversibleDeletions<Id>> {
 
-    private val mapSerializer = kotlinx.serialization.builtins.MapSerializer(
-        idSerializer,
+    private val mapSerializer: KSerializer<Map<Id, Map<ReplicaId, DeletionRecord>>> =
         kotlinx.serialization.builtins.MapSerializer(
-            ReplicaId.serializer(),
-            DeletionRecord.serializer(),
-        ),
-    )
+            idSerializer,
+            kotlinx.serialization.builtins.MapSerializer(
+                ReplicaId.serializer(),
+                DeletionRecord.serializer(),
+            ),
+        )
 
     override val descriptor: SerialDescriptor =
         buildClassSerialDescriptor("us.tractat.kuilt.ext.richtext.ReversibleDeletions") {
@@ -82,6 +109,10 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
         maxLamport = computeMaxLamport(records),
     )
 
+    public fun isEmpty(): Boolean = records.isEmpty()
+    public fun isNotEmpty(): Boolean = records.isNotEmpty()
+    public val size: Int get() = records.size
+
     /**
      * Check whether an element is currently deleted in O(1) time.
      */
@@ -109,7 +140,7 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
     ): Pair<ReversibleDeletions<Id>, Patch<ReversibleDeletions<Id>>> {
         val currentPeerMap = records[id] ?: emptyMap()
         val prevRecord = currentPeerMap[replicaId]
-        if (prevRecord != null && prevRecord.lamport >= lamport && prevRecord.deleted) {
+        if (prevRecord != null && prevRecord.deleted && prevRecord.lamport >= lamport) {
             return this to Patch(empty())
         }
 
@@ -120,7 +151,7 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
     }
 
     /**
-     * Clear a deletion intent for [id] authored by [replicaId] at [lamport].
+     * Clear deletion intent for [id] authored by [replicaId] at [lamport].
      *
      * @return updated [ReversibleDeletions] state and a minimal delta [Patch]
      */
@@ -131,7 +162,7 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
     ): Pair<ReversibleDeletions<Id>, Patch<ReversibleDeletions<Id>>> {
         val currentPeerMap = records[id] ?: emptyMap()
         val prevRecord = currentPeerMap[replicaId]
-        if (prevRecord != null && prevRecord.lamport >= lamport && !prevRecord.deleted) {
+        if (prevRecord == null || (!prevRecord.deleted && prevRecord.lamport >= lamport)) {
             return this to Patch(empty())
         }
 
