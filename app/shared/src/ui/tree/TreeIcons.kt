@@ -315,3 +315,82 @@ public fun TreeCanvasDocIcon(
         drawPath(wavePath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
+
+@Composable
+public fun TreeNewDocumentIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        val docPath = Path().apply {
+            moveTo(w * 0.2f, h * 0.15f)
+            lineTo(w * 0.55f, h * 0.15f)
+            lineTo(w * 0.8f, h * 0.4f)
+            lineTo(w * 0.8f, h * 0.85f)
+            lineTo(w * 0.2f, h * 0.85f)
+            close()
+        }
+        drawPath(docPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+        // Plus symbol
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.5f, h * 0.42f),
+            end = Offset(w * 0.5f, h * 0.68f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.37f, h * 0.55f),
+            end = Offset(w * 0.63f, h * 0.55f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+public fun TreeNewFolderIcon(
+    modifier: Modifier = Modifier,
+    tint: Color,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.2.dp.toPx()
+
+        val folderPath = Path().apply {
+            moveTo(w * 0.15f, h * 0.25f)
+            lineTo(w * 0.45f, h * 0.25f)
+            lineTo(w * 0.55f, h * 0.38f)
+            lineTo(w * 0.85f, h * 0.38f)
+            lineTo(w * 0.85f, h * 0.78f)
+            lineTo(w * 0.15f, h * 0.78f)
+            close()
+        }
+        drawPath(folderPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+        // Plus symbol inside folder
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.5f, h * 0.48f),
+            end = Offset(w * 0.5f, h * 0.68f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.4f, h * 0.58f),
+            end = Offset(w * 0.6f, h * 0.58f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}

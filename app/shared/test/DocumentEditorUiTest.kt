@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.circuit.DocumentEditorPresenter
 import io.github.ptitjes.lava.core.circuit.DocumentEditorScreen
@@ -12,6 +14,8 @@ import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
+import io.github.ptitjes.lava.ui.editor.computeBlockTextEditDiff
+import io.github.ptitjes.lava.ui.editor.syncBlockTextFieldValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -199,7 +203,70 @@ val DocumentEditorUiTest by testSuite {
             waitUntil { flow.value.imeComposition == null }
             assertNull(flow.value.imeComposition)
 
+            // Test bold formatting on word in Heading ("Project", offset 2..9 in doc, 0..7 in heading block)
+            flow.value.eventSink(DocumentEditorUiEvent.UpdateCaret(9, selectionStart = 2, selectionEnd = 9))
+            waitUntil { flow.value.hasSelection }
+            flow.value.eventSink(DocumentEditorUiEvent.ToggleFormat(SpanStyleType.Bold))
+            waitUntil { flow.value.blocks[0].spans.any { it.style is SpanStyleType.Bold } }
+            val headingSpan = flow.value.blocks[0].spans.first { it.style is SpanStyleType.Bold }
+            assertEquals(0, headingSpan.start)
+            assertEquals(7, headingSpan.end)
+
             scope.cancel()
+        }
+
+        test("preserves exact caret position when inserting text in the middle of existing block text.") {
+            val pending = mutableListOf<String>()
+            var lastBlockText = "Welcome to Lava"
+            var tfv = TextFieldValue(text = "Welcome to Lava", selection = TextRange(7))
+
+            // Simulate user typing 'X' at index 7 ("Welcome| to Lava" -> "WelcomeX| to Lava")
+            val typed1 = TextFieldValue(text = "WelcomeX to Lava", selection = TextRange(8))
+            val diff1 = computeBlockTextEditDiff(tfv, typed1)
+            assertEquals(7, diff1.offsetInBlock)
+            assertEquals(0, diff1.deletedLength)
+            assertEquals("X", diff1.insertedText)
+
+            tfv = typed1
+            pending.add(typed1.text)
+
+            // Immediate recomposition before presenter updates block.text (block.text is still "Welcome to Lava")
+            tfv = syncBlockTextFieldValue(
+                currentValue = tfv,
+                newBlockText = "Welcome to Lava",
+                lastBlockText = lastBlockText,
+                pendingLocalTexts = pending,
+            )
+            assertEquals("WelcomeX to Lava", tfv.text)
+            assertEquals(TextRange(8), tfv.selection)
+
+            // Presenter catches up with "WelcomeX to Lava": caret must remain at 8 (not double-increment to 9)
+            tfv = syncBlockTextFieldValue(
+                currentValue = tfv,
+                newBlockText = "WelcomeX to Lava",
+                lastBlockText = lastBlockText,
+                pendingLocalTexts = pending,
+            )
+            lastBlockText = "WelcomeX to Lava"
+            assertEquals("WelcomeX to Lava", tfv.text)
+            assertEquals(TextRange(8), tfv.selection)
+            assertTrue(pending.isEmpty())
+
+            // Simulate inserting a duplicate character in the middle of "Hello" at index 2 ("He|llo" -> "Hel|llo")
+            val helloOld = TextFieldValue(text = "Hello", selection = TextRange(2))
+            val helloNew = TextFieldValue(text = "Helllo", selection = TextRange(3))
+            val dupDiff = computeBlockTextEditDiff(helloOld, helloNew)
+            assertEquals(2, dupDiff.offsetInBlock)
+            assertEquals(0, dupDiff.deletedLength)
+            assertEquals("l", dupDiff.insertedText)
+
+            // Simulate Backspace in the middle of "Hello" at index 3 ("Hel|lo" -> "He|lo")
+            val bsOld = TextFieldValue(text = "Hello", selection = TextRange(3))
+            val bsNew = TextFieldValue(text = "Helo", selection = TextRange(2))
+            val bsDiff = computeBlockTextEditDiff(bsOld, bsNew)
+            assertEquals(2, bsDiff.offsetInBlock)
+            assertEquals(1, bsDiff.deletedLength)
+            assertEquals("", bsDiff.insertedText)
         }
     }
 }

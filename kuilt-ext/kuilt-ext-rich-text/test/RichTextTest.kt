@@ -347,6 +347,53 @@ val RichTextTest by testSuite {
             val result = rt.removeChar(5)
             assertEquals(null, result)
         }
+
+        test("deleting character and inserting does not misplace characters.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            rt.insertChar(0, 'a')
+            rt.insertChar(1, 'b')
+            rt.insertChar(2, 'c')
+            assertEquals("abc", rt.text())
+
+            rt.removeChar(1)
+            assertEquals("ac", rt.text())
+
+            rt.insertChar(1, 'x')
+            assertEquals("axc", rt.text())
+
+            rt.insertChar(2, 'y')
+            assertEquals("axyc", rt.text())
+
+            rt.insertChar(4, 'z')
+            assertEquals("axycz", rt.text())
+        }
+
+        test("inserting inside a word and backspacing deletes the newly inserted characters.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            for ((idx, ch) in "hello".withIndex()) {
+                rt.insertChar(idx, ch)
+            }
+            assertEquals("hello", rt.text())
+
+            // Format "he" as bold to also exercise anchor presence before mid-word edits
+            rt.insertAnchorPair("s-bold", 0, 2, StylePayload("bold"))
+
+            // Go inside the word at index 2 ("he|llo") and insert "abc" -> "heabcllo"
+            rt.insertChar(2, 'a')
+            rt.insertChar(3, 'b')
+            rt.insertChar(4, 'c')
+            assertEquals("heabcllo", rt.text())
+
+            // Backspace 'c' at index 4 and 'b' at index 3
+            rt.removeChar(4)
+            assertEquals("heabllo", rt.text())
+
+            rt.removeChar(3)
+            assertEquals("heallo", rt.text())
+
+            rt.removeChar(2)
+            assertEquals("hello", rt.text())
+        }
     }
 
     testSuite("Dual coordinate indexing") {

@@ -29,6 +29,7 @@ import io.github.ptitjes.lava.core.repository.PresenceCaret
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -209,6 +210,31 @@ public class DocumentEditorPresenter(
                 else -> {}
             }
             return quads
+        }
+
+        fun adjustSpansOnInsert(spans: List<EditorSpan>, insertOffset: Int, insertLength: Int): List<EditorSpan> {
+            if (insertLength <= 0 || spans.isEmpty()) return spans
+            return spans.map { s ->
+                when {
+                    insertOffset < s.start -> s.copy(start = s.start + insertLength, end = s.end + insertLength)
+                    insertOffset == s.start -> {
+                        if (translator.shouldExpandSpanAt(s, insertOffset)) {
+                            s.copy(end = s.end + insertLength)
+                        } else {
+                            s.copy(start = s.start + insertLength, end = s.end + insertLength)
+                        }
+                    }
+                    insertOffset < s.end -> s.copy(end = s.end + insertLength)
+                    insertOffset == s.end -> {
+                        if (translator.shouldExpandSpanAt(s, insertOffset)) {
+                            s.copy(end = s.end + insertLength)
+                        } else {
+                            s
+                        }
+                    }
+                    else -> s
+                }
+            }
         }
 
         fun adjustSpansOnDelete(spans: List<EditorSpan>, deleteStart: Int, deleteLength: Int): List<EditorSpan> {
@@ -437,10 +463,13 @@ public class DocumentEditorPresenter(
                         }
 
                         activeAutoTransform = null
-                        caretOffset = event.offset + event.text.length
-                        repository.insertText(screen.rootId, screen.docId, event.offset, event.text)
-                        broadcastCaret(caretOffset)
+                        currentSpans = adjustSpansOnInsert(currentSpans, clampedOffset, event.text.length)
+                        caretOffset = clampedOffset + event.text.length
+                        selStart = null
+                        selEnd = null
+                        repository.insertText(screen.rootId, screen.docId, clampedOffset, event.text)
                         updateEditorState(insertedDocText, currentSpans, autoTransform = null)
+                        broadcastCaret(caretOffset)
                     }
                 }
                 is DocumentEditorUiEvent.DeleteText -> {
@@ -467,11 +496,13 @@ public class DocumentEditorPresenter(
                     val end = (start + event.length).coerceIn(start, oldText.length)
                     val newText = oldText.substring(0, start) + oldText.substring(end)
 
-                    repository.deleteText(screen.rootId, screen.docId, event.offset, event.length)
-                    caretOffset = event.offset
-                    broadcastCaret(caretOffset)
+                    caretOffset = start
+                    selStart = null
+                    selEnd = null
                     activeAutoTransform = null
+                    repository.deleteText(screen.rootId, screen.docId, start, end - start)
                     updateEditorState(newText, currentSpans)
+                    broadcastCaret(caretOffset)
                 }
                 is DocumentEditorUiEvent.UpdateCaret -> {
                     caretOffset = event.offset
@@ -518,9 +549,9 @@ public class DocumentEditorPresenter(
                 }
                 is DocumentEditorUiEvent.ToggleFormat -> {
                     val targetRange = event.range ?: stateFlow.value.selectionRange ?: IntRange(caretOffset, caretOffset)
-                    if (targetRange.first < targetRange.last + 1 || (targetRange.first == targetRange.last && targetRange.first >= 0)) {
+                    if (targetRange.first <= targetRange.last && targetRange.first >= 0) {
                         val start = targetRange.first
-                        val end = if (targetRange.first == targetRange.last) targetRange.first + 1 else targetRange.last + 1
+                        val end = if (event.range != null || stateFlow.value.selectionRange != null) targetRange.last else targetRange.first + 1
                         val existing = currentSpans.firstOrNull { it.style == event.style && !(it.end <= start || it.start >= end) }
                         currentSpans = if (existing != null) {
                             currentSpans.filter { it.spanId != existing.spanId }
@@ -538,7 +569,7 @@ public class DocumentEditorPresenter(
                 is DocumentEditorUiEvent.ClearFormatting -> {
                     val targetRange = event.range ?: stateFlow.value.selectionRange ?: IntRange(0, stateFlow.value.text.length)
                     val start = targetRange.first
-                    val end = targetRange.last + 1
+                    val end = if (event.range != null || stateFlow.value.selectionRange != null) targetRange.last else stateFlow.value.text.length
                     currentSpans = currentSpans.filter { it.end <= start || it.start >= end }
                     updateEditorState(stateFlow.value.text, currentSpans)
                 }
@@ -597,10 +628,11 @@ public class DocumentEditorPresenter(
                     val clampedOffset = docOffset.coerceIn(0, oldText.length)
                     val insertedDocText = oldText.substring(0, clampedOffset) + event.text + oldText.substring(clampedOffset)
 
-                    caretOffset = docOffset + event.text.length
-                    repository.insertText(screen.rootId, screen.docId, docOffset, event.text)
-                    broadcastCaret(caretOffset)
+                    currentSpans = adjustSpansOnInsert(currentSpans, clampedOffset, event.text.length)
+                    caretOffset = clampedOffset + event.text.length
+                    repository.insertText(screen.rootId, screen.docId, clampedOffset, event.text)
                     updateEditorState(insertedDocText, currentSpans, ime = null)
+                    broadcastCaret(caretOffset)
                 }
                 is DocumentEditorUiEvent.CancelImeComposition -> {
                     activeImeComposition = null
@@ -978,8 +1010,12 @@ public class DocumentEditorPresenter(
             }
         }
 
+        val eventChannel = Channel<DocumentEditorUiEvent>(Channel.UNLIMITED)
         eventSink = { event ->
-            scope.launch(dispatcher) {
+            eventChannel.trySend(event)
+        }
+        scope.launch(dispatcher) {
+            for (event in eventChannel) {
                 handleEvent(event)
             }
         }

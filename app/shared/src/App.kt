@@ -122,7 +122,7 @@ public fun App(
     }
 
     // Sync tree selection to workbench document selection
-    LaunchedEffect(treeState.selectedNodeId, treeState.activeDocId, treeState.previewDocId) {
+    LaunchedEffect(treeState.selectedNodeId, treeState.activeDocId, treeState.previewDocId, treeState.linearizedItems) {
         val targetDocId = treeState.activeDocId ?: treeState.previewDocId ?: run {
             val selectedId = treeState.selectedNodeId
             val row = treeState.linearizedItems.find { it.id == selectedId }
@@ -131,13 +131,36 @@ public fun App(
                 is TreeItemRow.DocAliasRow -> row.docId
                 else -> null
             }
+        } ?: run {
+            // Default to first document if nothing selected yet
+            val firstDoc = treeState.linearizedItems.filterIsInstance<TreeItemRow.DocRefRow>().firstOrNull()
+            firstDoc?.docId
         }
         val rootId = treeState.activeRootId ?: "MainWorkspace"
-        if (targetDocId != null && (targetDocId != state.activeDocId || rootId != state.activeRootId)) {
-            state.eventSink(
-                WorkbenchUiEvent.SelectDocument(
+        if (targetDocId != null) {
+            val targetRow = treeState.linearizedItems.find {
+                (it is TreeItemRow.DocRefRow && it.docId == targetDocId) ||
+                (it is TreeItemRow.DocAliasRow && it.docId == targetDocId)
+            }
+            val title = when (targetRow) {
+                is TreeItemRow.DocRefRow -> targetRow.name
+                is TreeItemRow.DocAliasRow -> targetRow.name
+                else -> targetDocId
+            }
+            if (targetDocId != state.activeDocId || rootId != state.activeRootId) {
+                state.eventSink(
+                    WorkbenchUiEvent.SelectDocument(
+                        rootId = rootId,
+                        docId = targetDocId,
+                    )
+                )
+            }
+            gridState.eventSink(
+                EditorGridUiEvent.OpenTab(
                     rootId = rootId,
                     docId = targetDocId,
+                    title = title,
+                    isPreview = true,
                 )
             )
         }
@@ -148,11 +171,20 @@ public fun App(
         val rootId = state.activeRootId
         val docId = state.activeDocId
         if (rootId != null && docId != null) {
+            val targetRow = treeState.linearizedItems.find {
+                (it is TreeItemRow.DocRefRow && it.docId == docId) ||
+                (it is TreeItemRow.DocAliasRow && it.docId == docId)
+            }
+            val title = when (targetRow) {
+                is TreeItemRow.DocRefRow -> targetRow.name
+                is TreeItemRow.DocAliasRow -> targetRow.name
+                else -> docId
+            }
             gridState.eventSink(
                 EditorGridUiEvent.OpenTab(
                     rootId = rootId,
                     docId = docId,
-                    title = docId,
+                    title = title,
                     isPreview = true,
                 )
             )

@@ -12,25 +12,37 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.circuit.DocumentEditorUiEvent
+import io.github.ptitjes.lava.core.editor.BlockDecomposer
 import io.github.ptitjes.lava.core.editor.BlockType
 import io.github.ptitjes.lava.core.editor.CalloutFlavor
 import io.github.ptitjes.lava.core.editor.EditorBlock
@@ -39,6 +51,223 @@ import io.github.ptitjes.lava.core.editor.ListItemType
 import io.github.ptitjes.lava.core.editor.SpanStyleType
 import io.github.ptitjes.lava.theme.LavaColors
 import io.github.ptitjes.lava.theme.LavaTheme
+
+/**
+ * Calculates document start offset for editable text content inside a block.
+ */
+public fun blockContentDocStart(block: EditorBlock): Int {
+    return BlockDecomposer.contentDocStart(block.type, block.docStartIndex)
+}
+
+/**
+ * Represents the local block edit operation computed between two [TextFieldValue] states.
+ */
+public data class BlockTextEditDiff(
+    val offsetInBlock: Int,
+    val deletedLength: Int,
+    val insertedText: String,
+)
+
+/**
+ * Computes the insertion and deletion delta between [oldValue] and [newValue],
+ * bounded by the selection range so repeated characters in the middle of text
+ * are attributed to the exact cursor position.
+ */
+public fun computeBlockTextEditDiff(
+    oldValue: TextFieldValue,
+    newValue: TextFieldValue,
+): BlockTextEditDiff {
+    val oldText = oldValue.text
+    val newText = newValue.text
+    val oldSel = oldValue.selection
+    val newSel = newValue.selection
+
+    val maxPrefix = minOf(oldSel.min, newSel.min).coerceAtLeast(0)
+    var p = 0
+    while (p < maxPrefix && p < oldText.length && p < newText.length && oldText[p] == newText[p]) {
+        p++
+    }
+
+    val maxSuffix = minOf(
+        oldText.length - oldSel.max,
+        newText.length - newSel.max,
+    ).coerceAtLeast(0)
+    var s = 0
+    while (
+        s < maxSuffix &&
+        s < (oldText.length - p) &&
+        s < (newText.length - p) &&
+        oldText[oldText.length - 1 - s] == newText[newText.length - 1 - s]
+    ) {
+        s++
+    }
+
+    val deletedLength = oldText.length - p - s
+    val insertedText = newText.substring(p, newText.length - s)
+    return BlockTextEditDiff(
+        offsetInBlock = p,
+        deletedLength = deletedLength,
+        insertedText = insertedText,
+    )
+}
+
+/**
+ * Synchronizes the local [TextFieldValue] with incoming [newBlockText] from the presenter,
+ * preserving local in-flight edits and caret positions during mid-text typing.
+ */
+public fun syncBlockTextFieldValue(
+    currentValue: TextFieldValue,
+    newBlockText: String,
+    lastBlockText: String,
+    pendingLocalTexts: MutableList<String>,
+): TextFieldValue {
+    if (newBlockText == lastBlockText) {
+        return currentValue
+    }
+    val pendingIdx = pendingLocalTexts.indexOf(newBlockText)
+    if (pendingIdx >= 0) {
+        repeat(pendingIdx + 1) {
+            pendingLocalTexts.removeAt(0)
+        }
+        return currentValue
+    }
+    if (currentValue.text == newBlockText) {
+        pendingLocalTexts.clear()
+        return currentValue
+    }
+
+    pendingLocalTexts.clear()
+    val oldText = currentValue.text
+    val currentSel = currentValue.selection
+
+    val newSelection = if (oldText.isEmpty()) {
+        TextRange(
+            currentSel.start.coerceIn(0, newBlockText.length),
+            currentSel.end.coerceIn(0, newBlockText.length),
+        )
+    } else {
+        var p = 0
+        while (p < oldText.length && p < newBlockText.length && oldText[p] == newBlockText[p]) {
+            p++
+        }
+        var s = 0
+        while (
+            s < (oldText.length - p) &&
+            s < (newBlockText.length - p) &&
+            oldText[oldText.length - 1 - s] == newBlockText[newBlockText.length - 1 - s]
+        ) {
+            s++
+        }
+        val oldEditEnd = oldText.length - s
+        val newEditEnd = newBlockText.length - s
+        val delta = newBlockText.length - oldText.length
+
+        fun mapOffset(offset: Int): Int = when {
+            offset <= p -> offset
+            offset >= oldEditEnd -> (offset + delta).coerceIn(0, newBlockText.length)
+            else -> newEditEnd.coerceIn(0, newBlockText.length)
+        }
+
+        TextRange(mapOffset(currentSel.start), mapOffset(currentSel.end))
+    }
+
+    return currentValue.copy(
+        text = newBlockText,
+        selection = newSelection,
+    )
+}
+
+/**
+ * Renders an editable text field for a document block with rich style transformations.
+ */
+@Composable
+public fun EditableBlockText(
+    block: EditorBlock,
+    textStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
+    imeComposition: ImeCompositionState? = null,
+    singleLine: Boolean = false,
+) {
+    val colors = LavaTheme.colors
+
+    var lastBlockText by remember(block.id) {
+        mutableStateOf(block.text)
+    }
+
+    val pendingLocalTexts = remember(block.id) {
+        mutableListOf<String>()
+    }
+
+    var textFieldValue by remember(block.id) {
+        mutableStateOf(TextFieldValue(text = block.text, selection = TextRange(block.text.length)))
+    }
+
+    if (block.text != lastBlockText) {
+        val synced = syncBlockTextFieldValue(
+            currentValue = textFieldValue,
+            newBlockText = block.text,
+            lastBlockText = lastBlockText,
+            pendingLocalTexts = pendingLocalTexts,
+        )
+        lastBlockText = block.text
+        if (synced != textFieldValue) {
+            textFieldValue = synced
+        }
+    }
+
+    val visualTransformation = remember(block.id, block.spans, colors, imeComposition) {
+        VisualTransformation { text ->
+            val annotated = buildAnnotatedBlockText(
+                block = block.copy(text = text.text),
+                colors = colors,
+                imeComposition = imeComposition,
+            )
+            TransformedText(annotated, OffsetMapping.Identity)
+        }
+    }
+
+    BasicTextField(
+        value = textFieldValue,
+        onValueChange = { newValue ->
+            val oldValue = textFieldValue
+            textFieldValue = newValue
+
+            val baseOffset = blockContentDocStart(block)
+
+            if (newValue.text != oldValue.text) {
+                pendingLocalTexts.add(newValue.text)
+                val diff = computeBlockTextEditDiff(oldValue, newValue)
+                val editOffset = baseOffset + diff.offsetInBlock
+
+                if (diff.deletedLength > 0) {
+                    eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = editOffset, length = diff.deletedLength))
+                }
+                if (diff.insertedText.isNotEmpty()) {
+                    eventSink?.invoke(DocumentEditorUiEvent.InsertText(offset = editOffset, text = diff.insertedText))
+                }
+
+                val newSel = newValue.selection
+                if (!newSel.collapsed) {
+                    val caretOffset = baseOffset + newSel.end
+                    val selStart = baseOffset + newSel.min
+                    val selEnd = baseOffset + newSel.max
+                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+                }
+            } else if (newValue.selection != oldValue.selection) {
+                val caretOffset = baseOffset + newValue.selection.end
+                val selStart = if (!newValue.selection.collapsed) baseOffset + newValue.selection.min else null
+                val selEnd = if (!newValue.selection.collapsed) baseOffset + newValue.selection.max else null
+                eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+            }
+        },
+        textStyle = textStyle.copy(color = colors.textPrimary),
+        cursorBrush = SolidColor(colors.accentPrimary),
+        visualTransformation = visualTransformation,
+        singleLine = singleLine,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
 
 /**
  * Builds an [AnnotatedString] from block text, active [EditorSpan]s, and transient [ImeCompositionState].
@@ -138,17 +367,17 @@ private fun createSpanStyle(style: SpanStyleType, colors: LavaColors): SpanStyle
 public fun ParagraphBlockView(
     block: EditorBlock,
     modifier: Modifier = Modifier,
+    eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
 ) {
-    val colors = LavaTheme.colors
     val typography = LavaTheme.typography
-    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
-    Text(
-        text = annotated,
-        style = typography.bodyLarge,
-        color = colors.textPrimary,
-        modifier = modifier.fillMaxWidth(),
+    EditableBlockText(
+        block = block,
+        textStyle = typography.bodyLarge,
+        eventSink = eventSink,
+        modifier = modifier,
+        imeComposition = imeComposition,
     )
 }
 
@@ -157,12 +386,9 @@ public fun HeadingBlockView(
     block: EditorBlock,
     level: Int,
     modifier: Modifier = Modifier,
+    eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
 ) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
-
     val headingStyle = when (level) {
         1 -> TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp)
         2 -> TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
@@ -172,11 +398,12 @@ public fun HeadingBlockView(
         else -> TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 17.sp)
     }
 
-    Text(
-        text = annotated,
-        style = headingStyle,
-        color = colors.textPrimary,
-        modifier = modifier.fillMaxWidth(),
+    EditableBlockText(
+        block = block,
+        textStyle = headingStyle,
+        eventSink = eventSink,
+        modifier = modifier,
+        imeComposition = imeComposition,
     )
 }
 
@@ -192,7 +419,6 @@ public fun ListItemBlockView(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -231,12 +457,15 @@ public fun ListItemBlockView(
             }
         }
 
-        Text(
-            text = annotated,
-            style = typography.bodyLarge,
-            color = if (checked == true) colors.textMuted else colors.textPrimary,
-            textDecoration = if (checked == true) TextDecoration.LineThrough else TextDecoration.None,
+        EditableBlockText(
+            block = block,
+            textStyle = typography.bodyLarge.copy(
+                color = if (checked == true) colors.textMuted else colors.textPrimary,
+                textDecoration = if (checked == true) TextDecoration.LineThrough else TextDecoration.None,
+            ),
+            eventSink = eventSink,
             modifier = Modifier.weight(1f),
+            imeComposition = imeComposition,
         )
     }
 }
@@ -246,12 +475,12 @@ public fun CodeBlockView(
     block: EditorBlock,
     language: String,
     modifier: Modifier = Modifier,
+    eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     Column(
         modifier = modifier
@@ -269,10 +498,11 @@ public fun CodeBlockView(
                 modifier = Modifier.padding(bottom = spacing.xs),
             )
         }
-        Text(
-            text = annotated,
-            style = typography.codeMono,
-            color = colors.textPrimary,
+        EditableBlockText(
+            block = block,
+            textStyle = typography.codeMono,
+            eventSink = eventSink,
+            imeComposition = imeComposition,
         )
     }
 }
@@ -281,12 +511,12 @@ public fun CodeBlockView(
 public fun BlockquoteBlockView(
     block: EditorBlock,
     modifier: Modifier = Modifier,
+    eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     Row(
         modifier = modifier
@@ -298,13 +528,14 @@ public fun BlockquoteBlockView(
                 .width(4.dp)
                 .background(colors.accentPrimary, shape = RoundedCornerShape(2.dp))
         )
-        Text(
-            text = annotated,
-            style = typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
-            color = colors.textSecondary,
+        EditableBlockText(
+            block = block,
+            textStyle = typography.bodyLarge.copy(fontStyle = FontStyle.Italic, color = colors.textSecondary),
+            eventSink = eventSink,
             modifier = Modifier
                 .padding(start = spacing.md)
                 .weight(1f),
+            imeComposition = imeComposition,
         )
     }
 }
@@ -314,12 +545,12 @@ public fun CalloutBlockView(
     block: EditorBlock,
     flavor: CalloutFlavor,
     modifier: Modifier = Modifier,
+    eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val annotated = buildAnnotatedBlockText(block, colors, imeComposition)
 
     val (flavorColor, flavorTitle) = when (flavor) {
         CalloutFlavor.Note -> colors.accentPrimary to "NOTE"
@@ -343,10 +574,11 @@ public fun CalloutBlockView(
             color = flavorColor,
             modifier = Modifier.padding(bottom = spacing.xs),
         )
-        Text(
-            text = annotated,
-            style = typography.bodyLarge,
-            color = colors.textPrimary,
+        EditableBlockText(
+            block = block,
+            textStyle = typography.bodyLarge,
+            eventSink = eventSink,
+            imeComposition = imeComposition,
         )
     }
 }

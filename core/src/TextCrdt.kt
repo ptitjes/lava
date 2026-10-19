@@ -141,8 +141,11 @@ public class TextCrdt private constructor(
             .toSet()
 
     private fun visibleOps(): List<FugueOp.Insert<Char>> {
-        val allOps = sequence.operations().filterIsInstance<FugueOp.Insert<Char>>().toList()
-        return allOps.filter { !isDeleted(it.id) }
+        val opsById = sequence.operations().filterIsInstance<FugueOp.Insert<Char>>().associateBy { it.id }
+        return (0 until sequence.size).mapNotNull { idx ->
+            val id = sequence.removeAt(idx)?.second?.id ?: return@mapNotNull null
+            opsById[id]
+        }
     }
 
     /**
@@ -166,12 +169,12 @@ public class TextCrdt private constructor(
     public fun insertAt(replicaId: ReplicaId, index: Int, ch: Char): Pair<TextCrdt, FugueId> {
         require(index in 0..length()) { "Index $index out of bounds for length ${length()}" }
 
-        val (newFull, insertOp) = fullSequence.insertAt(replicaId, index, ch)
-        val newCached = computeActiveSequence(newFull, deletions)
+        val (newSeq, insertOp) = sequence.insertAt(replicaId, index, ch)
+        val newFull = fullSequence.apply(insertOp)
         val newState = TextCrdt(
             fullSequence = newFull,
             deletions = deletions,
-            sequence = newCached,
+            sequence = newSeq,
         )
         return newState to insertOp.id
     }
@@ -198,8 +201,8 @@ public class TextCrdt private constructor(
         peerId: PeerId = replicaId.value,
     ): Pair<TextCrdt, FugueId?> {
         if (index < 0 || index >= length()) return this to null
-        val targetOp = visibleOps().getOrNull(index) ?: return this to null
-        val removeId = targetOp.id
+        val (_, removeOp) = sequence.removeAt(index) ?: return this to null
+        val removeId = removeOp.id
         val (newState, _) = deleteText(replicaId, lamport, removeId, peerId)
         return newState to removeId
     }

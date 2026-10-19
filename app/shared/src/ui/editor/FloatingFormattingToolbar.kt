@@ -62,7 +62,7 @@ public fun FloatingFormattingToolbar(
         // Check active styles in the selection
         val activeSpans = if (selRange != null) {
             val start = selRange.first
-            val end = selRange.last + 1
+            val end = selRange.last
             state.spans.filter { !(it.end <= start || it.start >= end) }
         } else {
             emptyList()

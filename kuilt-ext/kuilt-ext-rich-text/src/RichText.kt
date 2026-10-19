@@ -325,8 +325,11 @@ public class RichTextCrdt<T : Any> private constructor(
             .toSet()
 
     public fun visibleOps(): List<FugueOp.Insert<RichTextItem>> {
-        val allOps = sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
-        return allOps.filter { !isDeleted(it.id) }
+        val opsById = sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().associateBy { it.id }
+        return (0 until sequence.size).mapNotNull { idx ->
+            val id = sequence.removeAt(idx)?.second?.id ?: return@mapNotNull null
+            opsById[id]
+        }
     }
 
     /**
@@ -421,13 +424,13 @@ public class RichTextCrdt<T : Any> private constructor(
             }
         }
 
-        val (newBase, insertOp) = fullSequence.insertAt(replicaId, entityIdx, RichTextItem.Text(ch))
-        val newCached = computeActiveSequence(newBase, deletions)
+        val (newSeq, insertOp) = sequence.insertAt(replicaId, entityIdx, RichTextItem.Text(ch))
+        val newFull = fullSequence.apply(insertOp)
         val newState = RichTextCrdt(
-            fullSequence = newBase,
+            fullSequence = newFull,
             attributes = attributes,
             deletions = deletions,
-            sequence = newCached,
+            sequence = newSeq,
         )
         return newState to insertOp.id
     }
@@ -448,11 +451,10 @@ public class RichTextCrdt<T : Any> private constructor(
         peerId: PeerId = replicaId.value,
     ): Pair<RichTextCrdt<T>, FugueId?> {
         if (index < 0 || index >= length()) return this to null
-        val textOps = sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>()
-            .filter { !isDeleted(it.id) && it.value is RichTextItem.Text }
-            .toList()
-        val targetOp = textOps.getOrNull(index) ?: return this to null
-        val removeId = targetOp.id
+        val entityIdx = unicodeToEntityIndex(index + 1) - 1
+        if (entityIdx < 0) return this to null
+        val (_, removeOp) = sequence.removeAt(entityIdx) ?: return this to null
+        val removeId = removeOp.id
         val (newState, _) = deleteText(replicaId, lamport, removeId, peerId)
         return newState to removeId
     }
@@ -514,24 +516,24 @@ public class RichTextCrdt<T : Any> private constructor(
             type = AnchorType.End,
             expand = expand,
         )
-        val (baseAfterEnd, endOp) = fullSequence.insertAt(replicaId, endEntityIdx, endAnchor)
+        val (seqAfterEnd, endOp) = sequence.insertAt(replicaId, endEntityIdx, endAnchor)
 
         val startAnchor = RichTextItem.Anchor(
             spanId = spanId,
             type = AnchorType.Start,
             expand = expand,
         )
-        val (baseAfterStart, startOp) = baseAfterEnd.insertAt(replicaId, startEntityIdx, startAnchor)
+        val (seqAfterStart, startOp) = seqAfterEnd.insertAt(replicaId, startEntityIdx, startAnchor)
 
         val patch = attributes.set(replicaId, lamport, spanId, payload)
         val newAttributes = attributes.piece(patch.delta)
-        val newCached = computeActiveSequence(baseAfterStart, deletions)
+        val newFull = fullSequence.apply(endOp).apply(startOp)
 
         val newState = RichTextCrdt(
-            fullSequence = baseAfterStart,
+            fullSequence = newFull,
             attributes = newAttributes,
             deletions = deletions,
-            sequence = newCached,
+            sequence = seqAfterStart,
         )
         return newState to (startOp.id to endOp.id)
     }
@@ -988,7 +990,7 @@ public class RichText<T : Any>(
      * @return the [FugueId] of the tombstoned element, or null if [index] is out of bounds
      */
     public fun removeChar(index: Int): FugueId? {
-        val char = (allItems().getOrNull(index) as? RichTextItem.Text)?.char
+        val char = text().getOrNull(index)
         lamportClock++
         val (newState, removeId) = state.removeChar(kuiltReplicaId, lamportClock, index, replicaId)
         if (removeId == null) return null

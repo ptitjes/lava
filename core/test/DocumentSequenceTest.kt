@@ -56,6 +56,51 @@ val DocumentSequenceTest by testSuite {
             assertTrue(changed)
             assertEquals("Hello!", seq.text())
         }
+
+        test("deleting character and typing maintains strict character order.") {
+            val seq = DocumentSequence(replicaId = "peer-a")
+            seq.appendText("Hello World")
+            assertEquals("Hello World", seq.text())
+
+            // Delete "World" (5 chars starting at offset 6)
+            for (i in 0 until 5) {
+                seq.removeAt(6)
+            }
+            assertEquals("Hello ", seq.text())
+
+            // Type "Earth" at offset 6
+            for ((idx, ch) in "Earth".withIndex()) {
+                seq.insertAt(6 + idx, ch)
+            }
+            assertEquals("Hello Earth", seq.text())
+
+            // Type "!" at the very end
+            seq.insertAt(seq.length(), '!')
+            assertEquals("Hello Earth!", seq.text())
+        }
+
+        test("inserting inside a word and backspacing deletes the newly inserted characters.") {
+            val seq = DocumentSequence(replicaId = "peer-a")
+            seq.appendText("world")
+            assertEquals("world", seq.text())
+
+            // Move caret inside word at index 2 ("wo|rld") and insert "xyz"
+            seq.insertAt(2, 'x')
+            seq.insertAt(3, 'y')
+            seq.insertAt(4, 'z')
+            assertEquals("woxyzrld", seq.text())
+
+            // Backspace 'z' and 'y' (indices 4 and 3)
+            seq.removeAt(4)
+            assertEquals("woxyrld", seq.text())
+
+            seq.removeAt(3)
+            assertEquals("woxrld", seq.text())
+
+            // Backspace 'x' (index 2)
+            seq.removeAt(2)
+            assertEquals("world", seq.text())
+        }
     }
 
     testSuite("Persistence and CRDT provenance") {

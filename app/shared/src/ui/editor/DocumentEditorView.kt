@@ -353,10 +353,10 @@ private fun RenderBlock(
 
     when (val type = block.type) {
         is BlockType.Paragraph -> {
-            ParagraphBlockView(block = block, imeComposition = ime)
+            ParagraphBlockView(block = block, imeComposition = ime, eventSink = state.eventSink)
         }
         is BlockType.Heading -> {
-            HeadingBlockView(block = block, level = type.level, imeComposition = ime)
+            HeadingBlockView(block = block, level = type.level, imeComposition = ime, eventSink = state.eventSink)
         }
         is BlockType.ListItem -> {
             ListItemBlockView(
@@ -368,13 +368,13 @@ private fun RenderBlock(
             )
         }
         is BlockType.CodeBlock -> {
-            CodeBlockView(block = block, language = type.language, imeComposition = ime)
+            CodeBlockView(block = block, language = type.language, imeComposition = ime, eventSink = state.eventSink)
         }
         is BlockType.Blockquote -> {
-            BlockquoteBlockView(block = block, imeComposition = ime)
+            BlockquoteBlockView(block = block, imeComposition = ime, eventSink = state.eventSink)
         }
         is BlockType.Callout -> {
-            CalloutBlockView(block = block, flavor = type.flavor, imeComposition = ime)
+            CalloutBlockView(block = block, flavor = type.flavor, imeComposition = ime, eventSink = state.eventSink)
         }
         is BlockType.Table -> {
             TableBlockView(table = type)

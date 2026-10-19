@@ -512,6 +512,13 @@ public class TreeNavigatorPresenter(
                     is TreeNavigatorUiEvent.SelectNode -> {
                         selectedNodeFlow.value = event.nodeId
                         selectedNodesFlow.value = setOf(event.nodeId)
+                        val items = currentLinearized()
+                        val row = items.find { it.id == event.nodeId }
+                        if (row is TreeItemRow.DocRefRow) {
+                            activeDocFlow.value = row.docId
+                        } else if (row is TreeItemRow.DocAliasRow) {
+                            activeDocFlow.value = row.docId
+                        }
                     }
                     is TreeNavigatorUiEvent.SelectRange -> {
                         val items = currentLinearized()
@@ -704,11 +711,28 @@ public class TreeNavigatorPresenter(
                         }
                     }
                     is TreeNavigatorUiEvent.CreateFolder -> {
-                        repository.createFolder(event.rootId, event.name, event.parentFolderId)
+                        val created = repository.createFolder(event.rootId, event.name, event.parentFolderId)
+                        selectedNodeFlow.value = created.nodeId
+                        selectedNodesFlow.value = setOf(created.nodeId)
+                        val expandSet = expandedNodesFlow.value.toMutableSet()
+                        expandSet.add(event.rootId)
+                        if (event.parentFolderId != null) {
+                            expandSet.add(event.parentFolderId)
+                        }
+                        expandedNodesFlow.value = expandSet
                     }
                     is TreeNavigatorUiEvent.CreateDoc -> {
                         val docId = "doc-${event.name.lowercase().replace(" ", "-")}-${kotlin.random.Random.nextInt(1000, 9999)}"
-                        repository.createDocRef(event.rootId, docId, event.name, event.docTypeId, event.parentFolderId)
+                        val created = repository.createDocRef(event.rootId, docId, event.name, event.docTypeId, event.parentFolderId)
+                        selectedNodeFlow.value = created.nodeId
+                        selectedNodesFlow.value = setOf(created.nodeId)
+                        activeDocFlow.value = docId
+                        val expandSet = expandedNodesFlow.value.toMutableSet()
+                        expandSet.add(event.rootId)
+                        if (event.parentFolderId != null) {
+                            expandSet.add(event.parentFolderId)
+                        }
+                        expandedNodesFlow.value = expandSet
                     }
                     is TreeNavigatorUiEvent.MoveNode -> {
                         repository.moveNode(event.rootId, event.nodeId, event.newParentId, event.sortOrder)

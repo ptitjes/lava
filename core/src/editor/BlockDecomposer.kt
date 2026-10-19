@@ -8,6 +8,25 @@ package io.github.ptitjes.lava.core.editor
 public object BlockDecomposer {
 
     /**
+     * Calculates document start offset for editable text content inside a block type.
+     */
+    public fun contentDocStart(type: BlockType, docStartIndex: Int): Int {
+        return docStartIndex + when (type) {
+            is BlockType.Paragraph -> 0
+            is BlockType.Heading -> type.level + 1
+            is BlockType.ListItem -> when (type.itemType) {
+                ListItemType.Bullet -> 2
+                ListItemType.Ordered -> 3
+                ListItemType.Task -> 6
+            }
+            is BlockType.Blockquote -> 2
+            is BlockType.CodeBlock -> 3 + type.language.length + 1
+            is BlockType.Callout -> "> [!${type.flavor.name.uppercase()}]\n> ".length
+            is BlockType.Table -> 0
+        }
+    }
+
+    /**
      * Decomposes [rawText] and optional [spans] into a list of [EditorBlock]s.
      */
     public fun decompose(
@@ -65,12 +84,14 @@ public object BlockDecomposer {
                 }
 
                 val codeText = codeLines.joinToString("\n")
-                val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + codeDocLength)
+                val codeType = BlockType.CodeBlock(language = lang)
+                val blockContentStart = contentDocStart(codeType, startDocOffset)
+                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + codeText.length)
 
                 blocks.add(
                     EditorBlock(
                         id = "block-${blockCounter++}",
-                        type = BlockType.CodeBlock(language = lang),
+                        type = codeType,
                         text = codeText,
                         spans = blockSpans,
                         revision = 1L,
@@ -143,12 +164,14 @@ public object BlockDecomposer {
                 }
 
                 val calloutText = calloutLines.joinToString("\n")
-                val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + calloutDocLength)
+                val calloutType = BlockType.Callout(flavor = flavor)
+                val blockContentStart = contentDocStart(calloutType, startDocOffset)
+                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + calloutText.length)
 
                 blocks.add(
                     EditorBlock(
                         id = "block-${blockCounter++}",
-                        type = BlockType.Callout(flavor = flavor),
+                        type = calloutType,
                         text = calloutText,
                         spans = blockSpans,
                         revision = 1L,
@@ -177,7 +200,8 @@ public object BlockDecomposer {
                 }
 
                 val quoteText = quoteLines.joinToString("\n")
-                val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + quoteDocLength)
+                val blockContentStart = contentDocStart(BlockType.Blockquote, startDocOffset)
+                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + quoteText.length)
 
                 blocks.add(
                     EditorBlock(
@@ -202,12 +226,14 @@ public object BlockDecomposer {
                 val startDocOffset = currentDocOffset
                 val docLen = line.length
 
-                val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + docLen)
+                val headingType = BlockType.Heading(level = level)
+                val blockContentStart = contentDocStart(headingType, startDocOffset)
+                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + content.length)
 
                 blocks.add(
                     EditorBlock(
                         id = "block-${blockCounter++}",
-                        type = BlockType.Heading(level = level),
+                        type = headingType,
                         text = content,
                         spans = blockSpans,
                         revision = 1L,
@@ -229,12 +255,14 @@ public object BlockDecomposer {
                 val startDocOffset = currentDocOffset
                 val docLen = line.length
 
-                val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + docLen)
+                val taskType = BlockType.ListItem(itemType = ListItemType.Task, checked = isChecked)
+                val blockContentStart = contentDocStart(taskType, startDocOffset)
+                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + content.length)
 
                 blocks.add(
                     EditorBlock(
                         id = "block-${blockCounter++}",
-                        type = BlockType.ListItem(itemType = ListItemType.Task, checked = isChecked),
+                        type = taskType,
                         text = content,
                         spans = blockSpans,
                         revision = 1L,
@@ -255,12 +283,14 @@ public object BlockDecomposer {
                 val startDocOffset = currentDocOffset
                 val docLen = line.length
 
-                val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + docLen)
+                val bulletType = BlockType.ListItem(itemType = ListItemType.Bullet)
+                val blockContentStart = contentDocStart(bulletType, startDocOffset)
+                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + content.length)
 
                 blocks.add(
                     EditorBlock(
                         id = "block-${blockCounter++}",
-                        type = BlockType.ListItem(itemType = ListItemType.Bullet),
+                        type = bulletType,
                         text = content,
                         spans = blockSpans,
                         revision = 1L,
@@ -277,17 +307,18 @@ public object BlockDecomposer {
             // 8. Ordered List Item (1. 2. etc.)
             val orderedMatch = Regex("""^(\d+)\.\s+(.*)$""").find(trimmed)
             if (orderedMatch != null) {
-                val num = orderedMatch.groupValues[1].toIntOrNull() ?: 1
                 val content = orderedMatch.groupValues[2]
                 val startDocOffset = currentDocOffset
                 val docLen = line.length
 
-                val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + docLen)
+                val orderedType = BlockType.ListItem(itemType = ListItemType.Ordered)
+                val blockContentStart = contentDocStart(orderedType, startDocOffset)
+                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + content.length)
 
                 blocks.add(
                     EditorBlock(
                         id = "block-${blockCounter++}",
-                        type = BlockType.ListItem(itemType = ListItemType.Ordered),
+                        type = orderedType,
                         text = content,
                         spans = blockSpans,
                         revision = 1L,
@@ -336,11 +367,12 @@ public object BlockDecomposer {
         rangeStart: Int,
         rangeEnd: Int,
     ): List<EditorSpan> {
+        val maxLen = (rangeEnd - rangeStart).coerceAtLeast(0)
         return spans.filter { span ->
             span.start < rangeEnd && span.end > rangeStart
         }.map { span ->
-            val localStart = (span.start - rangeStart).coerceAtLeast(0)
-            val localEnd = (span.end - rangeStart).coerceAtLeast(0)
+            val localStart = (span.start - rangeStart).coerceIn(0, maxLen)
+            val localEnd = (span.end - rangeStart).coerceIn(localStart, maxLen)
             span.copy(start = localStart, end = localEnd)
         }
     }

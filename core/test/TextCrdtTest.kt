@@ -149,4 +149,57 @@ val TextCrdtTest by testSuite {
             assertEquals(s3, decoded)
         }
     }
+
+    testSuite("Deletions and subsequent insertions preserve order") {
+        test("deleting character and inserting does not misplace characters.") {
+            val replica = ReplicaId("peer-a")
+            var state = TextCrdt.empty()
+            // Type "abc"
+            state = state.insertAt(replica, 0, 'a').first
+            state = state.insertAt(replica, 1, 'b').first
+            state = state.insertAt(replica, 2, 'c').first
+            assertEquals("abc", state.text())
+
+            // Delete 'b' at index 1 -> leaves "ac"
+            state = state.removeAt(replica, 1L, 1, "peer-a").first
+            assertEquals("ac", state.text())
+
+            // Insert 'x' at index 1 -> should become "axc"
+            state = state.insertAt(replica, 1, 'x').first
+            assertEquals("axc", state.text())
+
+            // Insert 'y' at index 2 (after 'x') -> should become "axyc"
+            state = state.insertAt(replica, 2, 'y').first
+            assertEquals("axyc", state.text())
+
+            // Insert 'z' at index 4 (at the end) -> should become "axycz"
+            state = state.insertAt(replica, 4, 'z').first
+            assertEquals("axycz", state.text())
+        }
+
+        test("inserting inside a word and backspacing deletes the newly inserted characters.") {
+            val replica = ReplicaId("peer-a")
+            var state = TextCrdt.empty()
+            for ((idx, ch) in "hello".withIndex()) {
+                state = state.insertAt(replica, idx, ch).first
+            }
+            assertEquals("hello", state.text())
+
+            // Go inside the word at index 2 ("he|llo") and insert "abc" -> "heabcllo"
+            state = state.insertAt(replica, 2, 'a').first
+            state = state.insertAt(replica, 3, 'b').first
+            state = state.insertAt(replica, 4, 'c').first
+            assertEquals("heabcllo", state.text())
+
+            // Type backspace 3 times (deleting at index 4, 3, 2)
+            state = state.removeAt(replica, 1L, 4, "peer-a").first
+            assertEquals("heabllo", state.text())
+
+            state = state.removeAt(replica, 2L, 3, "peer-a").first
+            assertEquals("heallo", state.text())
+
+            state = state.removeAt(replica, 3L, 2, "peer-a").first
+            assertEquals("hello", state.text())
+        }
+    }
 }

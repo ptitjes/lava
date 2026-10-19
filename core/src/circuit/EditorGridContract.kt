@@ -591,7 +591,10 @@ public class EditorGridPresenter(
                             )
                             val targetLeaf = event.leafId ?: current.activeLeafId ?: current.rootPane.allLeaves().firstOrNull()?.id
                             val updatedGrid = current.rootPane.openTab(newTab, targetLeaf)
-                            val activeLeaf = updatedGrid.findLeafContainingTab(newTab.id)
+                            val activeLeaf = updatedGrid.findLeafForDoc(event.rootId, event.docId)
+                                ?: updatedGrid.findLeafContainingTab(newTab.id)
+                                ?: updatedGrid.findLeaf(targetLeaf ?: "")
+                                ?: updatedGrid.allLeaves().firstOrNull()
                             current.copy(
                                 rootPane = updatedGrid,
                                 activeLeafId = activeLeaf?.id,

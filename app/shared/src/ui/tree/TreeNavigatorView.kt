@@ -83,6 +83,50 @@ public fun TreeNavigatorView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
+                // New Document
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .clickable {
+                            val activeRoot = state.activeRootId ?: state.roots.firstOrNull()?.rootId
+                            if (activeRoot != null) {
+                                state.eventSink(
+                                    TreeNavigatorUiEvent.CreateDoc(
+                                        rootId = activeRoot,
+                                        name = "Untitled.md",
+                                    )
+                                )
+                            }
+                        }
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TreeNewDocumentIcon(tint = colors.textMuted, size = 12.dp)
+                }
+
+                // New Folder
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .clickable {
+                            val activeRoot = state.activeRootId ?: state.roots.firstOrNull()?.rootId
+                            if (activeRoot != null) {
+                                state.eventSink(
+                                    TreeNavigatorUiEvent.CreateFolder(
+                                        rootId = activeRoot,
+                                        name = "New Folder",
+                                    )
+                                )
+                            }
+                        }
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TreeNewFolderIcon(tint = colors.textMuted, size = 12.dp)
+                }
+
                 // Expand All
                 Box(
                     modifier = Modifier
