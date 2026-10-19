@@ -1,61 +1,45 @@
 # CRDT & Architecture Guidelines
 
-Engineering standards and safety invariants for implementing Kuilt extension modules and CRDT coordination.
+Invariants for implementing `kuilt-ext-*` modules, `Quilted` / `OpLogCrdt` state types, and `core` replicators.
 
-## Architectural Boundaries & Domain Isolation
+## Domain Isolation
 
-Lava enforces strict separation between domain-agnostic Kuilt extensions and the domain-specific application engine:
-
-```
-┌────────────────────────────────────────────────────────┐
-│                        core                            │
-│  - Engine facade (LavaEngine)                          │
-│  - Session and transport routing ("lava:root:...")     │
-│  - SQLite SQLDelight projections (FTS5, Quads, Trees)  │
-│  - Markdown-LD syntax translation                      │
-└──────────────────────────┬─────────────────────────────┘
-                           │ depends on
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│                   kuilt-ext/*                          │
-│  - kuilt-ext-tree: Replicated hierarchy & metadata    │
-│  - kuilt-ext-rich-text: Fugue sequence, paired anchors │
-│  - kuilt-ext-identity: Keypairs, certs, QR pairing     │
-│  - kuilt-ext-access: Replicated policy, key boxes      │
-│  - kuilt-ext-projector: Watermark-tracked pipeline     │
-└────────────────────────────────────────────────────────┘
-```
-
-### Domain Isolation Rules
-1. **Pure Extensions**: Modules under `kuilt-ext/` must remain reusable across any Kuilt application. They must never import or reference `core` packages, Lava domain entities, canonical URIs (`lava:doc:...`), or UI components.
-2. **Domain Facade**: All Lava-specific lifecycle coordination, channel name generation, and schema projections belong exclusively in `core`.
+1. **Domain-Agnostic Extensions (`kuilt-ext/*`)**: Build `kuilt-ext-*` modules as standalone Kuilt libraries under `us.tractat.kuilt.ext.*`. Keep them free of `core` imports, Lava domain vocabulary, canonical URIs (`lava:doc:...`), and UI dependencies.
+2. **Headless Engine (`core`)**: Place all Lava session routing, `Room` channel naming, Markdown-LD translation, and SQLDelight projections in `core`.
 
 ---
 
-## Core CRDT Safety Invariants
+## Kuilt CRDT Invariants
 
-### 1. Causality & Logical Time
-- **Lamport Timestamps**: Use Lamport clocks and Kuilt `PeerId` for causal ordering and deterministic tie-breaking.
-- **No Wall Clocks**: Wall-clock timestamps (`System.currentTimeMillis()`) must never be used to establish causal precedence or resolve concurrent edit conflicts.
+### 1. Delta-Mutator Law (`Patch<S>`)
+- **Minimal Deltas**: Every CRDT mutator must return a minimal delta `Patch<S>` alongside the updated state `S` such that `priorState.piece(patch.delta) == newState`.
+- **Replicator Broadcasts**: Pass the mutator's delta `Patch<S>` directly to `Quilter.apply(patch)` — never wrap a full state snapshot in `Patch(state)`.
 
-### 2. Dual-CRDT Model
-- **Sequence Topology**: Governed by `Fugue<RichTextItem<T>>`, which orders character tokens and zero-length control anchors in a single tree.
-- **Anchor Payload Merging**: When anchor attributes change concurrently, resolve mutations using the payload's native CRDT merge logic rather than blunt Last-Write-Wins overwriting.
+### 2. Causality, Identity & Logical Time
+- **Value-Typed Identity**: Use Kuilt's `ReplicaId` for peer identity and `@JvmInline value class SpanId` for span identity rather than raw `String` aliases.
+- **Unified Internal Lamport Clock**: Derive the next Lamport timestamp inside the CRDT state (`maxLamport + 1L`) on each mutation rather than accepting external `lamport: Long` parameters or reading wall clocks.
+- **Single Causal Dot-Space**: On composite `OpLogCrdt` types (`TextCrdt`, `RichTextCrdt`), `causalDots()` and `causalFloor()` must delegate exclusively to the underlying `Fugue` or `Rga` op-log so `Quilter`'s `CutFrontier` never mixes sequence numbers from auxiliary `ORMap`/`ORSet` dot contexts.
 
-### 3. Paired Zero-Length Anchors
-- **Strict Pairing**: Formatting styles and Linked Data annotations must use paired start and end anchors (`AnchorStart`, `AnchorEnd`) with identical span identifiers.
-- **Anchor Tombstones**: Deleting a formatting style or semantic assertion tombstones the bounding anchors while leaving the enclosed text topology intact.
-- **Non-Expanding Boundaries**: Characters inserted by collaborators immediately adjacent to a semantic entity boundary must stay outside the anchor span to protect RDF assertions.
+### 3. Reversible Deletions & `UndoableFugue`
+- **Multi-Peer Deletion Map**: Track deletions in `ReversibleDeletions<FugueId>` keyed by element ID and `ReplicaId` with $O(1)$ lookups. An element is deleted while at least one peer marks it deleted, and revives only when all deleting peers undelete it.
+- **Visible-Origin Insertion**: Resolve `leftOrigin` and `rightOrigin` against the active (tombstone-aware) `Fugue` view while storing only `FugueOp.Insert` and `FugueOp.Compact` in the base sequence, so uncompacted deletions remain reversible and insertions after deletions land at the exact visible offset.
+- **Forward-Moving Undo/Redo**: Synthesize inverse CRDT delta patches (`deleteById` / `undeleteById`) in stateful editing sessions (`Text`, `RichText`) rather than rolling back state history.
 
-### 4. Selective Collaborative Undo/Redo
-- **Forward-Moving Inverses**: Undo/redo operations must synthesize forward-moving inverse CRDT mutations. Never roll back or mutate CRDT history in place.
-- **Multi-Peer Deletion Tracking**: Reviving a deleted character requires all peers who concurrently deleted it to undo their deletion before the character becomes visible.
+### 4. Paired Anchors & `Quilted` Span Payloads
+- **Pure Character Coordinates**: Expose only visible character indices (`0..length`) and stable identifiers (`FugueId`, `SpanId`) on public rich-text APIs. Keep raw `Fugue` entity offsets (`rawIndex` including zero-length anchors) private.
+- **Paired Zero-Length Anchors**: Bound spans with `Start` and `End` anchors sharing a `SpanId`. Report `SpanRange<T>` only when both anchors are present, non-deleted, and well-ordered (`start <= end`).
+- **Peritext Boundary Resolution**: When inserting text at character `index`, resolve the contiguous run of anchors between `index - 1` and `index` across all four `ExpandBehavior` modes (`None`, `Before`, `After`, `Both`) at both `Start` and `End` boundaries. Use `ExpandBehavior.None` for semantic Linked Data spans.
+- **Lattice-Merged Attributes (`T : Quilted<T>`)**: Constrain `RichTextCrdt<T : Quilted<T>>` payloads to `Quilted<T>` and store span attributes in a lattice-merging map so concurrent updates to the same `SpanId` join via `T.piece` (wrap scalar LWW styles in `LWWRegister<V>`).
+
+### 5. Semilattice-Preserving Causal Compaction
+- **Homomorphic Purging**: When `Fugue.compact` evicts causally stable tombstones into `compactedIds`, both `compact(...)` and `piece(other)` must deterministically strip `compactedIds` from `ReversibleDeletions` (and strip `SpanId`s from attributes once both `Start` and `End` anchors are in `compactedIds`). This preserves commutativity, associativity, and idempotence when compacted and uncompacted peers merge.
+- **Dedicated GC Coordinators**: Drive background compaction via `TextGcCoordinator` / `RichTextGcCoordinator` directly against `Quilter<TextCrdt>` / `Quilter<RichTextCrdt<T>>`.
 
 ---
 
 ## Authoritative References
 
-- **Domain Terminology**: [`CONTEXT.md`](../../CONTEXT.md) — Consult before naming classes or APIs.
-- **Kuilt Library APIs**: [`libraries.md`](libraries.md) — Inspect Kuilt CRDT data structures, Fugue, and session signatures via Kotlin Lib MCP.
-- **Rich Text & Anchors**: [`docs/adr/0001-document-tree-crdt-and-addressing.md`](../adr/0001-document-tree-crdt-and-addressing.md), [`docs/adr/0006-collaborative-rich-text-undo-redo-model.md`](../adr/0006-collaborative-rich-text-undo-redo-model.md).
-- **Extension Architecture**: [`docs/adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md`](../adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md).
+- **Domain Vocabulary**: [`CONTEXT.md`](../../CONTEXT.md)
+- **Kuilt Library Sources**: [`libraries.md`](libraries.md)
+- **ADRs**: [`0001`](../adr/0001-document-tree-crdt-and-addressing.md), [`0006`](../adr/0006-collaborative-rich-text-undo-redo-model.md), [`0007`](../adr/0007-kuilt-extension-modules-and-rich-text-extensibility.md)
+- **CRDT Spec**: [`.scratch/crdts/spec.md`](../../.scratch/crdts/spec.md)
