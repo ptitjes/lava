@@ -1,8 +1,10 @@
 package us.tractat.kuilt.ext.richtext
 
-import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.CompositeDecoder
@@ -10,6 +12,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
@@ -18,6 +21,7 @@ import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.quilter.CutFrontier
 
 /**
  * Result of a mutating edit operation on [TextCrdt].
@@ -294,11 +298,21 @@ public class TextCrdt private constructor(
         stableCut: VersionVector,
         frontierMax: VersionVector,
         delivered: VersionVector,
-    ): Pair<TextCrdt, Boolean> {
-        val (newFugue, changed) = fugue.compact(stableCut, frontierMax, delivered)
-        if (!changed) return this to false
-        return TextCrdt(newFugue) to true
+    ): Pair<TextCrdt, Patch<TextCrdt>?> {
+        val (newFugue, patch) = fugue.compact(stableCut, frontierMax, delivered)
+        if (patch == null) return this to null
+        val newState = TextCrdt(newFugue)
+        val textPatch = Patch(TextCrdt(patch.delta))
+        return newState to textPatch
     }
+
+    /**
+     * Compact the underlying [Fugue] sequence using a [CutFrontier].
+     */
+    public fun compact(
+        cut: CutFrontier,
+        delivered: VersionVector,
+    ): Pair<TextCrdt, Patch<TextCrdt>?> = compact(cut.stableCut, cut.frontierMax, delivered)
 
     /**
      * Merge another [TextCrdt] state using join-semilattice composition.
@@ -321,5 +335,31 @@ public class TextCrdt private constructor(
 
     public companion object {
         public fun empty(): TextCrdt = TextCrdt()
+
+        public fun wireSerializer(): KSerializer<TextCrdt> = TextCrdtSerializer
+
+        public fun opSerializer(): KSerializer<FugueOp<Char>> = Fugue.opSerializer(Char.serializer())
+
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun encode(state: TextCrdt): ByteArray =
+            Cbor.encodeToByteArray(TextCrdtSerializer, state)
+
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun decode(bytes: ByteArray): TextCrdt {
+            return try {
+                Cbor.decodeFromByteArray(TextCrdtSerializer, bytes)
+            } catch (_: Exception) {
+                val rawFugue = Cbor.decodeFromByteArray(Fugue.wireSerializer(Char.serializer()), bytes)
+                TextCrdt(fullSequence = rawFugue)
+            }
+        }
+
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun encodeOp(op: FugueOp<Char>): ByteArray =
+            Cbor.encodeToByteArray(opSerializer(), op)
+
+        @OptIn(ExperimentalSerializationApi::class)
+        public fun decodeOp(bytes: ByteArray): FugueOp<Char> =
+            Cbor.decodeFromByteArray(opSerializer(), bytes)
     }
 }

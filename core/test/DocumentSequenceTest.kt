@@ -288,7 +288,7 @@ val DocumentSequenceTest by testSuite {
                     roomA.broadcasts.any { bytes ->
                         try {
                             val decoded = Cbor.decodeFromByteArray(
-                                QuiltMessage.serializer(DocumentSequence.wireSerializer()),
+                                QuiltMessage.serializer(DocumentSequence.serializer()),
                                 bytes,
                             )
                             decoded is QuiltMessage.FullState<*> || decoded is QuiltMessage.Delta<*>

@@ -9,11 +9,11 @@ import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
-import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import us.tractat.kuilt.ext.richtext.DeletionKey
-import us.tractat.kuilt.ext.richtext.PeerId
+import us.tractat.kuilt.ext.richtext.ReversibleDeletions
+import us.tractat.kuilt.ext.richtext.TextCrdt
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.StoreKey
@@ -59,19 +59,20 @@ public class DocumentSequence(
     public val baseFugue: Fugue<Char>
         get() = state.fullSequence
 
-    public val peerDeletions: LWWMap<DeletionKey, Boolean>
+    public val peerDeletions: ReversibleDeletions<FugueId>
         get() = state.deletions
 
     public var lamportClock: Long = initialLamportClock
         private set
 
-    public fun deletingPeers(id: FugueId): Set<PeerId> = state.deletingPeers(id)
+    public fun deletingPeers(id: FugueId): Set<ReplicaId> = state.deletingPeers(id)
 
     public fun isDeleted(id: FugueId): Boolean = state.isDeleted(id)
 
     private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
 
     private val mutationListeners = mutableListOf<(FugueOp<Char>) -> Unit>()
+    private val patchListeners = mutableListOf<(Patch<TextCrdt>) -> Unit>()
 
     public fun addMutationListener(listener: (FugueOp<Char>) -> Unit) {
         mutationListeners.add(listener)
@@ -81,9 +82,23 @@ public class DocumentSequence(
         mutationListeners.remove(listener)
     }
 
+    public fun addPatchListener(listener: (Patch<TextCrdt>) -> Unit) {
+        patchListeners.add(listener)
+    }
+
+    public fun removePatchListener(listener: (Patch<TextCrdt>) -> Unit) {
+        patchListeners.remove(listener)
+    }
+
     private fun notifyMutation(op: FugueOp<Char>) {
         for (listener in mutationListeners.toList()) {
             listener(op)
+        }
+    }
+
+    private fun notifyPatch(patch: Patch<TextCrdt>) {
+        for (listener in patchListeners.toList()) {
+            listener(patch)
         }
     }
 
@@ -136,24 +151,25 @@ public class DocumentSequence(
     public fun insertAt(index: Int, ch: Char): FugueId {
         while (true) {
             val current = _state.load()
-            val (newState, insertId) = current.insertAt(kuiltReplicaId, index, ch)
-            if (_state.compareAndSet(current, newState)) {
+            val result = current.insertAt(kuiltReplicaId, index, ch)
+            if (_state.compareAndSet(current, result.state)) {
                 undoManager.record(
                     UndoEntry(
                         editType = EditType.INSERT,
-                        fugueId = insertId,
+                        fugueId = result.value,
                         value = ch,
                         index = index,
                         timestamp = nowMs(),
                     ),
                 )
-                val insertOp = newState.fullSequence.operations()
+                val insertOp = result.state.fullSequence.operations()
                     .filterIsInstance<FugueOp.Insert<Char>>()
-                    .firstOrNull { it.id == insertId }
+                    .firstOrNull { it.id == result.value }
                 if (insertOp != null) {
                     notifyMutation(insertOp)
                 }
-                return insertId
+                notifyPatch(result.patch)
+                return result.value
             }
         }
     }
@@ -169,12 +185,11 @@ public class DocumentSequence(
      */
     public fun removeAt(index: Int): FugueId? {
         val currentChar = text().getOrNull(index) ?: return null
-        lamportClock++
         while (true) {
             val current = _state.load()
-            val (newState, removeId) = current.removeAt(kuiltReplicaId, lamportClock, index, replicaId)
-            if (removeId == null) return null
-            if (_state.compareAndSet(current, newState)) {
+            val result = current.removeAt(kuiltReplicaId, index)
+            val removeId = result.value ?: return null
+            if (_state.compareAndSet(current, result.state)) {
                 undoManager.record(
                     UndoEntry(
                         editType = EditType.DELETE,
@@ -185,30 +200,31 @@ public class DocumentSequence(
                     ),
                 )
                 notifyMutation(FugueOp.Remove(removeId))
+                notifyPatch(result.patch)
                 return removeId
             }
         }
     }
 
-    public fun deleteText(id: FugueId, peerId: PeerId = replicaId): Boolean {
-        lamportClock++
+    public fun deleteText(id: FugueId, peerId: String = replicaId): Boolean {
         while (true) {
             val current = _state.load()
-            val (newState, changed) = current.deleteText(ReplicaId(peerId), lamportClock, id, peerId)
-            if (_state.compareAndSet(current, newState)) {
+            val result = current.deleteById(ReplicaId(peerId), id)
+            if (_state.compareAndSet(current, result.state)) {
                 notifyMutation(FugueOp.Remove(id))
-                return changed
+                notifyPatch(result.patch)
+                return true
             }
         }
     }
 
-    public fun undeleteText(id: FugueId, peerId: PeerId = replicaId): Boolean {
-        lamportClock++
+    public fun undeleteText(id: FugueId, peerId: String = replicaId): Boolean {
         while (true) {
             val current = _state.load()
-            val (newState, changed) = current.undeleteText(ReplicaId(peerId), lamportClock, id, peerId)
-            if (_state.compareAndSet(current, newState)) {
-                return changed
+            val result = current.undeleteById(ReplicaId(peerId), id)
+            if (_state.compareAndSet(current, result.state)) {
+                notifyPatch(result.patch)
+                return true
             }
         }
     }
@@ -269,7 +285,7 @@ public class DocumentSequence(
     public fun merge(remoteSequence: DocumentSequence): Boolean =
         piece(remoteSequence.state)
 
-    public fun mergeDeletions(otherDeletions: LWWMap<DeletionKey, Boolean>): Boolean {
+    public fun mergeDeletions(otherDeletions: ReversibleDeletions<FugueId>): Boolean {
         while (true) {
             val current = _state.load()
             val mergedDeletions = current.deletions.piece(otherDeletions)
@@ -363,9 +379,10 @@ public class DocumentSequence(
     ): Boolean {
         while (true) {
             val current = _state.load()
-            val (newState, changed) = current.compact(stableCut, frontierMax, delivered)
-            if (!changed) return false
+            val (newState, patch) = current.compact(stableCut, frontierMax, delivered)
+            if (patch == null) return false
             if (_state.compareAndSet(current, newState)) {
+                notifyPatch(patch)
                 return true
             }
         }

@@ -5,6 +5,7 @@ product:
 dependencies:
   - $libs.kuilt.core
   - $libs.kuilt.crdt
+  - $libs.kuilt.quilter
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json

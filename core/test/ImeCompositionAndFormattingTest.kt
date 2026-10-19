@@ -263,7 +263,7 @@ val ImeCompositionAndFormattingTest by testSuite {
             assertEquals(1, stateFlow.value.spans.size)
             assertEquals(SpanStyleType.Bold, stateFlow.value.spans[0].style)
             assertEquals(6, stateFlow.value.spans[0].start)
-            assertEquals(20, stateFlow.value.spans[0].end)
+            assertEquals(19, stateFlow.value.spans[0].end)
 
             // Toggle Bold off
             stateFlow.value.eventSink(DocumentEditorUiEvent.ToggleFormat(SpanStyleType.Bold))

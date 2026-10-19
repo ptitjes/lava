@@ -352,8 +352,8 @@ public class Text(
      * Compact the underlying CRDT sequence when causally stable.
      */
     public fun compact(stableCut: VersionVector, frontierMax: VersionVector, delivered: VersionVector): Boolean {
-        val (compacted, changed) = state.compact(stableCut, frontierMax, delivered)
-        if (!changed) return false
+        val (compacted, patch) = state.compact(stableCut, frontierMax, delivered)
+        if (patch == null) return false
         state = compacted
         lamportClock = maxOf(lamportClock, state.maxLamport())
         return true

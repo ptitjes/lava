@@ -262,16 +262,41 @@ public class UndoableFugue<V : Any> private constructor(
         stableCut: VersionVector,
         frontierMax: VersionVector,
         delivered: VersionVector,
-    ): Pair<UndoableFugue<V>, Boolean> {
-        val result = activeSequence.compact(stableCut, frontierMax, delivered)
-            ?: baseSequence.compact(stableCut, frontierMax, delivered)
-            ?: return this to false
-        val (compacted, _) = result
+    ): Pair<UndoableFugue<V>, Patch<UndoableFugue<V>>?> {
+        var currentActive = activeSequence
+        var currentBase = baseSequence
+        var currentDeletions = deletions
+        var compactedAny = false
+
+        while (true) {
+            val result = currentActive.compact(stableCut, frontierMax, delivered)
+                ?: currentBase.compact(stableCut, frontierMax, delivered)
+                ?: break
+            val (compactedActive, compactOp) = result
+            currentActive = compactedActive
+            currentBase = currentBase.apply(compactOp)
+            currentDeletions = currentDeletions.purge(compactOp.positions.keys)
+            compactedAny = true
+        }
+
+        if (!compactedAny) return this to null
+
+        val baseIds = currentBase.operations().map { it.id }.toSet()
+        val missingFromBase = currentDeletions.allDeleted().filter { it !in baseIds }.toSet()
+        if (missingFromBase.isNotEmpty()) {
+            currentDeletions = currentDeletions.purge(missingFromBase)
+        }
+
         val newState = UndoableFugue(
-            baseSequence = compacted,
-            deletions = deletions,
+            baseSequence = currentBase,
+            deletions = currentDeletions,
+            activeSequence = computeActiveSequence(currentBase, currentDeletions),
         )
-        return newState to true
+        val delta = UndoableFugue<V>(
+            baseSequence = currentBase,
+            deletions = ReversibleDeletions.empty(),
+        )
+        return newState to Patch(delta)
     }
 
     /**
@@ -280,9 +305,16 @@ public class UndoableFugue<V : Any> private constructor(
     override fun piece(other: UndoableFugue<V>): UndoableFugue<V> {
         val mergedBase = baseSequence.piece(other.baseSequence)
         val mergedDeletions = deletions.piece(other.deletions)
+        val baseIds = mergedBase.operations().map { it.id }.toSet()
+        val missingIds = mergedDeletions.allDeleted().filter { it !in baseIds }.toSet()
+        val finalDeletions = if (missingIds.isNotEmpty()) {
+            mergedDeletions.purge(missingIds)
+        } else {
+            mergedDeletions
+        }
         return UndoableFugue(
             baseSequence = mergedBase,
-            deletions = mergedDeletions,
+            deletions = finalDeletions,
         )
     }
 
@@ -307,11 +339,12 @@ public class UndoableFugue<V : Any> private constructor(
             base: Fugue<V>,
             deletions: ReversibleDeletions<FugueId>,
         ): Fugue<V> {
-            val activeDeleted = deletions.allDeleted()
-            return if (activeDeleted.isEmpty()) {
+            val baseIds = base.operations().map { it.id }.toSet()
+            val validDeleted = deletions.allDeleted().filter { it in baseIds }
+            return if (validDeleted.isEmpty()) {
                 base
             } else {
-                activeDeleted.fold(base) { f, id -> f.apply(FugueOp.Remove(id)) }
+                validDeleted.fold(base) { f, id -> f.apply(FugueOp.Remove(id)) }
             }
         }
     }

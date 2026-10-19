@@ -374,4 +374,112 @@ val TextCrdtTest by testSuite {
             assertEquals("ABC", docA.text())
         }
     }
+
+    testSuite("Causal Compaction and Semilattice Invariants") {
+        test("TextCrdt.compact emits minimal FugueOp.Compact delta and purges ReversibleDeletions.") {
+            val peerA = ReplicaId("peer-a")
+            var text = TextCrdt.empty()
+
+            // Insert "Hello World!"
+            for ((idx, ch) in "Hello World!".withIndex()) {
+                text = text.insertAt(peerA, idx, ch).state
+            }
+            assertEquals("Hello World!", text.text())
+            assertEquals(12, text.length())
+            assertEquals(12, text.fullSequence.size)
+
+            // Delete " World!" (indices 5..12) -> leaving "Hello"
+            val delResult = text.deleteRange(peerA, 5, 12)
+            text = delResult.state
+            assertEquals("Hello", text.text())
+            assertEquals(5, text.length())
+            assertEquals(12, text.fullSequence.size)
+            assertEquals(7, text.deletions.allDeleted().size)
+
+            // Before compaction, causal dots/floor reflect base Fugue
+            assertEquals(text.fullSequence.causalDots(), text.causalDots())
+            assertEquals(text.fullSequence.causalFloor(), text.causalFloor())
+
+            // Create a stable version vector that covers the inserted characters
+            val vector = VersionVector(mapOf(peerA to 100L))
+            val (compactedText, patch) = text.compact(vector, vector, vector)
+            assertNotNull(compactedText)
+            assertNotNull(patch)
+
+            // Delta patch contains only FugueOp.Compact
+            val compactOps = patch.delta.fullSequence.operations().filterIsInstance<us.tractat.kuilt.crdt.FugueOp.Compact>().toList()
+            assertTrue(compactOps.isNotEmpty())
+            assertTrue(patch.delta.deletions.records.isEmpty())
+
+            // Compacted state has purged tombstones and cleared ReversibleDeletions for compacted elements
+            assertEquals("Hello", compactedText.text())
+            assertEquals(5, compactedText.length())
+            assertEquals(5, compactedText.fullSequence.size)
+            assertTrue(compactedText.deletions.records.isEmpty())
+        }
+
+        test("Uncompacted deleted elements remain in baseSequence and remain undoable.") {
+            val peerA = ReplicaId("peer-a")
+            val session = Text(peerA)
+
+            session.insertText(0, "StableUnstable")
+            session.flushActiveGroup()
+
+            // Delete "Unstable"
+            session.deleteRange(6, 14)
+            assertEquals("Stable", session.text())
+            session.flushActiveGroup()
+
+            // Uncompacted deletion is undoable
+            val undoRes = session.undo()
+            assertNotNull(undoRes)
+            assertEquals("StableUnstable", session.text())
+
+            // Redo deletion
+            val redoRes = session.redo()
+            assertNotNull(redoRes)
+            assertEquals("Stable", session.text())
+        }
+
+        test("Compacted peer and uncompacted peer satisfy commutativity, associativity, and idempotence.") {
+            val peerA = ReplicaId("peer-a")
+            val peerB = ReplicaId("peer-b")
+
+            var docA = TextCrdt.empty()
+            for ((idx, ch) in "CompactedText".withIndex()) {
+                docA = docA.insertAt(peerA, idx, ch).state
+            }
+
+            // Peer A deletes "Text" and compacts it
+            docA = docA.deleteRange(peerA, 9, 13).state
+            val vector = VersionVector(mapOf(peerA to 100L))
+            val (compactedA, _) = docA.compact(vector, vector, vector)
+            assertNotNull(compactedA)
+
+            // Peer B has an uncompacted state (just inserted and deleted without compacting)
+            var docB = TextCrdt.empty()
+            for ((idx, ch) in "CompactedText".withIndex()) {
+                docB = docB.insertAt(peerA, idx, ch).state
+            }
+            docB = docB.deleteRange(peerB, 9, 13).state
+
+            // Commutativity: a.piece(b) == b.piece(a)
+            val mergedAB = compactedA.piece(docB)
+            val mergedBA = docB.piece(compactedA)
+            assertEquals(mergedAB.text(), mergedBA.text())
+            assertEquals(mergedAB.fullSequence, mergedBA.fullSequence)
+            assertEquals(mergedAB.deletions, mergedBA.deletions)
+            assertEquals(mergedAB, mergedBA)
+
+            // Idempotence: a.piece(a) == a
+            assertEquals(compactedA, compactedA.piece(compactedA))
+
+            // Associativity: (a.piece(b)).piece(c) == a.piece(b.piece(c))
+            var docC = TextCrdt.empty()
+            docC = docC.insertAt(peerB, 0, 'Z').state
+            val assoc1 = (compactedA.piece(docB)).piece(docC)
+            val assoc2 = compactedA.piece(docB.piece(docC))
+            assertEquals(assoc1, assoc2)
+        }
+    }
 }

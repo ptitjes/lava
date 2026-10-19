@@ -77,18 +77,18 @@ val P2PDocumentReplicationTest by testSuite {
                 val deltas = roomA.broadcasts.mapNotNull { bytes ->
                     try {
                         val decoded = Cbor.decodeFromByteArray(
-                            QuiltMessage.serializer(DocumentSequence.wireSerializer()),
+                            QuiltMessage.serializer(DocumentSequence.serializer()),
                             bytes
                         )
                         @Suppress("UNCHECKED_CAST")
-                        decoded as? QuiltMessage.Delta<Fugue<Char>>
+                        decoded as? QuiltMessage.Delta<us.tractat.kuilt.ext.richtext.TextCrdt>
                     } catch (_: Exception) {
                         null
                     }
                 }
                 assertTrue(deltas.isNotEmpty(), "Broadcast frame must include QuiltMessage.Delta")
                 val lastDelta = deltas.last()
-                assertEquals("o", lastDelta.delta.toList().joinToString(""))
+                assertEquals("o", lastDelta.delta.text())
 
                 // Peer A deletes character at index 1 ("Hllo")
                 seqA.removeAt(1)
@@ -124,7 +124,7 @@ val P2PDocumentReplicationTest by testSuite {
                 }
 
                 // Intercept A -> B: capture delta frames to reorder them
-                val serializer = QuiltMessage.serializer(DocumentSequence.wireSerializer())
+                val serializer = QuiltMessage.serializer(DocumentSequence.serializer())
                 val capturedDeltas = mutableListOf<Pair<Long, ByteArray>>()
                 val captureMutex = Mutex()
 

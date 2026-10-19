@@ -16,7 +16,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import us.tractat.kuilt.session.Room
@@ -82,10 +82,10 @@ val NetworkDiagnosticsAndSelfHealingTest by testSuite {
                 val presenter = NetworkDiagnosticsPresenter(
                     repository = repository,
                     screen = NetworkDiagnosticsScreen,
-                    dispatcher = StandardTestDispatcher(testScheduler),
+                    dispatcher = Dispatchers.Unconfined,
                 )
 
-                val stateFlow = presenter.present(this)
+                val stateFlow = presenter.present(backgroundScope)
                 advanceUntilIdle()
 
                 // Update peer metrics
@@ -159,10 +159,10 @@ val NetworkDiagnosticsAndSelfHealingTest by testSuite {
                 val presenter = NetworkDiagnosticsPresenter(
                     repository = repository,
                     screen = NetworkDiagnosticsScreen,
-                    dispatcher = StandardTestDispatcher(testScheduler),
+                    dispatcher = Dispatchers.Unconfined,
                 )
 
-                val stateFlow = presenter.present(this)
+                val stateFlow = presenter.present(backgroundScope)
                 advanceUntilIdle()
 
                 val state = stateFlow.value
@@ -180,10 +180,10 @@ val NetworkDiagnosticsAndSelfHealingTest by testSuite {
                 val presenter = NetworkDiagnosticsPresenter(
                     repository = repository,
                     screen = NetworkDiagnosticsScreen,
-                    dispatcher = StandardTestDispatcher(testScheduler),
+                    dispatcher = Dispatchers.Unconfined,
                 )
 
-                val stateFlow = presenter.present(this)
+                val stateFlow = presenter.present(backgroundScope)
                 advanceUntilIdle()
 
                 stateFlow.value.eventSink(NetworkDiagnosticsUiEvent.ForceResync("vault-root"))
@@ -201,10 +201,10 @@ val NetworkDiagnosticsAndSelfHealingTest by testSuite {
                 val presenter = NetworkDiagnosticsPresenter(
                     repository = repository,
                     screen = NetworkDiagnosticsScreen,
-                    dispatcher = StandardTestDispatcher(testScheduler),
+                    dispatcher = Dispatchers.Unconfined,
                 )
 
-                val stateFlow = presenter.present(this)
+                val stateFlow = presenter.present(backgroundScope)
                 advanceUntilIdle()
 
                 stateFlow.value.eventSink(NetworkDiagnosticsUiEvent.RebuildProjections)
@@ -223,10 +223,10 @@ val NetworkDiagnosticsAndSelfHealingTest by testSuite {
                 val presenter = WorkbenchPresenter(
                     initialScreen = WorkbenchScreen(initialRootId = "my-root", initialDocId = "doc.md"),
                     syncRepository = repository,
-                    dispatcher = StandardTestDispatcher(testScheduler),
+                    dispatcher = Dispatchers.Unconfined,
                 )
 
-                val stateFlow = presenter.present(this)
+                val stateFlow = presenter.present(backgroundScope)
                 advanceUntilIdle()
 
                 assertFalse(stateFlow.value.isDiagnosticsDrawerOpen)

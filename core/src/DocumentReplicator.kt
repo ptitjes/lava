@@ -7,24 +7,28 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.plus
 import us.tractat.kuilt.crdt.Fugue
+import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.Patch
-import us.tractat.kuilt.quilter.FugueGcCoordinator
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.ext.richtext.ReversibleDeletions
+import us.tractat.kuilt.ext.richtext.TextCrdt
+import us.tractat.kuilt.ext.richtext.TextGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.RoomReplicator
 
 /**
- * Replicates a [DocumentSequence] (Fugue<Char>) over a [Room] using the dedicated
+ * Replicates a [DocumentSequence] (TextCrdt) over a [Room] using the dedicated
  * Content Channel `"lava:doc:<docId>:content"`.
  *
  * Uses Kuilt's [RoomReplicator] and [Quilter] to replicate causal CRDT deltas,
  * buffer out-of-order frames, handle gap resends, and reconcile diverging partitions
  * via Merkle anti-entropy digests.
  *
- * Local text mutations produce incremental delta operations transmitted across the channel,
- * and remote delta frames apply directly to the local Fugue sequence.
+ * Local text mutations produce minimal delta patches transmitted across the channel,
+ * and remote delta frames apply directly to the local document sequence.
  */
 public class DocumentReplicator(
     public val docId: String = "",
@@ -51,50 +55,44 @@ public class DocumentReplicator(
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
     private val replicatorScope = scope + replicatorJob
 
-    private val _quilter: Quilter<Fugue<Char>> = RoomReplicator(
+    private val _quilter: Quilter<TextCrdt> = RoomReplicator(
         room = room,
         id = channelId,
-        initial = documentSequence.fugue,
-        stateSerializer = DocumentSequence.wireSerializer(),
+        initial = documentSequence.state,
+        stateSerializer = TextCrdt.serializer(),
         scope = replicatorScope,
         config = config,
     )
 
-    public val quilter: Quilter<Fugue<Char>> get() = _quilter
+    public val quilter: Quilter<TextCrdt> get() = _quilter
 
-    private val _gcCoordinator: FugueGcCoordinator<Char> = FugueGcCoordinator(
-        state = _quilter.state,
-        cutFrontier = _quilter.cutFrontier,
-        delivered = _quilter.deliveredLocal,
-        applyCompaction = { patch ->
-            if (replicatorJob.isActive) {
-                try {
-                    _quilter.apply(patch)
-                } catch (_: IllegalStateException) {
-                    // Ignored if replicator is closing
-                }
-            }
-        },
+    private val _gcCoordinator: TextGcCoordinator = TextGcCoordinator(
+        quilter = _quilter,
         scope = replicatorScope,
     )
 
-    public val gcCoordinator: FugueGcCoordinator<Char> get() = _gcCoordinator
+    public val gcCoordinator: TextGcCoordinator get() = _gcCoordinator
 
-    private val mutationListener: (FugueOp<Char>) -> Unit = { op ->
-        val delta = Fugue.empty<Char>().apply(op)
-        _quilter.apply(Patch(delta))
+    private val patchListener: (Patch<TextCrdt>) -> Unit = { patch ->
+        if (replicatorJob.isActive) {
+            try {
+                _quilter.apply(patch)
+            } catch (_: IllegalStateException) {
+                // Ignored if replicator is closing
+            }
+        }
     }
 
     init {
-        // Observe Quilter state updates (applied from remote peers or local compaction) and merge into documentSequence
+        // Observe Quilter state updates (applied from remote peers or local compaction) and piece into documentSequence
         _quilter.state
-            .onEach { remoteFugue ->
-                documentSequence.merge(remoteFugue)
+            .onEach { remoteTextCrdt ->
+                documentSequence.piece(remoteTextCrdt)
             }
             .launchIn(replicatorScope)
 
-        // Automatically transmit local mutations as incremental delta operations
-        documentSequence.addMutationListener(mutationListener)
+        // Automatically transmit local mutations as minimal delta patches
+        documentSequence.addPatchListener(patchListener)
     }
 
     /**
@@ -108,14 +106,29 @@ public class DocumentReplicator(
      * Broadcast the full document state to all connected peers via [Quilter].
      */
     public suspend fun broadcastFullState() {
-        _quilter.apply(Patch(documentSequence.fugue))
+        _quilter.apply(Patch(documentSequence.state))
+    }
+
+    /**
+     * Broadcast a minimal delta patch to all connected peers.
+     */
+    public suspend fun broadcastPatch(patch: Patch<TextCrdt>) {
+        _quilter.apply(patch)
     }
 
     /**
      * Broadcast a discrete mutation operation as an incremental delta to all connected peers.
      */
     public suspend fun broadcastOp(op: FugueOp<Char>) {
-        val delta = Fugue.empty<Char>().apply(op)
+        val delta = when (op) {
+            is FugueOp.Insert -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
+            is FugueOp.Remove -> {
+                val (deletions, patch) = ReversibleDeletions.empty<FugueId>()
+                    .delete(ReplicaId(documentSequence.replicaId), documentSequence.lamportClock, op.id)
+                TextCrdt(fullSequence = Fugue.empty(), deletions = patch.delta)
+            }
+            is FugueOp.Compact -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
+        }
         _quilter.apply(Patch(delta))
     }
 
@@ -133,7 +146,7 @@ public class DocumentReplicator(
 
     public fun close() {
         _gcCoordinator.close()
-        documentSequence.removeMutationListener(mutationListener)
+        documentSequence.removePatchListener(patchListener)
         _quilter.close()
         replicatorJob.cancel()
     }
