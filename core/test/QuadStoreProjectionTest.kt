@@ -721,14 +721,14 @@ val QuadStoreEndToEndTest by testSuite {
             val serializer = MDLDSerializer()
             val rt = RichText<MDLDPayload>(replicaId = "peer-test")
             for (ch in "Hello World!") {
-                rt.insertChar(rt.unicodeLength(), ch)
+                rt.insertChar(rt.length, ch)
             }
             rt.flushActiveGroup()
 
             rt.insertAnchorPair(
                 spanId = "entity-world",
-                startUnicode = 6,
-                endUnicode = 11,
+                start = 6,
+                end = 11,
                 payload = MDLDPayload(
                     iri = "http://example.org/World",
                     classes = setOf("schema:Place"),

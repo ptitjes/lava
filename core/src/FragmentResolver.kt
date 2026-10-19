@@ -86,53 +86,43 @@ public object FragmentResolver {
         fragment: String,
     ): FragmentResolution? {
         val normalized = fragment.removePrefix("=")
-        val items = richText.visibleItems()
-        var unicodePos = 0
 
-        for (item in items) {
-            when (item) {
-                is RichTextItem.Text -> {
-                    unicodePos++
+        for (span in richText.spans()) {
+            val payload = span.payload
+            val unicodePos = span.start
+
+            // Match against full IRI
+            if (payload.iri.isNotEmpty()) {
+                if (payload.iri == fragment || payload.iri == normalized) {
+                    return FragmentResolution(
+                        type = FragmentType.ENTITY_IRI,
+                        spanId = span.spanId.value,
+                        unicodePosition = unicodePos,
+                        label = payload.label.ifEmpty { payload.iri },
+                    )
                 }
-                is RichTextItem.Anchor -> {
-                    if (item.type == AnchorType.Start) {
-                        val payload = richText.getPayload(item.spanId) ?: continue
 
-                        // Match against full IRI
-                        if (payload.iri.isNotEmpty()) {
-                            if (payload.iri == fragment || payload.iri == normalized) {
-                                return FragmentResolution(
-                                    type = FragmentType.ENTITY_IRI,
-                                    spanId = item.spanId.value,
-                                    unicodePosition = unicodePos,
-                                    label = payload.label.ifEmpty { payload.iri },
-                                )
-                            }
-
-                            // Match against last path segment of IRI (e.g., "Concept" from "http://example.org/Concept")
-                            val lastSegment = payload.iri.substringAfterLast('/')
-                            val lastHash = if ('#' in lastSegment) lastSegment.substringAfterLast('#') else lastSegment
-                            if (lastHash == fragment || lastHash == normalized) {
-                                return FragmentResolution(
-                                    type = FragmentType.ENTITY_IRI,
-                                    spanId = item.spanId.value,
-                                    unicodePosition = unicodePos,
-                                    label = payload.label.ifEmpty { payload.iri },
-                                )
-                            }
-                        }
-
-                        // Match against label
-                        if (payload.label.isNotEmpty() && (slugify(payload.label) == fragment || slugify(payload.label) == normalized)) {
-                            return FragmentResolution(
-                                type = FragmentType.ENTITY_IRI,
-                                spanId = item.spanId.value,
-                                unicodePosition = unicodePos,
-                                label = payload.label,
-                            )
-                        }
-                    }
+                // Match against last path segment of IRI (e.g., "Concept" from "http://example.org/Concept")
+                val lastSegment = payload.iri.substringAfterLast('/')
+                val lastHash = if ('#' in lastSegment) lastSegment.substringAfterLast('#') else lastSegment
+                if (lastHash == fragment || lastHash == normalized) {
+                    return FragmentResolution(
+                        type = FragmentType.ENTITY_IRI,
+                        spanId = span.spanId.value,
+                        unicodePosition = unicodePos,
+                        label = payload.label.ifEmpty { payload.iri },
+                    )
                 }
+            }
+
+            // Match against label
+            if (payload.label.isNotEmpty() && (slugify(payload.label) == fragment || slugify(payload.label) == normalized)) {
+                return FragmentResolution(
+                    type = FragmentType.ENTITY_IRI,
+                    spanId = span.spanId.value,
+                    unicodePosition = unicodePos,
+                    label = payload.label,
+                )
             }
         }
         return null
@@ -190,27 +180,16 @@ public object FragmentResolver {
         fragment: String,
     ): FragmentResolution? {
         val normalized = fragment.removePrefix("a:").removePrefix("span:")
-        val items = richText.visibleItems()
-        var unicodePos = 0
 
-        for (item in items) {
-            when (item) {
-                is RichTextItem.Text -> {
-                    unicodePos++
-                }
-                is RichTextItem.Anchor -> {
-                    if (item.type == AnchorType.Start &&
-                        (item.spanId.value == fragment || item.spanId.value == normalized || item.spanId.value == "a:$fragment")
-                    ) {
-                        val payload = richText.getPayload(item.spanId)
-                        return FragmentResolution(
-                            type = FragmentType.SPAN_ID,
-                            spanId = item.spanId.value,
-                            unicodePosition = unicodePos,
-                            label = payload?.label?.ifEmpty { item.spanId.value } ?: item.spanId.value,
-                        )
-                    }
-                }
+        for (span in richText.spans()) {
+            if (span.spanId.value == fragment || span.spanId.value == normalized || span.spanId.value == "a:$fragment") {
+                val payload = span.payload
+                return FragmentResolution(
+                    type = FragmentType.SPAN_ID,
+                    spanId = span.spanId.value,
+                    unicodePosition = span.start,
+                    label = payload.label.ifEmpty { span.spanId.value },
+                )
             }
         }
         return null

@@ -16,8 +16,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "Hello World")
 
             assertEquals("Hello World", rt.text())
-            assertEquals(11, rt.unicodeLength())
-            assertEquals(11, rt.entityLength()) // no anchors
+            assertEquals(11, rt.length)
         }
 
         test("parses {=IRI} entity definition pattern.") {
@@ -25,14 +24,14 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{=http://example.org/Concept}")
 
             assertEquals("http://example.org/Concept", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
-            assertEquals(2, anchors.size) // Start + End
+            val spans = rt.spans()
+            assertEquals(1, spans.size)
 
-            val startAnchor = anchors.first { it.type == AnchorType.Start }
-            val payload = rt.getPayload(startAnchor.spanId)
+            val span = spans.first()
+            val payload = span.payload
             assertNotNull(payload)
             assertEquals("http://example.org/Concept", payload.iri)
-            assertEquals(ExpandBehavior.None, startAnchor.expand)
+            assertEquals(ExpandBehavior.None, span.expand)
         }
 
         test("parses {.Class} type class pattern.") {
@@ -40,11 +39,11 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{.schema:Person}")
 
             assertEquals("schema:Person", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
-            assertEquals(2, anchors.size)
+            val spans = rt.spans()
+            assertEquals(1, spans.size)
 
-            val startAnchor = anchors.first { it.type == AnchorType.Start }
-            val payload = rt.getPayload(startAnchor.spanId)
+            val span = spans.first()
+            val payload = span.payload
             assertNotNull(payload)
             assertEquals(setOf("schema:Person"), payload.classes)
         }
@@ -56,7 +55,7 @@ val MDLDParserTest by testSuite {
             // The parser treats {=IRI} as an entity token, so the text is the IRI itself
             // {/} closing tags are skipped
             assertEquals("Hello http://example.org/World!", rt.text())
-            assertEquals("Hello http://example.org/World!".length, rt.unicodeLength())
+            assertEquals("Hello http://example.org/World!".length, rt.length)
         }
 
         test("parses {:label} label pattern.") {
@@ -64,11 +63,11 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{:My Label}")
 
             assertEquals("My Label", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
-            assertEquals(2, anchors.size)
+            val spans = rt.spans()
+            assertEquals(1, spans.size)
 
-            val startAnchor = anchors.first { it.type == AnchorType.Start }
-            val payload = rt.getPayload(startAnchor.spanId)
+            val span = spans.first()
+            val payload = span.payload
             assertNotNull(payload)
             assertEquals("My Label", payload.label)
         }
@@ -78,11 +77,11 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{#A comment}")
 
             assertEquals("A comment", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
-            assertEquals(2, anchors.size)
+            val spans = rt.spans()
+            assertEquals(1, spans.size)
 
-            val startAnchor = anchors.first { it.type == AnchorType.Start }
-            val payload = rt.getPayload(startAnchor.spanId)
+            val span = spans.first()
+            val payload = span.payload
             assertNotNull(payload)
             assertEquals("A comment", payload.comment)
         }
@@ -92,7 +91,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "Line one\nLine two")
 
             assertEquals("Line one\nLine two", rt.text())
-            assertEquals(17, rt.unicodeLength())
+            assertEquals(17, rt.length)
         }
 
         test("handles multiple entity annotations in sequence.") {
@@ -100,8 +99,8 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{=http://a.org/A}{=http://b.org/B}")
 
             assertEquals("http://a.org/Ahttp://b.org/B", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
-            assertEquals(4, anchors.size) // 2 spans x 2 anchors each
+            val spans = rt.spans()
+            assertEquals(2, spans.size)
         }
 
         test("treats unknown brace patterns as plain text.") {
@@ -109,8 +108,8 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "Hello {unknown} world")
 
             assertEquals("Hello {unknown} world", rt.text())
-            val anchors = rt.allItems().filterIsInstance<RichTextItem.Anchor>()
-            assertEquals(0, anchors.size)
+            val spans = rt.spans()
+            assertEquals(0, spans.size)
         }
 
         test("handles unclosed braces gracefully.") {
@@ -241,7 +240,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{=http://example.org/Concept}")
 
             // Edit: append text after the entity
-            rt.insertChar(rt.unicodeLength(), '!')
+            rt.insertChar(rt.length, '!')
 
             // Export
             val exported = serializer.serialize(rt)

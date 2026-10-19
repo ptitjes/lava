@@ -11,6 +11,7 @@ import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A simple anchor payload implementing Quilted for testing formatting styles. */
@@ -1118,6 +1119,262 @@ val RichTextTest by testSuite {
             assertEquals(1, peerB.getSpans().size)
             assertEquals(SpanId("italic-b"), peerB.getSpans()[0].spanId)
             assertEquals("Collaborative Document", peerB.text())
+        }
+    }
+
+    testSuite("Issue 04: Pure Character-Coordinate API, Peritext Boundary Expansion, and Undo Fix") {
+        test("character-coordinate queries and properties.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            assertEquals("", rt.text())
+            assertEquals(0, rt.length)
+            assertEquals(0, rt.length())
+
+            val idH = rt.insertChar(0, 'H')
+            val idI = rt.insertChar(1, 'i')
+
+            assertEquals("Hi", rt.text())
+            assertEquals(2, rt.length)
+            assertEquals(2, rt.length())
+
+            assertEquals(idH, rt.charIdAt(0))
+            assertEquals(idI, rt.charIdAt(1))
+            assertEquals(0, rt.indexOf(idH))
+            assertEquals(1, rt.indexOf(idI))
+
+            // Add span around "Hi" (0..2)
+            rt.insertAnchorPair(
+                spanId = SpanId("s1"),
+                start = 0,
+                end = 2,
+                payload = StylePayload("bold"),
+                expand = ExpandBehavior.Both,
+            )
+
+            // Length and character coordinates remain 2 despite internal anchors
+            assertEquals("Hi", rt.text())
+            assertEquals(2, rt.length)
+            assertEquals(0, rt.indexOf(idH))
+            assertEquals(1, rt.indexOf(idI))
+
+            val spans = rt.spans()
+            assertEquals(1, spans.size)
+            val span = spans.first()
+            assertEquals(SpanId("s1"), span.spanId)
+            assertEquals(0, span.start)
+            assertEquals(2, span.end)
+            assertEquals(StylePayload("bold"), span.payload)
+            assertEquals(ExpandBehavior.Both, span.expand)
+
+            assertEquals(1, rt.spansAt(0).size)
+            assertEquals(1, rt.spansAt(1).size)
+            assertEquals(0, rt.spansAt(2).size) // spansAt checks start <= index < end
+            assertEquals(span, rt.span(SpanId("s1")))
+            assertEquals(span, rt.span("s1"))
+        }
+
+        test("Peritext ExpandBehavior: ExpandBehavior.Both expands at both boundaries (Start and End).") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            for (ch in "ABCD") {
+                rt.insertChar(rt.length, ch)
+            }
+            // Span around "BC" (1..3) with Both
+            rt.insertAnchorPair("span-both", 1, 3, StylePayload("bold"), ExpandBehavior.Both)
+
+            // Typing at start boundary (index 1) expands the span
+            rt.insertChar(1, 'x') // "AxBCD" -> span now covers "xBC" (1..4)
+            val spanAfterStart = rt.span("span-both")
+            assertNotNull(spanAfterStart)
+            assertEquals(1, spanAfterStart.start)
+            assertEquals(4, spanAfterStart.end)
+            assertEquals("AxBCD", rt.text())
+
+            // Typing at end boundary (index 4) expands the span
+            rt.insertChar(4, 'y') // "AxBCyD" -> span now covers "xBCy" (1..5)
+            val spanAfterEnd = rt.span("span-both")
+            assertNotNull(spanAfterEnd)
+            assertEquals(1, spanAfterEnd.start)
+            assertEquals(5, spanAfterEnd.end)
+            assertEquals("AxBCyD", rt.text())
+        }
+
+        test("Peritext ExpandBehavior: ExpandBehavior.None does not expand at either boundary.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            for (ch in "ABCD") {
+                rt.insertChar(rt.length, ch)
+            }
+            // Span around "BC" (1..3) with None
+            rt.insertAnchorPair("span-none", 1, 3, StylePayload("entity"), ExpandBehavior.None)
+
+            // Typing at start boundary (index 1) does NOT expand (shifts span to 2..4)
+            rt.insertChar(1, 'x') // "AxBCD" -> span still covers "BC" (2..4)
+            val spanAfterStart = rt.span("span-none")
+            assertNotNull(spanAfterStart)
+            assertEquals(2, spanAfterStart.start)
+            assertEquals(4, spanAfterStart.end)
+            assertEquals("AxBCD", rt.text())
+
+            // Typing at end boundary (index 4) does NOT expand (span remains 2..4)
+            rt.insertChar(4, 'y') // "AxBCyD" -> span still covers "BC" (2..4)
+            val spanAfterEnd = rt.span("span-none")
+            assertNotNull(spanAfterEnd)
+            assertEquals(2, spanAfterEnd.start)
+            assertEquals(4, spanAfterEnd.end)
+            assertEquals("AxBCyD", rt.text())
+        }
+
+        test("Peritext ExpandBehavior: ExpandBehavior.Before expands only at start boundary.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            for (ch in "ABCD") {
+                rt.insertChar(rt.length, ch)
+            }
+            // Span around "BC" (1..3) with Before
+            rt.insertAnchorPair("span-before", 1, 3, StylePayload("prefix"), ExpandBehavior.Before)
+
+            // Typing at start boundary (index 1) expands (1..4)
+            rt.insertChar(1, 'x') // "AxBCD"
+            val spanAfterStart = rt.span("span-before")
+            assertNotNull(spanAfterStart)
+            assertEquals(1, spanAfterStart.start)
+            assertEquals(4, spanAfterStart.end)
+
+            // Typing at end boundary (index 4) does NOT expand (remains 1..4)
+            rt.insertChar(4, 'y') // "AxBCyD"
+            val spanAfterEnd = rt.span("span-before")
+            assertNotNull(spanAfterEnd)
+            assertEquals(1, spanAfterEnd.start)
+            assertEquals(4, spanAfterEnd.end)
+            assertEquals("AxBCyD", rt.text())
+        }
+
+        test("Peritext ExpandBehavior: ExpandBehavior.After expands only at end boundary.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            for (ch in "ABCD") {
+                rt.insertChar(rt.length, ch)
+            }
+            // Span around "BC" (1..3) with After
+            rt.insertAnchorPair("span-after", 1, 3, StylePayload("postfix"), ExpandBehavior.After)
+
+            // Typing at start boundary (index 1) does NOT expand (shifts to 2..4)
+            rt.insertChar(1, 'x') // "AxBCD"
+            val spanAfterStart = rt.span("span-after")
+            assertNotNull(spanAfterStart)
+            assertEquals(2, spanAfterStart.start)
+            assertEquals(4, spanAfterStart.end)
+
+            // Typing at end boundary (index 4) expands (becomes 2..5)
+            rt.insertChar(4, 'y') // "AxBCyD"
+            val spanAfterEnd = rt.span("span-after")
+            assertNotNull(spanAfterEnd)
+            assertEquals(2, spanAfterEnd.start)
+            assertEquals(5, spanAfterEnd.end)
+            assertEquals("AxBCyD", rt.text())
+        }
+
+        test("Peritext ExpandBehavior at document boundary index 0.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            for (ch in "World") {
+                rt.insertChar(rt.length, ch)
+            }
+            // Span at document start (0..5) with ExpandBehavior.Both
+            rt.insertAnchorPair("span-zero-both", 0, 5, StylePayload("bold"), ExpandBehavior.Both)
+
+            // Typing at index 0 expands span to include new char
+            rt.insertChar(0, 'A')
+            val spanBoth = rt.span("span-zero-both")
+            assertNotNull(spanBoth)
+            assertEquals(0, spanBoth.start)
+            assertEquals(6, spanBoth.end)
+
+            // Now test with ExpandBehavior.None at index 0
+            val rtNone = RichText<StylePayload>(replicaId = "peer2")
+            for (ch in "World") {
+                rtNone.insertChar(rtNone.length, ch)
+            }
+            rtNone.insertAnchorPair("span-zero-none", 0, 5, StylePayload("entity"), ExpandBehavior.None)
+
+            // Typing at index 0 does NOT expand span (shifts span to 1..6)
+            rtNone.insertChar(0, 'A')
+            val spanNone = rtNone.span("span-zero-none")
+            assertNotNull(spanNone)
+            assertEquals(1, spanNone.start)
+            assertEquals(6, spanNone.end)
+        }
+
+        test("spans() gracefully filters unpaired, deleted, or inverted anchors during partial delivery.") {
+            val crdt = RichTextCrdt.empty<StylePayload>()
+
+            // 1. Unpaired: only StartAnchor present
+            val (crdt1, _, _) = crdt.insertChar(ReplicaId("peer1"), 0, 'A')
+            val (seqWithStart, _) = crdt1.fullSequence.insertAt(
+                ReplicaId("peer1"),
+                0,
+                RichTextItem.Anchor(SpanId("unpaired-start"), AnchorType.Start, ExpandBehavior.Both),
+            )
+            val (attrMap, _) = crdt1.attributes.put(SpanId("unpaired-start"), StylePayload("test"))
+            val crdtUnpairedStart = RichTextCrdt(
+                fullSequence = seqWithStart,
+                attributes = attrMap,
+                deletions = crdt1.deletions,
+            )
+
+            // spans() ignores unpaired start
+            assertEquals(0, crdtUnpairedStart.spans().size)
+            assertNull(crdtUnpairedStart.span("unpaired-start"))
+
+            // 2. Normal pair
+            val crdtWithPair = crdt1.insertAnchorPair(
+                replicaId = ReplicaId("peer1"),
+                spanId = SpanId("pair-1"),
+                startIndex = 0,
+                endIndex = 1,
+                payload = StylePayload("normal"),
+                expand = ExpandBehavior.Both,
+            ).state
+
+            assertEquals(1, crdtWithPair.spans().size)
+            assertNotNull(crdtWithPair.span("pair-1"))
+
+            // 3. Delete the anchor pair
+            val crdtDeleted = crdtWithPair.deleteAnchorPair(ReplicaId("peer1"), SpanId("pair-1")).state
+            assertEquals(0, crdtDeleted.spans().size)
+            assertNull(crdtDeleted.span("pair-1"))
+        }
+
+        test("removeChar and local undo/redo with preceding Paired Anchors.") {
+            val rt = RichText<StylePayload>(replicaId = "peer1")
+            for (ch in "Hello World") {
+                rt.insertChar(rt.length, ch)
+            }
+
+            // Insert span around "Hello" (0..5)
+            rt.insertAnchorPair("span-hello", 0, 5, StylePayload("bold"), ExpandBehavior.Both)
+
+            // Insert span around "World" (6..11)
+            rt.insertAnchorPair("span-world", 6, 11, StylePayload("italic"), ExpandBehavior.Both)
+
+            assertEquals("Hello World", rt.text())
+            assertEquals(11, rt.length)
+
+            // Remove character 'W' at index 6 (immediately preceded by space and span-world start anchor)
+            val removedId = rt.removeChar(6)
+            assertNotNull(removedId)
+            assertEquals("Hello orld", rt.text())
+            assertEquals(10, rt.length)
+
+            // Undo restores 'W' at exact position
+            assertTrue(rt.undo())
+            assertEquals("Hello World", rt.text())
+            assertEquals(11, rt.length)
+            assertEquals('W', rt.text()[6])
+
+            // Redo re-deletes 'W'
+            assertTrue(rt.redo())
+            assertEquals("Hello orld", rt.text())
+            assertEquals(10, rt.length)
+
+            // Undo again restores 'W'
+            assertTrue(rt.undo())
+            assertEquals("Hello World", rt.text())
         }
     }
 }

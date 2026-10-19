@@ -130,30 +130,30 @@ public class MDLDParser {
             when (token) {
                 is Token.Text -> {
                     for (ch in token.text) {
-                        richText.insertChar(richText.unicodeLength(), ch)
+                        richText.insertChar(richText.length, ch)
                     }
                 }
                 is Token.EntityStart -> {
                     // Insert the entity text carrier
                     for (ch in token.text) {
-                        richText.insertChar(richText.unicodeLength(), ch)
+                        richText.insertChar(richText.length, ch)
                     }
 
                     // Build payload from the entity definition
                     val payload = buildPayload(token)
 
                     // Insert anchor pair around the entity text
-                    val startIdx = richText.unicodeLength() - token.text.length
+                    val startIdx = richText.length - token.text.length
                     richText.insertAnchorPair(
                         spanId = token.spanId,
-                        startUnicode = startIdx,
-                        endUnicode = richText.unicodeLength(),
+                        start = startIdx,
+                        end = richText.length,
                         payload = payload,
                         expand = ExpandBehavior.None,
                     )
                 }
                 is Token.NewLine -> {
-                    richText.insertChar(richText.unicodeLength(), '\n')
+                    richText.insertChar(richText.length, '\n')
                 }
             }
         }

@@ -74,12 +74,12 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             // Shared initial text
             val initialText = "Lava CRDT Core"
             for (ch in initialText) {
-                richTextA.insertChar(richTextA.unicodeLength(), ch)
+                richTextA.insertChar(richTextA.length, ch)
             }
             richTextA.insertAnchorPair(
                 spanId = "span-entity",
-                startUnicode = 5,
-                endUnicode = 9,
+                start = 5,
+                end = 9,
                 payload = MDLDPayload(
                     iri = "http://example.org/CRDT",
                     classes = setOf("schema:Concept"),
@@ -95,7 +95,7 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             // Peer A appends text and adds a new predicate to the entity span
             val textToAppendA = " with Quilted"
             for (ch in textToAppendA) {
-                richTextA.insertChar(richTextA.unicodeLength(), ch)
+                richTextA.insertChar(richTextA.length, ch)
             }
             richTextA.updateAnchorPayload(
                 "span-entity",
@@ -125,8 +125,8 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             // Note: in initialText "Lava CRDT Core", "Core" was at 10..14
             richTextC.insertAnchorPair(
                 spanId = "span-core",
-                startUnicode = 10,
-                endUnicode = 14,
+                start = 10,
+                end = 14,
                 payload = MDLDPayload(iri = "http://example.org/Core", label = "Core Engine"),
                 expand = ExpandBehavior.Both,
             )

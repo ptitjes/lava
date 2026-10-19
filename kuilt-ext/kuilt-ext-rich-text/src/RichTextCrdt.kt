@@ -56,11 +56,14 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 
     private fun nextLamport(): Long = lamport + 1L
 
-    public fun length(): Int = visibleItems().count { it is RichTextItem.Text }
+    public val length: Int get() = visibleItems().count { it is RichTextItem.Text }
 
-    public fun unicodeLength(): Int = length()
+    public fun length(): Int = length
 
-    public fun entityLength(): Int = sequence.size
+    @Deprecated("Use length instead", ReplaceWith("length"))
+    public fun unicodeLength(): Int = length
+
+    internal fun entityLength(): Int = sequence.size
 
     public fun text(): String {
         val sb = StringBuilder()
@@ -72,9 +75,9 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         return sb.toString()
     }
 
-    public fun allItems(): List<RichTextItem> = fullSequence.toList()
+    internal fun allItems(): List<RichTextItem> = fullSequence.toList()
 
-    public fun visibleItems(): List<RichTextItem> = sequence.toList()
+    internal fun visibleItems(): List<RichTextItem> = sequence.toList()
 
     public fun visibleOps(): List<FugueOp.Insert<RichTextItem>> = fugue.visibleOps()
 
@@ -89,7 +92,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
     public fun allDeletedIds(): Set<FugueId> = fugue.allDeletedIds()
 
     public fun charIdAt(index: Int): FugueId {
-        require(index in 0 until length()) { "Index $index out of bounds (0 until ${length()})" }
+        require(index in 0 until length) { "Index $index out of bounds (0 until $length)" }
         val ops = visibleOps().filter { it.value is RichTextItem.Text }
         return ops[index].id
     }
@@ -108,9 +111,9 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         return -1
     }
 
-    public fun unicodeToEntityIndex(unicodeIndex: Int): Int {
+    internal fun unicodeToEntityIndex(unicodeIndex: Int): Int {
         val active = visibleItems()
-        val totalChars = length()
+        val totalChars = length
         require(unicodeIndex in 0..totalChars) {
             "Unicode index $unicodeIndex out of bounds (0..$totalChars)"
         }
@@ -129,7 +132,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 
     private fun resolveInsertEntityIndex(unicodeIndex: Int): Int {
         val active = visibleItems()
-        val totalChars = length()
+        val totalChars = length
         require(unicodeIndex in 0..totalChars) {
             "Unicode index $unicodeIndex out of bounds (0..$totalChars)"
         }
@@ -139,8 +142,8 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             val item = active[baseIdx]
             if (item is RichTextItem.Anchor) {
                 val shouldStepPast = when (item.type) {
-                    AnchorType.End -> item.expand == ExpandBehavior.None || item.expand == ExpandBehavior.Before
                     AnchorType.Start -> item.expand == ExpandBehavior.Before || item.expand == ExpandBehavior.Both
+                    AnchorType.End -> item.expand == ExpandBehavior.None || item.expand == ExpandBehavior.Before
                 }
                 if (shouldStepPast) {
                     baseIdx++
@@ -154,7 +157,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         return baseIdx
     }
 
-    public fun entityToUnicodeIndex(entityIndex: Int): Int {
+    internal fun entityToUnicodeIndex(entityIndex: Int): Int {
         val active = visibleItems()
         if (entityIndex < 0 || entityIndex > active.size) return -1
         var textCount = 0

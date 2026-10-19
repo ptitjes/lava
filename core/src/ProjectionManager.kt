@@ -97,23 +97,19 @@ public class ProjectionManager(
             var primaryLabel: String? = null
             var primaryComment: String? = null
 
-            for (item in richText.visibleItems()) {
-                if (item is RichTextItem.Anchor && item.type == AnchorType.Start) {
-                    val payload = richText.getPayload(item.spanId)
-                    if (payload != null) {
-                        if (primarySubject == null && payload.iri.isNotBlank()) {
-                            primarySubject = payload.iri
-                        }
-                        if (primaryType == null && payload.classes.isNotEmpty()) {
-                            primaryType = payload.classes.first()
-                        }
-                        if (primaryLabel == null && payload.label.isNotBlank()) {
-                            primaryLabel = payload.label
-                        }
-                        if (primaryComment == null && payload.comment.isNotBlank()) {
-                            primaryComment = payload.comment
-                        }
-                    }
+            for (span in richText.spans()) {
+                val payload = span.payload
+                if (primarySubject == null && payload.iri.isNotBlank()) {
+                    primarySubject = payload.iri
+                }
+                if (primaryType == null && payload.classes.isNotEmpty()) {
+                    primaryType = payload.classes.first()
+                }
+                if (primaryLabel == null && payload.label.isNotBlank()) {
+                    primaryLabel = payload.label
+                }
+                if (primaryComment == null && payload.comment.isNotBlank()) {
+                    primaryComment = payload.comment
                 }
             }
 

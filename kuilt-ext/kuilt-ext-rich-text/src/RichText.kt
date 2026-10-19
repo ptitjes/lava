@@ -151,18 +151,19 @@ public class RichText<T : Quilted<T>>(
     public fun visibleOps(): List<FugueOp.Insert<RichTextItem>> = state.visibleOps()
 
     public fun text(): String = state.text()
-    public fun unicodeLength(): Int = state.length()
-    public val length: Int get() = state.length()
-    public fun entityLength(): Int = state.entityLength()
+    public val length: Int get() = state.length
+    public fun length(): Int = state.length
+    @Deprecated("Use length instead", ReplaceWith("length"))
+    public fun unicodeLength(): Int = state.length
 
-    public fun allItems(): List<RichTextItem> = state.allItems()
-    public fun visibleItems(): List<RichTextItem> = state.visibleItems()
+    internal fun entityLength(): Int = state.entityLength()
+    internal fun allItems(): List<RichTextItem> = state.allItems()
+    internal fun visibleItems(): List<RichTextItem> = state.visibleItems()
+    internal fun unicodeToEntityIndex(unicodeIndex: Int): Int = state.unicodeToEntityIndex(unicodeIndex)
+    internal fun entityToUnicodeIndex(entityIndex: Int): Int = state.entityToUnicodeIndex(entityIndex)
 
     public fun charIdAt(index: Int): FugueId = state.charIdAt(index)
     public fun indexOf(id: FugueId): Int = state.indexOf(id)
-
-    public fun unicodeToEntityIndex(unicodeIndex: Int): Int = state.unicodeToEntityIndex(unicodeIndex)
-    public fun entityToUnicodeIndex(entityIndex: Int): Int = state.entityToUnicodeIndex(entityIndex)
 
     public fun spans(): List<SpanRange<T>> = state.spans()
     public fun spansAt(index: Int): List<SpanRange<T>> = state.spansAt(index)
@@ -262,16 +263,16 @@ public class RichText<T : Quilted<T>>(
 
     public fun insertAnchorPair(
         spanId: SpanId,
-        startUnicode: Int,
-        endUnicode: Int,
+        start: Int,
+        end: Int,
         payload: T,
         expand: ExpandBehavior = ExpandBehavior.Both,
     ): Pair<FugueId, FugueId> {
         val result = state.insertAnchorPair(
             replicaId = kuiltReplicaId,
             spanId = spanId,
-            startIndex = startUnicode,
-            endIndex = endUnicode,
+            startIndex = start,
+            endIndex = end,
             payload = payload,
             expand = expand,
         )
@@ -294,12 +295,34 @@ public class RichText<T : Quilted<T>>(
 
     public fun insertAnchorPair(
         spanId: String,
-        startUnicode: Int,
-        endUnicode: Int,
+        start: Int,
+        end: Int,
         payload: T,
         expand: ExpandBehavior = ExpandBehavior.Both,
     ): Pair<FugueId, FugueId> =
-        insertAnchorPair(SpanId(spanId), startUnicode, endUnicode, payload, expand)
+        insertAnchorPair(SpanId(spanId), start, end, payload, expand)
+
+    @Deprecated("Use start and end instead")
+    public fun insertAnchorPair(
+        spanId: SpanId,
+        startUnicode: Int = 0,
+        endUnicode: Int = 0,
+        payload: T,
+        expand: ExpandBehavior = ExpandBehavior.Both,
+        @Suppress("UNUSED_PARAMETER") disambiguate: Boolean = true,
+    ): Pair<FugueId, FugueId> =
+        insertAnchorPair(spanId, start = startUnicode, end = endUnicode, payload = payload, expand = expand)
+
+    @Deprecated("Use start and end instead")
+    public fun insertAnchorPair(
+        spanId: String,
+        startUnicode: Int = 0,
+        endUnicode: Int = 0,
+        payload: T,
+        expand: ExpandBehavior = ExpandBehavior.Both,
+        @Suppress("UNUSED_PARAMETER") disambiguate: Boolean = true,
+    ): Pair<FugueId, FugueId> =
+        insertAnchorPair(SpanId(spanId), start = startUnicode, end = endUnicode, payload = payload, expand = expand)
 
     public fun removeAnchorPair(spanId: SpanId): Boolean {
         val existingPayload = state.attributes[spanId]

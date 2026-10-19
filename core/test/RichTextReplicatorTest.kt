@@ -61,12 +61,12 @@ val RichTextReplicatorTest by testSuite {
                 // Peer A writes text and adds a semantic span
                 val text = "Knowledge Graph"
                 for (ch in text) {
-                    rtA.insertChar(rtA.unicodeLength(), ch)
+                    rtA.insertChar(rtA.length, ch)
                 }
                 rtA.insertAnchorPair(
                     spanId = "span-kg",
-                    startUnicode = 0,
-                    endUnicode = 15,
+                    start = 0,
+                    end = 15,
                     payload = MDLDPayload(
                         iri = "http://example.org/KnowledgeGraph",
                         classes = setOf("schema:Dataset"),
@@ -94,7 +94,7 @@ val RichTextReplicatorTest by testSuite {
                         classes = setOf("schema:Dataset", "schema:Semilattice"),
                     ),
                 )
-                rtB.insertChar(rtB.unicodeLength(), '!')
+                rtB.insertChar(rtB.length, '!')
 
                 repB.broadcastFullState()
 
