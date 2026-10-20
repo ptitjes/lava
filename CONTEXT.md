@@ -279,3 +279,15 @@ _Avoid_: Network inspector, connection bar, sync status panel
 **Key Epoch Rotation Dialog**:
 A reassuring, jargon-free confirmation interface explaining forward secrecy in non-technical terms when revoking collaborator access to a Shared Root.
 _Avoid_: Forward secrecy alert, key ratchet modal, crypto warning
+
+**AppGraph**:
+The root Metro compile-time dependency injection graph interface in `app/shared` (`commonMain`), implemented by platform-specific `@DependencyGraph` sub-interfaces (`JvmAppGraph`, `AndroidAppGraph`, `IosAppGraph`, `WasmJsAppGraph`) that supply platform `Loom`, `DurableStore`, and `SqlDriver` bindings.
+_Avoid_: ServiceLocator, AppContainer, AppModule
+
+**CompositeLoom**:
+A Kuilt `Loom` bonding multiple constituent transport fabrics ("plies" such as `ws`, `mdns`, `nw`, `nearby`) into a single logical `Seam` per platform, using `kuilt-nw` (Apple `Network.framework`) rather than deprecated Multipeer Connectivity on iOS and macOS.
+_Avoid_: MultiTransport, TransportManager, MultipeerLoom
+
+**FileSystemDurableStore**:
+The `kotlinx-io` (`SystemFileSystem`) implementation of `DurableStore` persisting authoritative CRDT snapshots, root manifests, and identity keys in the user's profile data directory via atomic write-to-temp-and-rename operations.
+_Avoid_: FileCache, DiskDatabase, LocalFileStore
