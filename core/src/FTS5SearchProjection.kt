@@ -104,6 +104,18 @@ public class FTS5SearchProjection(
     }
 
     /**
+     * Immediately insert or update a document in the FTS5 index without debouncing.
+     */
+    public fun upsertDocument(docId: String, rootId: String, title: String, content: String) {
+        pendingUpdates.remove(docId)
+        val sql = """
+            INSERT OR REPLACE INTO fts_documents (doc_id, root_id, title, content)
+            VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(title)}', '${esc(content)}')
+        """.trimIndent()
+        driver.execute(identifier = 0, sql = sql, parameters = 0)
+    }
+
+    /**
      * Remove a document from the FTS5 index.
      */
     public fun removeDocument(docId: String) {

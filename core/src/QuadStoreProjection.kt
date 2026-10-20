@@ -152,6 +152,23 @@ public class QuadStoreProjection(
     }
 
     /**
+     * Immediately upsert a batch of RDF quads for a document without debouncing.
+     */
+    public fun upsertDocumentQuads(docId: String, quads: List<Quad>) {
+        pendingQuads.remove(docId)
+        pendingDocDeletions.remove(docId)
+        val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+        driver.execute(identifier = 0, sql = deleteSql, parameters = 0)
+        for (quad in quads) {
+            val sql = """
+                INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
+                VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
+            """.trimIndent()
+            driver.execute(identifier = 0, sql = sql, parameters = 0)
+        }
+    }
+
+    /**
      * Remove all quads for a specific document.
      */
     public fun removeDocumentQuads(docId: String) {

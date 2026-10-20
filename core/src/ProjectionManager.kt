@@ -161,6 +161,105 @@ public class ProjectionManager(
     }
 
     /**
+     * Incrementally catch up derived SQLite tables from authoritative CRDT snapshots
+     * in [store], projecting any unprojected or updated roots, trees, and documents.
+     */
+    public suspend fun catchUp() {
+        TreeProjection.createTables(driver)
+
+        val rootManifests = listRoots()
+        val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
+
+        for (manifest in rootManifests) {
+            val rootId = manifest.rootId
+            val tree = ReplicatedTree.load(
+                store = store,
+                keyPrefix = "roots/$rootId",
+                replicaId = peerId,
+                kindSerializer = LavaNodeKind.serializer(),
+                metadataSerializer = LavaNodeMetadata.serializer(),
+            ) ?: continue
+
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            treeProj.rebuildFromTree(tree)
+            collectDocMetaFromTree(rootId, tree, docMetaMap)
+        }
+
+        val allDocIds = scanAllDocIds(docMetaMap.keys)
+        val fts = FTS5SearchProjection(driver = driver)
+        val quadStore = QuadStoreProjection(driver = driver)
+
+        for (docId in allDocIds) {
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: continue
+            val meta = docMetaMap[docId]
+            val rootId = meta?.rootId ?: ""
+            val title = meta?.title ?: docId
+            val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
+
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            if (treeProj.isAlreadyProjected(docId, docSeq.lamportClock)) {
+                continue
+            }
+
+            val text = docSeq.text()
+            val richText = parser.parse(peerId, text)
+            val quads = serializer.extractQuads(richText, docId)
+
+            var primarySubject: String? = null
+            var primaryType: String? = null
+            var primaryLabel: String? = null
+            var primaryComment: String? = null
+
+            for (span in richText.spans()) {
+                val payload = span.payload
+                if (primarySubject == null && payload.iri.isNotBlank()) {
+                    primarySubject = payload.iri
+                }
+                if (primaryType == null && payload.classes.isNotEmpty()) {
+                    primaryType = payload.classes.first()
+                }
+                if (primaryLabel == null && payload.label.isNotBlank()) {
+                    primaryLabel = payload.label
+                }
+                if (primaryComment == null && payload.comment.isNotBlank()) {
+                    primaryComment = payload.comment
+                }
+            }
+
+            treeProj.upsertDocument(
+                docId = docId,
+                docTypeId = docTypeId,
+                title = title,
+                primarySubject = primarySubject,
+                primaryType = primaryType,
+                primaryLabel = primaryLabel,
+                primaryComment = primaryComment,
+                versionLamport = docSeq.lamportClock,
+                updatedAt = 0L,
+            )
+
+            fts.upsertDocument(
+                docId = docId,
+                rootId = rootId,
+                title = title,
+                content = text,
+            )
+
+            quadStore.upsertDocumentQuads(
+                docId = docId,
+                quads = quads,
+            )
+
+            val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
+            treeProj.upsertWatermark(
+                entityId = docId,
+                lamportTimestamp = docSeq.lamportClock,
+                stateHash = docStateHash,
+            )
+        }
+    }
+
+    /**
      * Clear all rows from projection tables.
      */
     public fun clearAllTables() {

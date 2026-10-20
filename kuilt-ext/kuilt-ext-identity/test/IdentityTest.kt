@@ -24,6 +24,17 @@ val IdentityTest by testSuite {
             assertEquals(identity.userId, sameIdentity.userId)
             assertTrue(identity.publicKeyBytes.contentEquals(sameIdentity.publicKeyBytes))
         }
+
+        test("restores UserIdentity from private and public key bytes accurately.") {
+            val original = UserIdentity.generate()
+            val restored = UserIdentity.fromKeyBytes(
+                privateKeyBytes = original.privateKeyBytes,
+                publicKeyBytes = original.publicKeyBytes,
+            )
+            assertEquals(original.userId, restored.userId)
+            assertTrue(original.publicKeyBytes.contentEquals(restored.publicKeyBytes))
+            assertTrue(original.privateKeyBytes.contentEquals(restored.privateKeyBytes))
+        }
     }
 
     testSuite("Device KeyPair") {
@@ -43,6 +54,26 @@ val IdentityTest by testSuite {
             assertTrue(
                 deviceKeys.signingKeyPair.publicKey.signatureVerifier().tryVerifySignatureBlocking(data, signature),
                 "Device signature must verify against its own public key"
+            )
+        }
+
+        test("restores DeviceKeyPair from private and public key bytes accurately.") {
+            val original = DeviceKeyPair.generate()
+            val restored = DeviceKeyPair.fromKeyBytes(
+                signingPrivateKeyBytes = original.signingPrivateKeyBytes,
+                signingPublicKeyBytes = original.signingPublicKeyBytes,
+                encryptionPrivateKeyBytes = original.encryptionPrivateKeyBytes,
+                encryptionPublicKeyBytes = original.encryptionPublicKeyBytes,
+            )
+            assertTrue(original.signingPublicKeyBytes.contentEquals(restored.signingPublicKeyBytes))
+            assertTrue(original.signingPrivateKeyBytes.contentEquals(restored.signingPrivateKeyBytes))
+            assertTrue(original.encryptionPublicKeyBytes.contentEquals(restored.encryptionPublicKeyBytes))
+            assertTrue(original.encryptionPrivateKeyBytes.contentEquals(restored.encryptionPrivateKeyBytes))
+
+            val data = "test document content".encodeToByteArray()
+            val signature = restored.sign(data)
+            assertTrue(
+                restored.signingKeyPair.publicKey.signatureVerifier().tryVerifySignatureBlocking(data, signature)
             )
         }
     }

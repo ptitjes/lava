@@ -97,7 +97,8 @@ public class TreeProjection(
             },
             parameters = 0,
         )
-        return (storedLamport ?: 0L) >= lamportTimestamp
+        val stored = storedLamport ?: return false
+        return stored >= lamportTimestamp && lamportTimestamp > 0L
     }
 
     /**

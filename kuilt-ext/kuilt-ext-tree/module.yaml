@@ -8,6 +8,7 @@ dependencies:
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
+  - $libs.kotlinx.io.core
 
 test-dependencies:
   - $libs.testBalloon.framework.core

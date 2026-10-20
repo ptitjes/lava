@@ -1,6 +1,7 @@
 package us.tractat.kuilt.ext.identity
 
 import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.CryptographyProviderApi
 import dev.whyoleg.cryptography.algorithms.AES
 import dev.whyoleg.cryptography.algorithms.EdDSA
 import dev.whyoleg.cryptography.algorithms.XDH
@@ -25,6 +26,12 @@ public class UserIdentity(
      */
     public val publicKeyBytes: ByteArray =
         keyPair.publicKey.encodeToByteArrayBlocking(EdDSA.PublicKey.Format.RAW)
+
+    /**
+     * The user's permanent Ed25519 private key (32 bytes raw seed).
+     */
+    public val privateKeyBytes: ByteArray =
+        keyPair.privateKey.encodeToByteArrayBlocking(EdDSA.PrivateKey.Format.RAW)
 
     /**
      * Human-readable identifier derived from the public key (first 16 hex chars).
@@ -96,6 +103,30 @@ public class UserIdentity(
                 .generateKeyBlocking()
             return UserIdentity(keyPair)
         }
+
+        /**
+         * Restore a User Master Identity from raw Ed25519 private key seed and public key bytes.
+         */
+        @OptIn(CryptographyProviderApi::class)
+        public fun fromKeyBytes(privateKeyBytes: ByteArray, publicKeyBytes: ByteArray): UserIdentity {
+            val eddsa = CryptographyProvider.Default.get(EdDSA)
+            val privateKey = eddsa.privateKeyDecoder(EdDSA.Curve.Ed25519)
+                .decodeFromByteArrayBlocking(EdDSA.PrivateKey.Format.RAW, privateKeyBytes)
+            val publicKey = eddsa.publicKeyDecoder(EdDSA.Curve.Ed25519)
+                .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, publicKeyBytes)
+            val keyPair = object : EdDSA.KeyPair {
+                override val publicKey: EdDSA.PublicKey = publicKey
+                override val privateKey: EdDSA.PrivateKey = privateKey
+            }
+            return UserIdentity(keyPair)
+        }
+
+        /**
+         * Restore a User Master Identity from a 32-byte raw Ed25519 private key seed.
+         */
+        public fun fromPrivateKeyBytes(privateKeyBytes: ByteArray, publicKeyBytes: ByteArray): UserIdentity {
+            return fromKeyBytes(privateKeyBytes, publicKeyBytes)
+        }
     }
 }
 
@@ -122,6 +153,18 @@ public class DeviceKeyPair(
         encryptionKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
 
     /**
+     * The device's Ed25519 signing private key (32 bytes raw seed).
+     */
+    public val signingPrivateKeyBytes: ByteArray =
+        signingKeyPair.privateKey.encodeToByteArrayBlocking(EdDSA.PrivateKey.Format.RAW)
+
+    /**
+     * The device's X25519 encryption private key (32 bytes raw).
+     */
+    public val encryptionPrivateKeyBytes: ByteArray =
+        encryptionKeyPair.privateKey.encodeToByteArrayBlocking(XDH.PrivateKey.Format.RAW)
+
+    /**
      * Sign arbitrary data with the device's Ed25519 private key.
      */
     public fun sign(data: ByteArray): ByteArray {
@@ -142,6 +185,56 @@ public class DeviceKeyPair(
                 .keyPairGenerator(XDH.Curve.X25519)
                 .generateKeyBlocking()
             return DeviceKeyPair(signingKeyPair, encryptionKeyPair)
+        }
+
+        /**
+         * Restore a Device KeyPair from raw private and public key bytes.
+         */
+        @OptIn(CryptographyProviderApi::class)
+        public fun fromKeyBytes(
+            signingPrivateKeyBytes: ByteArray,
+            signingPublicKeyBytes: ByteArray,
+            encryptionPrivateKeyBytes: ByteArray,
+            encryptionPublicKeyBytes: ByteArray,
+        ): DeviceKeyPair {
+            val eddsa = CryptographyProvider.Default.get(EdDSA)
+            val signingPrivateKey = eddsa.privateKeyDecoder(EdDSA.Curve.Ed25519)
+                .decodeFromByteArrayBlocking(EdDSA.PrivateKey.Format.RAW, signingPrivateKeyBytes)
+            val signingPublicKey = eddsa.publicKeyDecoder(EdDSA.Curve.Ed25519)
+                .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, signingPublicKeyBytes)
+
+            val xdh = CryptographyProvider.Default.get(XDH)
+            val encryptionPrivateKey = xdh.privateKeyDecoder(XDH.Curve.X25519)
+                .decodeFromByteArrayBlocking(XDH.PrivateKey.Format.RAW, encryptionPrivateKeyBytes)
+            val encryptionPublicKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
+                .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, encryptionPublicKeyBytes)
+
+            val signingKeyPair = object : EdDSA.KeyPair {
+                override val publicKey: EdDSA.PublicKey = signingPublicKey
+                override val privateKey: EdDSA.PrivateKey = signingPrivateKey
+            }
+            val encryptionKeyPair = object : XDH.KeyPair {
+                override val publicKey: XDH.PublicKey = encryptionPublicKey
+                override val privateKey: XDH.PrivateKey = encryptionPrivateKey
+            }
+            return DeviceKeyPair(signingKeyPair, encryptionKeyPair)
+        }
+
+        /**
+         * Restore a Device KeyPair from raw private and public key bytes.
+         */
+        public fun fromPrivateKeyBytes(
+            signingPrivateKeyBytes: ByteArray,
+            signingPublicKeyBytes: ByteArray,
+            encryptionPrivateKeyBytes: ByteArray,
+            encryptionPublicKeyBytes: ByteArray,
+        ): DeviceKeyPair {
+            return fromKeyBytes(
+                signingPrivateKeyBytes = signingPrivateKeyBytes,
+                signingPublicKeyBytes = signingPublicKeyBytes,
+                encryptionPrivateKeyBytes = encryptionPrivateKeyBytes,
+                encryptionPublicKeyBytes = encryptionPublicKeyBytes,
+            )
         }
     }
 }
