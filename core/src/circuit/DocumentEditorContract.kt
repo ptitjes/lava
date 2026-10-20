@@ -131,10 +131,12 @@ public class DocumentEditorPresenter(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<DocumentEditorUiState> {
 
+    private var localSpans: List<EditorSpan>? = null
+
     override fun present(scope: CoroutineScope): StateFlow<DocumentEditorUiState> {
         val layoutCache = IncrementalTextLayoutCache()
         val translator = DualCoordinateTranslator()
-        var currentSpans = listOf<EditorSpan>()
+        var currentSpans = localSpans ?: repository.getDocumentSpans(screen.docId)
         var previousBlocks = listOf<EditorBlock>()
         var caretOffset = 0
         var selStart: Int? = null
@@ -313,6 +315,8 @@ public class DocumentEditorPresenter(
             activeBlock: String? = null,
             overrideBlocks: List<EditorBlock>? = null,
         ) {
+            localSpans = spans
+            repository.setDocumentSpans(screen.docId, spans)
             if (overrideBlocks != null) {
                 pendingOverrideBlocks = overrideBlocks
             }
@@ -1055,10 +1059,10 @@ public class DocumentEditorPresenter(
                     pendingOverrideBlocks != null && BlockDecomposer.reconstructText(pendingOverrideBlocks!!) == doc.text -> {
                         val blocks = pendingOverrideBlocks!!
                         pendingOverrideBlocks = null
-                        blocks
+                        BlockDecomposer.projectSpansToBlocks(blocks, currentSpans)
                     }
                     currentBlocks.isNotEmpty() && BlockDecomposer.reconstructText(currentBlocks) == doc.text -> {
-                        currentBlocks
+                        BlockDecomposer.projectSpansToBlocks(currentBlocks, currentSpans)
                     }
                     else -> {
                         BlockDecomposer.decompose(doc.text, currentSpans)

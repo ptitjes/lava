@@ -406,6 +406,21 @@ public object BlockDecomposer {
     }
 
     /**
+     * Projects document-level [spans] onto local block coordinates for an existing list of [blocks].
+     */
+    public fun projectSpansToBlocks(
+        blocks: List<EditorBlock>,
+        spans: List<EditorSpan>,
+    ): List<EditorBlock> {
+        return blocks.map { block ->
+            val contentStart = contentDocStart(block.type, block.docStartIndex)
+            val contentEnd = contentStart + block.text.length
+            val blockSpans = extractSpansForRange(spans, contentStart, contentEnd)
+            if (block.spans == blockSpans) block else block.copy(spans = blockSpans, revision = block.revision + 1)
+        }
+    }
+
+    /**
      * Reconstructs the raw text of the document from a list of blocks.
      */
     public fun reconstructText(blocks: List<EditorBlock>): String {

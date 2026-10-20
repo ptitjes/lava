@@ -7,6 +7,7 @@ import io.github.ptitjes.lava.core.circuit.DocumentEditorUiEvent
 import io.github.ptitjes.lava.core.editor.AutoTransformRecord
 import io.github.ptitjes.lava.core.editor.BlockType
 import io.github.ptitjes.lava.core.editor.EditorShortcut
+import io.github.ptitjes.lava.core.editor.EditorSpan
 import io.github.ptitjes.lava.core.editor.ListItemType
 import io.github.ptitjes.lava.core.editor.MarkdownAutoTransforms
 import io.github.ptitjes.lava.core.editor.SpanStyleType
@@ -57,6 +58,13 @@ private class TestDocRepository(
             remoteCarets = emptyList(),
         )
     )
+
+    private val documentSpans = mutableMapOf<String, List<EditorSpan>>()
+
+    override fun getDocumentSpans(docId: String): List<EditorSpan> = documentSpans[docId] ?: emptyList()
+    override fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {
+        documentSpans[docId] = spans
+    }
 
     override fun observeDocument(rootId: String, docId: String): StateFlow<DocumentState> = _docState.asStateFlow()
     override fun observePresence(docId: String): StateFlow<PresenceState> = _presenceState.asStateFlow()
@@ -489,6 +497,47 @@ val ImeCompositionAndFormattingTest by testSuite {
             assertEquals(0, stateFlow.value.spans.size)
 
             scope.cancel()
+        }
+
+        test("retains formatting spans across tab switching / presenter reloads and projects them to blocks.") {
+            val repo = TestDocRepository(initialText = "Hello bold world")
+            val presenter1 = DocumentEditorPresenter(repo, DocumentEditorScreen("root-1", "TestDoc.md"))
+            val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val stateFlow1 = presenter1.present(scope1)
+
+            waitUntil { stateFlow1.value.isLoaded }
+
+            // Apply bold formatting on "bold" (range 6..10)
+            stateFlow1.value.eventSink(DocumentEditorUiEvent.ApplyFormat(start = 6, end = 10, style = SpanStyleType.Bold))
+
+            waitUntil {
+                stateFlow1.value.spans.isNotEmpty() && stateFlow1.value.blocks.first().spans.isNotEmpty()
+            }
+
+            assertEquals(1, stateFlow1.value.spans.size)
+            assertEquals(1, stateFlow1.value.blocks.first().spans.size)
+            assertEquals(SpanStyleType.Bold, stateFlow1.value.blocks.first().spans.first().style)
+
+            scope1.cancel()
+
+            // Simulate tab switch / document reload by creating a new presenter instance on the same repository
+            val presenter2 = DocumentEditorPresenter(repo, DocumentEditorScreen("root-1", "TestDoc.md"))
+            val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val stateFlow2 = presenter2.present(scope2)
+
+            waitUntil { stateFlow2.value.isLoaded && stateFlow2.value.spans.isNotEmpty() }
+
+            assertEquals(1, stateFlow2.value.spans.size)
+            assertEquals(SpanStyleType.Bold, stateFlow2.value.spans.first().style)
+            assertEquals(6, stateFlow2.value.spans.first().start)
+            assertEquals(10, stateFlow2.value.spans.first().end)
+
+            // Blocks must have the projected span as well
+            val loadedBlock = stateFlow2.value.blocks.first()
+            assertEquals(1, loadedBlock.spans.size)
+            assertEquals(SpanStyleType.Bold, loadedBlock.spans.first().style)
+
+            scope2.cancel()
         }
     }
 }

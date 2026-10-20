@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.repository
 import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.editor.EditorSpan
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import kotlinx.coroutines.CoroutineDispatcher
@@ -37,6 +38,8 @@ public interface DocumentRepository {
     )
 
     public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle
+    public fun getDocumentSpans(docId: String): List<EditorSpan> = emptyList()
+    public fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {}
 }
 
 public class LavaDocumentRepository(
@@ -48,6 +51,15 @@ public class LavaDocumentRepository(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val documentFlows = mutableMapOf<String, MutableStateFlow<DocumentState>>()
     private val presenceFlows = mutableMapOf<String, MutableStateFlow<PresenceState>>()
+    private val documentSpans = mutableMapOf<String, List<EditorSpan>>()
+
+    override fun getDocumentSpans(docId: String): List<EditorSpan> {
+        return documentSpans[docId] ?: emptyList()
+    }
+
+    override fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {
+        documentSpans[docId] = spans
+    }
 
     override suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle {
         return sessionManager.acquireSession(rootId, docId)
