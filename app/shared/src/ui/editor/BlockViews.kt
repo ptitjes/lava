@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import io.github.ptitjes.lava.core.circuit.DocumentEditorUiEvent
 import io.github.ptitjes.lava.core.editor.BlockDecomposer
 import io.github.ptitjes.lava.core.editor.BlockType
@@ -73,6 +74,7 @@ public fun syncBlockSelection(
     baseOffset: Int,
     selectionRange: IntRange?,
     isActiveBlock: Boolean = false,
+    caretUnicodeIndex: Int? = null,
 ): TextRange {
     val blockStart = baseOffset
     val blockEnd = baseOffset + blockTextLength
@@ -81,6 +83,9 @@ public fun syncBlockSelection(
         val s = (selectionRange.first - baseOffset).coerceIn(0, blockTextLength)
         val e = (selectionRange.last - baseOffset).coerceIn(0, blockTextLength)
         TextRange(s, e)
+    } else if (selectionRange == null && isActiveBlock && caretUnicodeIndex != null && caretUnicodeIndex in blockStart..blockEnd) {
+        val target = (caretUnicodeIndex - baseOffset).coerceIn(0, blockTextLength)
+        TextRange(target)
     } else if (selectionRange == null && !currentSelection.collapsed) {
         TextRange(currentSelection.end)
     } else {
@@ -239,9 +244,15 @@ public fun EditableBlockText(
 
     LaunchedEffect(isActiveBlock) {
         if (isActiveBlock && !isFocused) {
-            try {
-                focusRequester.requestFocus()
-            } catch (_: Throwable) {}
+            for (attempt in 0 until 5) {
+                if (isFocused) break
+                try {
+                    focusRequester.requestFocus()
+                    break
+                } catch (_: Throwable) {
+                    delay(16)
+                }
+            }
         }
     }
 
@@ -253,8 +264,15 @@ public fun EditableBlockText(
         mutableListOf<String>()
     }
 
+    val baseOffset = blockContentDocStart(block)
+
     var textFieldValue by remember(block.id) {
-        mutableStateOf(TextFieldValue(text = block.text, selection = TextRange(block.text.length)))
+        val initialCaret = if (isActiveBlock && caretUnicodeIndex in baseOffset..(baseOffset + block.text.length)) {
+            (caretUnicodeIndex - baseOffset).coerceIn(0, block.text.length)
+        } else {
+            block.text.length
+        }
+        mutableStateOf(TextFieldValue(text = block.text, selection = TextRange(initialCaret)))
     }
 
     if (block.text != lastBlockText || (pendingLocalTexts.isEmpty() && textFieldValue.text != block.text)) {
@@ -270,14 +288,13 @@ public fun EditableBlockText(
         }
     }
 
-    val baseOffset = blockContentDocStart(block)
-
     val targetSelection = syncBlockSelection(
         currentSelection = textFieldValue.selection,
         blockTextLength = block.text.length,
         baseOffset = baseOffset,
         selectionRange = selectionRange,
         isActiveBlock = isActiveBlock,
+        caretUnicodeIndex = caretUnicodeIndex,
     )
 
     if (targetSelection != textFieldValue.selection) {
@@ -360,10 +377,19 @@ public fun EditableBlockText(
                     eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
                 }
             } else if (newValue.selection != oldValue.selection) {
-                val caretOffset = baseOffset + newValue.selection.end
-                val selStart = if (!newValue.selection.collapsed) baseOffset + newValue.selection.min else null
-                val selEnd = if (!newValue.selection.collapsed) baseOffset + newValue.selection.max else null
-                eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+                if (newValue.selection != targetSelection) {
+                    val isCrossBlock = selectionRange != null &&
+                        (selectionRange.first < baseOffset || selectionRange.last > baseOffset + block.text.length)
+                    if (!isCrossBlock) {
+                        val caretOffset = baseOffset + newValue.selection.end
+                        val selStart = if (!newValue.selection.collapsed) baseOffset + newValue.selection.min else null
+                        val selEnd = if (!newValue.selection.collapsed) baseOffset + newValue.selection.max else null
+                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+                    } else if (newValue.selection.collapsed) {
+                        val caretOffset = baseOffset + newValue.selection.end
+                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = null, selectionEnd = null))
+                    }
+                }
             }
         },
         textStyle = textStyle.copy(color = colors.textPrimary),
@@ -395,17 +421,23 @@ public fun EditableBlockText(
                                         if (caretUnicodeIndex == selectionRange.first) selectionRange.last else selectionRange.first
                                     } else (baseOffset + textFieldValue.selection.start)
                                     val nextBase = blockContentDocStart(nextBlock)
-                                    val targetOffsetInNext = minOf(textFieldValue.selection.end, nextBlock.text.length)
+                                    val currentLocalCaret = (caretUnicodeIndex - baseOffset).coerceIn(0, block.text.length)
+                                    val targetOffsetInNext = minOf(currentLocalCaret, nextBlock.text.length)
                                     val newCaret = nextBase + targetOffsetInNext
                                     val selStart = minOf(anchor, newCaret)
                                     val selEnd = maxOf(anchor, newCaret)
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = selStart, selectionEnd = selEnd))
+                                    if (selStart == selEnd) {
+                                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
+                                    } else {
+                                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = selStart, selectionEnd = selEnd))
+                                    }
                                     return@onPreviewKeyEvent true
                                 }
                             } else {
                                 if (nextBlock != null && (textFieldValue.selection.end >= block.text.length || !allowMultiline)) {
                                     val nextBase = blockContentDocStart(nextBlock)
-                                    val targetOffsetInNext = minOf(textFieldValue.selection.end, nextBlock.text.length)
+                                    val currentLocalCaret = (caretUnicodeIndex - baseOffset).coerceIn(0, block.text.length)
+                                    val targetOffsetInNext = minOf(currentLocalCaret, nextBlock.text.length)
                                     val newCaret = nextBase + targetOffsetInNext
                                     eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
                                     return@onPreviewKeyEvent true
@@ -419,17 +451,23 @@ public fun EditableBlockText(
                                         if (caretUnicodeIndex == selectionRange.first) selectionRange.last else selectionRange.first
                                     } else (baseOffset + textFieldValue.selection.end)
                                     val prevBase = blockContentDocStart(prevBlock)
-                                    val targetOffsetInPrev = minOf(textFieldValue.selection.start, prevBlock.text.length)
+                                    val currentLocalCaret = (caretUnicodeIndex - baseOffset).coerceIn(0, block.text.length)
+                                    val targetOffsetInPrev = minOf(currentLocalCaret, prevBlock.text.length)
                                     val newCaret = prevBase + targetOffsetInPrev
                                     val selStart = minOf(anchor, newCaret)
                                     val selEnd = maxOf(anchor, newCaret)
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = selStart, selectionEnd = selEnd))
+                                    if (selStart == selEnd) {
+                                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
+                                    } else {
+                                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = selStart, selectionEnd = selEnd))
+                                    }
                                     return@onPreviewKeyEvent true
                                 }
                             } else {
                                 if (prevBlock != null && (textFieldValue.selection.start <= 0 || !allowMultiline)) {
                                     val prevBase = blockContentDocStart(prevBlock)
-                                    val targetOffsetInPrev = minOf(textFieldValue.selection.start, prevBlock.text.length)
+                                    val currentLocalCaret = (caretUnicodeIndex - baseOffset).coerceIn(0, block.text.length)
+                                    val targetOffsetInPrev = minOf(currentLocalCaret, prevBlock.text.length)
                                     val newCaret = prevBase + targetOffsetInPrev
                                     eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
                                     return@onPreviewKeyEvent true
@@ -506,7 +544,9 @@ public fun EditableBlockText(
             .onFocusChanged { focusState ->
                 isFocused = focusState.isFocused
                 if (focusState.isFocused) {
-                    if (selectionRange == null) {
+                    val isCrossBlock = selectionRange != null &&
+                        (selectionRange.first < baseOffset || selectionRange.last > baseOffset + block.text.length)
+                    if (selectionRange == null && !isCrossBlock) {
                         val caretOffset = baseOffset + textFieldValue.selection.end
                         val selStart = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.min else null
                         val selEnd = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.max else null

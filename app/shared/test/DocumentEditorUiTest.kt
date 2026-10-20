@@ -372,5 +372,75 @@ val DocumentEditorUiTest by testSuite {
             assertEquals("Hello", synced.text)
             assertEquals(TextRange(5), synced.selection)
         }
+
+        test("splitting a list item in the middle splits at the exact caret offset and moves caret to next line.") {
+            val docRepo = FakeDocumentRepository("- Hello world")
+            val presenter = DocumentEditorPresenter(
+                repository = docRepo,
+                screen = DocumentEditorScreen("root-ed-1", "Doc1.md"),
+            )
+
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val flow = presenter.present(scope)
+
+            waitUntil { flow.value.isLoaded && flow.value.blocks.isNotEmpty() }
+
+            val listBlock = flow.value.blocks[0]
+            assertEquals(BlockType.ListItem(ListItemType.Bullet), listBlock.type)
+            assertEquals("Hello world", listBlock.text)
+
+            // Split in the middle after "Hello" (offset 5 in "Hello world")
+            flow.value.eventSink(DocumentEditorUiEvent.SplitBlock(blockId = listBlock.id, offsetInBlock = 5))
+
+            // The document text should split after "Hello", NOT two characters earlier:
+            // "- Hello\n world", length 14, "- Hello" is at 0..7, "\n" is at 7, " world" starts at 8
+            waitUntil { flow.value.blocks.size == 2 }
+
+            assertEquals(2, flow.value.blocks.size)
+            assertEquals("- Hello\n world", flow.value.text)
+            assertEquals("Hello", flow.value.blocks[0].text)
+            assertEquals(" world", flow.value.blocks[1].text)
+
+            // Caret should be at index 8 (the next line / block-1), active block should be block-1
+            assertEquals(8, flow.value.caretUnicodeIndex)
+            assertEquals(flow.value.blocks[1].id, flow.value.activeBlockId)
+
+            scope.cancel()
+        }
+
+        test("syncBlockSelection positions caret on active block when selection is collapsed.") {
+            val sel = syncBlockSelection(
+                currentSelection = TextRange(5, 5),
+                blockTextLength = 10,
+                baseOffset = 8,
+                selectionRange = null,
+                isActiveBlock = true,
+                caretUnicodeIndex = 8,
+            )
+            // baseOffset 8, caretUnicodeIndex 8 -> caret should be at offset 0 in block
+            assertEquals(TextRange(0, 0), sel)
+        }
+
+        test("syncBlockSelection retains multiline cross-block selection slices without collapsing.") {
+            val block0Sel = syncBlockSelection(
+                currentSelection = TextRange(5),
+                blockTextLength = 10,
+                baseOffset = 0,
+                selectionRange = 5..15,
+                isActiveBlock = false,
+                caretUnicodeIndex = 15,
+            )
+            assertEquals(TextRange(5, 10), block0Sel)
+
+            val block1Sel = syncBlockSelection(
+                currentSelection = TextRange(10),
+                blockTextLength = 10,
+                baseOffset = 11,
+                selectionRange = 5..15,
+                isActiveBlock = true,
+                caretUnicodeIndex = 15,
+            )
+            assertEquals(TextRange(0, 4), block1Sel)
+        }
     }
 }

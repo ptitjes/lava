@@ -609,7 +609,8 @@ public class DocumentEditorPresenter(
                 is DocumentEditorUiEvent.SplitBlock -> {
                     val block = previousBlocks.firstOrNull { it.id == event.blockId }
                     if (block != null) {
-                        val splitDocOffset = block.docStartIndex + event.offsetInBlock
+                        val contentStart = BlockDecomposer.contentDocStart(block.type, block.docStartIndex)
+                        val splitDocOffset = contentStart + event.offsetInBlock
                         caretOffset = splitDocOffset + 1
                         selStart = null
                         selEnd = null

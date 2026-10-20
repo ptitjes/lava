@@ -77,6 +77,7 @@ public fun DocumentEditorView(
     }
 
     var dragStartPos by remember { mutableStateOf<Offset?>(null) }
+    var dragStartCaretOffset by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(state.jumpTargetBlockId, state.focusPulseTimestamp) {
         val targetId = state.jumpTargetBlockId
@@ -227,6 +228,7 @@ public fun DocumentEditorView(
                             when (event.type) {
                                 PointerEventType.Press -> {
                                     dragStartPos = event.changes.firstOrNull()?.position
+                                    dragStartCaretOffset = state.caretUnicodeIndex
                                 }
                                 PointerEventType.Move -> {
                                     val start = dragStartPos
@@ -244,13 +246,19 @@ public fun DocumentEditorView(
                                                 val startBlock = state.blocks.firstOrNull { it.id == startItem.key }
                                                 val currentBlock = state.blocks.firstOrNull { it.id == currentItem.key }
                                                 if (startBlock != null && currentBlock != null) {
-                                                    val startDocOffset = if (currentPos.y > start.y) {
-                                                        startBlock.docStartIndex
+                                                    val initialCaret = dragStartCaretOffset ?: state.caretUnicodeIndex
+                                                    val startBlockRange = startBlock.docStartIndex..(startBlock.docStartIndex + startBlock.docLength)
+                                                    val startDocOffset = if (initialCaret in startBlockRange) {
+                                                        initialCaret
                                                     } else {
-                                                        startBlock.docStartIndex + startBlock.text.length
+                                                        if (currentPos.y > start.y) {
+                                                            startBlock.docStartIndex
+                                                        } else {
+                                                            startBlock.docStartIndex + startBlock.docLength
+                                                        }
                                                     }
                                                     val currentDocOffset = if (currentPos.y > start.y) {
-                                                        currentBlock.docStartIndex + currentBlock.text.length
+                                                        currentBlock.docStartIndex + currentBlock.docLength
                                                     } else {
                                                         currentBlock.docStartIndex
                                                     }
@@ -264,6 +272,7 @@ public fun DocumentEditorView(
                                 }
                                 PointerEventType.Release -> {
                                     dragStartPos = null
+                                    dragStartCaretOffset = null
                                 }
                             }
                         }
