@@ -7,15 +7,21 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.FileSystemDurableStore
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import us.tractat.kuilt.nearby.NearbyLoom
+import us.tractat.kuilt.websocket.KtorClientLoom
 
 @SingleIn(AppScope::class)
 @DependencyGraph(AppScope::class)
@@ -33,6 +39,19 @@ public interface AndroidAppGraph : AppGraph {
 }
 
 public object AndroidAppGraphs {
+    public fun createDefaultLoom(
+        peerId: String,
+        nearbyLoom: NearbyLoom? = null,
+        httpClient: HttpClient = HttpClient(),
+    ): Loom {
+        val plies = mutableListOf<Pair<PlyId, Loom>>()
+        plies.add(PlyId("ws") to KtorClientLoom(httpClient = httpClient, selfPeerId = PeerId(peerId)))
+        if (nearbyLoom != null) {
+            plies.add(PlyId("nearby") to nearbyLoom)
+        }
+        return DynamicCompositeLoom(plies)
+    }
+
     public fun create(
         filesDir: String = "lava-android",
         driver: SqlDriver? = null,
@@ -41,7 +60,7 @@ public object AndroidAppGraphs {
         val store = FileSystemDurableStore(Path(filesDir, "store"), SystemFileSystem)
         val identityRepo = LavaIdentityRepository(store)
         val peerId = runBlocking { identityRepo.getPeerId() }
-        val activeLoom = loom ?: InMemoryLoom()
+        val activeLoom = loom ?: createDefaultLoom(peerId)
         driver?.let { TreeProjection.createTables(it) }
 
         val factory = createGraphFactory<AndroidAppGraph.Factory>()

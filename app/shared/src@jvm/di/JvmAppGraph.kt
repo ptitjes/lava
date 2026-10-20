@@ -9,15 +9,23 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.ProfileDirectoryResolver
 import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.github.ptitjes.lava.net.NwPlatformLoom
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.FileSystemDurableStore
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import us.tractat.kuilt.mdns.MDNSPeerLinkFactory
+import us.tractat.kuilt.websocket.KtorClientLoom
 
 @SingleIn(AppScope::class)
 @DependencyGraph(AppScope::class)
@@ -35,6 +43,22 @@ public interface JvmAppGraph : AppGraph {
 }
 
 public object JvmAppGraphs {
+    public fun createDefaultLoom(
+        peerId: String,
+        mdnsFactory: MDNSPeerLinkFactory? = null,
+        httpClient: HttpClient = HttpClient(),
+    ): Loom {
+        val plies = mutableListOf<Pair<PlyId, Loom>>()
+        plies.add(PlyId("ws") to KtorClientLoom(httpClient = httpClient, selfPeerId = PeerId(peerId)))
+        if (mdnsFactory != null) {
+            plies.add(PlyId("mdns") to mdnsFactory)
+        }
+        if (NwPlatformLoom.isAvailable()) {
+            plies.add(PlyId("nw") to NwPlatformLoom())
+        }
+        return DynamicCompositeLoom(plies)
+    }
+
     public fun create(
         dataDir: String = ProfileDirectoryResolver.resolve(),
         args: Array<String> = emptyArray(),
@@ -55,7 +79,7 @@ public object JvmAppGraphs {
         // Bootstrap persistent identity and peerId
         val storedIdentity = runBlocking { LavaIdentityRepository.bootstrap(store) }
         val peerId = storedIdentity.peerId
-        val activeLoom = loom ?: InMemoryLoom()
+        val activeLoom = loom ?: createDefaultLoom(peerId)
 
         val factory = createGraphFactory<JvmAppGraph.Factory>()
         val graph = factory.create(

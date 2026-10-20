@@ -9,6 +9,8 @@ dependencies:
   - //kuilt-ext/kuilt-ext-tree
   - $libs.kuilt.core
   - $libs.kuilt.session
+  - $libs.kuilt.websocket
+  - $libs.ktor.client.core
   - $libs.kotlinx.io.core
   - $compose.runtime
   - $compose.foundation
@@ -24,9 +26,18 @@ dependencies:
 dependencies@jvm:
   - $libs.sqldelight.sqlite.driver
   - $libs.sqlite.jdbc
+  - $libs.kuilt.mdns
+  - $libs.kuilt.nw
 
 dependencies@android:
   - $compose.uiTooling
+  - $libs.kuilt.nearby
+
+dependencies@iosArm64:
+  - $libs.kuilt.nw
+
+dependencies@iosSimulatorArm64:
+  - $libs.kuilt.nw
 
 settings:
   kotlin:

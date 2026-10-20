@@ -11,6 +11,8 @@ dependencies:
   - $libs.kuilt.crdt
   - $libs.kuilt.quilter
   - $libs.kuilt.session
+  - $libs.kuilt.websocket
+  - $libs.ktor.client.core
   - $libs.cryptography.core
   - $libs.sqldelight.runtime
   - $libs.kotlinx.coroutines.core
@@ -21,6 +23,17 @@ dependencies:
 
 dependencies@jvm:
   - $libs.cryptography.provider.jdk
+  - $libs.kuilt.mdns
+  - $libs.kuilt.nw
+
+dependencies@android:
+  - $libs.kuilt.nearby
+
+dependencies@iosArm64:
+  - $libs.kuilt.nw
+
+dependencies@iosSimulatorArm64:
+  - $libs.kuilt.nw
 
 test-dependencies:
   - $libs.testBalloon.framework.core

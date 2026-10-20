@@ -10,8 +10,11 @@ cryptography = "0.6.0"
 sqldelight = "2.4.1"
 testBalloon = "1.1.0"
 metro = "1.4.5"
+ktor = "3.5.2"
 
 [libraries]
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 metro-runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }
 metro-compiler-plugin = { module = "dev.zacsweers.metro:compiler", version.ref = "metro" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
@@ -30,6 +33,10 @@ kuilt-quilter = { module = "us.tractat.kuilt:kuilt-quilter", version.ref = "kuil
 kuilt-session = { module = "us.tractat.kuilt:kuilt-session", version.ref = "kuilt" }
 kuilt-session-test = { module = "us.tractat.kuilt:kuilt-session-test", version.ref = "kuilt" }
 kuilt-bolt = { module = "us.tractat.kuilt:kuilt-bolt", version.ref = "kuilt" }
+kuilt-nw = { module = "us.tractat.kuilt:kuilt-nw", version.ref = "kuilt" }
+kuilt-mdns = { module = "us.tractat.kuilt:kuilt-mdns", version.ref = "kuilt" }
+kuilt-websocket = { module = "us.tractat.kuilt:kuilt-websocket", version.ref = "kuilt" }
+kuilt-nearby = { module = "us.tractat.kuilt:kuilt-nearby", version.ref = "kuilt" }
 cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version.ref = "cryptography" }
 cryptography-provider-jdk = { module = "dev.whyoleg.cryptography:cryptography-provider-jdk", version.ref = "cryptography" }
 sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sqldelight" }
