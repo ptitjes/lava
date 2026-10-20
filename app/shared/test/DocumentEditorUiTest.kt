@@ -15,6 +15,7 @@ import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.ui.editor.computeBlockTextEditDiff
+import io.github.ptitjes.lava.ui.editor.syncBlockSelection
 import io.github.ptitjes.lava.ui.editor.syncBlockTextFieldValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -306,6 +307,38 @@ val DocumentEditorUiTest by testSuite {
             val paraSpanStyles = paraAnnotated.spanStyles
             assertEquals(1, paraSpanStyles.size)
             assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, paraSpanStyles[0].item.fontWeight)
+        }
+
+        test("syncBlockSelection synchronizes document selection range with local text range and clears stale selections.") {
+            // Active block with selection intersecting the block (base offset = 10, length = 15)
+            val sel1 = syncBlockSelection(
+                currentSelection = TextRange(0),
+                blockTextLength = 15,
+                baseOffset = 10,
+                selectionRange = 12..18,
+                isActiveBlock = true,
+            )
+            assertEquals(TextRange(2, 8), sel1)
+
+            // Selection cleared in document state: local un-collapsed selection collapses to end
+            val sel2 = syncBlockSelection(
+                currentSelection = TextRange(2, 8),
+                blockTextLength = 15,
+                baseOffset = 10,
+                selectionRange = null,
+                isActiveBlock = true,
+            )
+            assertEquals(TextRange(8, 8), sel2)
+
+            // Inactive block does not update to another block's selection
+            val sel3 = syncBlockSelection(
+                currentSelection = TextRange(5, 5),
+                blockTextLength = 15,
+                baseOffset = 10,
+                selectionRange = 30..40,
+                isActiveBlock = false,
+            )
+            assertEquals(TextRange(5, 5), sel3)
         }
     }
 }

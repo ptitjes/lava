@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
@@ -51,6 +52,30 @@ import io.github.ptitjes.lava.core.editor.ListItemType
 import io.github.ptitjes.lava.core.editor.SpanStyleType
 import io.github.ptitjes.lava.theme.LavaColors
 import io.github.ptitjes.lava.theme.LavaTheme
+
+/**
+ * Synchronizes the block's local text selection with the document-level selection range.
+ */
+public fun syncBlockSelection(
+    currentSelection: TextRange,
+    blockTextLength: Int,
+    baseOffset: Int,
+    selectionRange: IntRange?,
+    isActiveBlock: Boolean,
+): TextRange {
+    val blockStart = baseOffset
+    val blockEnd = baseOffset + blockTextLength
+
+    return if (isActiveBlock && selectionRange != null && selectionRange.first <= blockEnd && selectionRange.last >= blockStart) {
+        val s = (selectionRange.first - baseOffset).coerceIn(0, blockTextLength)
+        val e = (selectionRange.last - baseOffset).coerceIn(0, blockTextLength)
+        TextRange(s, e)
+    } else if (selectionRange == null && !currentSelection.collapsed) {
+        TextRange(currentSelection.end)
+    } else {
+        currentSelection
+    }
+}
 
 /**
  * Calculates document start offset for editable text content inside a block.
@@ -187,9 +212,13 @@ public fun EditableBlockText(
     modifier: Modifier = Modifier,
     eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
+    selectionRange: IntRange? = null,
+    isActiveBlock: Boolean = false,
     singleLine: Boolean = false,
 ) {
     val colors = LavaTheme.colors
+
+    var isFocused by remember { mutableStateOf(false) }
 
     var lastBlockText by remember(block.id) {
         mutableStateOf(block.text)
@@ -216,14 +245,43 @@ public fun EditableBlockText(
         }
     }
 
-    val visualTransformation = remember(block.id, block.spans, colors, imeComposition) {
+    val baseOffset = blockContentDocStart(block)
+
+    val targetSelection = syncBlockSelection(
+        currentSelection = textFieldValue.selection,
+        blockTextLength = block.text.length,
+        baseOffset = baseOffset,
+        selectionRange = selectionRange,
+        isActiveBlock = isActiveBlock,
+    )
+
+    if (targetSelection != textFieldValue.selection) {
+        textFieldValue = textFieldValue.copy(selection = targetSelection)
+    }
+
+    val visualTransformation = remember(block.id, block.spans, colors, imeComposition, isFocused, selectionRange, isActiveBlock) {
         VisualTransformation { text ->
             val annotated = buildAnnotatedBlockText(
                 block = block.copy(text = text.text),
                 colors = colors,
                 imeComposition = imeComposition,
             )
-            TransformedText(annotated, OffsetMapping.Identity)
+            val builder = AnnotatedString.Builder(annotated)
+            if (!isFocused && isActiveBlock && selectionRange != null) {
+                val s = (selectionRange.first - baseOffset).coerceIn(0, text.text.length)
+                val e = (selectionRange.last - baseOffset).coerceIn(0, text.text.length)
+                if (s < e) {
+                    builder.addStyle(
+                        SpanStyle(
+                            background = colors.highlightBackground,
+                            color = colors.highlightForeground,
+                        ),
+                        s,
+                        e,
+                    )
+                }
+            }
+            TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
         }
     }
 
@@ -232,8 +290,6 @@ public fun EditableBlockText(
         onValueChange = { newValue ->
             val oldValue = textFieldValue
             textFieldValue = newValue
-
-            val baseOffset = blockContentDocStart(block)
 
             if (newValue.text != oldValue.text) {
                 pendingLocalTexts.add(newValue.text)
@@ -265,7 +321,17 @@ public fun EditableBlockText(
         cursorBrush = SolidColor(colors.accentPrimary),
         visualTransformation = visualTransformation,
         singleLine = singleLine,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { focusState ->
+                isFocused = focusState.isFocused
+                if (focusState.isFocused) {
+                    val caretOffset = baseOffset + textFieldValue.selection.end
+                    val selStart = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.min else null
+                    val selEnd = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.max else null
+                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+                }
+            },
     )
 }
 
@@ -374,6 +440,8 @@ public fun ParagraphBlockView(
     modifier: Modifier = Modifier,
     eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
+    selectionRange: IntRange? = null,
+    isActiveBlock: Boolean = false,
 ) {
     val typography = LavaTheme.typography
 
@@ -383,6 +451,8 @@ public fun ParagraphBlockView(
         eventSink = eventSink,
         modifier = modifier,
         imeComposition = imeComposition,
+        selectionRange = selectionRange,
+        isActiveBlock = isActiveBlock,
     )
 }
 
@@ -393,6 +463,8 @@ public fun HeadingBlockView(
     modifier: Modifier = Modifier,
     eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
+    selectionRange: IntRange? = null,
+    isActiveBlock: Boolean = false,
 ) {
     val headingStyle = when (level) {
         1 -> TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp)
@@ -409,6 +481,8 @@ public fun HeadingBlockView(
         eventSink = eventSink,
         modifier = modifier,
         imeComposition = imeComposition,
+        selectionRange = selectionRange,
+        isActiveBlock = isActiveBlock,
     )
 }
 
@@ -420,6 +494,8 @@ public fun ListItemBlockView(
     eventSink: ((DocumentEditorUiEvent) -> Unit)?,
     modifier: Modifier = Modifier,
     imeComposition: ImeCompositionState? = null,
+    selectionRange: IntRange? = null,
+    isActiveBlock: Boolean = false,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -471,6 +547,8 @@ public fun ListItemBlockView(
             eventSink = eventSink,
             modifier = Modifier.weight(1f),
             imeComposition = imeComposition,
+            selectionRange = selectionRange,
+            isActiveBlock = isActiveBlock,
         )
     }
 }
@@ -482,6 +560,8 @@ public fun CodeBlockView(
     modifier: Modifier = Modifier,
     eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
+    selectionRange: IntRange? = null,
+    isActiveBlock: Boolean = false,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -508,6 +588,8 @@ public fun CodeBlockView(
             textStyle = typography.codeMono,
             eventSink = eventSink,
             imeComposition = imeComposition,
+            selectionRange = selectionRange,
+            isActiveBlock = isActiveBlock,
         )
     }
 }
@@ -518,6 +600,8 @@ public fun BlockquoteBlockView(
     modifier: Modifier = Modifier,
     eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
+    selectionRange: IntRange? = null,
+    isActiveBlock: Boolean = false,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -541,6 +625,8 @@ public fun BlockquoteBlockView(
                 .padding(start = spacing.md)
                 .weight(1f),
             imeComposition = imeComposition,
+            selectionRange = selectionRange,
+            isActiveBlock = isActiveBlock,
         )
     }
 }
@@ -552,6 +638,8 @@ public fun CalloutBlockView(
     modifier: Modifier = Modifier,
     eventSink: ((DocumentEditorUiEvent) -> Unit)? = null,
     imeComposition: ImeCompositionState? = null,
+    selectionRange: IntRange? = null,
+    isActiveBlock: Boolean = false,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -584,6 +672,8 @@ public fun CalloutBlockView(
             textStyle = typography.bodyLarge,
             eventSink = eventSink,
             imeComposition = imeComposition,
+            selectionRange = selectionRange,
+            isActiveBlock = isActiveBlock,
         )
     }
 }

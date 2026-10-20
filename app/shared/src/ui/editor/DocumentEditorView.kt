@@ -350,13 +350,28 @@ private fun RenderBlock(
     state: DocumentEditorUiState,
 ) {
     val ime = if (state.imeComposition?.blockId == block.id) state.imeComposition else null
+    val isActive = state.activeBlockId == block.id
+    val selectionRange = state.selectionRange
 
     when (val type = block.type) {
         is BlockType.Paragraph -> {
-            ParagraphBlockView(block = block, imeComposition = ime, eventSink = state.eventSink)
+            ParagraphBlockView(
+                block = block,
+                imeComposition = ime,
+                selectionRange = selectionRange,
+                isActiveBlock = isActive,
+                eventSink = state.eventSink,
+            )
         }
         is BlockType.Heading -> {
-            HeadingBlockView(block = block, level = type.level, imeComposition = ime, eventSink = state.eventSink)
+            HeadingBlockView(
+                block = block,
+                level = type.level,
+                imeComposition = ime,
+                selectionRange = selectionRange,
+                isActiveBlock = isActive,
+                eventSink = state.eventSink,
+            )
         }
         is BlockType.ListItem -> {
             ListItemBlockView(
@@ -365,16 +380,38 @@ private fun RenderBlock(
                 checked = type.checked,
                 eventSink = state.eventSink,
                 imeComposition = ime,
+                selectionRange = selectionRange,
+                isActiveBlock = isActive,
             )
         }
         is BlockType.CodeBlock -> {
-            CodeBlockView(block = block, language = type.language, imeComposition = ime, eventSink = state.eventSink)
+            CodeBlockView(
+                block = block,
+                language = type.language,
+                imeComposition = ime,
+                selectionRange = selectionRange,
+                isActiveBlock = isActive,
+                eventSink = state.eventSink,
+            )
         }
         is BlockType.Blockquote -> {
-            BlockquoteBlockView(block = block, imeComposition = ime, eventSink = state.eventSink)
+            BlockquoteBlockView(
+                block = block,
+                imeComposition = ime,
+                selectionRange = selectionRange,
+                isActiveBlock = isActive,
+                eventSink = state.eventSink,
+            )
         }
         is BlockType.Callout -> {
-            CalloutBlockView(block = block, flavor = type.flavor, imeComposition = ime, eventSink = state.eventSink)
+            CalloutBlockView(
+                block = block,
+                flavor = type.flavor,
+                imeComposition = ime,
+                selectionRange = selectionRange,
+                isActiveBlock = isActive,
+                eventSink = state.eventSink,
+            )
         }
         is BlockType.Table -> {
             TableBlockView(table = type)
