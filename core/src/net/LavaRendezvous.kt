@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.core.net
 
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
-import kotlinx.coroutines.runBlocking
 import us.tractat.kuilt.core.Pattern
 import us.tractat.kuilt.core.Tag
 
@@ -93,7 +92,7 @@ public object LavaRendezvous {
 
     private fun sha256(data: ByteArray): ByteArray {
         val hasher = CryptographyProvider.Default.get(SHA256).hasher()
-        return runBlocking { hasher.hash(data) }
+        return hasher.hashBlocking(data)
     }
 }
 
