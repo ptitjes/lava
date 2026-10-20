@@ -12,11 +12,10 @@ import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.net.NwPlatformLoom
-import io.ktor.client.HttpClient
+import io.ktor.client.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
@@ -60,19 +59,18 @@ public object JvmAppGraphs {
     }
 
     public fun create(
-        dataDir: String = ProfileDirectoryResolver.resolve(),
         args: Array<String> = emptyArray(),
+        dataDir: String = ProfileDirectoryResolver.resolve(
+            args = args,
+            userHome = System.getProperty("user.home"),
+        ),
         loom: Loom? = null,
     ): JvmAppGraph {
-        val resolvedDataDir = if (args.isNotEmpty()) {
-            ProfileDirectoryResolver.resolve(args = args)
-        } else {
-            dataDir
-        }
-        val dirPath = Path(resolvedDataDir)
+        val dirPath = Path(dataDir)
         val storePath = Path(dirPath, "store")
         val store = FileSystemDurableStore(storePath, SystemFileSystem)
         val dbPath = Path(dirPath, "projection.db")
+
         val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
         TreeProjection.createTables(driver)
 
@@ -117,4 +115,8 @@ public object JvmAppGraphs {
     }
 }
 
-public actual fun getPlatformAppGraph(): AppGraph = JvmAppGraphs.create()
+public actual fun getPlatformAppGraph(): AppGraph = JvmAppGraphs.create(
+    dataDir = ProfileDirectoryResolver.resolve(
+        userHome = System.getProperty("user.home"),
+    )
+)
