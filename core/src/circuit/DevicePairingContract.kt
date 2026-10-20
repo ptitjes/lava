@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.DeviceCertificateState
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.IdentityRepository
@@ -77,11 +80,20 @@ public data class DevicePairingUiState(
     val eventSink: (DevicePairingUiEvent) -> Unit,
 ) : CircuitUiState
 
-public class DevicePairingPresenter(
+public class DevicePairingPresenter @AssistedInject constructor(
     private val repository: IdentityRepository,
-    private val screen: DevicePairingScreen = DevicePairingScreen(),
+    @Assisted private val screen: DevicePairingScreen,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<DevicePairingUiState> {
+
+    public constructor(
+        repository: IdentityRepository,
+    ) : this(repository, DevicePairingScreen(), Dispatchers.Default)
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(screen: DevicePairingScreen): DevicePairingPresenter
+    }
 
     override fun present(scope: CoroutineScope): StateFlow<DevicePairingUiState> {
         val modeFlow = MutableStateFlow(screen.initialMode)

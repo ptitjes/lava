@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.core.repository.SearchRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -77,15 +80,25 @@ public data class OmnisearchUiState(
     val eventSink: (OmnisearchUiEvent) -> Unit,
 ) : CircuitUiState
 
-public class OmnisearchPresenter(
+public class OmnisearchPresenter @AssistedInject constructor(
     private val repository: SearchRepository,
-    private val screen: OmnisearchScreen,
+    @Assisted private val screen: OmnisearchScreen,
     private val availableCommands: List<CommandPaletteItem> = CommandPaletteCatalog.DEFAULT_COMMANDS,
     private val onResultSelected: ((docId: String, rootId: String) -> Unit)? = null,
     private val onCommandExecuted: ((commandId: String) -> Unit)? = null,
     private val onDismiss: (() -> Unit)? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<OmnisearchUiState> {
+
+    public constructor(
+        repository: SearchRepository,
+        screen: OmnisearchScreen,
+    ) : this(repository, screen, CommandPaletteCatalog.DEFAULT_COMMANDS, null, null, null, Dispatchers.Default)
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(@Assisted screen: OmnisearchScreen): OmnisearchPresenter
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun present(scope: CoroutineScope): StateFlow<OmnisearchUiState> {

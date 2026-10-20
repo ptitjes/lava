@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.navigation.DocumentUrlHelper
 import io.github.ptitjes.lava.core.navigation.NavPosition
 import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
@@ -179,13 +182,36 @@ public data class WorkbenchUiState(
     val eventSink: (WorkbenchUiEvent) -> Unit,
 ) : CircuitUiState
 
-public class WorkbenchPresenter(
-    private val initialScreen: CircuitScreen = WorkbenchScreen(),
-    private val searchRepository: SearchRepository? = null,
-    private val documentRepository: DocumentRepository? = null,
-    private val syncRepository: SyncRepository? = null,
+public class WorkbenchPresenter @AssistedInject constructor(
+    searchRepository: SearchRepository,
+    documentRepository: DocumentRepository,
+    syncRepository: SyncRepository,
+    @Assisted private val initialScreen: CircuitScreen = WorkbenchScreen(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<WorkbenchUiState> {
+
+    private val searchRepository: SearchRepository? = if (searchRepository === DummySearchRepository) null else searchRepository
+    private val documentRepository: DocumentRepository? = if (documentRepository === DummyDocumentRepository) null else documentRepository
+    private val syncRepository: SyncRepository? = if (syncRepository === DummySyncRepository) null else syncRepository
+
+    public constructor(
+        initialScreen: CircuitScreen = WorkbenchScreen(),
+        searchRepository: SearchRepository? = null,
+        documentRepository: DocumentRepository? = null,
+        syncRepository: SyncRepository? = null,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        searchRepository = searchRepository ?: DummySearchRepository,
+        documentRepository = documentRepository ?: DummyDocumentRepository,
+        syncRepository = syncRepository ?: DummySyncRepository,
+        initialScreen = initialScreen,
+        dispatcher = dispatcher,
+    )
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(initialScreen: CircuitScreen): WorkbenchPresenter
+    }
 
     public val historyManager: NavigationHistoryManager = NavigationHistoryManager()
 
@@ -676,4 +702,60 @@ public class WorkbenchPresenter(
 
         return stateFlow.asStateFlow()
     }
+}
+
+private object DummySearchRepository : SearchRepository {
+    override fun observeSearch(query: String) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.SearchResultItemState>>()
+    override fun observeSearch(query: String, debounceMs: Long) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.SearchResultItemState>>()
+    override fun observeSearch(queryFlow: kotlinx.coroutines.flow.Flow<String>, debounceMs: Long) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.SearchResultItemState>>()
+    override fun observeBacklinks(objectIri: String) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>>()
+    override fun observeBacklinks(objectIri: String, debounceMs: Long) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>>()
+    override fun observeBacklinks(objectIriFlow: kotlinx.coroutines.flow.Flow<String>, debounceMs: Long) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>>()
+    override fun observeForwardConnections(subjectIri: String) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>>()
+    override fun observeForwardConnections(subjectIri: String, debounceMs: Long) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>>()
+    override fun observeForwardConnections(subjectIriFlow: kotlinx.coroutines.flow.Flow<String>, debounceMs: Long) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>>()
+    override fun observeTypedRelationships(subjectIri: String) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.TypedRelationshipState>>()
+    override fun observeTypedRelationships(subjectIri: String, debounceMs: Long) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.TypedRelationshipState>>()
+    override fun observeTypedRelationships(subjectIriFlow: kotlinx.coroutines.flow.Flow<String>, debounceMs: Long) = kotlinx.coroutines.flow.emptyFlow<List<io.github.ptitjes.lava.core.repository.TypedRelationshipState>>()
+    override suspend fun search(query: String) = emptyList<io.github.ptitjes.lava.core.repository.SearchResultItemState>()
+    override suspend fun searchComposite(query: String, now: Long) = emptyList<io.github.ptitjes.lava.core.repository.SearchResultItemState>()
+    override fun registerDocumentMetadata(metadata: io.github.ptitjes.lava.core.repository.SearchDocumentMetadata) {}
+    override fun unregisterDocumentMetadata(docId: String) {}
+    override suspend fun getBacklinks(objectIri: String) = emptyList<io.github.ptitjes.lava.core.repository.BacklinkItemState>()
+    override suspend fun getForwardConnections(subjectIri: String) = emptyList<io.github.ptitjes.lava.core.repository.ForwardConnectionState>()
+    override suspend fun getTypedRelationships(subjectIri: String) = emptyList<io.github.ptitjes.lava.core.repository.TypedRelationshipState>()
+    override fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String>) = kotlinx.coroutines.flow.emptyFlow<List<BacklinkGroupState>>()
+    override fun observeOutgoingReferences(docId: String, content: String) = kotlinx.coroutines.flow.emptyFlow<List<OutgoingReferenceState>>()
+    override fun observeSemanticAssertionGroups(docId: String, entityIris: List<String>) = kotlinx.coroutines.flow.emptyFlow<List<SemanticAssertionGroupState>>()
+    override fun observeUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List<String>) = kotlinx.coroutines.flow.emptyFlow<List<UnlinkedMentionItemState>>()
+    override suspend fun getIncomingBacklinkGroups(docId: String, entityIris: List<String>) = emptyList<BacklinkGroupState>()
+    override suspend fun getOutgoingReferences(docId: String, content: String) = emptyList<OutgoingReferenceState>()
+    override suspend fun getSemanticAssertionGroups(docId: String, entityIris: List<String>) = emptyList<SemanticAssertionGroupState>()
+    override suspend fun getUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List<String>) = emptyList<UnlinkedMentionItemState>()
+    override suspend fun convertUnlinkedMentionToLink(rootId: String, sourceDocId: String, offset: Int, length: Int, mentionText: String, targetDocId: String, docRepo: DocumentRepository?) = false
+    override suspend fun convertUnlinkedMentionToEntity(rootId: String, sourceDocId: String, offset: Int, length: Int, mentionText: String, entityIri: String, predicate: String?, docRepo: DocumentRepository?) = false
+}
+
+private object DummyDocumentRepository : DocumentRepository {
+    override fun observeDocument(rootId: String, docId: String) = kotlinx.coroutines.flow.MutableStateFlow(io.github.ptitjes.lava.core.repository.DocumentState(rootId = rootId, docId = docId, title = docId, text = ""))
+    override suspend fun insertText(rootId: String, docId: String, offset: Int, text: String) {}
+    override suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int) {}
+    override suspend fun undo(rootId: String, docId: String) = false
+    override suspend fun redo(rootId: String, docId: String) = false
+    override suspend fun saveDocument(rootId: String, docId: String) {}
+    override fun observePresence(docId: String) = kotlinx.coroutines.flow.MutableStateFlow(io.github.ptitjes.lava.core.repository.PresenceState(docId = docId, localPeerId = "local-peer"))
+    override fun observePresenceFramePaced(docId: String, frameDurationMs: Long) = kotlinx.coroutines.flow.emptyFlow<io.github.ptitjes.lava.core.repository.PresenceState>()
+    override suspend fun updateLocalCaret(docId: String, offset: Int, selectionStart: Int?, selectionEnd: Int?) {}
+    override suspend fun acquireSession(rootId: String, docId: String) = throw UnsupportedOperationException()
+}
+
+private object DummySyncRepository : SyncRepository {
+    override val syncState = kotlinx.coroutines.flow.MutableStateFlow(NetworkSyncState())
+    override val peerMetrics = kotlinx.coroutines.flow.MutableStateFlow<Map<String, PeerMetricsState>>(emptyMap())
+    override suspend fun connectRoom(roomId: String, room: us.tractat.kuilt.session.Room) {}
+    override suspend fun disconnectRoom(roomId: String) {}
+    override suspend fun forceResync(rootId: String) {}
+    override suspend fun rebuildProjections() {}
+    override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState) {}
+    override suspend fun updateChannelMetrics(channelMetrics: List<io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState>) {}
 }

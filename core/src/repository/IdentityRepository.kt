@@ -1,5 +1,10 @@
 package io.github.ptitjes.lava.core.repository
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +57,9 @@ public interface IdentityRepository {
     public suspend fun authorizeSecondaryDevice(payload: PairingPayloadState, deviceName: String): DeviceCertificateState
 }
 
-public class LavaIdentityRepository(
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class, binding = binding<IdentityRepository>())
+public class LavaIdentityRepository @Inject constructor(
     private val store: DurableStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : IdentityRepository, AutoCloseable {

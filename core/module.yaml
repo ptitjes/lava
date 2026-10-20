@@ -17,6 +17,7 @@ dependencies:
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.serialization.cbor
+  - $libs.metro.runtime
 
 dependencies@jvm:
   - $libs.cryptography.provider.jdk
@@ -43,3 +44,6 @@ test-settings:
 settings:
   kotlin:
     serialization: json
+    compilerPlugins:
+      - id: dev.zacsweers.metro.compiler
+        dependency: $libs.metro.compiler.plugin

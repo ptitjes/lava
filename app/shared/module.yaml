@@ -7,6 +7,9 @@ dependencies:
   - //kuilt-ext/kuilt-ext-access
   - //kuilt-ext/kuilt-ext-identity
   - //kuilt-ext/kuilt-ext-tree
+  - $libs.kuilt.core
+  - $libs.kuilt.session
+  - $libs.kotlinx.io.core
   - $compose.runtime
   - $compose.foundation
   - $compose.material3
@@ -16,11 +19,20 @@ dependencies:
   - $compose.hotReload.runtimeApi
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
+  - $libs.metro.runtime
+
+dependencies@jvm:
+  - $libs.sqldelight.sqlite.driver
+  - $libs.sqlite.jdbc
 
 dependencies@android:
   - $compose.uiTooling
 
 settings:
+  kotlin:
+    compilerPlugins:
+      - id: dev.zacsweers.metro.compiler
+        dependency: $libs.metro.compiler.plugin
   compose:
     enabled: true
     resources:

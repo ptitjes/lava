@@ -1,7 +1,12 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -524,12 +529,30 @@ public data class EditorGridUiState(
  * Circuit Presenter governing the Binary Space Partitioning editor grid,
  * tab lifecycle, multi-window tear-off, and session reference coordination.
  */
-public class EditorGridPresenter(
-    private val sessionManager: DocumentSessionManager? = null,
-    private val storage: WorkspaceGeometryStorage = InMemoryWorkspaceGeometryStorage(),
-    private val initialScreen: EditorGridScreen = EditorGridScreen(),
+public class EditorGridPresenter @AssistedInject constructor(
+    private val sessionManager: DocumentSessionManager,
+    @Assisted private val storage: WorkspaceGeometryStorage = InMemoryWorkspaceGeometryStorage(),
+    @Assisted private val initialScreen: EditorGridScreen = EditorGridScreen(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<EditorGridUiState> {
+
+    public constructor(
+        storage: WorkspaceGeometryStorage = InMemoryWorkspaceGeometryStorage(),
+        initialScreen: EditorGridScreen = EditorGridScreen(),
+    ) : this(
+        sessionManager = DocumentSessionManager(LavaEngine(InMemoryDurableStore())),
+        storage = storage,
+        initialScreen = initialScreen,
+        dispatcher = Dispatchers.Default,
+    )
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(
+            storage: WorkspaceGeometryStorage,
+            initialScreen: EditorGridScreen,
+        ): EditorGridPresenter
+    }
 
     private val sessionHandles = mutableMapOf<String, DocumentSessionHandle>()
 
@@ -553,7 +576,7 @@ public class EditorGridPresenter(
         lateinit var stateFlow: MutableStateFlow<EditorGridUiState>
 
         suspend fun syncSessionHandles(allDocKeys: Set<Pair<String, String>>) {
-            val manager = sessionManager ?: return
+            val manager = sessionManager
             // Acquire sessions for newly opened documents
             for ((rootId, docId) in allDocKeys) {
                 val key = "$rootId:$docId"

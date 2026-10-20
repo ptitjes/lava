@@ -1,6 +1,9 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +27,8 @@ public data class RootManifest(
     public val createdAt: Long = 0L,
 )
 
+@SingleIn(AppScope::class)
+@Inject
 public class LavaEngine(
     public val store: DurableStore,
     public val peerId: String = "peer-default",

@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.session
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.LavaEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +26,8 @@ import kotlinx.coroutines.sync.withLock
  * runs before releasing the session, eliminating reconnection and reload churn during
  * rapid tab switching.
  */
+@SingleIn(AppScope::class)
+@Inject
 public class DocumentSessionManager(
     private val engine: LavaEngine,
     public var evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,

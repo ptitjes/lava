@@ -9,8 +9,11 @@ kuilt = "0.7.3"
 cryptography = "0.6.0"
 sqldelight = "2.4.1"
 testBalloon = "1.1.0"
+metro = "1.4.5"
 
 [libraries]
+metro-runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }
+metro-compiler-plugin = { module = "dev.zacsweers.metro:compiler", version.ref = "metro" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity-compose" }
 androidx-lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }

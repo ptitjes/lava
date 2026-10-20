@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
@@ -38,11 +41,20 @@ public data class NetworkDiagnosticsUiState(
     val eventSink: (NetworkDiagnosticsUiEvent) -> Unit,
 ) : CircuitUiState
 
-public class NetworkDiagnosticsPresenter(
+public class NetworkDiagnosticsPresenter @AssistedInject constructor(
     private val repository: SyncRepository,
-    private val screen: NetworkDiagnosticsScreen = NetworkDiagnosticsScreen,
+    @Assisted private val screen: NetworkDiagnosticsScreen,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<NetworkDiagnosticsUiState> {
+
+    public constructor(
+        repository: SyncRepository,
+    ) : this(repository, NetworkDiagnosticsScreen, Dispatchers.Default)
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(screen: NetworkDiagnosticsScreen): NetworkDiagnosticsPresenter
+    }
 
     override fun present(scope: CoroutineScope): StateFlow<NetworkDiagnosticsUiState> {
         val isOpenFlow = MutableStateFlow(false)

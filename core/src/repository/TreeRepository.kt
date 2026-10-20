@@ -1,5 +1,9 @@
 package io.github.ptitjes.lava.core.repository
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.LavaTreeNode
 import kotlinx.coroutines.CoroutineDispatcher
@@ -35,6 +39,9 @@ public interface TreeRepository {
     public suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>)
 }
 
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+@Inject
 public class LavaTreeRepository(
     private val engine: LavaEngine,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,

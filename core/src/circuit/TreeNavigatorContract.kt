@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.TreeRepository
@@ -422,11 +425,21 @@ private data class RenamingState(
     val selectionEnd: Int,
 )
 
-public class TreeNavigatorPresenter(
+public class TreeNavigatorPresenter @AssistedInject constructor(
     private val repository: TreeRepository,
-    private val screen: TreeNavigatorScreen,
+    @Assisted private val screen: TreeNavigatorScreen,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<TreeNavigatorUiState> {
+
+    public constructor(
+        repository: TreeRepository,
+        screen: TreeNavigatorScreen,
+    ) : this(repository, screen, Dispatchers.Default)
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(screen: TreeNavigatorScreen): TreeNavigatorPresenter
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun present(scope: CoroutineScope): StateFlow<TreeNavigatorUiState> {

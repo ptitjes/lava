@@ -1,5 +1,9 @@
 package io.github.ptitjes.lava.core.repository
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.MDLDParser
 import io.github.ptitjes.lava.core.MDLDSerializer
@@ -48,6 +52,9 @@ public interface SearchRepository {
     public suspend fun convertUnlinkedMentionToEntity(rootId: String, sourceDocId: String, offset: Int, length: Int, mentionText: String, entityIri: String, predicate: String? = null, docRepo: DocumentRepository? = null): Boolean
 }
 
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+@Inject
 public class LavaSearchRepository(
     private val engine: LavaEngine,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,

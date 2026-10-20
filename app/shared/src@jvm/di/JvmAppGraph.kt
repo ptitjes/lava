@@ -1,0 +1,96 @@
+package io.github.ptitjes.lava.di
+
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.DependencyGraph
+import dev.zacsweers.metro.Provides
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.ProfileDirectoryResolver
+import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import kotlinx.coroutines.runBlocking
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import us.tractat.kuilt.core.InMemoryLoom
+import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.ext.tree.DurableStore
+import us.tractat.kuilt.ext.tree.FileSystemDurableStore
+import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+
+@SingleIn(AppScope::class)
+@DependencyGraph(AppScope::class)
+public interface JvmAppGraph : AppGraph {
+
+    @DependencyGraph.Factory
+    public fun interface Factory {
+        public fun create(
+            @Provides store: DurableStore,
+            @Provides projectionDriver: SqlDriver?,
+            @Provides peerId: String,
+            @Provides loom: Loom,
+        ): JvmAppGraph
+    }
+}
+
+public object JvmAppGraphs {
+    public fun create(
+        dataDir: String = ProfileDirectoryResolver.resolve(),
+        args: Array<String> = emptyArray(),
+        loom: Loom? = null,
+    ): JvmAppGraph {
+        val resolvedDataDir = if (args.isNotEmpty()) {
+            ProfileDirectoryResolver.resolve(args = args)
+        } else {
+            dataDir
+        }
+        val dirPath = Path(resolvedDataDir)
+        val storePath = Path(dirPath, "store")
+        val store = FileSystemDurableStore(storePath, SystemFileSystem)
+        val dbPath = Path(dirPath, "projection.db")
+        val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
+        TreeProjection.createTables(driver)
+
+        // Bootstrap persistent identity and peerId
+        val storedIdentity = runBlocking { LavaIdentityRepository.bootstrap(store) }
+        val peerId = storedIdentity.peerId
+        val activeLoom = loom ?: InMemoryLoom()
+
+        val factory = createGraphFactory<JvmAppGraph.Factory>()
+        val graph = factory.create(
+            store = store,
+            projectionDriver = driver,
+            peerId = peerId,
+            loom = activeLoom,
+        )
+
+        // Trigger projection catch-up
+        runBlocking {
+            graph.engine.projectionManager?.catchUp()
+        }
+
+        return graph
+    }
+
+    public fun createInMemory(
+        peerId: String = "peer-jvm-1",
+        store: DurableStore = InMemoryDurableStore(),
+        driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { TreeProjection.createTables(it) },
+        loom: Loom = InMemoryLoom(),
+    ): JvmAppGraph {
+        val factory = createGraphFactory<JvmAppGraph.Factory>()
+        val graph = factory.create(
+            store = store,
+            projectionDriver = driver,
+            peerId = peerId,
+            loom = loom,
+        )
+        runBlocking {
+            graph.engine.projectionManager?.catchUp()
+        }
+        return graph
+    }
+}
+
+public actual fun getPlatformAppGraph(): AppGraph = JvmAppGraphs.create()

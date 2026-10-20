@@ -7,6 +7,8 @@ dependencies:
   - $libs.cryptography.provider.jdk
   - $libs.kotlinx.coroutines.swing
   - $libs.logback.classic
+  - $libs.sqldelight.sqlite.driver
+  - $libs.sqlite.jdbc
 
 settings:
   compose: enabled

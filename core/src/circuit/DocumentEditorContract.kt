@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.editor.AutoTransformRecord
 import io.github.ptitjes.lava.core.editor.BlockDecomposer
 import io.github.ptitjes.lava.core.editor.BlockType
@@ -125,11 +128,21 @@ public data class DocumentEditorUiState(
         get() = selectionRange != null && !selectionRange.isEmpty()
 }
 
-public class DocumentEditorPresenter(
+public class DocumentEditorPresenter @AssistedInject constructor(
     private val repository: DocumentRepository,
-    private val screen: DocumentEditorScreen,
+    @Assisted private val screen: DocumentEditorScreen,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<DocumentEditorUiState> {
+
+    public constructor(
+        repository: DocumentRepository,
+        screen: DocumentEditorScreen,
+    ) : this(repository, screen, Dispatchers.Default)
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(screen: DocumentEditorScreen): DocumentEditorPresenter
+    }
 
     private var localSpans: List<EditorSpan>? = null
 

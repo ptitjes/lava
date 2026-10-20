@@ -1,5 +1,9 @@
 package io.github.ptitjes.lava.core.repository
 
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.coalescing.framePaced
@@ -42,6 +46,9 @@ public interface DocumentRepository {
     public fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {}
 }
 
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+@Inject
 public class LavaDocumentRepository(
     private val engine: LavaEngine,
     public val sessionManager: DocumentSessionManager = engine.sessionManager,

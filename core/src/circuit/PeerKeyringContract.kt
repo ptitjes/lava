@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
@@ -101,11 +104,20 @@ public data class PeerKeyringUiState(
     val eventSink: (PeerKeyringUiEvent) -> Unit,
 ) : CircuitUiState
 
-public class PeerKeyringPresenter(
+public class PeerKeyringPresenter @AssistedInject constructor(
     private val repository: IdentityRepository,
-    private val screen: PeerKeyringScreen = PeerKeyringScreen,
+    @Assisted private val screen: PeerKeyringScreen,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<PeerKeyringUiState> {
+
+    public constructor(
+        repository: IdentityRepository,
+    ) : this(repository, PeerKeyringScreen, Dispatchers.Default)
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(screen: PeerKeyringScreen): PeerKeyringPresenter
+    }
 
     override fun present(scope: CoroutineScope): StateFlow<PeerKeyringUiState> {
         val pairingActiveFlow = MutableStateFlow(false)

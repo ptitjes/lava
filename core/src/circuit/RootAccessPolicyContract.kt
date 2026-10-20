@@ -1,5 +1,8 @@
 package io.github.ptitjes.lava.core.circuit
 
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
@@ -58,12 +61,25 @@ public data class RootAccessPolicyUiState(
     val eventSink: (RootAccessPolicyUiEvent) -> Unit,
 ) : CircuitUiState
 
-public class RootAccessPolicyPresenter(
+public class RootAccessPolicyPresenter @AssistedInject constructor(
     private val repository: AccessRepository,
-    private val screen: RootAccessPolicyScreen,
-    private val currentUserId: String,
+    @Assisted private val screen: RootAccessPolicyScreen,
+    @Assisted private val currentUserId: String,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<RootAccessPolicyUiState> {
+
+    public constructor(
+        repository: AccessRepository,
+        screen: RootAccessPolicyScreen,
+    ) : this(repository, screen, "self", Dispatchers.Default)
+
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(
+            screen: RootAccessPolicyScreen,
+            currentUserId: String,
+        ): RootAccessPolicyPresenter
+    }
 
     override fun present(scope: CoroutineScope): StateFlow<RootAccessPolicyUiState> {
         val isAddMemberDialogOpenFlow = MutableStateFlow(false)

@@ -7,8 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.ptitjes.lava.di.AppGraph
+import io.github.ptitjes.lava.di.getPlatformAppGraph
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.circuit.ActivityItem
+import io.github.ptitjes.lava.core.circuit.DevicePairingScreen
 import io.github.ptitjes.lava.core.circuit.DevicePairingPresenter
 import io.github.ptitjes.lava.core.circuit.DocumentEditorPresenter
 import io.github.ptitjes.lava.core.circuit.DocumentEditorScreen
@@ -41,34 +44,29 @@ import org.jetbrains.compose.reload.DevelopmentEntryPoint
 @Preview
 @DevelopmentEntryPoint
 public fun App(
-    engine: LavaEngine = remember {
-        LavaEngine.createInMemory(peerId = "peer-desktop-1")
-    },
+    graph: AppGraph = remember { getPlatformAppGraph() },
 ) {
     val scope = rememberCoroutineScope()
+    val engine = graph.engine
+    val treeRepo = graph.treeRepository
+    val docRepo = graph.documentRepository
+    val identityRepo = graph.identityRepository
+    val searchRepo = graph.searchRepository
+    val syncRepo = graph.syncRepository
+    val accessRepo = graph.accessRepository
 
-    val treeRepo = remember(engine) { LavaTreeRepository(engine) }
-    val docRepo = remember(engine) { LavaDocumentRepository(engine) }
-    val identityRepo = remember(engine) { LavaIdentityRepository(engine) }
-    val searchRepo = remember(engine) { LavaSearchRepository(engine) }
-    val syncRepo = remember(engine) { LavaSyncRepository(engine) }
-    val accessRepo = remember(engine) { LavaAccessRepository(engine) }
-
-    val presenter = remember(searchRepo, docRepo, syncRepo) {
-        WorkbenchPresenter(
-            initialScreen = WorkbenchScreen(
+    val presenter = remember(graph) {
+        graph.workbenchPresenterFactory.create(
+            WorkbenchScreen(
                 initialRootId = "MainWorkspace",
                 initialDocId = "Welcome.md",
-            ),
-            searchRepository = searchRepo,
-            documentRepository = docRepo,
-            syncRepository = syncRepo,
+            )
         )
     }
 
-    val gridPresenter = remember(engine) {
-        EditorGridPresenter(
-            sessionManager = engine.sessionManager,
+    val gridPresenter = remember(graph) {
+        graph.editorGridPresenterFactory.create(
+            storage = io.github.ptitjes.lava.core.circuit.InMemoryWorkspaceGeometryStorage(),
             initialScreen = EditorGridScreen(
                 initialRootId = "MainWorkspace",
                 initialDocId = "Welcome.md",
@@ -76,16 +74,15 @@ public fun App(
         )
     }
 
-    val treePresenter = remember(treeRepo) {
-        TreeNavigatorPresenter(
-            repository = treeRepo,
-            screen = TreeNavigatorScreen(initialRootId = "MainWorkspace"),
+    val treePresenter = remember(graph) {
+        graph.treeNavigatorPresenterFactory.create(
+            TreeNavigatorScreen(initialRootId = "MainWorkspace"),
         )
     }
 
-    val pairingPresenter = remember(identityRepo) {
-        DevicePairingPresenter(
-            repository = identityRepo,
+    val pairingPresenter = remember(graph) {
+        graph.devicePairingPresenterFactory.create(
+            DevicePairingScreen(),
         )
     }
 
