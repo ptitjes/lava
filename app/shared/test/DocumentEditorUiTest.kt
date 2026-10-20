@@ -268,5 +268,44 @@ val DocumentEditorUiTest by testSuite {
             assertEquals(1, bsDiff.deletedLength)
             assertEquals("", bsDiff.insertedText)
         }
+
+        test("applies distinct font weight for bold spans in heading vs paragraph blocks.") {
+            val colors = io.github.ptitjes.lava.theme.LavaColors.Light
+            val headingBlock = io.github.ptitjes.lava.core.editor.EditorBlock(
+                id = "h1",
+                type = BlockType.Heading(1),
+                text = "Welcome to Lava",
+                spans = listOf(
+                    io.github.ptitjes.lava.core.editor.EditorSpan(
+                        spanId = "s1",
+                        start = 0,
+                        end = 7,
+                        style = SpanStyleType.Bold,
+                    )
+                ),
+            )
+            val headingAnnotated = io.github.ptitjes.lava.ui.editor.buildAnnotatedBlockText(headingBlock, colors)
+            val headingSpanStyles = headingAnnotated.spanStyles
+            assertEquals(1, headingSpanStyles.size)
+            assertEquals(androidx.compose.ui.text.font.FontWeight.Black, headingSpanStyles[0].item.fontWeight)
+
+            val paraBlock = io.github.ptitjes.lava.core.editor.EditorBlock(
+                id = "p1",
+                type = BlockType.Paragraph,
+                text = "Welcome to Lava",
+                spans = listOf(
+                    io.github.ptitjes.lava.core.editor.EditorSpan(
+                        spanId = "s2",
+                        start = 0,
+                        end = 7,
+                        style = SpanStyleType.Bold,
+                    )
+                ),
+            )
+            val paraAnnotated = io.github.ptitjes.lava.ui.editor.buildAnnotatedBlockText(paraBlock, colors)
+            val paraSpanStyles = paraAnnotated.spanStyles
+            assertEquals(1, paraSpanStyles.size)
+            assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, paraSpanStyles[0].item.fontWeight)
+        }
     }
 }

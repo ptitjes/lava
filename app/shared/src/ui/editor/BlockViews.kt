@@ -280,6 +280,7 @@ public fun buildAnnotatedBlockText(
     return buildAnnotatedString {
         val imeActive = imeComposition != null && imeComposition.blockId == block.id
         val baseText = block.text
+        val isHeading = block.type is BlockType.Heading
 
         if (!imeActive) {
             append(baseText)
@@ -288,7 +289,7 @@ public fun buildAnnotatedBlockText(
                 val start = span.start.coerceIn(0, textLength)
                 val end = span.end.coerceIn(start, textLength)
                 if (start < end) {
-                    val spanStyle = createSpanStyle(span.style, colors)
+                    val spanStyle = createSpanStyle(span.style, colors, isHeading = isHeading)
                     addStyle(spanStyle, start, end)
                 }
             }
@@ -308,7 +309,7 @@ public fun buildAnnotatedBlockText(
                 val start = adjStart.coerceIn(0, fullText.length)
                 val end = adjEnd.coerceIn(start, fullText.length)
                 if (start < end) {
-                    val spanStyle = createSpanStyle(span.style, colors)
+                    val spanStyle = createSpanStyle(span.style, colors, isHeading = isHeading)
                     addStyle(spanStyle, start, end)
                 }
             }
@@ -331,9 +332,13 @@ public fun buildAnnotatedBlockText(
     }
 }
 
-private fun createSpanStyle(style: SpanStyleType, colors: LavaColors): SpanStyle {
+private fun createSpanStyle(
+    style: SpanStyleType,
+    colors: LavaColors,
+    isHeading: Boolean = false,
+): SpanStyle {
     return when (style) {
-        is SpanStyleType.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
+        is SpanStyleType.Bold -> SpanStyle(fontWeight = if (isHeading) FontWeight.Black else FontWeight.Bold)
         is SpanStyleType.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
         is SpanStyleType.Underline -> SpanStyle(textDecoration = TextDecoration.Underline)
         is SpanStyleType.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
@@ -390,12 +395,12 @@ public fun HeadingBlockView(
     imeComposition: ImeCompositionState? = null,
 ) {
     val headingStyle = when (level) {
-        1 -> TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp)
-        2 -> TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
-        3 -> TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
-        4 -> TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
-        5 -> TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp)
-        else -> TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 17.sp)
+        1 -> TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp)
+        2 -> TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)
+        3 -> TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp)
+        4 -> TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+        5 -> TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
+        else -> TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, lineHeight = 17.sp)
     }
 
     EditableBlockText(
@@ -530,7 +535,7 @@ public fun BlockquoteBlockView(
         )
         EditableBlockText(
             block = block,
-            textStyle = typography.bodyLarge.copy(fontStyle = FontStyle.Italic, color = colors.textSecondary),
+            textStyle = typography.bodyLarge.copy(color = colors.textSecondary),
             eventSink = eventSink,
             modifier = Modifier
                 .padding(start = spacing.md)
