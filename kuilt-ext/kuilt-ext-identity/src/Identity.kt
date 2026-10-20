@@ -48,10 +48,23 @@ public class UserIdentity(
         deviceSigningPublicKey: EdDSA.PublicKey,
         deviceEncryptionPublicKey: XDH.PublicKey,
     ): DeviceCertificate {
+        return issueDeviceCertificate(
+            deviceSigningPublicKeyBytes = deviceSigningPublicKey.encodeToByteArrayBlocking(EdDSA.PublicKey.Format.RAW),
+            deviceEncryptionPublicKeyBytes = deviceEncryptionPublicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW),
+        )
+    }
+
+    /**
+     * Issue a [DeviceCertificate] delegating authority to a device's raw public key bytes.
+     */
+    public fun issueDeviceCertificate(
+        deviceSigningPublicKeyBytes: ByteArray,
+        deviceEncryptionPublicKeyBytes: ByteArray,
+    ): DeviceCertificate {
         val certPayload = DeviceCertificatePayload(
             userId = userId,
-            deviceSigningPublicKey = deviceSigningPublicKey.encodeToByteArrayBlocking(EdDSA.PublicKey.Format.RAW),
-            deviceEncryptionPublicKey = deviceEncryptionPublicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW),
+            deviceSigningPublicKey = deviceSigningPublicKeyBytes,
+            deviceEncryptionPublicKey = deviceEncryptionPublicKeyBytes,
         )
 
         val payloadBytes = Json.encodeToString(certPayload).encodeToByteArray()
@@ -126,6 +139,17 @@ public class UserIdentity(
          */
         public fun fromPrivateKeyBytes(privateKeyBytes: ByteArray, publicKeyBytes: ByteArray): UserIdentity {
             return fromKeyBytes(privateKeyBytes, publicKeyBytes)
+        }
+
+        /**
+         * Verify that a [DeviceCertificate] was signed by a user master public key.
+         */
+        public fun verifyCertificateSignature(masterPublicKeyBytes: ByteArray, certificate: DeviceCertificate): Boolean {
+            val eddsa = CryptographyProvider.Default.get(EdDSA)
+            val publicKey = eddsa.publicKeyDecoder(EdDSA.Curve.Ed25519)
+                .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, masterPublicKeyBytes)
+            val payloadBytes = Json.encodeToString(certificate.payload).encodeToByteArray()
+            return publicKey.signatureVerifier().tryVerifySignatureBlocking(payloadBytes, certificate.signature)
         }
     }
 }

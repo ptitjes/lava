@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.core.circuit
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.net.PairingMessage
 import io.github.ptitjes.lava.core.repository.DeviceCertificateState
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.IdentityRepository
@@ -20,6 +22,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import us.tractat.kuilt.core.InMemoryLoom
+import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.ext.identity.DeviceCertificate
+import us.tractat.kuilt.ext.identity.DeviceCertificatePayload
 import us.tractat.kuilt.ext.identity.PairingQRCode
 
 @Serializable
@@ -82,13 +90,25 @@ public data class DevicePairingUiState(
 
 public class DevicePairingPresenter @AssistedInject constructor(
     private val repository: IdentityRepository,
+    private val loom: Loom,
     @Assisted private val screen: DevicePairingScreen,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Presenter<DevicePairingUiState> {
 
     public constructor(
         repository: IdentityRepository,
-    ) : this(repository, DevicePairingScreen(), Dispatchers.Default)
+    ) : this(repository, InMemoryLoom(), DevicePairingScreen(), Dispatchers.Default)
+
+    public constructor(
+        repository: IdentityRepository,
+        screen: DevicePairingScreen,
+    ) : this(repository, InMemoryLoom(), screen, Dispatchers.Default)
+
+    public constructor(
+        repository: IdentityRepository,
+        screen: DevicePairingScreen,
+        loom: Loom,
+    ) : this(repository, loom, screen, Dispatchers.Default)
 
     @AssistedFactory
     public fun interface Factory {
@@ -114,6 +134,11 @@ public class DevicePairingPresenter @AssistedInject constructor(
         val errorMessageFlow = MutableStateFlow<String?>(null)
 
         var timerJob: Job? = null
+        var hostSeamJob: Job? = null
+        var joinerSeamJob: Job? = null
+        var activeHostSeam: Seam? = null
+        var activeJoinerSeam: Seam? = null
+        val json = Json { ignoreUnknownKeys = true }
 
         fun startCountdown(ttlSeconds: Int) {
             timerJob?.cancel()
@@ -128,6 +153,73 @@ public class DevicePairingPresenter @AssistedInject constructor(
             }
         }
 
+        fun startHostListener(payload: PairingPayloadState) {
+            hostSeamJob?.cancel()
+            hostSeamJob = scope.launch(dispatcher) {
+                val pattern = LavaRendezvous.createPairingPattern(
+                    sessionName = "lava:pairing:${payload.rendezvousToken}",
+                    rendezvousToken = payload.rendezvousToken,
+                )
+                val seam = try {
+                    loom.host(pattern)
+                } catch (e: Exception) {
+                    errorMessageFlow.value = "Failed to start pairing listener: ${e.message}"
+                    return@launch
+                }
+                activeHostSeam = seam
+
+                val localDevice = repository.getLocalDeviceKeyPair()
+                val helloMsg = PairingMessage.EnrollingHello(
+                    deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
+                    deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
+                    ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
+                    deviceFingerprint = payload.deviceFingerprint,
+                    sasCode = payload.sasCode,
+                )
+                val helloBytes = json.encodeToString(PairingMessage.serializer(), helloMsg).encodeToByteArray()
+
+                val broadcaster = launch {
+                    while (isActive) {
+                        try {
+                            seam.broadcast(helloBytes)
+                        } catch (_: Exception) {}
+                        delay(500)
+                    }
+                }
+
+                try {
+                    seam.incoming.collect { swatch ->
+                        try {
+                            val text = swatch.decodeToString()
+                            val msg = json.decodeFromString(PairingMessage.serializer(), text)
+                            when (msg) {
+                                is PairingMessage.AuthorizeDelegation -> {
+                                    val imported = repository.importDelegatedIdentity(
+                                        masterPublicKeyHex = msg.masterPublicKeyHex,
+                                        deviceCertificate = msg.deviceCertificate,
+                                        deviceName = msg.deviceName,
+                                    )
+                                    val ack = PairingMessage.DelegationAck(success = imported)
+                                    seam.broadcast(json.encodeToString(PairingMessage.serializer(), ack).encodeToByteArray())
+                                    if (imported) {
+                                        isPairingSuccessfulFlow.value = true
+                                    }
+                                }
+                                is PairingMessage.EnrollingHello -> {}
+                                is PairingMessage.DelegationAck -> {
+                                    if (msg.success) {
+                                        isPairingSuccessfulFlow.value = true
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+                } finally {
+                    broadcaster.cancel()
+                }
+            }
+        }
+
         fun generateHostPayload(ttlSeconds: Long = 180) {
             scope.launch(dispatcher) {
                 errorMessageFlow.value = null
@@ -135,6 +227,7 @@ public class DevicePairingPresenter @AssistedInject constructor(
                 val payload = repository.generatePairingPayload(ttlSeconds)
                 pairingPayloadFlow.value = payload
                 startCountdown(ttlSeconds.toInt())
+                startHostListener(payload)
             }
         }
 
@@ -155,8 +248,12 @@ public class DevicePairingPresenter @AssistedInject constructor(
                         } else if (event.mode == PairingMode.SCANNER_AUTHORIZE) {
                             selectedTabFlow.value = PairingTab.CAMERA_SCANNER
                             timerJob?.cancel()
+                            hostSeamJob?.cancel()
+                            activeHostSeam = null
                         } else {
                             timerJob?.cancel()
+                            hostSeamJob?.cancel()
+                            activeHostSeam = null
                         }
                     }
 
@@ -188,6 +285,64 @@ public class DevicePairingPresenter @AssistedInject constructor(
                                 scannedPayloadFlow.value = payload
                                 targetFingerprintFlow.value = payload.deviceFingerprint
                                 isSasValidFlow.value = true
+
+                                joinerSeamJob?.cancel()
+                                joinerSeamJob = scope.launch(dispatcher) {
+                                    val peerId = repository.getPeerId()
+                                    val baseTag = LavaRendezvous.createPairingTag(
+                                        sessionName = "lava:pairing:${parsed.rendezvous}",
+                                        peerKey = peerId,
+                                        rendezvousToken = parsed.rendezvous,
+                                    )
+                                    val tag = if (loom is InMemoryLoom) {
+                                        us.tractat.kuilt.core.InMemoryTag(
+                                            sessionName = baseTag.sessionName,
+                                            peerKey = baseTag.peerKey,
+                                            roomKey = baseTag.roomKey,
+                                        )
+                                    } else {
+                                        baseTag
+                                    }
+                                    val seam = try {
+                                        loom.join(tag)
+                                    } catch (e: Exception) {
+                                        errorMessageFlow.value = "Failed to connect to enrolling device: ${e.message}"
+                                        return@launch
+                                    }
+                                    activeJoinerSeam = seam
+
+                                    seam.incoming.collect { swatch ->
+                                        try {
+                                            val text = swatch.decodeToString()
+                                            val msg = json.decodeFromString(PairingMessage.serializer(), text)
+                                            when (msg) {
+                                                is PairingMessage.EnrollingHello -> {
+                                                    val updatedPayload = PairingPayloadState(
+                                                        rendezvousToken = parsed.rendezvous,
+                                                        masterPublicKeyHex = parsed.ephemeralPublicKeyBase32,
+                                                        sasCode = msg.sasCode,
+                                                        expiresAt = parsed.expiresAtMillis,
+                                                        pairingUri = qrUri,
+                                                        ephemeralPublicKeyHex = msg.ephemeralPublicKeyHex,
+                                                        deviceFingerprint = msg.deviceFingerprint,
+                                                        deviceSigningPublicKeyHex = msg.deviceSigningPublicKeyHex,
+                                                        deviceEncryptionPublicKeyHex = msg.deviceEncryptionPublicKeyHex,
+                                                    )
+                                                    scannedPayloadFlow.value = updatedPayload
+                                                    targetFingerprintFlow.value = msg.deviceFingerprint
+                                                    sasInputFlow.value = msg.sasCode
+                                                    isSasValidFlow.value = true
+                                                }
+                                                is PairingMessage.DelegationAck -> {
+                                                    if (msg.success) {
+                                                        isPairingSuccessfulFlow.value = true
+                                                    }
+                                                }
+                                                is PairingMessage.AuthorizeDelegation -> {}
+                                            }
+                                        } catch (_: Exception) {}
+                                    }
+                                }
                             } else {
                                 errorMessageFlow.value = "Invalid pairing URI scheme"
                             }
@@ -224,7 +379,29 @@ public class DevicePairingPresenter @AssistedInject constructor(
                         try {
                             val targetPayload = scannedPayloadFlow.value ?: pairingPayloadFlow.value
                             if (targetPayload != null) {
-                                repository.authorizeSecondaryDevice(targetPayload, event.deviceName)
+                                val certState = repository.authorizeSecondaryDevice(targetPayload, event.deviceName)
+                                val identity = repository.identityState.value ?: repository.getOrCreateIdentity()
+
+                                val seam = activeJoinerSeam
+                                if (seam != null) {
+                                    val deviceCert = DeviceCertificate(
+                                        payload = DeviceCertificatePayload(
+                                            userId = certState.userId,
+                                            deviceSigningPublicKey = certState.deviceSigningPublicKeyHex.hexToByteArray(),
+                                            deviceEncryptionPublicKey = certState.deviceEncryptionPublicKeyHex.hexToByteArray(),
+                                        ),
+                                        signature = certState.signatureHex.hexToByteArray(),
+                                    )
+                                    val delegationMsg = PairingMessage.AuthorizeDelegation(
+                                        userId = identity.userId,
+                                        masterPublicKeyHex = identity.masterPublicKeyHex,
+                                        deviceCertificate = deviceCert,
+                                        deviceName = event.deviceName,
+                                    )
+                                    val bytes = json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray()
+                                    seam.broadcast(bytes)
+                                }
+
                                 isPairingSuccessfulFlow.value = true
                                 isAuthorizingFlow.value = false
                             } else {
@@ -251,6 +428,10 @@ public class DevicePairingPresenter @AssistedInject constructor(
 
                     is DevicePairingUiEvent.CancelPairing -> {
                         timerJob?.cancel()
+                        hostSeamJob?.cancel()
+                        joinerSeamJob?.cancel()
+                        activeHostSeam = null
+                        activeJoinerSeam = null
                         pairingPayloadFlow.value = null
                         scannedPayloadFlow.value = null
                         isPairingSuccessfulFlow.value = false
@@ -309,20 +490,24 @@ public class DevicePairingPresenter @AssistedInject constructor(
                 val progress = if (totalTtl > 0) (remaining.toFloat() / totalTtl).coerceIn(0f, 1f) else 0f
                 val expired = remaining <= 0
 
+                val effectivePayload = payload ?: scanned
+                val effectiveSas = scanned?.sasCode.takeIf { !it.isNullOrBlank() } ?: payload?.sasCode ?: ""
+                val effectiveFingerprint = fingerprint ?: scanned?.deviceFingerprint ?: payload?.deviceFingerprint
+
                 DevicePairingUiState(
                     localUser = identity,
                     mode = mode,
                     selectedTab = tab,
-                    pairingPayload = payload,
+                    pairingPayload = effectivePayload,
                     remainingSeconds = remaining,
                     totalTtlSeconds = totalTtl,
                     countdownProgress = progress,
                     isExpired = expired,
-                    sasCode = payload?.sasCode ?: "",
+                    sasCode = effectiveSas,
                     sasInput = sasInput,
                     isSasValid = isSasValid,
                     scannedPayload = scanned,
-                    targetDeviceFingerprint = fingerprint ?: payload?.deviceFingerprint,
+                    targetDeviceFingerprint = effectiveFingerprint,
                     deviceNameInput = deviceName,
                     isTorchEnabled = torch,
                     isAuthorizing = authorizing,
@@ -337,5 +522,19 @@ public class DevicePairingPresenter @AssistedInject constructor(
         }
 
         return stateFlow.asStateFlow()
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    private fun ByteArray.toHexString(): String {
+        return joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+    }
+
+    private fun String.hexToByteArray(): ByteArray {
+        val result = ByteArray(length / 2)
+        for (i in result.indices) {
+            val index = i * 2
+            result[i] = substring(index, index + 2).toInt(16).toByte()
+        }
+        return result
     }
 }

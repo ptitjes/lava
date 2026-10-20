@@ -171,5 +171,85 @@ val DevicePairingAndDelegationTest by testSuite {
 
             scope.cancel()
         }
+
+        test("two instances complete live multi-instance device pairing handshake and certificate delegation over Loom.") {
+            val sharedLoom = us.tractat.kuilt.core.InMemoryLoom()
+
+            val storeAuthorizing = InMemoryDurableStore()
+            val repoAuthorizing = LavaIdentityRepository(storeAuthorizing)
+            val authIdentity = repoAuthorizing.getOrCreateIdentity()
+
+            val storeEnrolling = InMemoryDurableStore()
+            val repoEnrolling = LavaIdentityRepository(storeEnrolling)
+            repoEnrolling.getOrCreateIdentity()
+
+            val presenterEnrolling = DevicePairingPresenter(
+                repository = repoEnrolling,
+                screen = DevicePairingScreen(initialMode = PairingMode.HOST_ENROLL),
+                loom = sharedLoom,
+            )
+            val presenterAuthorizing = DevicePairingPresenter(
+                repository = repoAuthorizing,
+                screen = DevicePairingScreen(initialMode = PairingMode.SCANNER_AUTHORIZE),
+                loom = sharedLoom,
+            )
+
+            val scopeEnrolling = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val scopeAuthorizing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+            try {
+                val stateEnrolling = presenterEnrolling.present(scopeEnrolling)
+                val stateAuthorizing = presenterAuthorizing.present(scopeAuthorizing)
+
+                // 1. Enrolling device starts listener and produces pairing payload + URI
+                waitUntil { stateEnrolling.value.pairingPayload != null }
+                val payload = stateEnrolling.value.pairingPayload!!
+                assertTrue(payload.pairingUri.startsWith("lava:pair?"))
+                assertTrue(payload.sasCode.isNotBlank())
+
+                // 2. Authorizing device submits scanned pairing URI
+                stateAuthorizing.value.eventSink(DevicePairingUiEvent.ScanQrPayload(payload.pairingUri))
+
+                // 3. Authorizing device connects over live room, receives enrolling hello, surfaces SAS & fingerprint
+                waitUntil {
+                    stateAuthorizing.value.scannedPayload != null &&
+                        stateAuthorizing.value.sasCode == payload.sasCode &&
+                        stateAuthorizing.value.isSasValid
+                }
+                assertEquals(payload.sasCode, stateAuthorizing.value.sasCode)
+                assertEquals(payload.deviceFingerprint, stateAuthorizing.value.targetDeviceFingerprint)
+
+                // 4. Authorizing device assigns name and confirms authorization
+                stateAuthorizing.value.eventSink(DevicePairingUiEvent.SetDeviceNameInput("Alice Secondary Laptop"))
+                stateAuthorizing.value.eventSink(DevicePairingUiEvent.ConfirmAuthorization("Alice Secondary Laptop"))
+
+                // 5. Enrolling device receives delegation, persists in durable store, transitions to successful
+                waitUntil { stateEnrolling.value.isPairingSuccessful }
+                assertTrue(stateEnrolling.value.isPairingSuccessful)
+
+                // 6. Authorizing device marks pairing successful and has newly enrolled device
+                waitUntil { stateAuthorizing.value.isPairingSuccessful }
+                assertTrue(stateAuthorizing.value.isPairingSuccessful)
+
+                val authorizingDevices = repoAuthorizing.enrolledDevices.value
+                val enrolledOnAuthorizing = authorizingDevices.find { it.deviceName == "Alice Secondary Laptop" }
+                assertNotNull(enrolledOnAuthorizing)
+                assertFalse(enrolledOnAuthorizing.isRevoked)
+
+                // 7. Enrolling device persisted master identity binding and certificate
+                val finalEnrollingIdentity = repoEnrolling.identityState.value
+                assertNotNull(finalEnrollingIdentity)
+                assertEquals(authIdentity.userId, finalEnrollingIdentity.userId, "Enrolling device must be bound to Authorizing User Master Identity")
+                assertEquals(authIdentity.masterPublicKeyHex, finalEnrollingIdentity.masterPublicKeyHex)
+
+                val enrollingDevices = repoEnrolling.enrolledDevices.value
+                val currentDeviceOnEnrolling = enrollingDevices.find { it.isCurrentDevice }
+                assertNotNull(currentDeviceOnEnrolling)
+                assertEquals("Alice Secondary Laptop", currentDeviceOnEnrolling.deviceName)
+            } finally {
+                scopeEnrolling.cancel()
+                scopeAuthorizing.cancel()
+            }
+        }
     }
 }

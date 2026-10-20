@@ -139,6 +139,8 @@ public data class PairingPayloadState(
     val pairingUri: String = "",
     val ephemeralPublicKeyHex: String = "",
     val deviceFingerprint: String = "",
+    val deviceSigningPublicKeyHex: String = "",
+    val deviceEncryptionPublicKeyHex: String = "",
 )
 
 @Serializable
