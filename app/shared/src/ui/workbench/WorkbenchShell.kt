@@ -24,7 +24,7 @@ import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.circuit.ActivityItem
@@ -54,8 +54,8 @@ public fun WorkbenchShell(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val isCmdOrCtrl = event.isMetaPressed || event.isCtrlPressed
                 val isAlt = event.isAltPressed
 
