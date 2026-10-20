@@ -21,6 +21,8 @@ public interface SyncRepository {
     public val peerMetrics: StateFlow<Map<String, PeerMetricsState>>
     public suspend fun connectRoom(roomId: String, room: Room)
     public suspend fun disconnectRoom(roomId: String)
+    public suspend fun connectSharedRootRoom(rootId: String, room: Room)
+    public suspend fun disconnectSharedRootRoom(rootId: String)
     public suspend fun forceResync(rootId: String)
     public suspend fun rebuildProjections()
     public suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState)
@@ -62,6 +64,22 @@ public class LavaSyncRepository(
             transportMode = NetworkTransportMode.DirectP2P,
             pendingSyncOperations = 0,
         )
+    }
+
+    override suspend fun connectSharedRootRoom(rootId: String, room: Room): Unit = withContext(dispatcher) {
+        connectRoom(rootId, room)
+        engine.connectTreeChannel(room, rootId)
+        val eagerDocIds = engine.getEagerDocIds(rootId)
+        for (docId in eagerDocIds) {
+            engine.openDocument(docId, rootId)
+            engine.connectDocumentChannel(room, docId)
+            engine.connectPresenceChannel(room, docId)
+        }
+    }
+
+    override suspend fun disconnectSharedRootRoom(rootId: String): Unit = withContext(dispatcher) {
+        engine.disconnectTreeChannel(rootId)
+        disconnectRoom(rootId)
     }
 
     override suspend fun disconnectRoom(roomId: String): Unit = withContext(dispatcher) {

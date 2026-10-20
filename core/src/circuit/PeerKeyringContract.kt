@@ -29,9 +29,22 @@ public fun formatFingerprint(publicKeyHex: String): String {
     return take.chunked(4).joinToString("-")
 }
 
-public fun generateContactCardUri(userId: String, displayName: String, masterPublicKeyHex: String): String {
+public fun generateContactCardUri(
+    userId: String,
+    displayName: String,
+    masterPublicKeyHex: String,
+    encryptionPublicKeyHex: String = "",
+    rendezvousHint: String? = null,
+): String {
     val encodedName = displayName.replace(" ", "%20")
-    return "lava:user?id=$userId&name=$encodedName&key=$masterPublicKeyHex"
+    var uri = "lava:user?id=$userId&name=$encodedName&key=$masterPublicKeyHex"
+    if (encryptionPublicKeyHex.isNotBlank()) {
+        uri += "&enc=$encryptionPublicKeyHex"
+    }
+    if (!rendezvousHint.isNullOrBlank()) {
+        uri += "&rendezvous=${rendezvousHint.replace(" ", "%20")}"
+    }
+    return uri
 }
 
 private val contactJson = Json { ignoreUnknownKeys = true }
@@ -47,10 +60,14 @@ public fun parseContactCardUri(rawUriOrText: String): ContactCardState? {
         val id = params["id"] ?: return null
         val name = params["name"]?.replace("%20", " ") ?: id
         val key = params["key"] ?: ""
+        val enc = params["enc"] ?: ""
+        val rendezvous = params["rendezvous"]?.replace("%20", " ")
         return ContactCardState(
             userId = id,
             displayName = name,
             masterPublicKeyHex = key,
+            encryptionPublicKeyHex = enc,
+            rendezvousHint = rendezvous,
             verifiedAt = Clock.System.now().toEpochMilliseconds(),
         )
     }
@@ -66,6 +83,8 @@ public data class ContactCardItemState(
     val userId: String,
     val displayName: String,
     val masterPublicKeyHex: String,
+    val encryptionPublicKeyHex: String = "",
+    val rendezvousHint: String? = null,
     val formattedFingerprint: String,
     val verifiedAt: Long = 0L,
     val isVerifiedInPerson: Boolean = false,
@@ -222,7 +241,12 @@ public class PeerKeyringPresenter @AssistedInject constructor(
 
                 val localFp = identity?.masterPublicKeyHex?.let { formatFingerprint(it) } ?: ""
                 val localUri = if (identity != null) {
-                    generateContactCardUri(identity.userId, "My Device (${identity.userId})", identity.masterPublicKeyHex)
+                    generateContactCardUri(
+                        userId = identity.userId,
+                        displayName = "My Device (${identity.userId})",
+                        masterPublicKeyHex = identity.masterPublicKeyHex,
+                        encryptionPublicKeyHex = identity.deviceEncryptionPublicKeyHex ?: "",
+                    )
                 } else ""
 
                 val items = contacts.map { contact ->
@@ -230,6 +254,8 @@ public class PeerKeyringPresenter @AssistedInject constructor(
                         userId = contact.userId,
                         displayName = contact.displayName,
                         masterPublicKeyHex = contact.masterPublicKeyHex,
+                        encryptionPublicKeyHex = contact.encryptionPublicKeyHex,
+                        rendezvousHint = contact.rendezvousHint,
                         formattedFingerprint = formatFingerprint(contact.masterPublicKeyHex),
                         verifiedAt = contact.verifiedAt,
                         isVerifiedInPerson = contact.verifiedAt > 0L,

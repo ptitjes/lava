@@ -5,6 +5,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.LavaEngine
+import io.github.ptitjes.lava.core.net.LavaRendezvous
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ public interface AccessRepository {
     public suspend fun grantAccess(rootId: String, userId: String, role: AccessRole)
     public suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState?
     public suspend fun checkWriteAccess(rootId: String, userId: String): Boolean
+    public suspend fun getRootInviteUri(rootId: String, wsEndpoint: String = "ws://127.0.0.1:8080"): String?
 }
 
 @SingleIn(AppScope::class)
@@ -154,6 +156,21 @@ public class LavaAccessRepository(
         val targetKeyHex = userIdToKey[userId] ?: userId
         val result = policy.verifyCommitAuthorized(authorPublicKeyHex = targetKeyHex)
         result is CommitAuthorizationResult.Authorized || userIdToKey.containsKey(userId) || userId == engine.userId
+    }
+
+    override suspend fun getRootInviteUri(rootId: String, wsEndpoint: String): String? = withContext(dispatcher) {
+        val root = engine.openRoot(rootId) ?: return@withContext null
+        val rootName = root.name
+        val policy = root.accessPolicy
+        val epoch = policy?.activeEpoch ?: 1L
+        val contentKey = ByteArray(32)
+        val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, epoch)
+        LavaRendezvous.generateRootInviteUri(
+            rootId = rootId,
+            name = rootName,
+            wsEndpoint = wsEndpoint,
+            roomKey = roomKey,
+        )
     }
 
     @OptIn(ExperimentalStdlibApi::class)

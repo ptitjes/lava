@@ -395,6 +395,12 @@ public sealed interface TreeNavigatorUiEvent : CircuitUiEvent {
     public data object CancelRenaming : TreeNavigatorUiEvent
     public data class RelinkAlias(val rootId: String, val nodeId: String, val newTargetDocId: String, val newName: String? = null) : TreeNavigatorUiEvent
     public data class RemoveBrokenAlias(val rootId: String, val nodeId: String) : TreeNavigatorUiEvent
+    public data class OpenShareRoot(val rootId: String) : TreeNavigatorUiEvent
+    public data object DismissShareRoot : TreeNavigatorUiEvent
+    public data object OpenJoinRootDialog : TreeNavigatorUiEvent
+    public data object DismissJoinRootDialog : TreeNavigatorUiEvent
+    public data class UpdateJoinRootUriInput(val input: String) : TreeNavigatorUiEvent
+    public data class SubmitJoinRoot(val inviteUri: String) : TreeNavigatorUiEvent
 }
 
 public data class TreeNavigatorUiState(
@@ -415,6 +421,11 @@ public data class TreeNavigatorUiState(
     val renamingInitialText: String? = null,
     val renamingSelectionStart: Int = 0,
     val renamingSelectionEnd: Int = 0,
+    val sharingRootId: String? = null,
+    val isJoinRootDialogOpen: Boolean = false,
+    val joinRootUriInput: String = "",
+    val joinRootErrorMessage: String? = null,
+    val isJoiningRoot: Boolean = false,
     val eventSink: (TreeNavigatorUiEvent) -> Unit,
 ) : CircuitUiState
 
@@ -454,6 +465,11 @@ public class TreeNavigatorPresenter @AssistedInject constructor(
         val draggedNodeFlow = MutableStateFlow<String?>(null)
         val dropTargetFlow = MutableStateFlow<TreeDropTarget?>(null)
         val renamingStateFlow = MutableStateFlow<RenamingState?>(null)
+        val sharingRootIdFlow = MutableStateFlow<String?>(null)
+        val isJoinRootDialogOpenFlow = MutableStateFlow(false)
+        val joinRootUriInputFlow = MutableStateFlow("")
+        val joinRootErrorFlow = MutableStateFlow<String?>(null)
+        val isJoiningRootFlow = MutableStateFlow(false)
         var autoExpandJob: Job? = null
 
         // Load initial expansion states and observe roots
@@ -963,6 +979,42 @@ public class TreeNavigatorPresenter @AssistedInject constructor(
                     is TreeNavigatorUiEvent.RemoveBrokenAlias -> {
                         repository.deleteNode(event.rootId, event.nodeId)
                     }
+                    is TreeNavigatorUiEvent.OpenShareRoot -> {
+                        sharingRootIdFlow.value = event.rootId
+                    }
+                    is TreeNavigatorUiEvent.DismissShareRoot -> {
+                        sharingRootIdFlow.value = null
+                    }
+                    is TreeNavigatorUiEvent.OpenJoinRootDialog -> {
+                        joinRootUriInputFlow.value = ""
+                        joinRootErrorFlow.value = null
+                        isJoinRootDialogOpenFlow.value = true
+                    }
+                    is TreeNavigatorUiEvent.DismissJoinRootDialog -> {
+                        isJoinRootDialogOpenFlow.value = false
+                        joinRootErrorFlow.value = null
+                    }
+                    is TreeNavigatorUiEvent.UpdateJoinRootUriInput -> {
+                        joinRootUriInputFlow.value = event.input
+                        joinRootErrorFlow.value = null
+                    }
+                    is TreeNavigatorUiEvent.SubmitJoinRoot -> {
+                        val parsed = io.github.ptitjes.lava.core.net.LavaRendezvous.parseRootInviteUri(event.inviteUri)
+                        if (parsed != null) {
+                            isJoiningRootFlow.value = true
+                            try {
+                                repository.createRoot(parsed.name, parsed.rootId)
+                                activeRootFlow.value = parsed.rootId
+                                isJoinRootDialogOpenFlow.value = false
+                                joinRootUriInputFlow.value = ""
+                                joinRootErrorFlow.value = null
+                            } finally {
+                                isJoiningRootFlow.value = false
+                            }
+                        } else {
+                            joinRootErrorFlow.value = "Invalid shared root invite URI."
+                        }
+                    }
                 }
             }
         }
@@ -1020,13 +1072,32 @@ public class TreeNavigatorPresenter @AssistedInject constructor(
             TreeStructureTuple(roots, activeRootId, nodesMap, expanded)
         }
 
+        data class ShareJoinTuple(
+            val sharingRootId: String?,
+            val isJoinOpen: Boolean,
+            val joinUri: String,
+            val joinError: String?,
+            val isJoining: Boolean,
+        )
+
+        val shareJoinFlow = combine(
+            sharingRootIdFlow,
+            isJoinRootDialogOpenFlow,
+            joinRootUriInputFlow,
+            joinRootErrorFlow,
+            isJoiningRootFlow,
+        ) { sharingRootId, isJoinOpen, joinUri, joinError, isJoining ->
+            ShareJoinTuple(sharingRootId, isJoinOpen, joinUri, joinError, isJoining)
+        }
+
         scope.launch(dispatcher) {
             combine(
                 treeStructureFlow,
                 selectionFlow,
                 dragFlow,
                 renamingStateFlow,
-            ) { tree, sel, drag, rename ->
+                shareJoinFlow,
+            ) { tree, sel, drag, rename, shareJoin ->
                 val resolvedRootId = tree.activeRootId ?: tree.roots.firstOrNull()?.rootId
                 val singleRootNodes = if (resolvedRootId != null) tree.nodesMap[resolvedRootId] ?: emptyList() else emptyList()
                 val linearized = projectLinearizedTree(
@@ -1052,6 +1123,11 @@ public class TreeNavigatorPresenter @AssistedInject constructor(
                     renamingInitialText = rename?.initialText,
                     renamingSelectionStart = rename?.selectionStart ?: 0,
                     renamingSelectionEnd = rename?.selectionEnd ?: 0,
+                    sharingRootId = shareJoin.sharingRootId,
+                    isJoinRootDialogOpen = shareJoin.isJoinOpen,
+                    joinRootUriInput = shareJoin.joinUri,
+                    joinRootErrorMessage = shareJoin.joinError,
+                    isJoiningRoot = shareJoin.isJoining,
                     eventSink = eventSink,
                 )
             }.collect { state ->

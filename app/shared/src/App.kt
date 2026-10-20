@@ -19,6 +19,8 @@ import io.github.ptitjes.lava.core.circuit.EditorGridPresenter
 import io.github.ptitjes.lava.core.circuit.EditorGridScreen
 import io.github.ptitjes.lava.core.circuit.EditorGridUiEvent
 import io.github.ptitjes.lava.core.circuit.EditorTab
+import io.github.ptitjes.lava.core.circuit.PeerKeyringPresenter
+import io.github.ptitjes.lava.core.circuit.PeerKeyringScreen
 import io.github.ptitjes.lava.core.circuit.TreeItemRow
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorPresenter
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorScreen
@@ -35,6 +37,7 @@ import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.theme.LavaTheme
 import io.github.ptitjes.lava.ui.editor.DocumentEditorView
 import io.github.ptitjes.lava.ui.grid.MultiWindowEditorHost
+import io.github.ptitjes.lava.ui.keyring.PeerKeyringView
 import io.github.ptitjes.lava.ui.pairing.DevicePairingView
 import io.github.ptitjes.lava.ui.tree.TreeNavigatorView
 import io.github.ptitjes.lava.ui.workbench.WorkbenchShell
@@ -86,6 +89,12 @@ public fun App(
         )
     }
 
+    val keyringPresenter = remember(graph) {
+        graph.peerKeyringPresenterFactory.create(
+            PeerKeyringScreen,
+        )
+    }
+
     val stateFlow = remember(presenter, scope) { presenter.present(scope) }
     val state by stateFlow.collectAsState()
 
@@ -97,6 +106,9 @@ public fun App(
 
     val pairingStateFlow = remember(pairingPresenter, scope) { pairingPresenter.present(scope) }
     val pairingState by pairingStateFlow.collectAsState()
+
+    val keyringStateFlow = remember(keyringPresenter, scope) { keyringPresenter.present(scope) }
+    val keyringState by keyringStateFlow.collectAsState()
 
     // Initialize default workspace hierarchy and welcome document
     LaunchedEffect(Unit) {
@@ -193,8 +205,12 @@ public fun App(
             state = state,
             sidebarContent = {
                 when (state.activeActivity) {
-                    ActivityItem.EXPLORER -> TreeNavigatorView(state = treeState)
-                    ActivityItem.SETTINGS, ActivityItem.KEYRING -> DevicePairingView(state = pairingState)
+                    ActivityItem.EXPLORER -> TreeNavigatorView(
+                        state = treeState,
+                        accessPolicyPresenterFactory = graph.rootAccessPolicyPresenterFactory,
+                    )
+                    ActivityItem.KEYRING -> PeerKeyringView(state = keyringState)
+                    ActivityItem.SETTINGS -> DevicePairingView(state = pairingState)
                     else -> Unit
                 }
             },

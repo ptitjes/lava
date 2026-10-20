@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -67,6 +68,7 @@ public fun TreeItemRowView(
     onRenameCancel: () -> Unit = {},
     onRelinkAlias: (String) -> Unit = {},
     onRemoveAlias: () -> Unit = {},
+    onShareRoot: () -> Unit = {},
     dropTarget: TreeDropTarget? = null,
     isDragged: Boolean = false,
 ) {
@@ -319,6 +321,23 @@ public fun TreeItemRowView(
                     TreePinIcon(tint = colors.accentPrimary, isSolid = true, size = 12.dp)
                 } else if (row.isInheritedPin) {
                     TreeInheritedPinIcon(tint = colors.textMuted.copy(alpha = 0.6f), size = 12.dp)
+                }
+
+                if (row is TreeItemRow.RootRow) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(colors.surfaceContainer)
+                            .clickable { onShareRoot() }
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .testTag("btn_share_root_${row.rootId}"),
+                    ) {
+                        Text(
+                            text = "Share",
+                            style = typography.labelSmall.copy(fontSize = 9.sp),
+                            color = colors.accentPrimary,
+                        )
+                    }
                 }
 
                 if (row is TreeItemRow.FolderRow && row.childCount > 0) {

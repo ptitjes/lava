@@ -90,6 +90,37 @@ public object LavaRendezvous {
         )
     }
 
+    public fun generateRootInviteUri(
+        rootId: String,
+        name: String,
+        wsEndpoint: String,
+        roomKey: String,
+    ): String {
+        val encodedName = name.replace(" ", "%20")
+        val encodedAddr = wsEndpoint.replace(" ", "%20")
+        return "lava:root?id=$rootId&name=$encodedName&addr=$encodedAddr&key=$roomKey"
+    }
+
+    public fun parseRootInviteUri(uriOrText: String): RootInviteState? {
+        val trimmed = uriOrText.trim()
+        if (!trimmed.startsWith("lava:root?")) return null
+        val query = trimmed.substringAfter("lava:root?")
+        val params = query.split("&").associate { param ->
+            val parts = param.split("=", limit = 2)
+            if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
+        }
+        val id = params["id"] ?: return null
+        val name = params["name"]?.replace("%20", " ") ?: id
+        val addr = params["addr"]?.replace("%20", " ") ?: ""
+        val key = params["key"] ?: ""
+        return RootInviteState(
+            rootId = id,
+            name = name,
+            wsEndpoint = addr,
+            roomKey = key,
+        )
+    }
+
     private fun sha256(data: ByteArray): ByteArray {
         val hasher = CryptographyProvider.Default.get(SHA256).hasher()
         return hasher.hashBlocking(data)
@@ -104,3 +135,10 @@ public data class LavaTag(
     override val peerKey: String,
     override val roomKey: String,
 ) : Tag
+
+public data class RootInviteState(
+    val rootId: String,
+    val name: String,
+    val wsEndpoint: String,
+    val roomKey: String,
+)

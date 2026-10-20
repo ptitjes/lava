@@ -754,6 +754,8 @@ private object DummySyncRepository : SyncRepository {
     override val peerMetrics = kotlinx.coroutines.flow.MutableStateFlow<Map<String, PeerMetricsState>>(emptyMap())
     override suspend fun connectRoom(roomId: String, room: us.tractat.kuilt.session.Room) {}
     override suspend fun disconnectRoom(roomId: String) {}
+    override suspend fun connectSharedRootRoom(rootId: String, room: us.tractat.kuilt.session.Room) {}
+    override suspend fun disconnectSharedRootRoom(rootId: String) {}
     override suspend fun forceResync(rootId: String) {}
     override suspend fun rebuildProjections() {}
     override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState) {}

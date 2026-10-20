@@ -105,6 +105,8 @@ public data class ContactCardState(
     val userId: String,
     val displayName: String,
     val masterPublicKeyHex: String,
+    val encryptionPublicKeyHex: String = "",
+    val rendezvousHint: String? = null,
     val verifiedAt: Long = 0L,
 )
 

@@ -45,6 +45,8 @@ private class FakeSyncRepository : SyncRepository {
 
     override suspend fun connectRoom(roomId: String, room: Room) {}
     override suspend fun disconnectRoom(roomId: String) {}
+    override suspend fun connectSharedRootRoom(rootId: String, room: Room) {}
+    override suspend fun disconnectSharedRootRoom(rootId: String) {}
 
     override suspend fun forceResync(rootId: String) {
         forceResyncCalledCount++
