@@ -17,6 +17,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,9 +25,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -61,12 +72,12 @@ public fun syncBlockSelection(
     blockTextLength: Int,
     baseOffset: Int,
     selectionRange: IntRange?,
-    isActiveBlock: Boolean,
+    isActiveBlock: Boolean = false,
 ): TextRange {
     val blockStart = baseOffset
     val blockEnd = baseOffset + blockTextLength
 
-    return if (isActiveBlock && selectionRange != null && selectionRange.first <= blockEnd && selectionRange.last >= blockStart) {
+    return if (selectionRange != null && selectionRange.first <= blockEnd && selectionRange.last >= blockStart) {
         val s = (selectionRange.first - baseOffset).coerceIn(0, blockTextLength)
         val e = (selectionRange.last - baseOffset).coerceIn(0, blockTextLength)
         TextRange(s, e)
@@ -147,7 +158,9 @@ public fun syncBlockTextFieldValue(
     pendingLocalTexts: MutableList<String>,
 ): TextFieldValue {
     if (newBlockText == lastBlockText) {
-        return currentValue
+        if (pendingLocalTexts.isNotEmpty() || currentValue.text == newBlockText) {
+            return currentValue
+        }
     }
     val pendingIdx = pendingLocalTexts.indexOf(newBlockText)
     if (pendingIdx >= 0) {
@@ -215,10 +228,22 @@ public fun EditableBlockText(
     selectionRange: IntRange? = null,
     isActiveBlock: Boolean = false,
     singleLine: Boolean = false,
+    allBlocks: List<EditorBlock> = emptyList(),
+    caretUnicodeIndex: Int = 0,
+    allowMultiline: Boolean = false,
 ) {
     val colors = LavaTheme.colors
 
     var isFocused by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(isActiveBlock) {
+        if (isActiveBlock && !isFocused) {
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Throwable) {}
+        }
+    }
 
     var lastBlockText by remember(block.id) {
         mutableStateOf(block.text)
@@ -232,7 +257,7 @@ public fun EditableBlockText(
         mutableStateOf(TextFieldValue(text = block.text, selection = TextRange(block.text.length)))
     }
 
-    if (block.text != lastBlockText) {
+    if (block.text != lastBlockText || (pendingLocalTexts.isEmpty() && textFieldValue.text != block.text)) {
         val synced = syncBlockTextFieldValue(
             currentValue = textFieldValue,
             newBlockText = block.text,
@@ -267,7 +292,7 @@ public fun EditableBlockText(
                 imeComposition = imeComposition,
             )
             val builder = AnnotatedString.Builder(annotated)
-            if (!isFocused && isActiveBlock && selectionRange != null) {
+            if (!isFocused && selectionRange != null) {
                 val s = (selectionRange.first - baseOffset).coerceIn(0, text.text.length)
                 val e = (selectionRange.last - baseOffset).coerceIn(0, text.text.length)
                 if (s < e) {
@@ -285,6 +310,16 @@ public fun EditableBlockText(
         }
     }
 
+    val currentBlockIndex = remember(allBlocks, block.id) {
+        allBlocks.indexOfFirst { it.id == block.id }
+    }
+    val prevBlock = remember(allBlocks, currentBlockIndex) {
+        if (currentBlockIndex > 0) allBlocks.getOrNull(currentBlockIndex - 1) else null
+    }
+    val nextBlock = remember(allBlocks, currentBlockIndex) {
+        if (currentBlockIndex >= 0 && currentBlockIndex < allBlocks.size - 1) allBlocks.getOrNull(currentBlockIndex + 1) else null
+    }
+
     BasicTextField(
         value = textFieldValue,
         onValueChange = { newValue ->
@@ -292,6 +327,20 @@ public fun EditableBlockText(
             textFieldValue = newValue
 
             if (newValue.text != oldValue.text) {
+                if (selectionRange != null && selectionRange.first < selectionRange.last &&
+                    (selectionRange.first < baseOffset || selectionRange.last > baseOffset + block.text.length)) {
+                    val sel = selectionRange
+                    eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = sel.first, length = sel.last - sel.first))
+                    val inserted = if (newValue.text.length > oldValue.text.length) {
+                        val diff = computeBlockTextEditDiff(oldValue, newValue)
+                        diff.insertedText
+                    } else ""
+                    if (inserted.isNotEmpty()) {
+                        eventSink?.invoke(DocumentEditorUiEvent.InsertText(offset = sel.first, text = inserted))
+                    }
+                    return@BasicTextField
+                }
+
                 pendingLocalTexts.add(newValue.text)
                 val diff = computeBlockTextEditDiff(oldValue, newValue)
                 val editOffset = baseOffset + diff.offsetInBlock
@@ -323,13 +372,146 @@ public fun EditableBlockText(
         singleLine = singleLine,
         modifier = modifier
             .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown) {
+                    when (keyEvent.key) {
+                        Key.Enter, Key.NumPadEnter -> {
+                            if (!allowMultiline) {
+                                val sel = textFieldValue.selection
+                                val splitOffset = sel.min
+                                if (!sel.collapsed) {
+                                    val delDocStart = baseOffset + sel.min
+                                    eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = delDocStart, length = sel.length))
+                                }
+                                eventSink?.invoke(DocumentEditorUiEvent.SplitBlock(blockId = block.id, offsetInBlock = splitOffset))
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        Key.DirectionDown -> {
+                            if (keyEvent.isShiftPressed) {
+                                if (nextBlock != null && (textFieldValue.selection.end >= block.text.length || !allowMultiline)) {
+                                    val anchor = if (selectionRange != null) {
+                                        if (caretUnicodeIndex == selectionRange.first) selectionRange.last else selectionRange.first
+                                    } else (baseOffset + textFieldValue.selection.start)
+                                    val nextBase = blockContentDocStart(nextBlock)
+                                    val targetOffsetInNext = minOf(textFieldValue.selection.end, nextBlock.text.length)
+                                    val newCaret = nextBase + targetOffsetInNext
+                                    val selStart = minOf(anchor, newCaret)
+                                    val selEnd = maxOf(anchor, newCaret)
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = selStart, selectionEnd = selEnd))
+                                    return@onPreviewKeyEvent true
+                                }
+                            } else {
+                                if (nextBlock != null && (textFieldValue.selection.end >= block.text.length || !allowMultiline)) {
+                                    val nextBase = blockContentDocStart(nextBlock)
+                                    val targetOffsetInNext = minOf(textFieldValue.selection.end, nextBlock.text.length)
+                                    val newCaret = nextBase + targetOffsetInNext
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                        }
+                        Key.DirectionUp -> {
+                            if (keyEvent.isShiftPressed) {
+                                if (prevBlock != null && (textFieldValue.selection.start <= 0 || !allowMultiline)) {
+                                    val anchor = if (selectionRange != null) {
+                                        if (caretUnicodeIndex == selectionRange.first) selectionRange.last else selectionRange.first
+                                    } else (baseOffset + textFieldValue.selection.end)
+                                    val prevBase = blockContentDocStart(prevBlock)
+                                    val targetOffsetInPrev = minOf(textFieldValue.selection.start, prevBlock.text.length)
+                                    val newCaret = prevBase + targetOffsetInPrev
+                                    val selStart = minOf(anchor, newCaret)
+                                    val selEnd = maxOf(anchor, newCaret)
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = selStart, selectionEnd = selEnd))
+                                    return@onPreviewKeyEvent true
+                                }
+                            } else {
+                                if (prevBlock != null && (textFieldValue.selection.start <= 0 || !allowMultiline)) {
+                                    val prevBase = blockContentDocStart(prevBlock)
+                                    val targetOffsetInPrev = minOf(textFieldValue.selection.start, prevBlock.text.length)
+                                    val newCaret = prevBase + targetOffsetInPrev
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                        }
+                        Key.DirectionRight -> {
+                            if (textFieldValue.selection.end >= block.text.length && nextBlock != null) {
+                                val nextBase = blockContentDocStart(nextBlock)
+                                val newCaret = nextBase
+                                if (keyEvent.isShiftPressed) {
+                                    val anchor = if (selectionRange != null) {
+                                        if (caretUnicodeIndex == selectionRange.first) selectionRange.last else selectionRange.first
+                                    } else (baseOffset + textFieldValue.selection.start)
+                                    val selStart = minOf(anchor, newCaret)
+                                    val selEnd = maxOf(anchor, newCaret)
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = selStart, selectionEnd = selEnd))
+                                } else {
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        Key.DirectionLeft -> {
+                            if (textFieldValue.selection.start <= 0 && prevBlock != null) {
+                                val prevBase = blockContentDocStart(prevBlock)
+                                val newCaret = prevBase + prevBlock.text.length
+                                if (keyEvent.isShiftPressed) {
+                                    val anchor = if (selectionRange != null) {
+                                        if (caretUnicodeIndex == selectionRange.first) selectionRange.last else selectionRange.first
+                                    } else (baseOffset + textFieldValue.selection.end)
+                                    val selStart = minOf(anchor, newCaret)
+                                    val selEnd = maxOf(anchor, newCaret)
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = selStart, selectionEnd = selEnd))
+                                } else {
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        Key.Backspace -> {
+                            if (selectionRange != null && selectionRange.first < selectionRange.last) {
+                                eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = selectionRange.first, length = selectionRange.last - selectionRange.first))
+                                return@onPreviewKeyEvent true
+                            } else if (textFieldValue.selection.start == 0 && textFieldValue.selection.collapsed) {
+                                if (currentBlockIndex > 0 && prevBlock != null) {
+                                    val deleteDocOffset = block.docStartIndex - 1
+                                    if (deleteDocOffset >= 0) {
+                                        eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = deleteDocOffset, length = 1))
+                                        return@onPreviewKeyEvent true
+                                    }
+                                }
+                            }
+                        }
+                        Key.Delete -> {
+                            if (selectionRange != null && selectionRange.first < selectionRange.last) {
+                                eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = selectionRange.first, length = selectionRange.last - selectionRange.first))
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        Key.A -> {
+                            if (keyEvent.isCtrlPressed || keyEvent.isMetaPressed) {
+                                val totalDocLen = allBlocks.lastOrNull()?.let { it.docStartIndex + it.docLength } ?: block.text.length
+                                if (totalDocLen > 0) {
+                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = totalDocLen, selectionStart = 0, selectionEnd = totalDocLen))
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                        }
+                    }
+                }
+                false
+            }
             .onFocusChanged { focusState ->
                 isFocused = focusState.isFocused
                 if (focusState.isFocused) {
-                    val caretOffset = baseOffset + textFieldValue.selection.end
-                    val selStart = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.min else null
-                    val selEnd = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.max else null
-                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+                    if (selectionRange == null) {
+                        val caretOffset = baseOffset + textFieldValue.selection.end
+                        val selStart = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.min else null
+                        val selEnd = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.max else null
+                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+                    }
                 }
             },
     )
@@ -442,6 +624,8 @@ public fun ParagraphBlockView(
     imeComposition: ImeCompositionState? = null,
     selectionRange: IntRange? = null,
     isActiveBlock: Boolean = false,
+    allBlocks: List<EditorBlock> = emptyList(),
+    caretUnicodeIndex: Int = 0,
 ) {
     val typography = LavaTheme.typography
 
@@ -453,6 +637,9 @@ public fun ParagraphBlockView(
         imeComposition = imeComposition,
         selectionRange = selectionRange,
         isActiveBlock = isActiveBlock,
+        allBlocks = allBlocks,
+        caretUnicodeIndex = caretUnicodeIndex,
+        allowMultiline = false,
     )
 }
 
@@ -465,6 +652,8 @@ public fun HeadingBlockView(
     imeComposition: ImeCompositionState? = null,
     selectionRange: IntRange? = null,
     isActiveBlock: Boolean = false,
+    allBlocks: List<EditorBlock> = emptyList(),
+    caretUnicodeIndex: Int = 0,
 ) {
     val headingStyle = when (level) {
         1 -> TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp)
@@ -483,6 +672,9 @@ public fun HeadingBlockView(
         imeComposition = imeComposition,
         selectionRange = selectionRange,
         isActiveBlock = isActiveBlock,
+        allBlocks = allBlocks,
+        caretUnicodeIndex = caretUnicodeIndex,
+        allowMultiline = false,
     )
 }
 
@@ -496,6 +688,8 @@ public fun ListItemBlockView(
     imeComposition: ImeCompositionState? = null,
     selectionRange: IntRange? = null,
     isActiveBlock: Boolean = false,
+    allBlocks: List<EditorBlock> = emptyList(),
+    caretUnicodeIndex: Int = 0,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -549,6 +743,9 @@ public fun ListItemBlockView(
             imeComposition = imeComposition,
             selectionRange = selectionRange,
             isActiveBlock = isActiveBlock,
+            allBlocks = allBlocks,
+            caretUnicodeIndex = caretUnicodeIndex,
+            allowMultiline = false,
         )
     }
 }
@@ -562,6 +759,8 @@ public fun CodeBlockView(
     imeComposition: ImeCompositionState? = null,
     selectionRange: IntRange? = null,
     isActiveBlock: Boolean = false,
+    allBlocks: List<EditorBlock> = emptyList(),
+    caretUnicodeIndex: Int = 0,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -590,6 +789,9 @@ public fun CodeBlockView(
             imeComposition = imeComposition,
             selectionRange = selectionRange,
             isActiveBlock = isActiveBlock,
+            allBlocks = allBlocks,
+            caretUnicodeIndex = caretUnicodeIndex,
+            allowMultiline = true,
         )
     }
 }
@@ -602,6 +804,8 @@ public fun BlockquoteBlockView(
     imeComposition: ImeCompositionState? = null,
     selectionRange: IntRange? = null,
     isActiveBlock: Boolean = false,
+    allBlocks: List<EditorBlock> = emptyList(),
+    caretUnicodeIndex: Int = 0,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -627,6 +831,9 @@ public fun BlockquoteBlockView(
             imeComposition = imeComposition,
             selectionRange = selectionRange,
             isActiveBlock = isActiveBlock,
+            allBlocks = allBlocks,
+            caretUnicodeIndex = caretUnicodeIndex,
+            allowMultiline = false,
         )
     }
 }
@@ -640,6 +847,8 @@ public fun CalloutBlockView(
     imeComposition: ImeCompositionState? = null,
     selectionRange: IntRange? = null,
     isActiveBlock: Boolean = false,
+    allBlocks: List<EditorBlock> = emptyList(),
+    caretUnicodeIndex: Int = 0,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -674,6 +883,9 @@ public fun CalloutBlockView(
             imeComposition = imeComposition,
             selectionRange = selectionRange,
             isActiveBlock = isActiveBlock,
+            allBlocks = allBlocks,
+            caretUnicodeIndex = caretUnicodeIndex,
+            allowMultiline = false,
         )
     }
 }

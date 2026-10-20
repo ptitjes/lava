@@ -22,9 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -35,6 +40,10 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.circuit.DocumentEditorUiEvent
 import io.github.ptitjes.lava.core.circuit.DocumentEditorUiState
@@ -66,6 +75,8 @@ public fun DocumentEditorView(
     val pulseAlpha = androidx.compose.runtime.remember(state.focusPulseTimestamp) {
         androidx.compose.animation.core.Animatable(0f)
     }
+
+    var dragStartPos by remember { mutableStateOf<Offset?>(null) }
 
     LaunchedEffect(state.jumpTargetBlockId, state.focusPulseTimestamp) {
         val targetId = state.jumpTargetBlockId
@@ -121,9 +132,21 @@ public fun DocumentEditorView(
                         return@onPreviewKeyEvent true
                     }
 
+                    if ((event.key == Key.Backspace || event.key == Key.Delete) && state.hasSelection) {
+                        val sel = state.selectionRange!!
+                        state.eventSink(DocumentEditorUiEvent.DeleteText(offset = sel.first, length = sel.last - sel.first))
+                        return@onPreviewKeyEvent true
+                    }
+
                     val isCommand = event.isCtrlPressed || event.isMetaPressed
                     if (isCommand) {
                         when (event.key) {
+                            Key.A -> {
+                                if (state.text.isNotEmpty()) {
+                                    state.eventSink(DocumentEditorUiEvent.UpdateCaret(offset = state.text.length, selectionStart = 0, selectionEnd = state.text.length))
+                                    true
+                                } else false
+                            }
                             Key.B -> {
                                 state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleBold))
                                 true
@@ -196,7 +219,56 @@ public fun DocumentEditorView(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = spacing.xl, vertical = spacing.lg),
+                .padding(horizontal = spacing.xl, vertical = spacing.lg)
+                .pointerInput(state.blocks) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            when (event.type) {
+                                PointerEventType.Press -> {
+                                    dragStartPos = event.changes.firstOrNull()?.position
+                                }
+                                PointerEventType.Move -> {
+                                    val start = dragStartPos
+                                    val change = event.changes.firstOrNull()
+                                    if (start != null && change != null && event.buttons.isPrimaryPressed) {
+                                        val currentPos = change.position
+                                        if (kotlin.math.abs(currentPos.y - start.y) > 8f) {
+                                            val visibleItems = listState.layoutInfo.visibleItemsInfo
+                                            val startItem = visibleItems.firstOrNull { start.y.toInt() in it.offset..(it.offset + it.size) }
+                                            val currentItem = visibleItems.firstOrNull { currentPos.y.toInt() in it.offset..(it.offset + it.size) }
+                                                ?: if (currentPos.y < (visibleItems.firstOrNull()?.offset ?: 0)) visibleItems.firstOrNull()
+                                                else visibleItems.lastOrNull()
+
+                                            if (startItem != null && currentItem != null && startItem.key != currentItem.key) {
+                                                val startBlock = state.blocks.firstOrNull { it.id == startItem.key }
+                                                val currentBlock = state.blocks.firstOrNull { it.id == currentItem.key }
+                                                if (startBlock != null && currentBlock != null) {
+                                                    val startDocOffset = if (currentPos.y > start.y) {
+                                                        startBlock.docStartIndex
+                                                    } else {
+                                                        startBlock.docStartIndex + startBlock.text.length
+                                                    }
+                                                    val currentDocOffset = if (currentPos.y > start.y) {
+                                                        currentBlock.docStartIndex + currentBlock.text.length
+                                                    } else {
+                                                        currentBlock.docStartIndex
+                                                    }
+                                                    val selStart = minOf(startDocOffset, currentDocOffset)
+                                                    val selEnd = maxOf(startDocOffset, currentDocOffset)
+                                                    state.eventSink(DocumentEditorUiEvent.UpdateCaret(offset = currentDocOffset, selectionStart = selStart, selectionEnd = selEnd))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                PointerEventType.Release -> {
+                                    dragStartPos = null
+                                }
+                            }
+                        }
+                    }
+                },
         ) {
             // Optional Document Title Header
             item(key = "header-title") {
@@ -361,6 +433,8 @@ private fun RenderBlock(
                 selectionRange = selectionRange,
                 isActiveBlock = isActive,
                 eventSink = state.eventSink,
+                allBlocks = state.blocks,
+                caretUnicodeIndex = state.caretUnicodeIndex,
             )
         }
         is BlockType.Heading -> {
@@ -371,6 +445,8 @@ private fun RenderBlock(
                 selectionRange = selectionRange,
                 isActiveBlock = isActive,
                 eventSink = state.eventSink,
+                allBlocks = state.blocks,
+                caretUnicodeIndex = state.caretUnicodeIndex,
             )
         }
         is BlockType.ListItem -> {
@@ -382,6 +458,8 @@ private fun RenderBlock(
                 imeComposition = ime,
                 selectionRange = selectionRange,
                 isActiveBlock = isActive,
+                allBlocks = state.blocks,
+                caretUnicodeIndex = state.caretUnicodeIndex,
             )
         }
         is BlockType.CodeBlock -> {
@@ -392,6 +470,8 @@ private fun RenderBlock(
                 selectionRange = selectionRange,
                 isActiveBlock = isActive,
                 eventSink = state.eventSink,
+                allBlocks = state.blocks,
+                caretUnicodeIndex = state.caretUnicodeIndex,
             )
         }
         is BlockType.Blockquote -> {
@@ -401,6 +481,8 @@ private fun RenderBlock(
                 selectionRange = selectionRange,
                 isActiveBlock = isActive,
                 eventSink = state.eventSink,
+                allBlocks = state.blocks,
+                caretUnicodeIndex = state.caretUnicodeIndex,
             )
         }
         is BlockType.Callout -> {
@@ -411,6 +493,8 @@ private fun RenderBlock(
                 selectionRange = selectionRange,
                 isActiveBlock = isActive,
                 eventSink = state.eventSink,
+                allBlocks = state.blocks,
+                caretUnicodeIndex = state.caretUnicodeIndex,
             )
         }
         is BlockType.Table -> {

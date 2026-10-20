@@ -339,6 +339,38 @@ val DocumentEditorUiTest by testSuite {
                 isActiveBlock = false,
             )
             assertEquals(TextRange(5, 5), sel3)
+
+            // Non-active block intersecting a cross-block selection correctly slices its range
+            val selCrossInactive = syncBlockSelection(
+                currentSelection = TextRange(0),
+                blockTextLength = 10,
+                baseOffset = 0,
+                selectionRange = 5..15,
+                isActiveBlock = false,
+            )
+            assertEquals(TextRange(5, 10), selCrossInactive)
+
+            val selCrossActive = syncBlockSelection(
+                currentSelection = TextRange(0),
+                blockTextLength = 10,
+                baseOffset = 11,
+                selectionRange = 5..15,
+                isActiveBlock = true,
+            )
+            assertEquals(TextRange(0, 4), selCrossActive)
+        }
+
+        test("syncBlockTextFieldValue cleans up trailing newlines when no local edits are pending.") {
+            val pending = mutableListOf<String>()
+            val staleValue = TextFieldValue(text = "Hello\n", selection = TextRange(6))
+            val synced = syncBlockTextFieldValue(
+                currentValue = staleValue,
+                newBlockText = "Hello",
+                lastBlockText = "Hello",
+                pendingLocalTexts = pending,
+            )
+            assertEquals("Hello", synced.text)
+            assertEquals(TextRange(5), synced.selection)
         }
     }
 }

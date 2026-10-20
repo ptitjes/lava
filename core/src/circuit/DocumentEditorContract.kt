@@ -610,7 +610,16 @@ public class DocumentEditorPresenter(
                     val block = previousBlocks.firstOrNull { it.id == event.blockId }
                     if (block != null) {
                         val splitDocOffset = block.docStartIndex + event.offsetInBlock
-                        repository.insertText(screen.rootId, screen.docId, splitDocOffset, "\n")
+                        caretOffset = splitDocOffset + 1
+                        selStart = null
+                        selEnd = null
+                        val oldText = stateFlow.value.text
+                        val clampedOffset = splitDocOffset.coerceIn(0, oldText.length)
+                        val insertedDocText = oldText.substring(0, clampedOffset) + "\n" + oldText.substring(clampedOffset)
+                        currentSpans = adjustSpansOnInsert(currentSpans, clampedOffset, 1)
+                        repository.insertText(screen.rootId, screen.docId, clampedOffset, "\n")
+                        updateEditorState(insertedDocText, currentSpans, autoTransform = null)
+                        broadcastCaret(caretOffset)
                     }
                 }
                 is DocumentEditorUiEvent.UpdateImeComposition -> {
