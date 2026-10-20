@@ -283,13 +283,17 @@ public class UndoableFugue<V : Any> private constructor(
         var compactedAny = false
 
         while (true) {
+            val activeBeforeIds = currentActive.operations().map { it.id }.toSet()
             val result = currentActive.compact(stableCut, frontierMax, delivered)
                 ?: currentBase.compact(stableCut, frontierMax, delivered)
                 ?: break
             val (compactedActive, compactOp) = result
+            val activeAfterIds = compactedActive.operations().map { it.id }.toSet()
+            val compactedIds = (activeBeforeIds - activeAfterIds) + compactOp.positions.keys
+
             currentActive = compactedActive
-            currentBase = currentBase.apply(compactOp)
-            currentDeletions = currentDeletions.purge(compactOp.positions.keys)
+            currentBase = compactedActive
+            currentDeletions = currentDeletions.purge(compactedIds)
             compactedAny = true
         }
 

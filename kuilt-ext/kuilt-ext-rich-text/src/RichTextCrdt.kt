@@ -17,6 +17,7 @@ import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.quilter.CutFrontier
 
 /**
  * Immutable CRDT state for rich-text documents with paired anchors and lattice-merged span attributes.
@@ -600,12 +601,71 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         return RichTextEditResult(newState, Patch(delta), changed)
     }
 
+    /**
+     * Compact the underlying [Fugue] sequence when operations are causally stable.
+     */
+    public fun compact(
+        stableCut: VersionVector,
+        frontierMax: VersionVector,
+        delivered: VersionVector,
+    ): Pair<RichTextCrdt<T>, Patch<RichTextCrdt<T>>?> {
+        val (newFugue, patch) = fugue.compact(stableCut, frontierMax, delivered)
+        if (patch == null) return this to null
+
+        val remainingAnchorSpanIds = newFugue.baseSequence.operations()
+            .mapNotNull { (it as? FugueOp.Insert<RichTextItem>)?.value as? RichTextItem.Anchor }
+            .map { it.spanId }
+            .toSet()
+
+        val spansToPurge = attributes.keys.filter { it !in remainingAnchorSpanIds }.toSet()
+        val newAttributes = if (spansToPurge.isNotEmpty()) {
+            attributes.purge(spansToPurge)
+        } else {
+            attributes
+        }
+
+        val newState = RichTextCrdt(
+            fugue = newFugue,
+            attributes = newAttributes,
+        )
+        val delta = RichTextCrdt<T>(
+            fugue = patch.delta,
+            attributes = SpanAttributeMap.empty(),
+        )
+        return newState to Patch(delta)
+    }
+
+    /**
+     * Compact the underlying [Fugue] sequence using a [CutFrontier].
+     */
+    public fun compact(
+        cut: CutFrontier,
+        delivered: VersionVector,
+    ): Pair<RichTextCrdt<T>, Patch<RichTextCrdt<T>>?> =
+        compact(cut.stableCut, cut.frontierMax, delivered)
+
     override fun piece(other: RichTextCrdt<T>): RichTextCrdt<T> {
         val mergedFugue = fugue.piece(other.fugue)
         val mergedAttributes = attributes.piece(other.attributes)
+
+        val finalAttributes = if (mergedFugue.baseSequence.size > 0) {
+            val remainingAnchorSpanIds = mergedFugue.baseSequence.operations()
+                .mapNotNull { (it as? FugueOp.Insert<RichTextItem>)?.value as? RichTextItem.Anchor }
+                .map { it.spanId }
+                .toSet()
+            val spansToPurge = mergedAttributes.keys.filter { it !in remainingAnchorSpanIds }.toSet()
+            if (spansToPurge.isNotEmpty()) {
+                mergedAttributes.purge(spansToPurge)
+            } else {
+                mergedAttributes
+            }
+        } else {
+            mergedAttributes
+        }
+
         return RichTextCrdt(
             fugue = mergedFugue,
-            attributes = mergedAttributes,
+            attributes = finalAttributes,
         )
     }
 

@@ -3,8 +3,10 @@ package us.tractat.kuilt.ext.richtext
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
 
 public typealias CompositeRichTextState<T> = RichTextCrdt<T>
 
@@ -453,6 +455,15 @@ public class RichText<T : Quilted<T>>(
     }
 
     public fun piece(other: RichText<T>): Boolean = piece(other.state)
+
+    public fun applyPatch(patch: Patch<RichTextCrdt<T>>): Boolean = piece(patch.delta)
+
+    public fun compact(stableCut: VersionVector, frontierMax: VersionVector, delivered: VersionVector): Boolean {
+        val (compacted, patch) = state.compact(stableCut, frontierMax, delivered)
+        if (patch == null) return false
+        state = compacted
+        return true
+    }
 
     public fun apply(op: FugueOp<RichTextItem>): Boolean {
         val result = state.apply(op)

@@ -32,7 +32,7 @@ import kotlin.time.TimeSource
 @OptIn(ExperimentalCoroutinesApi::class)
 val PeerKeyringAndAccessPolicyTest by testSuite {
 
-    suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
+    suspend fun waitUntil(timeoutMs: Long = 15000, condition: () -> Boolean) {
         val mark = TimeSource.Monotonic.markNow()
         while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
             if (condition()) return

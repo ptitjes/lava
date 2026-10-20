@@ -1,13 +1,19 @@
 package us.tractat.kuilt.ext.richtext
 
 import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.quilter.CutFrontier
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -1375,6 +1381,230 @@ val RichTextTest by testSuite {
             // Undo again restores 'W'
             assertTrue(rt.undo())
             assertEquals("Hello World", rt.text())
+        }
+    }
+
+    testSuite("Causal Compaction, Paired-Anchor Attribute Purging, and Semilattice Invariants") {
+        test("RichTextCrdt.causalDots() and causalFloor() delegate strictly to Fugue baseSequence.") {
+            val peerA = ReplicaId("peer-a")
+            var crdt = RichTextCrdt.empty<StylePayload>()
+
+            crdt = crdt.insertChar(peerA, 0, 'H').state
+            crdt = crdt.insertChar(peerA, 1, 'i').state
+            crdt = crdt.insertAnchorPair(peerA, SpanId("s1"), 0, 2, StylePayload("bold"), ExpandBehavior.Both).state
+
+            assertEquals(crdt.fullSequence.causalDots(), crdt.causalDots())
+            assertEquals(crdt.fullSequence.causalFloor(), crdt.causalFloor())
+
+            // Deletion does not contaminate causal dots/floor
+            crdt = crdt.deleteAnchorPair(peerA, SpanId("s1")).state
+            crdt = crdt.deleteText(peerA, crdt.charIdAt(0)).state
+
+            assertEquals(crdt.fullSequence.causalDots(), crdt.causalDots())
+            assertEquals(crdt.fullSequence.causalFloor(), crdt.causalFloor())
+        }
+
+        test("RichTextCrdt.compact emits minimal FugueOp.Compact delta and purges ReversibleDeletions.") {
+            val peerA = ReplicaId("peer-a")
+            var crdt = RichTextCrdt.empty<StylePayload>()
+
+            // Insert "Hello World!"
+            for ((idx, ch) in "Hello World!".withIndex()) {
+                crdt = crdt.insertChar(peerA, idx, ch).state
+            }
+            assertEquals("Hello World!", crdt.text())
+            assertEquals(12, crdt.length)
+            assertEquals(12, crdt.fullSequence.size)
+
+            // Delete " World!" (indices 5..12) -> leaving "Hello"
+            for (i in 0 until 7) {
+                crdt = crdt.deleteText(peerA, crdt.charIdAt(5)).state
+            }
+            assertEquals("Hello", crdt.text())
+            assertEquals(5, crdt.length)
+            assertEquals(12, crdt.fullSequence.size)
+            assertEquals(7, crdt.allDeletedIds().size)
+
+            val vector = VersionVector(mapOf(peerA to 100L))
+            val (compacted, patch) = crdt.compact(vector, vector, vector)
+            assertNotNull(compacted)
+            assertNotNull(patch)
+
+            // Delta patch contains only FugueOp.Compact
+            val compactOps = patch.delta.fullSequence.operations().filterIsInstance<FugueOp.Compact>().toList()
+            assertTrue(compactOps.isNotEmpty())
+            assertTrue(patch.delta.deletions.records.isEmpty())
+            assertTrue(patch.delta.attributes.isEmpty())
+
+            // Compacted state has purged tombstones and cleared ReversibleDeletions for compacted elements
+            assertEquals("Hello", compacted.text())
+            assertEquals(5, compacted.length)
+            assertEquals(5, compacted.fullSequence.size)
+            assertTrue(compacted.deletions.records.isEmpty())
+        }
+
+        test("Compaction purges SpanAttributeMap entries when paired anchors are compacted.") {
+            val peerA = ReplicaId("peer-a")
+            var crdt = RichTextCrdt.empty<StylePayload>()
+
+            for ((idx, ch) in "Hello Beautiful World!".withIndex()) {
+                crdt = crdt.insertChar(peerA, idx, ch).state
+            }
+            crdt = crdt.insertAnchorPair(peerA, SpanId("span-beautiful"), 6, 15, StylePayload("beautiful"), ExpandBehavior.Both).state
+
+            assertEquals(1, crdt.spans().size)
+            assertNotNull(crdt.attributes[SpanId("span-beautiful")])
+
+            // Delete the anchor pair
+            crdt = crdt.deleteAnchorPair(peerA, SpanId("span-beautiful")).state
+            assertEquals(0, crdt.spans().size)
+            // Attributes still present before compaction
+            assertNotNull(crdt.attributes[SpanId("span-beautiful")])
+
+            // Compact when stable
+            val vector = VersionVector(mapOf(peerA to 100L))
+            val (compacted, patch) = crdt.compact(vector, vector, vector)
+            assertNotNull(compacted)
+            assertNotNull(patch)
+
+            // After compaction, both anchors are purged and the span attribute is pruned
+            assertTrue(compacted.attributes.isEmpty())
+            assertNull(compacted.attributes[SpanId("span-beautiful")])
+        }
+
+        test("Uncompacted deleted elements and spans remain in baseSequence and remain undoable.") {
+            val peerA = ReplicaId("peer-a")
+            val session = RichText<StylePayload>(replicaId = "peer-a")
+
+            for (ch in "StableUnstable") {
+                session.insertChar(session.length, ch)
+            }
+            session.insertAnchorPair("span-unstable", 6, 14, StylePayload("volatile"), ExpandBehavior.Both)
+            session.flushActiveGroup()
+
+            assertEquals(1, session.spans().size)
+
+            // Delete "Unstable" and the span inside a transaction
+            session.transact {
+                session.removeAnchorPair("span-unstable")
+                for (i in 0 until 8) {
+                    session.removeChar(6)
+                }
+            }
+            session.flushActiveGroup()
+            assertEquals("Stable", session.text())
+            assertEquals(0, session.spans().size)
+
+            // Undo restores text and span
+            assertTrue(session.undo())
+            assertEquals("StableUnstable", session.text())
+            assertEquals(1, session.spans().size)
+            assertNotNull(session.span("span-unstable"))
+
+            // Redo re-deletes
+            assertTrue(session.redo())
+            assertEquals("Stable", session.text())
+            assertEquals(0, session.spans().size)
+        }
+
+        test("Compacted peer and uncompacted peer satisfy commutativity, associativity, and idempotence.") {
+            val peerA = ReplicaId("peer-a")
+            val peerB = ReplicaId("peer-b")
+
+            var docA = RichTextCrdt.empty<StylePayload>()
+            for ((idx, ch) in "CompactedText".withIndex()) {
+                docA = docA.insertChar(peerA, idx, ch).state
+            }
+            docA = docA.insertAnchorPair(peerA, SpanId("span-text"), 9, 13, StylePayload("text-style"), ExpandBehavior.Both).state
+
+            // Peer A deletes "Text" and span, then compacts
+            docA = docA.deleteAnchorPair(peerA, SpanId("span-text")).state
+            for (i in 0 until 4) {
+                docA = docA.deleteText(peerA, docA.charIdAt(9)).state
+            }
+            val vector = VersionVector(mapOf(peerA to 100L))
+            val (compactedA, _) = docA.compact(vector, vector, vector)
+            assertNotNull(compactedA)
+
+            // Peer B has uncompacted state
+            var docB = RichTextCrdt.empty<StylePayload>()
+            for ((idx, ch) in "CompactedText".withIndex()) {
+                docB = docB.insertChar(peerA, idx, ch).state
+            }
+            docB = docB.insertAnchorPair(peerA, SpanId("span-text"), 9, 13, StylePayload("text-style"), ExpandBehavior.Both).state
+            docB = docB.deleteAnchorPair(peerB, SpanId("span-text")).state
+            for (i in 0 until 4) {
+                docB = docB.deleteText(peerB, docB.charIdAt(9)).state
+            }
+
+            // Commutativity: a.piece(b) == b.piece(a)
+            val mergedAB = compactedA.piece(docB)
+            val mergedBA = docB.piece(compactedA)
+            assertEquals(mergedAB.text(), mergedBA.text())
+            assertEquals(mergedAB.fullSequence, mergedBA.fullSequence)
+            assertEquals(mergedAB.attributes, mergedBA.attributes)
+            assertEquals(mergedAB.deletions, mergedBA.deletions)
+            assertEquals(mergedAB, mergedBA)
+
+            // Idempotence: a.piece(a) == a
+            assertEquals(compactedA, compactedA.piece(compactedA))
+
+            // Associativity: (a.piece(b)).piece(c) == a.piece(b.piece(c))
+            var docC = RichTextCrdt.empty<StylePayload>()
+            docC = docC.insertChar(peerB, 0, 'Z').state
+            val assoc1 = (compactedA.piece(docB)).piece(docC)
+            val assoc2 = compactedA.piece(docB.piece(docC))
+            assertEquals(assoc1, assoc2)
+        }
+
+        test("RichTextGcCoordinator reactively compacts RichTextCrdt state.") {
+            val peerA = ReplicaId("peer-a")
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                var crdt = RichTextCrdt.empty<StylePayload>()
+                for ((idx, ch) in "Hello World".withIndex()) {
+                    crdt = crdt.insertChar(peerA, idx, ch).state
+                }
+                for (i in 0 until 6) {
+                    crdt = crdt.deleteText(peerA, crdt.charIdAt(5)).state
+                }
+
+                val stateFlow = MutableStateFlow(crdt)
+                val cutFlow = MutableStateFlow(CutFrontier(VersionVector(), VersionVector()))
+                val delFlow = MutableStateFlow(VersionVector())
+
+                var appliedPatch: Patch<RichTextCrdt<StylePayload>>? = null
+                val coordinator = RichTextGcCoordinator(
+                    state = stateFlow,
+                    cutFrontier = cutFlow,
+                    delivered = delFlow,
+                    applyCompaction = { patch ->
+                        appliedPatch = patch
+                        stateFlow.value = stateFlow.value.piece(patch.delta)
+                    },
+                    scope = scope,
+                )
+
+                assertNotNull(coordinator)
+                // Advance stability cut
+                val stable = VersionVector(mapOf(peerA to 50L))
+                cutFlow.value = CutFrontier(stable, stable)
+                delFlow.value = stable
+
+                val mark = kotlin.time.TimeSource.Monotonic.markNow()
+                while ((appliedPatch == null || stateFlow.value.fullSequence.size != 5) && mark.elapsedNow().inWholeMilliseconds < 2000) {
+                    kotlinx.coroutines.delay(20)
+                }
+
+                assertNotNull(appliedPatch)
+                assertEquals(5, stateFlow.value.fullSequence.size)
+                assertEquals("Hello", stateFlow.value.text())
+
+                coordinator.close()
+            } finally {
+                testJob.cancel()
+            }
         }
     }
 }

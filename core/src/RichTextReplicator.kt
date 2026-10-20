@@ -3,23 +3,16 @@ package io.github.ptitjes.lava.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import kotlinx.serialization.KSerializer
-import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.Quilted
-import us.tractat.kuilt.ext.richtext.ReversibleDeletions
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextCrdt
-import us.tractat.kuilt.ext.richtext.RichTextItem
+import us.tractat.kuilt.ext.richtext.RichTextGcCoordinator
 import us.tractat.kuilt.ext.richtext.SpanAttributeMap
-import us.tractat.kuilt.quilter.FugueGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
@@ -73,35 +66,12 @@ public class RichTextReplicator<T : Quilted<T>>(
 
     public val quilter: Quilter<RichTextCrdt<T>> get() = _quilter
 
-    private val sequenceStateFlow: StateFlow<Fugue<RichTextItem>> = _quilter.state
-        .map { it.sequence }
-        .stateIn(replicatorScope, SharingStarted.Eagerly, _quilter.state.value.sequence)
-
-    private val _gcCoordinator: FugueGcCoordinator<RichTextItem> = FugueGcCoordinator(
-        state = sequenceStateFlow,
-        cutFrontier = _quilter.cutFrontier,
-        delivered = _quilter.deliveredLocal,
-        applyCompaction = { patch ->
-            if (replicatorJob.isActive) {
-                try {
-                    _quilter.apply(
-                        Patch(
-                            RichTextCrdt(
-                                fullSequence = patch.delta,
-                                attributes = SpanAttributeMap.empty(),
-                                deletions = ReversibleDeletions.empty(),
-                            )
-                        )
-                    )
-                } catch (_: IllegalStateException) {
-                    // Ignored if replicator is closing
-                }
-            }
-        },
+    private val _gcCoordinator: RichTextGcCoordinator<T> = RichTextGcCoordinator(
+        quilter = _quilter,
         scope = replicatorScope,
     )
 
-    public val gcCoordinator: FugueGcCoordinator<RichTextItem> get() = _gcCoordinator
+    public val gcCoordinator: RichTextGcCoordinator<T> get() = _gcCoordinator
 
     init {
         // Observe Quilter state updates (applied from remote peers or local compaction) and piece into richText

@@ -17,6 +17,9 @@ import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import us.tractat.kuilt.ext.richtext.ExpandBehavior
+import us.tractat.kuilt.ext.richtext.RichText
+import us.tractat.kuilt.ext.richtext.SpanId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.TreeState
@@ -29,6 +32,7 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -81,6 +85,84 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 assertEquals("Hello", seqA.text())
                 assertEquals("Hello", seqB.text())
+
+                repA.close()
+                repB.close()
+            } finally {
+                testJob.cancel()
+            }
+        }
+    }
+
+    testSuite("RichText composite document GC via RichTextGcCoordinator") {
+        test("tombstoned characters and deleted span attributes are compacted once causally acknowledged.") {
+            val testJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + testJob)
+            try {
+                val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
+                val rtA = RichText<MDLDPayload>(replicaId = "peer-a")
+                val rtB = RichText<MDLDPayload>(replicaId = "peer-b")
+
+                val repA = RichTextReplicator("doc-rt-gc", rtA, roomA, MDLDPayload.serializer(), scope)
+                val repB = RichTextReplicator("doc-rt-gc", rtB, roomB, MDLDPayload.serializer(), scope)
+
+                wireFakeRooms(roomA, roomB, repA.channelId, scope)
+
+                assertNotNull(repA.gcCoordinator)
+                assertNotNull(repB.gcCoordinator)
+
+                // Peer A writes text and adds a span
+                val text = "Hello Beautiful World!"
+                for (ch in text) {
+                    rtA.insertChar(rtA.length, ch)
+                }
+                rtA.insertAnchorPair(
+                    spanId = "span-beautiful",
+                    start = 6,
+                    end = 15,
+                    payload = MDLDPayload(
+                        iri = "http://example.org/Beautiful",
+                        label = "Beautiful",
+                    ),
+                    expand = ExpandBehavior.Both,
+                )
+
+                repA.broadcastFullState()
+
+                waitUntil { rtB.text() == "Hello Beautiful World!" && rtB.getPayload("span-beautiful") != null }
+                assertEquals("Hello Beautiful World!", rtB.text())
+                assertNotNull(rtB.getPayload("span-beautiful"))
+
+                // Peer A deletes " Beautiful" (characters and the span anchors)
+                rtA.removeAnchorPair("span-beautiful")
+                for (i in 0 until 10) {
+                    rtA.removeChar(5)
+                }
+                assertEquals("Hello World!", rtA.text())
+                assertNull(rtA.span("span-beautiful"))
+                assertNotNull(rtA.attributes[SpanId("span-beautiful")])
+
+                repA.broadcastMutation()
+
+                waitUntil { rtB.text() == "Hello World!" && rtB.span("span-beautiful") == null }
+                assertEquals("Hello World!", rtB.text())
+
+                // Advance causal cut across both peers by exchanging state acknowledgements
+                repA.broadcastFullState()
+                repB.broadcastFullState()
+
+                waitUntil {
+                    // Both replicas should have compacted tombstones and purged the deleted span attribute
+                    rtA.fullSequence.size == 12 &&
+                    rtB.fullSequence.size == 12 &&
+                    rtA.attributes.isEmpty() &&
+                    rtB.attributes.isEmpty()
+                }
+
+                assertEquals("Hello World!", rtA.text())
+                assertEquals("Hello World!", rtB.text())
+                assertTrue(rtA.attributes.isEmpty())
+                assertTrue(rtB.attributes.isEmpty())
 
                 repA.close()
                 repB.close()
