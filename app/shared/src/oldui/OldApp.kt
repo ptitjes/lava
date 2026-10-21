@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava
+package io.github.ptitjes.lava.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,31 +9,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.ptitjes.lava.di.AppGraph
 import io.github.ptitjes.lava.di.getPlatformAppGraph
-import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.circuit.ActivityItem
 import io.github.ptitjes.lava.core.circuit.DevicePairingScreen
-import io.github.ptitjes.lava.core.circuit.DevicePairingPresenter
 import io.github.ptitjes.lava.core.circuit.DocumentEditorPresenter
 import io.github.ptitjes.lava.core.circuit.DocumentEditorScreen
-import io.github.ptitjes.lava.core.circuit.EditorGridPresenter
 import io.github.ptitjes.lava.core.circuit.EditorGridScreen
 import io.github.ptitjes.lava.core.circuit.EditorGridUiEvent
 import io.github.ptitjes.lava.core.circuit.EditorTab
-import io.github.ptitjes.lava.core.circuit.PeerKeyringPresenter
+import io.github.ptitjes.lava.core.circuit.InMemoryWorkspaceGeometryStorage
 import io.github.ptitjes.lava.core.circuit.PeerKeyringScreen
 import io.github.ptitjes.lava.core.circuit.TreeItemRow
-import io.github.ptitjes.lava.core.circuit.TreeNavigatorPresenter
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorScreen
-import io.github.ptitjes.lava.core.circuit.WorkbenchPresenter
 import io.github.ptitjes.lava.core.circuit.WorkbenchScreen
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiEvent
 import io.github.ptitjes.lava.core.repository.DocumentRepository
-import io.github.ptitjes.lava.core.repository.LavaAccessRepository
-import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
-import io.github.ptitjes.lava.core.repository.LavaSearchRepository
-import io.github.ptitjes.lava.core.repository.LavaSyncRepository
-import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.theme.LavaTheme
 import io.github.ptitjes.lava.ui.editor.DocumentEditorView
 import io.github.ptitjes.lava.ui.grid.MultiWindowEditorHost
@@ -46,7 +35,7 @@ import org.jetbrains.compose.reload.DevelopmentEntryPoint
 @Composable
 @Preview
 @DevelopmentEntryPoint
-public fun App(
+public fun OldApp(
     graph: AppGraph = remember { getPlatformAppGraph() },
 ) {
     val scope = rememberCoroutineScope()
@@ -69,7 +58,7 @@ public fun App(
 
     val gridPresenter = remember(graph) {
         graph.editorGridPresenterFactory.create(
-            storage = io.github.ptitjes.lava.core.circuit.InMemoryWorkspaceGeometryStorage(),
+            storage = InMemoryWorkspaceGeometryStorage(),
             initialScreen = EditorGridScreen(
                 initialRootId = "MainWorkspace",
                 initialDocId = "Welcome.md",

@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.ptitjes.lava.di.AndroidAppGraphs
+import io.github.ptitjes.lava.ui.OldApp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -14,13 +15,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val graph = AndroidAppGraphs.create(filesDir = filesDir.absolutePath)
         setContent {
-            App(graph = graph)
+            OldApp(graph = graph)
         }
     }
 }
 
 @Preview
 @Composable
-fun AppAndroidPreview() {
-    App()
+fun OldAppAndroidPreview() {
+    OldApp()
 }
