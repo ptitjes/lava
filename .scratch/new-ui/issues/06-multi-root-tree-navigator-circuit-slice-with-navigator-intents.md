@@ -1,0 +1,14 @@
+# 06: Multi-Root Tree Navigator Circuit Slice with `Navigator` Intents
+
+**What to build:** Users can browse, expand/collapse, create, rename, drag-and-drop (with cycle prevention), pin/unpin, and share nodes across multiple `Root` hierarchies using a Slack Circuit `TreeNavigatorScreen`, class-based `@Composable` `TreeNavigatorPresenter`, and top-level `@CircuitInject` `TreeNavigatorUi` in `app/shared`. Activating a document or alias row emits `navigator.goTo(DocumentEditorScreen(rootId, docId))` through Circuit's `Navigator`, and opening the "Share Root" access policy modal mounts `RootAccessPolicyScreen(rootId)` declaratively via `CircuitContent` / `ContentWithOverlays` without leaking `RootAccessPolicyPresenter.Factory` across the `TreeNavigatorUi` view signature.
+
+**Blocked by:** 01: Circuit & Metro Foundation, `AppGraph.circuit` Multibindings, and Network Diagnostics Slice, 02: Peer Keyring & Shared Root Access Policy Circuit Slices, 04: Collaborative Rich-Text Document Editor Circuit Slice
+
+**Status:** ready-for-agent
+
+- [ ] `TreeNavigatorScreen`, `TreeItemRow`, `TreeNavigatorUiState`, `TreeNavigatorUiEvent`, `TreeNavigatorPresenter`, and `TreeNavigatorUi` (along with tree row, icon, and guideline canvas composables) are colocated in `app/shared`'s `tree` feature package, without `DummyTreeRepository` fallback singletons.
+- [ ] `TreeNavigatorPresenter` uses `@AssistedInject` (injecting `TreeRepository` from Metro alongside `@Assisted TreeNavigatorScreen` and `@Assisted Navigator`) with a nested `@CircuitInject(TreeNavigatorScreen::class, AppScope::class) @AssistedFactory` interface.
+- [ ] `TreeNavigatorPresenter.present()` is `@Composable`, retaining expansion state (`TreeExpansionStore`), active selection, inline rename buffers (with base-name selection), drag-and-drop cycle validation, and pin/unpin actions via `retain`, `collectAsRetainedState`, and `rememberStableCoroutineScope()`.
+- [ ] Selecting or activating a document node (`SelectNode` / document row activation) emits `navigator.goTo(DocumentEditorScreen(rootId = ..., docId = ...))` so parent containers can intercept document navigation via `onNavEvent` instead of external `LaunchedEffect` synchronization loops.
+- [ ] `TreeNavigatorUi` is a top-level `@CircuitInject(TreeNavigatorScreen::class, AppScope::class) @Inject @Composable` function with signature `(state: TreeNavigatorUiState, modifier: Modifier = Modifier)`—it does not accept `RootAccessPolicyPresenter.Factory`, and instead renders `RootAccessPolicyScreen(rootId)` declaratively via `CircuitContent` / `ContentWithOverlays` when sharing a `Root`.
+- [ ] TestBalloon suites in `app/shared` deterministically verify multi-root tree projection flattening, folder expansion persistence, inline rename base-name selection, drag-and-drop cycle rejection, pin inheritance, and `FakeNavigator.awaitNextScreen()` emission of `DocumentEditorScreen` via `Presenter.test` and `TestEventSink`.

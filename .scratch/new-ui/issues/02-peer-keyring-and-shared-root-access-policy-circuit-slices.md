@@ -1,0 +1,14 @@
+# 02: Peer Keyring & Shared Root Access Policy Circuit Slices
+
+**What to build:** Users can manage their cryptographic contacts in the Peer Keyring and administer per-Root collaborator permissions in the Shared Root Access Policy view through real Slack Circuit `Screen`, class-based `@Composable` `Presenter`, and `@CircuitInject` top-level `Ui` components in `app/shared`. Users can inspect their local `UserIdentity` fingerprint, export or import `lava:user?...` contact cards, search and verify peers, grant or change `Owner`/`Editor`/`Reader` roles on a `Shared Root`, and execute the `Access Revocation Prompt` with automatic symmetric key rotation—with `RootAccessPolicyPresenter` resolving the active local user directly from the Metro-injected `IdentityRepository` rather than a hardcoded `"self"` assisted parameter.
+
+**Blocked by:** 01: Circuit & Metro Foundation, `AppGraph.circuit` Multibindings, and Network Diagnostics Slice
+
+**Status:** ready-for-agent
+
+- [ ] `PeerKeyringScreen`, `PeerKeyringUiState`, `PeerKeyringUiEvent`, `PeerKeyringPresenter`, and `PeerKeyringUi` are colocated in `app/shared`'s `keyring` feature package, implementing Slack Circuit's `Screen`, `CircuitUiState`, `CircuitUiEvent`, class-based `@Composable` `Presenter`, and top-level `@CircuitInject` `@Composable` `Ui` contracts without `DummyIdentityRepository` stubs.
+- [ ] `RootAccessPolicyScreen`, `RootAccessPolicyUiState`, `RootAccessPolicyUiEvent`, `RootAccessPolicyPresenter`, and `RootAccessPolicyUi` are colocated in `app/shared`'s `access` feature package without `DummyAccessRepository` stubs.
+- [ ] `RootAccessPolicyPresenter` uses `@AssistedInject` with a nested `@CircuitInject(RootAccessPolicyScreen::class, AppScope::class) @AssistedFactory` interface whose `create` method accepts only `RootAccessPolicyScreen` (and `Navigator` if needed), resolving the current user's identity reactively from the Metro-injected `IdentityRepository` instead of taking a non-Circuit `@Assisted currentUserId: String` parameter.
+- [ ] Both `PeerKeyringPresenter` and `RootAccessPolicyPresenter` implement `@Composable override fun present()` using `retain`, `collectAsRetainedState`, and `rememberStableCoroutineScope()` to manage contact search/import/share dialogs, member role grants, invite URI generation, and the two-step `Access Revocation Prompt` with key ratchet state updates.
+- [ ] `AppGraph.circuit` automatically multibinds the generated presenter and UI factories for both `PeerKeyringScreen` and `RootAccessPolicyScreen`.
+- [ ] TestBalloon suites in `app/shared` deterministically verify contact card URI parsing/generation, contact import/removal, role assignment, owner-only permissions, and collaborator revocation key rotation via `Presenter.test` and `TestEventSink` without `delay(...)` sleeps.

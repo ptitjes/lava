@@ -17,8 +17,9 @@ Lava's headless `core` engine and `app/shared` Compose Multiplatform UI were ini
 ## Decisions
 
 1. **Metro DI & `AppGraph` Hierarchy in `app/shared`**:
-   - Headless repositories, session managers, and presenters in `core` are annotated with `@Inject` and scoped to `@SingleIn(AppScope::class)` where appropriate.
-   - `app/shared` (`commonMain`) defines the root `interface AppGraph` exposing application-wide entry points (`LavaEngine`, repositories, presenter factories, and `Loom`).
+   - Headless repositories, session managers, and workspace storage bindings in `core` are annotated with `@Inject` and scoped to `@SingleIn(AppScope::class)` where appropriate.
+   - `app/shared` enables Metro's native Circuit codegen (`enableCircuitCodegen: true` and `enableTopLevelFunctionInjection: true`). Class-based `Presenter`s (or their nested `@AssistedFactory` interfaces accepting only Circuit-provided `Screen` and `Navigator` parameters) and top-level `@Composable` `Ui` functions are annotated with `@CircuitInject(Screen::class, AppScope::class)`, contributing `Set<Presenter.Factory>` and `Set<Ui.Factory>` multibindings into `AppScope`.
+   - `app/shared` (`commonMain`) defines the root `interface AppGraph` providing a single `@SingleIn(AppScope::class)` `Circuit` instance built via `Circuit.Builder().addPresenterFactories(presenterFactories).addUiFactories(uiFactories).build()`, alongside `LavaEngine`, repositories, `DocumentSessionManager`, and `Loom`.
    - Each platform source set in `app/shared` (`src@jvm`, `src@android`, `src@ios`, `src@wasmJs`) defines a final `@SingleIn(AppScope::class) @DependencyGraph` sub-interface (`JvmAppGraph`, `AndroidAppGraph`, `IosAppGraph`, `WasmJsAppGraph`) providing platform-specific bindings (`Loom`, `DurableStore`, `SqlDriver`, and data directory paths).
    - Leaf application modules (`app/desktopApp`, `app/androidApp`, `app/iosApp`, `app/webApp`) remain thin entry points that instantiate their platform `AppGraph` via `createGraphFactory` and pass it to `App(graph)`.
 

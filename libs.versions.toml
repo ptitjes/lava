@@ -4,13 +4,14 @@ androidx-activity-compose = "1.13.0"
 androidx-lifecycle = "2.11.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.11.0"
-kotlinx-io = "0.9.0"
+kotlinx-io = "0.9.1"
 kuilt = "0.7.3"
 cryptography = "0.6.0"
 sqldelight = "2.4.1"
 testBalloon = "1.1.0"
 metro = "1.4.5"
 ktor = "3.5.2"
+circuit = "0.39.0"
 
 [libraries]
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
@@ -44,3 +45,5 @@ sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", versi
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version = "3.53.4.0" }
 testBalloon-framework-core = { module = "de.infix.testBalloon:testBalloon-framework-core", version.ref = "testBalloon" }
 testBalloon-compiler-plugin = { module = "de.infix.testBalloon:testBalloon-compiler-plugin", version.ref = "testBalloon" }
+circuit-foundation = { module = "com.slack.circuit:circuit-foundation", version.ref = "circuit" }
+circuit-serialization-reflect = { module = "com.slack.circuit:circuit-serialization-reflect", version.ref = "circuit" }

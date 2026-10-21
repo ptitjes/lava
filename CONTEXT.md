@@ -281,7 +281,7 @@ A reassuring, jargon-free confirmation interface explaining forward secrecy in n
 _Avoid_: Forward secrecy alert, key ratchet modal, crypto warning
 
 **AppGraph**:
-The root Metro compile-time dependency injection graph interface in `app/shared` (`commonMain`), implemented by platform-specific `@DependencyGraph` sub-interfaces (`JvmAppGraph`, `AndroidAppGraph`, `IosAppGraph`, `WasmJsAppGraph`) that supply platform `Loom`, `DurableStore`, and `SqlDriver` bindings.
+The root Metro compile-time dependency injection graph interface in `app/shared` (`commonMain`), implemented by platform-specific `@DependencyGraph` sub-interfaces (`JvmAppGraph`, `AndroidAppGraph`, `IosAppGraph`, `WasmJsAppGraph`) that supply platform `Loom`, `DurableStore`, and `SqlDriver` bindings and assemble the multibound Slack `Circuit` runtime instance from `@CircuitInject`-annotated `Presenter` classes and top-level `Ui` functions.
 _Avoid_: ServiceLocator, AppContainer, AppModule
 
 **CompositeLoom**:

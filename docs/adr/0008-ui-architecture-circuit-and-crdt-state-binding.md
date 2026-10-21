@@ -18,10 +18,12 @@ Lava combines distributed CRDT synchronization (`Fugue`, `MovableTree`, `Ephemer
    - Repositories expose read-optimized `StateFlow` streams and suspending mutation methods, enabling fast presenter unit testing with simple fakes.
 
 2. **Circuit Multiplatform Unidirectional Data Flow (UDF)**:
-   - **`Screen`**: Immutable, serializable routing keys (`DocumentEditorScreen(rootId, docId)`).
-   - **`UiState`**: Immutable value models consumed by declarative Compose UIs, carrying a single `eventSink: (UiEvent) -> Unit` lambda.
-   - **`Presenter`**: Composable `present()` functions that collect repository state flows using `collectAsStateWithLifecycle()` and dispatch UI events to coroutines.
-   - **`Ui`**: Pure, side-effect-free composables recomposing strictly on state model changes.
+   - **Module Placement**: `core` remains strictly headless (CRDTs, SQLDelight projections, `DocumentSessionManager`, and Domain Repositories without the Compose compiler), while `app/shared` colocates `Screen`, `UiState`, `UiEvent`, `Presenter`, and `Ui` declarations inside unified feature packages (`workbench`, `tree`, `editor`, `grid`, `search`, `keyring`, `access`, `pairing`, `diagnostics`).
+   - **`Screen`**: Immutable, `@Serializable` routing keys implementing `com.slack.circuit.runtime.screen.Screen` (`DocumentEditorScreen(rootId, docId)`).
+   - **`UiState`**: Immutable value models implementing `com.slack.circuit.runtime.CircuitUiState`, carrying a single `eventSink: (UiEvent) -> Unit` lambda where `UiEvent` implements `com.slack.circuit.runtime.CircuitUiEvent`.
+   - **`Presenter`**: Class-based implementations of `com.slack.circuit.runtime.presenter.Presenter<UiState>` (annotated with `@CircuitInject` on the class or its nested `@AssistedFactory`) whose `@Composable override fun present(): UiState` collects repository flows via `collectAsRetainedState()` / `collectAsStateWithLifecycle()`, retains local state via `retain` / `rememberRetained`, and dispatches UI events to coroutines.
+   - **`Ui`**: Pure, side-effect-free top-level `@CircuitInject(Screen::class, AppScope::class) @Inject @Composable` functions accepting `(state: UiState, modifier: Modifier = Modifier)`.
+   - **Composite & Overlay Mounting**: `App` wraps the UI in `CircuitCompositionLocals(graph.circuit)` and `ContentWithOverlays`. Multi-zone workbench areas (`TreeNavigatorScreen`, `EditorGridScreen`, per-tab `DocumentEditorScreen(rootId, docId)` with `key = tab.id`) mount via `CircuitContent(screen, onNavEvent = ...)` so child presenters emit standard `Navigator.goTo(...)` intents, while modals and drawers (`OmnisearchScreen`, `NetworkDiagnosticsScreen`, `RootAccessPolicyScreen`) mount via `CircuitContent` / `OverlayHost`.
 
 3. **Dual-Tier State Ingestion & Coalescing**:
    - **Ephemeral Presence Path**: Volatile collaborator awareness (`PresenceChannel` via `EphemeralMap`) is conflated to a 16ms frame-paced flow (matching 60fps vsync), rendering carets and selections as independent sub-layouts to avoid recomposing unchanged text spans.

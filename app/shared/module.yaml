@@ -22,6 +22,7 @@ dependencies:
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
   - $libs.metro.runtime
+  - $libs.circuit.foundation
 
 dependencies@jvm:
   - $libs.sqldelight.sqlite.driver
@@ -41,9 +42,13 @@ dependencies@iosSimulatorArm64:
 
 settings:
   kotlin:
+    serialization: enabled
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
+        options:
+          enableCircuitCodegen: true
+          enableTopLevelFunctionInjection: true
   compose:
     enabled: true
     resources:
