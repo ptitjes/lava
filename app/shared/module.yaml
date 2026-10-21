@@ -60,6 +60,10 @@ settings:
 test-dependencies:
   - $libs.testBalloon.framework.core
   - $libs.circuit.test
+  - $compose.uiTest
+
+test-dependencies@jvm:
+  - $compose.desktop.currentOs
 
 test-settings:
   kotlin:

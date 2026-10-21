@@ -23,10 +23,10 @@ import kotlinx.coroutines.launch
 @Inject
 public class NetworkDiagnosticsPresenter(
     private val repository: SyncRepository,
-) : Presenter<NetworkDiagnosticsUiState> {
+) : Presenter<NetworkDiagnosticsScreen.State> {
 
     @Composable
-    override fun present(): NetworkDiagnosticsUiState {
+    override fun present(): NetworkDiagnosticsScreen.State {
         val scope = rememberStableCoroutineScope()
         var isOpen by retain { mutableStateOf(false) }
         var isResyncing by retain { mutableStateOf(false) }
@@ -37,7 +37,7 @@ public class NetworkDiagnosticsPresenter(
         val syncState by repository.syncState.collectAsRetainedState(NetworkSyncState())
         val peerMetrics by repository.peerMetrics.collectAsRetainedState(emptyMap())
 
-        return NetworkDiagnosticsUiState(
+        return NetworkDiagnosticsScreen.State(
             isOpen = isOpen,
             syncState = syncState,
             peerMetrics = peerMetrics,
@@ -47,7 +47,7 @@ public class NetworkDiagnosticsPresenter(
             selectedPeerId = selectedPeerId,
             eventSink = { event ->
                 when (event) {
-                    is NetworkDiagnosticsUiEvent.ForceAntiEntropyResync -> {
+                    is NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync -> {
                         scope.launch {
                             isResyncing = true
                             lastActionStatus = "Executing Merkle anti-entropy resync..."
@@ -61,7 +61,7 @@ public class NetworkDiagnosticsPresenter(
                             }
                         }
                     }
-                    is NetworkDiagnosticsUiEvent.ForceResync -> {
+                    is NetworkDiagnosticsScreen.Event.ForceResync -> {
                         scope.launch {
                             isResyncing = true
                             lastActionStatus = "Executing Merkle anti-entropy resync..."
@@ -75,7 +75,7 @@ public class NetworkDiagnosticsPresenter(
                             }
                         }
                     }
-                    is NetworkDiagnosticsUiEvent.RebuildDerivedProjections -> {
+                    is NetworkDiagnosticsScreen.Event.RebuildDerivedProjections -> {
                         scope.launch {
                             isRebuildingProjections = true
                             lastActionStatus = "Reconstructing SQLite indices from authoritative CRDT snapshots..."
@@ -89,7 +89,7 @@ public class NetworkDiagnosticsPresenter(
                             }
                         }
                     }
-                    is NetworkDiagnosticsUiEvent.RebuildProjections -> {
+                    is NetworkDiagnosticsScreen.Event.RebuildProjections -> {
                         scope.launch {
                             isRebuildingProjections = true
                             lastActionStatus = "Reconstructing SQLite indices from authoritative CRDT snapshots..."
@@ -103,38 +103,38 @@ public class NetworkDiagnosticsPresenter(
                             }
                         }
                     }
-                    is NetworkDiagnosticsUiEvent.ToggleDrawer -> {
+                    is NetworkDiagnosticsScreen.Event.ToggleDrawer -> {
                         isOpen = !isOpen
                     }
-                    is NetworkDiagnosticsUiEvent.CloseDrawer -> {
+                    is NetworkDiagnosticsScreen.Event.CloseDrawer -> {
                         isOpen = false
                     }
-                    is NetworkDiagnosticsUiEvent.OpenDrawer -> {
+                    is NetworkDiagnosticsScreen.Event.OpenDrawer -> {
                         isOpen = true
                     }
-                    is NetworkDiagnosticsUiEvent.SelectPeer -> {
+                    is NetworkDiagnosticsScreen.Event.SelectPeer -> {
                         selectedPeerId = event.peerId
                     }
-                    is NetworkDiagnosticsUiEvent.SetTransportMode -> {
+                    is NetworkDiagnosticsScreen.Event.SetTransportMode -> {
                         // Handled by network layers
                     }
                 }
             },
         )
     }
-}
 
-@ContributesIntoSet(AppScope::class)
-@Inject
-public class NetworkDiagnosticsPresenterFactory(
-    private val repository: SyncRepository,
-) : Presenter.Factory {
-    override fun create(
-        screen: Screen,
-        navigator: Navigator,
-        context: CircuitContext,
-    ): Presenter<*>? = when (screen) {
-        is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(repository)
-        else -> null
+    @ContributesIntoSet(AppScope::class)
+    @Inject
+    public class Factory(
+        private val repository: SyncRepository,
+    ) : Presenter.Factory {
+        override fun create(
+            screen: Screen,
+            navigator: Navigator,
+            context: CircuitContext,
+        ): Presenter<*>? = when (screen) {
+            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(repository)
+            else -> null
+        }
     }
 }

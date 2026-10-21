@@ -9,27 +9,28 @@ import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import kotlinx.serialization.Serializable
 
 @Serializable
-public data class NetworkDiagnosticsScreen(val tag: String = "") : Screen
+public data class NetworkDiagnosticsScreen(val tag: String = "") : Screen {
 
-public sealed interface NetworkDiagnosticsUiEvent : CircuitUiEvent {
-    public data class ForceAntiEntropyResync(val rootId: String = "default") : NetworkDiagnosticsUiEvent
-    public data class ForceResync(val rootId: String = "default") : NetworkDiagnosticsUiEvent
-    public data object RebuildDerivedProjections : NetworkDiagnosticsUiEvent
-    public data object RebuildProjections : NetworkDiagnosticsUiEvent
-    public data object ToggleDrawer : NetworkDiagnosticsUiEvent
-    public data object CloseDrawer : NetworkDiagnosticsUiEvent
-    public data object OpenDrawer : NetworkDiagnosticsUiEvent
-    public data class SelectPeer(val peerId: String?) : NetworkDiagnosticsUiEvent
-    public data class SetTransportMode(val mode: NetworkTransportMode) : NetworkDiagnosticsUiEvent
+    public sealed interface Event : CircuitUiEvent {
+        public data class ForceAntiEntropyResync(val rootId: String = "default") : Event
+        public data class ForceResync(val rootId: String = "default") : Event
+        public data object RebuildDerivedProjections : Event
+        public data object RebuildProjections : Event
+        public data object ToggleDrawer : Event
+        public data object CloseDrawer : Event
+        public data object OpenDrawer : Event
+        public data class SelectPeer(val peerId: String?) : Event
+        public data class SetTransportMode(val mode: NetworkTransportMode) : Event
+    }
+
+    public data class State(
+        val isOpen: Boolean = false,
+        val syncState: NetworkSyncState = NetworkSyncState(),
+        val peerMetrics: Map<String, PeerMetricsState> = emptyMap(),
+        val isResyncing: Boolean = false,
+        val isRebuildingProjections: Boolean = false,
+        val lastActionStatus: String? = null,
+        val selectedPeerId: String? = null,
+        val eventSink: (Event) -> Unit,
+    ) : CircuitUiState
 }
-
-public data class NetworkDiagnosticsUiState(
-    val isOpen: Boolean = false,
-    val syncState: NetworkSyncState = NetworkSyncState(),
-    val peerMetrics: Map<String, PeerMetricsState> = emptyMap(),
-    val isResyncing: Boolean = false,
-    val isRebuildingProjections: Boolean = false,
-    val lastActionStatus: String? = null,
-    val selectedPeerId: String? = null,
-    val eventSink: (NetworkDiagnosticsUiEvent) -> Unit,
-) : CircuitUiState

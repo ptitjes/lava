@@ -55,7 +55,7 @@ import io.github.ptitjes.lava.theme.LavaTheme
 @Inject
 @Composable
 public fun NetworkDiagnosticsUi(
-    state: NetworkDiagnosticsUiState,
+    state: NetworkDiagnosticsScreen.State,
     modifier: Modifier = Modifier,
 ) {
     if (!state.isOpen) return
@@ -68,10 +68,10 @@ public fun NetworkDiagnosticsUi(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.45f))
-            .clickable { state.eventSink(NetworkDiagnosticsUiEvent.CloseDrawer) }
+            .clickable { state.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer) }
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                    state.eventSink(NetworkDiagnosticsUiEvent.CloseDrawer)
+                    state.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer)
                     true
                 } else false
             },
@@ -129,7 +129,7 @@ public fun NetworkDiagnosticsUi(
 
 @Composable
 private fun DiagnosticsHeader(
-    state: NetworkDiagnosticsUiState,
+    state: NetworkDiagnosticsScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -190,7 +190,7 @@ private fun DiagnosticsHeader(
             modifier = Modifier
                 .clip(CircleShape)
                 .background(colors.surfaceContainer)
-                .clickable { state.eventSink(NetworkDiagnosticsUiEvent.CloseDrawer) }
+                .clickable { state.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer) }
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("diagnostics_drawer_close_button"),
         ) {
@@ -243,7 +243,7 @@ private fun ActionStatusBanner(
 
 @Composable
 private fun SelfHealingActionsSection(
-    state: NetworkDiagnosticsUiState,
+    state: NetworkDiagnosticsScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -275,7 +275,7 @@ private fun SelfHealingActionsSection(
         ) {
             // Force Anti-Entropy Resync Button
             Button(
-                onClick = { state.eventSink(NetworkDiagnosticsUiEvent.ForceAntiEntropyResync()) },
+                onClick = { state.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync()) },
                 enabled = !state.isResyncing,
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                 modifier = Modifier
@@ -298,7 +298,7 @@ private fun SelfHealingActionsSection(
 
             // Rebuild Derived Projections Button
             OutlinedButton(
-                onClick = { state.eventSink(NetworkDiagnosticsUiEvent.RebuildDerivedProjections) },
+                onClick = { state.eventSink(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections) },
                 enabled = !state.isRebuildingProjections,
                 modifier = Modifier
                     .weight(1f)
@@ -323,7 +323,7 @@ private fun SelfHealingActionsSection(
 
 @Composable
 private fun PeerMeshTopologySection(
-    state: NetworkDiagnosticsUiState,
+    state: NetworkDiagnosticsScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -510,7 +510,7 @@ private fun PeerMetricCard(
 
 @Composable
 private fun ChannelTelemetrySection(
-    state: NetworkDiagnosticsUiState,
+    state: NetworkDiagnosticsScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -667,7 +667,7 @@ public class NetworkDiagnosticsUiFactory : Ui.Factory {
         screen: Screen,
         context: CircuitContext,
     ): Ui<*>? = when (screen) {
-        is NetworkDiagnosticsScreen -> ui<NetworkDiagnosticsUiState> { state, modifier ->
+        is NetworkDiagnosticsScreen -> ui<NetworkDiagnosticsScreen.State> { state, modifier ->
             NetworkDiagnosticsUi(state, modifier)
         }
         else -> null

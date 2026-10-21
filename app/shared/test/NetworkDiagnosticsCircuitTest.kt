@@ -1,5 +1,9 @@
 package io.github.ptitjes.lava.diagnostics
 
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
@@ -7,6 +11,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.di.getPlatformAppGraph
+import io.github.ptitjes.lava.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -48,7 +53,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     assertTrue(initial.peerMetrics.isEmpty())
 
                     // Open drawer
-                    initial.eventSink(NetworkDiagnosticsUiEvent.OpenDrawer)
+                    initial.eventSink(NetworkDiagnosticsScreen.Event.OpenDrawer)
                     val opened = awaitItem()
                     assertTrue(opened.isOpen)
 
@@ -71,7 +76,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     assertEquals("Alice", current.peerMetrics["peer-1"]?.displayName)
 
                     // Close drawer
-                    current.eventSink(NetworkDiagnosticsUiEvent.CloseDrawer)
+                    current.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer)
                     var closed = awaitItem()
                     while (closed.isOpen) {
                         closed = awaitItem()
@@ -92,7 +97,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 presenter.test {
                     val initial = awaitItem()
 
-                    initial.eventSink(NetworkDiagnosticsUiEvent.ForceAntiEntropyResync("test-root"))
+                    initial.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync("test-root"))
 
                     // Transition to resyncing
                     val resyncing = awaitItem()
@@ -121,7 +126,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 presenter.test {
                     val initial = awaitItem()
 
-                    initial.eventSink(NetworkDiagnosticsUiEvent.RebuildDerivedProjections)
+                    initial.eventSink(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
 
                     // Transition to rebuilding
                     val rebuilding = awaitItem()
@@ -143,22 +148,64 @@ val NetworkDiagnosticsCircuitTest by testSuite {
     }
 
     testSuite("Stateless UI event sink") {
-        test("dispatches drawer toggle and action intents cleanly.") {
-            val events = TestEventSink<NetworkDiagnosticsUiEvent>()
-            val state = NetworkDiagnosticsUiState(
+        test("dispatches close drawer intent when close button is clicked in UI.") {
+            val events = TestEventSink<NetworkDiagnosticsScreen.Event>()
+            val state = NetworkDiagnosticsScreen.State(
                 isOpen = true,
-                eventSink = { events(it) },
+                eventSink = events::invoke,
             )
 
-            state.eventSink(NetworkDiagnosticsUiEvent.ForceAntiEntropyResync("root-x"))
-            state.eventSink(NetworkDiagnosticsUiEvent.RebuildDerivedProjections)
-            state.eventSink(NetworkDiagnosticsUiEvent.CloseDrawer)
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
 
-            events.assertEvents(
-                NetworkDiagnosticsUiEvent.ForceAntiEntropyResync("root-x"),
-                NetworkDiagnosticsUiEvent.RebuildDerivedProjections,
-                NetworkDiagnosticsUiEvent.CloseDrawer,
+                onNodeWithTag("diagnostics_drawer_close_button").performClick()
+                events.assertEvent(NetworkDiagnosticsScreen.Event.CloseDrawer)
+            }
+        }
+
+        test("dispatches ForceAntiEntropyResync intent when force resync button is clicked in UI.") {
+            val events = TestEventSink<NetworkDiagnosticsScreen.Event>()
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                eventSink = events::invoke,
             )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
+
+                onNodeWithTag("force_resync_button").performClick()
+                events.assertEvent(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync())
+            }
+        }
+
+        test("dispatches RebuildDerivedProjections intent when rebuild projections button is clicked in UI.") {
+            val events = TestEventSink<NetworkDiagnosticsScreen.Event>()
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
+
+                onNodeWithTag("rebuild_projections_button").performClick()
+                events.assertEvent(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
+            }
         }
     }
 }
