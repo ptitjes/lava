@@ -12,6 +12,7 @@ dependencies:
   - $libs.kuilt.websocket
   - $libs.ktor.client.core
   - $libs.kotlinx.io.core
+  - $libs.sqldelight.runtime
   - $compose.runtime
   - $compose.foundation
   - $compose.material3
@@ -23,6 +24,9 @@ dependencies:
   - $libs.androidx.lifecycle.runtime.compose
   - $libs.metro.runtime
   - $libs.circuit.foundation
+  - $libs.circuit.codegen.annotations
+  - $libs.circuit.overlay
+  - $libs.circuit.serialization
 
 dependencies@jvm:
   - $libs.sqldelight.sqlite.driver
@@ -46,9 +50,6 @@ settings:
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
-        options:
-          enableCircuitCodegen: true
-          enableTopLevelFunctionInjection: true
   compose:
     enabled: true
     resources:
@@ -58,6 +59,7 @@ settings:
 
 test-dependencies:
   - $libs.testBalloon.framework.core
+  - $libs.circuit.test
 
 test-settings:
   kotlin:

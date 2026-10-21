@@ -1,0 +1,140 @@
+package io.github.ptitjes.lava.diagnostics
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.slack.circuit.codegen.annotations.CircuitInject
+import com.slack.circuit.retained.collectAsRetainedState
+import com.slack.circuit.runtime.CircuitContext
+import com.slack.circuit.runtime.Navigator
+import com.slack.circuit.runtime.presenter.Presenter
+import com.slack.circuit.runtime.screen.Screen
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
+import io.github.ptitjes.lava.circuit.rememberStableCoroutineScope
+import io.github.ptitjes.lava.circuit.retain
+import io.github.ptitjes.lava.core.repository.NetworkSyncState
+import io.github.ptitjes.lava.core.repository.SyncRepository
+import kotlinx.coroutines.launch
+
+@CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
+@Inject
+public class NetworkDiagnosticsPresenter(
+    private val repository: SyncRepository,
+) : Presenter<NetworkDiagnosticsUiState> {
+
+    @Composable
+    override fun present(): NetworkDiagnosticsUiState {
+        val scope = rememberStableCoroutineScope()
+        var isOpen by retain { mutableStateOf(false) }
+        var isResyncing by retain { mutableStateOf(false) }
+        var isRebuildingProjections by retain { mutableStateOf(false) }
+        var lastActionStatus by retain { mutableStateOf<String?>(null) }
+        var selectedPeerId by retain { mutableStateOf<String?>(null) }
+
+        val syncState by repository.syncState.collectAsRetainedState(NetworkSyncState())
+        val peerMetrics by repository.peerMetrics.collectAsRetainedState(emptyMap())
+
+        return NetworkDiagnosticsUiState(
+            isOpen = isOpen,
+            syncState = syncState,
+            peerMetrics = peerMetrics,
+            isResyncing = isResyncing,
+            isRebuildingProjections = isRebuildingProjections,
+            lastActionStatus = lastActionStatus,
+            selectedPeerId = selectedPeerId,
+            eventSink = { event ->
+                when (event) {
+                    is NetworkDiagnosticsUiEvent.ForceAntiEntropyResync -> {
+                        scope.launch {
+                            isResyncing = true
+                            lastActionStatus = "Executing Merkle anti-entropy resync..."
+                            try {
+                                repository.forceResync(event.rootId)
+                                lastActionStatus = "Anti-entropy resync completed successfully for ${event.rootId}"
+                            } catch (e: Exception) {
+                                lastActionStatus = "Resync failed: ${e.message}"
+                            } finally {
+                                isResyncing = false
+                            }
+                        }
+                    }
+                    is NetworkDiagnosticsUiEvent.ForceResync -> {
+                        scope.launch {
+                            isResyncing = true
+                            lastActionStatus = "Executing Merkle anti-entropy resync..."
+                            try {
+                                repository.forceResync(event.rootId)
+                                lastActionStatus = "Anti-entropy resync completed successfully for ${event.rootId}"
+                            } catch (e: Exception) {
+                                lastActionStatus = "Resync failed: ${e.message}"
+                            } finally {
+                                isResyncing = false
+                            }
+                        }
+                    }
+                    is NetworkDiagnosticsUiEvent.RebuildDerivedProjections -> {
+                        scope.launch {
+                            isRebuildingProjections = true
+                            lastActionStatus = "Reconstructing SQLite indices from authoritative CRDT snapshots..."
+                            try {
+                                repository.rebuildProjections()
+                                lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store"
+                            } catch (e: Exception) {
+                                lastActionStatus = "Projection rebuild failed: ${e.message}"
+                            } finally {
+                                isRebuildingProjections = false
+                            }
+                        }
+                    }
+                    is NetworkDiagnosticsUiEvent.RebuildProjections -> {
+                        scope.launch {
+                            isRebuildingProjections = true
+                            lastActionStatus = "Reconstructing SQLite indices from authoritative CRDT snapshots..."
+                            try {
+                                repository.rebuildProjections()
+                                lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store"
+                            } catch (e: Exception) {
+                                lastActionStatus = "Projection rebuild failed: ${e.message}"
+                            } finally {
+                                isRebuildingProjections = false
+                            }
+                        }
+                    }
+                    is NetworkDiagnosticsUiEvent.ToggleDrawer -> {
+                        isOpen = !isOpen
+                    }
+                    is NetworkDiagnosticsUiEvent.CloseDrawer -> {
+                        isOpen = false
+                    }
+                    is NetworkDiagnosticsUiEvent.OpenDrawer -> {
+                        isOpen = true
+                    }
+                    is NetworkDiagnosticsUiEvent.SelectPeer -> {
+                        selectedPeerId = event.peerId
+                    }
+                    is NetworkDiagnosticsUiEvent.SetTransportMode -> {
+                        // Handled by network layers
+                    }
+                }
+            },
+        )
+    }
+}
+
+@ContributesIntoSet(AppScope::class)
+@Inject
+public class NetworkDiagnosticsPresenterFactory(
+    private val repository: SyncRepository,
+) : Presenter.Factory {
+    override fun create(
+        screen: Screen,
+        navigator: Navigator,
+        context: CircuitContext,
+    ): Presenter<*>? = when (screen) {
+        is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(repository)
+        else -> null
+    }
+}
