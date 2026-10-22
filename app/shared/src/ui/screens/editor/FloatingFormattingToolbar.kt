@@ -38,7 +38,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
  */
 @Composable
 public fun FloatingFormattingToolbar(
-    state: DocumentEditorUiState,
+    state: DocumentEditorScreen.State,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors

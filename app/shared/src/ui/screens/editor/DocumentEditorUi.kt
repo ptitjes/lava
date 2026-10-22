@@ -61,7 +61,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 @Inject
 @Composable
 public fun DocumentEditorUi(
-    state: DocumentEditorUiState,
+    state: DocumentEditorScreen.State,
     modifier: Modifier = Modifier,
 ) {
     DocumentEditorView(
@@ -78,7 +78,7 @@ public fun DocumentEditorUi(
  */
 @Composable
 public fun DocumentEditorView(
-    state: DocumentEditorUiState,
+    state: DocumentEditorScreen.State,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -461,7 +461,7 @@ public fun GutterPresenceDot(
 @Composable
 private fun RenderBlock(
     block: EditorBlock,
-    state: DocumentEditorUiState,
+    state: DocumentEditorScreen.State,
 ) {
     val ime = if (state.imeComposition?.blockId == block.id) state.imeComposition else null
     val isActive = state.activeBlockId == block.id

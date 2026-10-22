@@ -114,6 +114,3 @@ public data class ContactCardItemState(
     val verifiedAt: Long = 0L,
     val isVerifiedInPerson: Boolean = false,
 )
-
-public typealias PeerKeyringUiEvent = PeerKeyringScreen.Event
-public typealias PeerKeyringUiState = PeerKeyringScreen.State

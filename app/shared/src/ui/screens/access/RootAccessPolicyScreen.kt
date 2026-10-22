@@ -60,6 +60,3 @@ public data class MemberPolicyItemState(
     val isRevoked: Boolean = false,
     val isCurrentMember: Boolean = false,
 )
-
-public typealias RootAccessPolicyUiEvent = RootAccessPolicyScreen.Event
-public typealias RootAccessPolicyUiState = RootAccessPolicyScreen.State

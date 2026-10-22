@@ -30,7 +30,6 @@ import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUi
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUiState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -501,7 +500,7 @@ val DocumentEditorCircuitTest by testSuite {
     testSuite("DocumentEditorUi Compose UI rendering and interactions") {
         test("renders document blocks and content") {
             val events = TestEventSink<DocumentEditorScreen.Event>()
-            val state = DocumentEditorUiState(
+            val state = DocumentEditorScreen.State(
                 docId = "roadmap.md",
                 rootId = "root-1",
                 title = "roadmap.md",
@@ -531,7 +530,7 @@ val DocumentEditorCircuitTest by testSuite {
 
         test("displays floating formatting toolbar on selection and dispatches formatting events") {
             val events = TestEventSink<DocumentEditorScreen.Event>()
-            val state = DocumentEditorUiState(
+            val state = DocumentEditorScreen.State(
                 docId = "doc-1.md",
                 rootId = "root-1",
                 title = "doc-1.md",
@@ -577,7 +576,7 @@ val DocumentEditorCircuitTest by testSuite {
                 SlashMenuItem("h1", "Heading 1", "Large heading", "H1", "Headings", SlashAction.ChangeBlockType(BlockType.Heading(1))),
                 SlashMenuItem("bullet", "Bullet List", "Unordered list", "•", "Lists", SlashAction.ChangeBlockType(BlockType.ListItem(ListItemType.Bullet))),
             )
-            val state = DocumentEditorUiState(
+            val state = DocumentEditorScreen.State(
                 docId = "doc-1.md",
                 rootId = "root-1",
                 title = "doc-1.md",
@@ -611,7 +610,7 @@ val DocumentEditorCircuitTest by testSuite {
 
         test("displays Quad Inspector and dispatches close event") {
             val events = TestEventSink<DocumentEditorScreen.Event>()
-            val state = DocumentEditorUiState(
+            val state = DocumentEditorScreen.State(
                 docId = "doc-1.md",
                 rootId = "root-1",
                 title = "doc-1.md",
@@ -662,7 +661,7 @@ val DocumentEditorCircuitTest by testSuite {
                 pingLatencyMs = 28L,
                 isFollowed = false,
             )
-            val state = DocumentEditorUiState(
+            val state = DocumentEditorScreen.State(
                 docId = "doc-1.md",
                 rootId = "root-1",
                 title = "doc-1.md",

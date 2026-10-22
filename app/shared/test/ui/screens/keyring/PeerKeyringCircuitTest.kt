@@ -17,8 +17,6 @@ import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.*
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUi
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUiEvent
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUiState
 import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.screens.keyring.generateContactCardUri
 import io.github.ptitjes.lava.ui.screens.keyring.parseContactCardUri
@@ -204,7 +202,7 @@ val PeerKeyringCircuitTest by testSuite {
                 masterPublicKeyHex = "0102030405060708090a0b0c0d0e0f10",
                 formattedFingerprint = "0102-0304-0506-0708",
             )
-            val state = PeerKeyringUiState(
+            val state = PeerKeyringScreen.State(
                 contacts = listOf(
                     ContactCardState(
                         userId = "user-alice",

@@ -114,6 +114,3 @@ public data class DocumentEditorScreen(
             get() = selectionRange != null && !selectionRange.isEmpty()
     }
 }
-
-public typealias DocumentEditorUiEvent = DocumentEditorScreen.Event
-public typealias DocumentEditorUiState = DocumentEditorScreen.State

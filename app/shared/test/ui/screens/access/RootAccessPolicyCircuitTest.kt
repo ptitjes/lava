@@ -17,8 +17,6 @@ import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.*
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUi
-import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUiEvent
-import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUiState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import us.tractat.kuilt.ext.access.AccessRole
 import kotlin.test.assertEquals
@@ -170,7 +168,7 @@ val RootAccessPolicyCircuitTest by testSuite {
                 isCurrentMember = false,
             )
 
-            val state = RootAccessPolicyUiState(
+            val state = RootAccessPolicyScreen.State(
                 rootId = "shared-vault",
                 rootName = "Shared Vault",
                 inviteUri = "lava:root?id=shared-vault&name=SharedVault&addr=ws://127.0.0.1:8080&key=testKey",
