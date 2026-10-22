@@ -58,6 +58,3 @@ public data class EditorGridScreen(
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
 }
-
-public typealias EditorGridUiEvent = EditorGridScreen.Event
-public typealias EditorGridUiState = EditorGridScreen.State

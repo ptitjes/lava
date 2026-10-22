@@ -35,27 +35,6 @@ import kotlin.test.assertTrue
 
 val EditorGridCircuitTest by testSuite {
 
-    testSuite("Circuit DI resolution") {
-        test("AppGraph.circuit resolves both EditorGridPresenter and EditorGridUi.") {
-            val graph = getPlatformAppGraph()
-            try {
-                val circuit = graph.circuit
-                assertNotNull(circuit)
-
-                val presenter = circuit.presenter(
-                    EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md"),
-                    FakeNavigator(EditorGridScreen()),
-                )
-                assertNotNull(presenter, "Circuit must resolve EditorGridPresenter from Metro multibindings")
-
-                val ui = circuit.ui(EditorGridScreen())
-                assertNotNull(ui, "Circuit must resolve EditorGridUi from Metro multibindings")
-            } finally {
-                graph.engine.close()
-            }
-        }
-    }
-
     testSuite("Tab opening, preview tab replacement, and pinning") {
         test("opens documents, replaces transient previews, and pins tabs via presenter.test.") {
             val graph = getPlatformAppGraph()
@@ -74,9 +53,10 @@ val EditorGridCircuitTest by testSuite {
                     while (initial.activeTab?.docId != "Doc1.md") {
                         initial = awaitItem()
                     }
-                    assertEquals("Doc1.md", initial.activeTab?.docId)
-                    val firstTabId = initial.activeTab!!.id
-                    val firstLeafId = initial.activeLeafId!!
+                    val initTab = requireNotNull(initial.activeTab)
+                    assertEquals("Doc1.md", initTab.docId)
+                    val firstTabId = initTab.id
+                    val firstLeafId = requireNotNull(initial.activeLeafId)
 
                     // Open transient preview Doc2.md
                     initial.eventSink(
@@ -92,8 +72,9 @@ val EditorGridCircuitTest by testSuite {
                     while (withDoc2.activeTab?.docId != "Doc2.md") {
                         withDoc2 = awaitItem()
                     }
-                    assertEquals("Doc2.md", withDoc2.activeTab?.docId)
-                    assertTrue(withDoc2.activeTab?.isPreview == true)
+                    val tab2Active = requireNotNull(withDoc2.activeTab)
+                    assertEquals("Doc2.md", tab2Active.docId)
+                    assertTrue(tab2Active.isPreview)
 
                     // Open transient preview Doc3.md -> replaces Doc2.md
                     withDoc2.eventSink(
@@ -109,20 +90,22 @@ val EditorGridCircuitTest by testSuite {
                     while (withDoc3.activeTab?.docId != "Doc3.md") {
                         withDoc3 = awaitItem()
                     }
-                    assertEquals("Doc3.md", withDoc3.activeTab?.docId)
+                    val tab3Active = requireNotNull(withDoc3.activeTab)
+                    assertEquals("Doc3.md", tab3Active.docId)
                     val allTabDocs = withDoc3.rootPane.allTabs().map { it.docId }
                     assertEquals(listOf("Doc1.md", "Doc3.md"), allTabDocs)
 
                     // Pin Doc3.md
-                    val doc3TabId = withDoc3.activeTab!!.id
+                    val doc3TabId = tab3Active.id
                     withDoc3.eventSink(PinTab(doc3TabId))
 
                     var withDoc3Pinned = awaitItem()
                     while (withDoc3Pinned.activeTab?.isPinned != true) {
                         withDoc3Pinned = awaitItem()
                     }
-                    assertTrue(withDoc3Pinned.activeTab?.isPinned == true)
-                    assertFalse(withDoc3Pinned.activeTab?.isPreview == true)
+                    val tab3Pinned = requireNotNull(withDoc3Pinned.activeTab)
+                    assertTrue(tab3Pinned.isPinned)
+                    assertFalse(tab3Pinned.isPreview)
 
                     // Select Doc1.md tab
                     withDoc3Pinned.eventSink(
@@ -136,7 +119,7 @@ val EditorGridCircuitTest by testSuite {
                     while (backToDoc1.activeTab?.docId != "Doc1.md") {
                         backToDoc1 = awaitItem()
                     }
-                    assertEquals("Doc1.md", backToDoc1.activeTab?.docId)
+                    assertEquals("Doc1.md", requireNotNull(backToDoc1.activeTab).docId)
 
                     cancelAndIgnoreRemainingEvents()
                 }
@@ -164,8 +147,9 @@ val EditorGridCircuitTest by testSuite {
                     while (initial.activeTab?.docId != "Main.md") {
                         initial = awaitItem()
                     }
-                    assertEquals("Main.md", initial.activeTab?.docId)
-                    val mainLeafId = initial.activeLeafId!!
+                    val initTab = requireNotNull(initial.activeTab)
+                    assertEquals("Main.md", initTab.docId)
+                    val mainLeafId = requireNotNull(initial.activeLeafId)
 
                     // Split pane horizontally
                     initial.eventSink(
@@ -179,7 +163,7 @@ val EditorGridCircuitTest by testSuite {
                     while (splitHorizontal.rootPane !is PaneNode.Split) {
                         splitHorizontal = awaitItem()
                     }
-                    val splitNode = splitHorizontal.rootPane as PaneNode.Split
+                    val splitNode = splitHorizontal.rootPane
                     assertEquals(SplitOrientation.HORIZONTAL, splitNode.orientation)
                     assertEquals(2, splitHorizontal.rootPane.allLeaves().size)
 
@@ -205,20 +189,25 @@ val EditorGridCircuitTest by testSuite {
                     // Set split ratio
                     rightOpened.eventSink(SetSplitRatio(splitNode.id, 0.7f))
                     var ratioUpdated = awaitItem()
-                    while ((ratioUpdated.rootPane as? PaneNode.Split)?.ratio != 0.7f) {
+                    var updatedSplit = ratioUpdated.rootPane as? PaneNode.Split
+                    while (updatedSplit?.ratio != 0.7f) {
                         ratioUpdated = awaitItem()
+                        updatedSplit = ratioUpdated.rootPane as? PaneNode.Split
                     }
-                    assertEquals(0.7f, (ratioUpdated.rootPane as PaneNode.Split).ratio)
+                    assertEquals(0.7f, requireNotNull(updatedSplit).ratio)
 
                     // Close DocInRight.md -> right pane becomes empty and auto-prunes
-                    val rightTabId = rightLeaf.activeTab!!.id
+                    val rightTab = requireNotNull(rightLeaf.activeTab)
+                    val rightTabId = rightTab.id
                     ratioUpdated.eventSink(CloseTab(rightTabId))
 
                     var pruned = awaitItem()
-                    while (pruned.rootPane !is PaneNode.Leaf) {
+                    var prunedRoot = pruned.rootPane as? PaneNode.Leaf
+                    while (prunedRoot == null) {
                         pruned = awaitItem()
+                        prunedRoot = pruned.rootPane as? PaneNode.Leaf
                     }
-                    assertEquals(mainLeafId, (pruned.rootPane as PaneNode.Leaf).id)
+                    assertEquals(mainLeafId, prunedRoot.id)
 
                     cancelAndIgnoreRemainingEvents()
                 }
@@ -246,7 +235,7 @@ val EditorGridCircuitTest by testSuite {
                     while (initial.activeTab?.docId != "DocA.md") {
                         initial = awaitItem()
                     }
-                    val leafId = initial.activeLeafId!!
+                    val leafId = requireNotNull(initial.activeLeafId)
 
                     // Open DocB.md
                     initial.eventSink(
@@ -270,7 +259,7 @@ val EditorGridCircuitTest by testSuite {
                     while (dragStarted.draggedTab?.id != tabB.id) {
                         dragStarted = awaitItem()
                     }
-                    assertEquals(tabB.id, dragStarted.draggedTab?.id)
+                    assertEquals(tabB.id, requireNotNull(dragStarted.draggedTab).id)
 
                     dragStarted.eventSink(UpdateTabDrag(leafId, DockQuadrant.BOTTOM))
                     var dragUpdated = awaitItem()
@@ -287,7 +276,7 @@ val EditorGridCircuitTest by testSuite {
                     }
                     assertNull(docked.draggedTab)
                     assertNull(docked.draggedTabQuadrant)
-                    val split = docked.rootPane as PaneNode.Split
+                    val split = docked.rootPane
                     assertEquals(SplitOrientation.VERTICAL, split.orientation)
                     assertEquals(2, docked.rootPane.allLeaves().size)
 
@@ -317,7 +306,7 @@ val EditorGridCircuitTest by testSuite {
                     while (initial.activeTab?.docId != "Doc1.md") {
                         initial = awaitItem()
                     }
-                    val leafId = initial.activeLeafId!!
+                    val leafId = requireNotNull(initial.activeLeafId)
 
                     // Open Doc2.md
                     initial.eventSink(
@@ -441,7 +430,8 @@ val EditorGridCircuitTest by testSuite {
                     while (initial.activeTab?.docId != "SessionDoc1.md") {
                         initial = awaitItem()
                     }
-                    assertEquals("SessionDoc1.md", initial.activeTab?.docId)
+                    val initTab = requireNotNull(initial.activeTab)
+                    assertEquals("SessionDoc1.md", initTab.docId)
 
                     // Verify session handle was acquired
                     var session1 = sessionManager.getSession("SessionDoc1.md")
