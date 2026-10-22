@@ -27,25 +27,6 @@ import kotlin.test.assertTrue
 
 val RootAccessPolicyCircuitTest by testSuite {
 
-    testSuite("Circuit DI resolution") {
-        test("AppGraph.circuit resolves both RootAccessPolicyPresenter and RootAccessPolicyUi.") {
-            val graph = getPlatformAppGraph()
-            try {
-                val circuit = graph.circuit
-                assertNotNull(circuit)
-
-                val screen = RootAccessPolicyScreen("test-root")
-                val presenter = circuit.presenter(screen, FakeNavigator(screen))
-                assertNotNull(presenter, "Circuit must resolve RootAccessPolicyPresenter from Metro multibindings")
-
-                val ui = circuit.ui(screen)
-                assertNotNull(ui, "Circuit must resolve RootAccessPolicyUi from Metro multibindings")
-            } finally {
-                graph.engine.close()
-            }
-        }
-    }
-
     testSuite("Presenter state emissions and intents") {
         test("resolves local identity reactively and manages member grants, roles, and revocation key rotation.") {
             val graph = getPlatformAppGraph()

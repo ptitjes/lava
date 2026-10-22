@@ -6,12 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
-import com.slack.circuit.runtime.CircuitContext
-import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
-import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
@@ -24,21 +20,6 @@ import kotlinx.coroutines.launch
 public class PeerKeyringPresenter(
     private val repository: IdentityRepository,
 ) : Presenter<PeerKeyringUiState> {
-
-    @ContributesIntoSet(AppScope::class)
-    @Inject
-    public class Factory(
-        private val repository: IdentityRepository,
-    ) : Presenter.Factory {
-        override fun create(
-            screen: Screen,
-            navigator: Navigator,
-            context: CircuitContext,
-        ): Presenter<*>? = when (screen) {
-            is PeerKeyringScreen -> PeerKeyringPresenter(repository)
-            else -> null
-        }
-    }
 
     @Composable
     override fun present(): PeerKeyringUiState {

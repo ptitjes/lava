@@ -7,16 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
-import com.slack.circuit.runtime.CircuitContext
-import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
-import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import dev.zacsweers.metro.ContributesIntoSet
-import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.KeyRatchetState
@@ -39,21 +34,6 @@ public class RootAccessPolicyPresenter(
     @AssistedFactory
     public fun interface Factory {
         public fun create(screen: RootAccessPolicyScreen): RootAccessPolicyPresenter
-    }
-
-    @ContributesIntoSet(AppScope::class)
-    @Inject
-    public class CircuitPresenterFactory(
-        private val factory: Factory,
-    ) : Presenter.Factory {
-        override fun create(
-            screen: Screen,
-            navigator: Navigator,
-            context: CircuitContext,
-        ): Presenter<*>? = when (screen) {
-            is RootAccessPolicyScreen -> factory.create(screen)
-            else -> null
-        }
     }
 
     @Composable

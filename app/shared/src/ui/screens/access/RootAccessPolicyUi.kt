@@ -39,13 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
-import com.slack.circuit.runtime.CircuitContext
-import com.slack.circuit.runtime.screen.Screen
-import com.slack.circuit.runtime.ui.Ui
-import com.slack.circuit.runtime.ui.ui
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
-import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.oldui.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -244,17 +238,6 @@ public fun RootAccessPolicyUi(
                 onDismiss = { state.eventSink(RootAccessPolicyUiEvent.DismissRevokeConfirmation) },
             )
         }
-    }
-}
-
-@ContributesIntoSet(AppScope::class)
-@Inject
-public class RootAccessPolicyUiFactory : Ui.Factory {
-    override fun create(screen: Screen, context: CircuitContext): Ui<*>? = when (screen) {
-        is RootAccessPolicyScreen -> ui<RootAccessPolicyUiState> { state, modifier ->
-            RootAccessPolicyUi(state = state, modifier = modifier)
-        }
-        else -> null
     }
 }
 

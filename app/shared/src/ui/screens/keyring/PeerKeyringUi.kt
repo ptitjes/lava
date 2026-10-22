@@ -38,13 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
-import com.slack.circuit.runtime.CircuitContext
-import com.slack.circuit.runtime.screen.Screen
-import com.slack.circuit.runtime.ui.Ui
-import com.slack.circuit.runtime.ui.ui
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
-import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.oldui.workbench.KeyringIcon
 import io.github.ptitjes.lava.oldui.workbench.SearchIcon
 import io.github.ptitjes.lava.oldui.workbench.ShieldCheckIcon
@@ -271,17 +265,6 @@ public fun PeerKeyringUi(
             onImport = { state.eventSink(PeerKeyringUiEvent.ImportContact(it)) },
             onDismiss = { state.eventSink(PeerKeyringUiEvent.DismissImportDialog) },
         )
-    }
-}
-
-@ContributesIntoSet(AppScope::class)
-@Inject
-public class PeerKeyringUiFactory : Ui.Factory {
-    override fun create(screen: Screen, context: CircuitContext): Ui<*>? = when (screen) {
-        is PeerKeyringScreen -> ui<PeerKeyringUiState> { state, modifier ->
-            PeerKeyringUi(state = state, modifier = modifier)
-        }
-        else -> null
     }
 }
 

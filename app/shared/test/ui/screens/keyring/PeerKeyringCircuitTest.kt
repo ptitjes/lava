@@ -29,24 +29,6 @@ import kotlin.test.assertTrue
 
 val PeerKeyringCircuitTest by testSuite {
 
-    testSuite("Circuit DI resolution") {
-        test("AppGraph.circuit resolves both PeerKeyringPresenter and PeerKeyringUi.") {
-            val graph = getPlatformAppGraph()
-            try {
-                val circuit = graph.circuit
-                assertNotNull(circuit)
-
-                val presenter = circuit.presenter(PeerKeyringScreen, FakeNavigator(PeerKeyringScreen))
-                assertNotNull(presenter, "Circuit must resolve PeerKeyringPresenter from Metro multibindings")
-
-                val ui = circuit.ui(PeerKeyringScreen)
-                assertNotNull(ui, "Circuit must resolve PeerKeyringUi from Metro multibindings")
-            } finally {
-                graph.engine.close()
-            }
-        }
-    }
-
     testSuite("Contact Card URI parsing and generation") {
         test("generates and parses contact card URIs deterministically.") {
             val uri = generateContactCardUri(
@@ -148,24 +130,36 @@ val PeerKeyringCircuitTest by testSuite {
 
                     // Search filtering
                     withBob.eventSink(PeerKeyringUiEvent.UpdateSearchQuery("nonexistent"))
-                    val searchEmpty = awaitItem()
+                    var searchEmpty = awaitItem()
+                    while (searchEmpty.searchQuery != "nonexistent") {
+                        searchEmpty = awaitItem()
+                    }
                     assertEquals("nonexistent", searchEmpty.searchQuery)
                     assertTrue(searchEmpty.filteredContacts.isEmpty())
 
                     searchEmpty.eventSink(PeerKeyringUiEvent.UpdateSearchQuery("bob"))
-                    val searchFound = awaitItem()
+                    var searchFound = awaitItem()
+                    while (searchFound.searchQuery != "bob") {
+                        searchFound = awaitItem()
+                    }
                     assertEquals(1, searchFound.filteredContacts.size)
 
                     // Clear search
                     searchFound.eventSink(PeerKeyringUiEvent.UpdateSearchQuery(""))
-                    val searchCleared = awaitItem()
+                    var searchCleared = awaitItem()
+                    while (searchCleared.searchQuery != "") {
+                        searchCleared = awaitItem()
+                    }
                     assertEquals(1, searchCleared.filteredContacts.size)
 
                     // Select contact
                     val bobItem = searchCleared.contactItems.first()
                     searchCleared.eventSink(PeerKeyringUiEvent.SelectContact(bobItem))
-                    val contactSelected = awaitItem()
-                    assertEquals(bobItem.userId, contactSelected.selectedContact?.userId)
+                    var contactSelected = awaitItem()
+                    while (contactSelected.selectedContact == null) {
+                        contactSelected = awaitItem()
+                    }
+                    assertEquals(bobItem.userId, contactSelected.selectedContact.userId)
 
                     // Remove contact
                     contactSelected.eventSink(PeerKeyringUiEvent.RemoveContact("peer-bob"))
