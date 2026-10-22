@@ -8,7 +8,7 @@ Operational guidelines and conventions for agents working in this repository.
 - **Git & Commits**: [`docs/agents/git.md`](docs/agents/git.md) — Read before staging changes, drafting commit messages, applying module scopes, or structuring trailers.
 - **CRDT & Architecture**: [`docs/agents/crdt-engineering.md`](docs/agents/crdt-engineering.md) — Read when building or modifying `kuilt-ext-*` modules, `Quilted` / `OpLogCrdt` types, delta `Patch` mutators, causal compaction, Paired Anchors, or `core` replicators.
 - **Libraries**: [`docs/agents/libraries.md`](docs/agents/libraries.md) — Read before searching candidate libraries or inspecting external dependency APIs and sources.
-- **UI & Compose**: [`docs/agents/ui-components.md`](docs/agents/ui-components.md) — Read when authoring Compose UI components, designing reusable widgets, conforming to theme tokens, or writing UI tests.
+- **UI & Circuit**: [`docs/agents/ui-components.md`](docs/agents/ui-components.md) — Read when authoring Circuit screens, nested State/Event contracts, presenters with Metro DI codegen, Compose UI components, theme tokens, or UI tests.
 - **Testing**: [`docs/agents/testing.md`](docs/agents/testing.md) — Read before authoring TestBalloon suites, naming tests, writing simulation checks, or verifying completion criteria.
 - **Issue Tracker Reference**: [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md) — Reference for `.scratch/` directory conventions and wayfinding operations.
 - **Domain Vocabulary**: [`CONTEXT.md`](CONTEXT.md) — Authoritative domain terminology and explicit forbidden terms.

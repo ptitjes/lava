@@ -10,7 +10,7 @@ This directory contains the operational execution playbook for autonomous coding
 | **Git** | [`git.md`](git.md) | Staging changes, drafting Conventional Commits, formatting module scopes, and structuring trailers. |
 | **Engineering** | [`crdt-engineering.md`](crdt-engineering.md) | Writing Kuilt CRDT data structures, maintaining domain isolation, handling Lamport causality, and anchoring spans. |
 | **Libraries** | [`libraries.md`](libraries.md) | Searching candidate libraries via Klibs MCP, and inspecting dependency APIs, signatures, and sources via Kotlin Lib MCP. |
-| **UI & Compose** | [`ui-components.md`](ui-components.md) | Authoring Compose components, reusing design system widgets, conforming to theme tokens, and testing UI nodes. |
+| **UI & Circuit** | [`ui-components.md`](ui-components.md) | Authoring Circuit screens, nested State/Event contracts, presenters with Metro DI codegen, Compose components, and UI tests. |
 | **Testing** | [`testing.md`](testing.md) | Authoring TestBalloon suites and names, writing peer simulations or persistence checks, and running test commands. |
 | **Tracker** | [`issue-tracker.md`](issue-tracker.md) | Reference for `.scratch/` file layouts and wayfinder operations. |
 
