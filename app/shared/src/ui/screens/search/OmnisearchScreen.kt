@@ -68,6 +68,3 @@ public data class OmnisearchScreen(
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
 }
-
-public typealias OmnisearchUiEvent = OmnisearchScreen.Event
-public typealias OmnisearchUiState = OmnisearchScreen.State
