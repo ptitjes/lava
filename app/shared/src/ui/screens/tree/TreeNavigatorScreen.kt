@@ -3,14 +3,8 @@ package io.github.ptitjes.lava.ui.screens.tree
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.circuit.TreeDropPosition
 import io.github.ptitjes.lava.core.circuit.TreeDropTarget
 import io.github.ptitjes.lava.core.circuit.TreeItemRow
-import io.github.ptitjes.lava.core.circuit.calculateBaseNameSelection
-import io.github.ptitjes.lava.core.circuit.calculateDropPosition
-import io.github.ptitjes.lava.core.circuit.isAncestorOf
-import io.github.ptitjes.lava.core.circuit.projectLinearizedTree
-import io.github.ptitjes.lava.core.circuit.validateTreeDrop
 import io.github.ptitjes.lava.core.repository.RootItemState
 import kotlinx.serialization.Serializable
 
@@ -89,11 +83,3 @@ public data class TreeNavigatorScreen(
         val eventSink: (Event) -> Unit = {},
     ) : CircuitUiState
 }
-
-public typealias TreeNavigatorUiEvent = TreeNavigatorScreen.Event
-public typealias TreeNavigatorUiState = TreeNavigatorScreen.State
-
-// Re-export core circuit definitions for tree navigation
-public typealias TreeItemRow = io.github.ptitjes.lava.core.circuit.TreeItemRow
-public typealias TreeDropPosition = io.github.ptitjes.lava.core.circuit.TreeDropPosition
-public typealias TreeDropTarget = io.github.ptitjes.lava.core.circuit.TreeDropTarget
