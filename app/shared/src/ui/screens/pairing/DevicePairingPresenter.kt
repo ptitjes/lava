@@ -171,7 +171,7 @@ public class DevicePairingPresenter(
         }
 
         LaunchedEffect(screen.initialMode) {
-            if (screen.initialMode == PairingMode.HOST_ENROLL && pairingPayload == null) {
+            if (screen.initialMode == DevicePairingScreen.Mode.HOST_ENROLL && pairingPayload == null) {
                 generateHostPayload(180)
             }
         }
@@ -190,7 +190,7 @@ public class DevicePairingPresenter(
         val effectiveSas = scannedPayload?.sasCode?.takeIf { it.isNotBlank() } ?: pairingPayload?.sasCode ?: ""
         val effectiveFingerprint = targetFingerprint ?: scannedPayload?.deviceFingerprint ?: pairingPayload?.deviceFingerprint
 
-        return DevicePairingUiState(
+        return DevicePairingScreen.State(
             localUser = identityState,
             mode = mode,
             selectedTab = selectedTab,
@@ -241,6 +241,7 @@ public class DevicePairingPresenter(
                             val qrUri = event.uri.trim()
                             if (qrUri.startsWith("lava:pair?")) {
                                 val parsed = PairingQRCode.parsePayload(qrUri)
+                                val rawEphemeral = parsed.decodePublicKeyBytes()
                                 val payload = PairingPayloadState(
                                     rendezvousToken = parsed.rendezvous,
                                     masterPublicKeyHex = parsed.ephemeralPublicKeyBase32,
@@ -248,7 +249,7 @@ public class DevicePairingPresenter(
                                     expiresAt = parsed.expiresAtMillis,
                                     pairingUri = qrUri,
                                     ephemeralPublicKeyHex = parsed.ephemeralPublicKeyBase32,
-                                    deviceFingerprint = parsed.ephemeralPublicKeyBase32.take(16).chunked(4).joinToString("-").uppercase(),
+                                    deviceFingerprint = rawEphemeral.toHexString().take(16).chunked(4).joinToString("-").uppercase(),
                                 )
                                 scannedPayload = payload
                                 targetFingerprint = payload.deviceFingerprint

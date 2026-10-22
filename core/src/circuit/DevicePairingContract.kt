@@ -273,6 +273,7 @@ public class DevicePairingPresenter @AssistedInject constructor(
                             val qrUri = event.uri.trim()
                             if (qrUri.startsWith("lava:pair?")) {
                                 val parsed = PairingQRCode.parsePayload(qrUri)
+                                val rawEphemeral = parsed.decodePublicKeyBytes()
                                 val payload = PairingPayloadState(
                                     rendezvousToken = parsed.rendezvous,
                                     masterPublicKeyHex = parsed.ephemeralPublicKeyBase32,
@@ -280,7 +281,7 @@ public class DevicePairingPresenter @AssistedInject constructor(
                                     expiresAt = parsed.expiresAtMillis,
                                     pairingUri = qrUri,
                                     ephemeralPublicKeyHex = parsed.ephemeralPublicKeyBase32,
-                                    deviceFingerprint = parsed.ephemeralPublicKeyBase32.take(16).chunked(4).joinToString("-").uppercase(),
+                                    deviceFingerprint = rawEphemeral.toHexString().take(16).chunked(4).joinToString("-").uppercase(),
                                 )
                                 scannedPayloadFlow.value = payload
                                 targetFingerprintFlow.value = payload.deviceFingerprint

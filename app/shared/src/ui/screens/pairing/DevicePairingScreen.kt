@@ -66,8 +66,3 @@ public data class DevicePairingScreen(
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
 }
-
-public typealias PairingMode = DevicePairingScreen.Mode
-public typealias PairingTab = DevicePairingScreen.Tab
-public typealias DevicePairingUiEvent = DevicePairingScreen.Event
-public typealias DevicePairingUiState = DevicePairingScreen.State
