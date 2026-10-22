@@ -27,6 +27,7 @@ dependencies:
   - $libs.circuit.codegen.annotations
   - $libs.circuit.overlay
   - $libs.circuit.serialization
+  - $libs.kotlinx.serialization.json
 
 dependencies@jvm:
   - $libs.sqldelight.sqlite.driver
