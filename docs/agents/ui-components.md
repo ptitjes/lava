@@ -35,6 +35,10 @@ public data class PeerKeyringScreen(val rootId: String = "") : Screen {
 }
 ```
 
+### Direct Nested Referencing (Zero Typealiases)
+
+Always qualify and reference contract types directly as `XxxScreen.Event` and `XxxScreen.State` across presenters, UI composables, factory signatures, and tests. Do not create top-level or file-level typealiases (such as `typealias Event = XxxScreen.Event` or `typealias State = XxxScreen.State`). Keeping contract types qualified under their parent `Screen` preserves contract encapsulation and avoids namespace collisions across screens.
+
 ---
 
 ## Circuit Presenters & Metro Code Generation
