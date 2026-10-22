@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.grid
+package io.github.ptitjes.lava.oldui.grid
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
@@ -15,7 +15,7 @@ import io.github.ptitjes.lava.core.circuit.EditorGridUiEvent
 import io.github.ptitjes.lava.core.circuit.EditorTab
 import io.github.ptitjes.lava.core.circuit.PaneNode
 import io.github.ptitjes.lava.core.circuit.SplitOrientation
-import io.github.ptitjes.lava.ui.workbench.DraggableSplitter
+import io.github.ptitjes.lava.oldui.workbench.DraggableSplitter
 
 /**
  * Recursive Compose container rendering a Binary Space Partitioning (BSP) editor grid.

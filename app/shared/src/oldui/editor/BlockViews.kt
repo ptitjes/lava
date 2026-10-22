@@ -1,8 +1,7 @@
-package io.github.ptitjes.lava.ui.editor
+package io.github.ptitjes.lava.oldui.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -62,8 +60,8 @@ import io.github.ptitjes.lava.core.editor.EditorBlock
 import io.github.ptitjes.lava.core.editor.ImeCompositionState
 import io.github.ptitjes.lava.core.editor.ListItemType
 import io.github.ptitjes.lava.core.editor.SpanStyleType
-import io.github.ptitjes.lava.theme.LavaColors
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaColors
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
  * Synchronizes the block's local text selection with the document-level selection range.

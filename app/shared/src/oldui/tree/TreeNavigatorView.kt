@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.tree
+package io.github.ptitjes.lava.oldui.tree
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,10 +52,10 @@ import io.github.ptitjes.lava.core.circuit.RootAccessPolicyPresenter
 import io.github.ptitjes.lava.core.circuit.RootAccessPolicyScreen
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorUiEvent
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorUiState
-import io.github.ptitjes.lava.theme.LavaTheme
-import io.github.ptitjes.lava.ui.access.RootAccessPolicyView
-import io.github.ptitjes.lava.ui.workbench.ChevronDownIcon
-import io.github.ptitjes.lava.ui.workbench.ChevronRightIcon
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.oldui.access.RootAccessPolicyView
+import io.github.ptitjes.lava.oldui.workbench.ChevronDownIcon
+import io.github.ptitjes.lava.oldui.workbench.ChevronRightIcon
 
 @Composable
 public fun TreeNavigatorView(

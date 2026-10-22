@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.editor
+package io.github.ptitjes.lava.oldui.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,10 +23,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.circuit.DocumentEditorUiEvent
-import io.github.ptitjes.lava.core.circuit.DocumentEditorUiState
 import io.github.ptitjes.lava.core.editor.SlashMenuItem
 import io.github.ptitjes.lava.core.editor.SlashMenuState
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
  * Fuzzy-searchable floating command palette for block insertion, conversion, and Linked Data tagging.

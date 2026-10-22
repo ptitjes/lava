@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.theme
+package io.github.ptitjes.lava.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import io.github.ptitjes.lava.core.presence.CollaboratorPalette

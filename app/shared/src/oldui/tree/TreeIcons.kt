@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.tree
+package io.github.ptitjes.lava.oldui.tree
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size

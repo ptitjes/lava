@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.keyring
+package io.github.ptitjes.lava.oldui.keyring
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,11 +36,11 @@ import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.circuit.ContactCardItemState
 import io.github.ptitjes.lava.core.circuit.PeerKeyringUiEvent
 import io.github.ptitjes.lava.core.circuit.PeerKeyringUiState
-import io.github.ptitjes.lava.theme.LavaTheme
-import io.github.ptitjes.lava.ui.workbench.KeyringIcon
-import io.github.ptitjes.lava.ui.workbench.SearchIcon
-import io.github.ptitjes.lava.ui.workbench.ShieldCheckIcon
-import io.github.ptitjes.lava.ui.workbench.TrashIcon
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.oldui.workbench.KeyringIcon
+import io.github.ptitjes.lava.oldui.workbench.SearchIcon
+import io.github.ptitjes.lava.oldui.workbench.ShieldCheckIcon
+import io.github.ptitjes.lava.oldui.workbench.TrashIcon
 
 @Composable
 public fun PeerKeyringView(

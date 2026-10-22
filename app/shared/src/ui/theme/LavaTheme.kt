@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.theme
+package io.github.ptitjes.lava.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme

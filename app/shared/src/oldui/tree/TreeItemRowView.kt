@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.tree
+package io.github.ptitjes.lava.oldui.tree
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,9 +46,9 @@ import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.circuit.TreeDropPosition
 import io.github.ptitjes.lava.core.circuit.TreeDropTarget
 import io.github.ptitjes.lava.core.circuit.TreeItemRow
-import io.github.ptitjes.lava.theme.LavaTheme
-import io.github.ptitjes.lava.ui.workbench.ChevronDownIcon
-import io.github.ptitjes.lava.ui.workbench.ChevronRightIcon
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.oldui.workbench.ChevronDownIcon
+import io.github.ptitjes.lava.oldui.workbench.ChevronRightIcon
 import us.tractat.kuilt.ext.access.AccessRole
 
 @Composable

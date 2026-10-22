@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.workbench
+package io.github.ptitjes.lava.oldui.workbench
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size

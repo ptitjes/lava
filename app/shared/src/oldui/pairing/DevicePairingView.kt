@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.pairing
+package io.github.ptitjes.lava.oldui.pairing
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -55,12 +55,12 @@ import io.github.ptitjes.lava.core.circuit.DevicePairingUiState
 import io.github.ptitjes.lava.core.circuit.PairingMode
 import io.github.ptitjes.lava.core.circuit.PairingTab
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
-import io.github.ptitjes.lava.theme.LavaTheme
-import io.github.ptitjes.lava.ui.workbench.DeviceLaptopIcon
-import io.github.ptitjes.lava.ui.workbench.DevicePhoneIcon
-import io.github.ptitjes.lava.ui.workbench.ShieldCheckIcon
-import io.github.ptitjes.lava.ui.workbench.TorchIcon
-import io.github.ptitjes.lava.ui.workbench.TrashIcon
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.oldui.workbench.DeviceLaptopIcon
+import io.github.ptitjes.lava.oldui.workbench.DevicePhoneIcon
+import io.github.ptitjes.lava.oldui.workbench.ShieldCheckIcon
+import io.github.ptitjes.lava.oldui.workbench.TorchIcon
+import io.github.ptitjes.lava.oldui.workbench.TrashIcon
 
 @Composable
 public fun DevicePairingView(

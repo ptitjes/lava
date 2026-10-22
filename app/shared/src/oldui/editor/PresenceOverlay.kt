@@ -1,7 +1,6 @@
-package io.github.ptitjes.lava.ui.editor
+package io.github.ptitjes.lava.oldui.editor
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
@@ -10,8 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -44,8 +41,8 @@ import io.github.ptitjes.lava.core.presence.PresenceCaretMotion
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.repository.PresenceCaret
-import io.github.ptitjes.lava.theme.CollaboratorThemeColors
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 

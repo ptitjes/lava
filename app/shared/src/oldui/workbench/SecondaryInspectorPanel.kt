@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.workbench
+package io.github.ptitjes.lava.oldui.workbench
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,12 +32,11 @@ import io.github.ptitjes.lava.core.circuit.InspectorTab
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiEvent
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiState
 import io.github.ptitjes.lava.core.repository.BacklinkGroupState
-import io.github.ptitjes.lava.core.repository.BacklinkItemState
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceKind
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
 public fun SecondaryInspectorPanel(

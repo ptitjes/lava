@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.workbench
+package io.github.ptitjes.lava.oldui.workbench
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,12 +36,11 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.circuit.CommandPaletteCatalog
-import io.github.ptitjes.lava.core.circuit.CommandPaletteItem
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiEvent
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiState
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.core.repository.SearchRepository
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
 public fun QuickSwitcherDialog(

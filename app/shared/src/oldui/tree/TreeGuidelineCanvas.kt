@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.tree
+package io.github.ptitjes.lava.oldui.tree
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -9,7 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 public val TREE_INDENTATION_STEP: Dp = 16.dp
 

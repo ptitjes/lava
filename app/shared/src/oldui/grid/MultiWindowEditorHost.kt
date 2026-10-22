@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.grid
+package io.github.ptitjes.lava.oldui.grid
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,9 +33,9 @@ import io.github.ptitjes.lava.core.circuit.DockQuadrant
 import io.github.ptitjes.lava.core.circuit.EditorGridUiEvent
 import io.github.ptitjes.lava.core.circuit.EditorGridUiState
 import io.github.ptitjes.lava.core.circuit.EditorTab
-import io.github.ptitjes.lava.theme.LavaTheme
-import io.github.ptitjes.lava.ui.workbench.CloseIcon
-import io.github.ptitjes.lava.ui.workbench.TearOffIcon
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.oldui.workbench.CloseIcon
+import io.github.ptitjes.lava.oldui.workbench.TearOffIcon
 import kotlin.math.roundToInt
 
 /**

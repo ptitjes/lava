@@ -1,7 +1,5 @@
 package io.github.ptitjes.lava
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.presence.CollaboratorPalette
@@ -10,7 +8,7 @@ import io.github.ptitjes.lava.core.presence.PresenceCaretMotion
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.repository.PresenceCaret
-import io.github.ptitjes.lava.theme.CollaboratorThemeColors
+import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals

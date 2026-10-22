@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.workbench
+package io.github.ptitjes.lava.oldui.workbench
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,7 +43,7 @@ import io.github.ptitjes.lava.core.circuit.WorkbenchUiState
 import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
 public fun NetworkDiagnosticsDrawer(

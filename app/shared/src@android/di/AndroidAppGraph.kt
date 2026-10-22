@@ -9,6 +9,7 @@ import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.github.ptitjes.lava.ui.di.AppGraph
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path

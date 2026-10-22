@@ -8,8 +8,8 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
+import io.github.ptitjes.lava.ui.di.AppGraph
 import io.ktor.client.HttpClient
-import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId

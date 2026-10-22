@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.grid
+package io.github.ptitjes.lava.oldui.grid
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.circuit.DockQuadrant
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
  * Visual quadrant docking overlay displayed when a tab is being dragged over a leaf pane.

@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.workbench
+package io.github.ptitjes.lava.oldui.workbench
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +35,7 @@ import io.github.ptitjes.lava.core.circuit.BreadcrumbSegment
 import io.github.ptitjes.lava.core.circuit.SyncStatus
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiEvent
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiState
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
 public fun IntegratedTitleBar(

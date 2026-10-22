@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.diagnostics
+package io.github.ptitjes.lava.ui.screens.diagnostics
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +48,7 @@ import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
 @Inject
@@ -670,6 +669,7 @@ public class NetworkDiagnosticsUiFactory : Ui.Factory {
         is NetworkDiagnosticsScreen -> ui<NetworkDiagnosticsScreen.State> { state, modifier ->
             NetworkDiagnosticsUi(state, modifier)
         }
+
         else -> null
     }
 }

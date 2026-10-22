@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.di
+package io.github.ptitjes.lava.ui.di
 
 import com.slack.circuit.foundation.Circuit
 import com.slack.circuit.runtime.presenter.Presenter

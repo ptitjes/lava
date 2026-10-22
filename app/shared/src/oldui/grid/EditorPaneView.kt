@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.grid
+package io.github.ptitjes.lava.oldui.grid
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -22,7 +22,7 @@ import io.github.ptitjes.lava.core.circuit.DockQuadrant
 import io.github.ptitjes.lava.core.circuit.EditorGridUiEvent
 import io.github.ptitjes.lava.core.circuit.EditorTab
 import io.github.ptitjes.lava.core.circuit.PaneNode
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
  * An individual editor pane (a leaf node in the BSP grid) containing

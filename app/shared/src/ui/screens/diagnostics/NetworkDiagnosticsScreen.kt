@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.diagnostics
+package io.github.ptitjes.lava.ui.screens.diagnostics
 
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState

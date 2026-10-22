@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.theme
+package io.github.ptitjes.lava.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf

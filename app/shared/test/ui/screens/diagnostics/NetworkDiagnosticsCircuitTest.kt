@@ -10,8 +10,11 @@ import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
-import io.github.ptitjes.lava.di.getPlatformAppGraph
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
+import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
+import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsUi
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.diagnostics
+package io.github.ptitjes.lava.ui.screens.diagnostics
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,8 +13,8 @@ import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
-import io.github.ptitjes.lava.circuit.rememberStableCoroutineScope
-import io.github.ptitjes.lava.circuit.retain
+import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
+import io.github.ptitjes.lava.ui.utils.retain
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import kotlinx.coroutines.launch
@@ -24,6 +24,21 @@ import kotlinx.coroutines.launch
 public class NetworkDiagnosticsPresenter(
     private val repository: SyncRepository,
 ) : Presenter<NetworkDiagnosticsScreen.State> {
+
+    @ContributesIntoSet(AppScope::class)
+    @Inject
+    public class Factory(
+        private val repository: SyncRepository,
+    ) : Presenter.Factory {
+        override fun create(
+            screen: Screen,
+            navigator: Navigator,
+            context: CircuitContext,
+        ): Presenter<*>? = when (screen) {
+            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(repository)
+            else -> null
+        }
+    }
 
     @Composable
     override fun present(): NetworkDiagnosticsScreen.State {
@@ -121,20 +136,5 @@ public class NetworkDiagnosticsPresenter(
                 }
             },
         )
-    }
-
-    @ContributesIntoSet(AppScope::class)
-    @Inject
-    public class Factory(
-        private val repository: SyncRepository,
-    ) : Presenter.Factory {
-        override fun create(
-            screen: Screen,
-            navigator: Navigator,
-            context: CircuitContext,
-        ): Presenter<*>? = when (screen) {
-            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(repository)
-            else -> null
-        }
     }
 }

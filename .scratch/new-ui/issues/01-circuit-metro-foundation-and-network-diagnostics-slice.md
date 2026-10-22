@@ -26,12 +26,12 @@
 ### Key Files Touched
 - `libs.versions.toml`: Added Circuit library declarations.
 - `app/shared/module.yaml`: Configured Circuit dependencies, serialization, and test dependencies.
-- `app/shared/src/di/AppGraph.kt`: Added `circuit` and `workspaceGeometryStorage` bindings to `AppGraph`.
-- `app/shared/src/circuit/CircuitRetainedUtils.kt`: Provided Circuit retained state utilities.
-- `app/shared/src/diagnostics/NetworkDiagnosticsScreen.kt`: Defined Circuit screen and contract interfaces.
-- `app/shared/src/diagnostics/NetworkDiagnosticsPresenter.kt`: Implemented Circuit presenter and Metro factory.
-- `app/shared/src/diagnostics/NetworkDiagnosticsUi.kt`: Implemented Circuit UI composable and Metro factory.
-- `app/shared/test/NetworkDiagnosticsCircuitTest.kt`: Authored TestBalloon test suite.
+- `app/shared/src/ui/di/AppGraph.kt`: Added `circuit` and `workspaceGeometryStorage` bindings to `AppGraph`.
+- `app/shared/src/ui/utils/CircuitRetainedUtils.kt`: Provided Circuit retained state utilities.
+- `app/shared/src/ui/screens/diagnostics/NetworkDiagnosticsScreen.kt`: Defined Circuit screen and contract interfaces.
+- `app/shared/src/ui/screens/diagnostics/NetworkDiagnosticsPresenter.kt`: Implemented Circuit presenter and Metro factory.
+- `app/shared/src/ui/screens/diagnostics/NetworkDiagnosticsUi.kt`: Implemented Circuit UI composable and Metro factory.
+- `app/shared/test/ui/screens/NetworkDiagnosticsCircuitTest.kt`: Authored TestBalloon test suite.
 
 ### Verification Evidence
 - Command: `./kotlin test -m shared`

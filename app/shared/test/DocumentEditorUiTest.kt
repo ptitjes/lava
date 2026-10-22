@@ -17,6 +17,7 @@ import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.ui.editor.computeBlockTextEditDiff
 import io.github.ptitjes.lava.ui.editor.syncBlockSelection
 import io.github.ptitjes.lava.ui.editor.syncBlockTextFieldValue
+import io.github.ptitjes.lava.ui.theme.LavaColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,7 +29,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -271,7 +271,7 @@ val DocumentEditorUiTest by testSuite {
         }
 
         test("applies distinct font weight for bold spans in heading vs paragraph blocks.") {
-            val colors = io.github.ptitjes.lava.theme.LavaColors.Light
+            val colors = LavaColors.Light
             val headingBlock = io.github.ptitjes.lava.core.editor.EditorBlock(
                 id = "h1",
                 type = BlockType.Heading(1),

@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.circuit
+package io.github.ptitjes.lava.ui.utils
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope

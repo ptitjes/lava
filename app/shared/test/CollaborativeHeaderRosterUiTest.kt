@@ -5,9 +5,8 @@ import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
-import io.github.ptitjes.lava.theme.CollaboratorThemeColors
+import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 val CollaborativeHeaderRosterUiTest by testSuite {

@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.grid
+package io.github.ptitjes.lava.oldui.grid
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,12 +33,12 @@ import io.github.ptitjes.lava.core.circuit.EditorGridUiEvent
 import io.github.ptitjes.lava.core.circuit.EditorTab
 import io.github.ptitjes.lava.core.circuit.PaneNode
 import io.github.ptitjes.lava.core.circuit.SplitOrientation
-import io.github.ptitjes.lava.theme.LavaTheme
-import io.github.ptitjes.lava.ui.workbench.CloseIcon
-import io.github.ptitjes.lava.ui.workbench.PinIcon
-import io.github.ptitjes.lava.ui.workbench.SplitHorizontalIcon
-import io.github.ptitjes.lava.ui.workbench.SplitVerticalIcon
-import io.github.ptitjes.lava.ui.workbench.TearOffIcon
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.oldui.workbench.CloseIcon
+import io.github.ptitjes.lava.oldui.workbench.PinIcon
+import io.github.ptitjes.lava.oldui.workbench.SplitHorizontalIcon
+import io.github.ptitjes.lava.oldui.workbench.SplitVerticalIcon
+import io.github.ptitjes.lava.oldui.workbench.TearOffIcon
 
 /**
  * Tab header bar for a leaf editor pane.

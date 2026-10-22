@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui.editor
+package io.github.ptitjes.lava.oldui.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +26,7 @@ import io.github.ptitjes.lava.core.circuit.DocumentEditorUiEvent
 import io.github.ptitjes.lava.core.editor.QuadInspectorState
 import io.github.ptitjes.lava.core.editor.QuadPreview
 import io.github.ptitjes.lava.core.editor.SpanStyleType
-import io.github.ptitjes.lava.theme.LavaTheme
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
  * Anchored Quad Inspector Popover for examining Linked Data entities, IRIs, and emitted RDF quads.

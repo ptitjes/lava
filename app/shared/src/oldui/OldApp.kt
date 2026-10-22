@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.ui
+package io.github.ptitjes.lava.oldui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -7,8 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.tooling.preview.Preview
-import io.github.ptitjes.lava.di.AppGraph
-import io.github.ptitjes.lava.di.getPlatformAppGraph
 import io.github.ptitjes.lava.core.circuit.ActivityItem
 import io.github.ptitjes.lava.core.circuit.DevicePairingScreen
 import io.github.ptitjes.lava.core.circuit.DocumentEditorPresenter
@@ -23,13 +21,15 @@ import io.github.ptitjes.lava.core.circuit.TreeNavigatorScreen
 import io.github.ptitjes.lava.core.circuit.WorkbenchScreen
 import io.github.ptitjes.lava.core.circuit.WorkbenchUiEvent
 import io.github.ptitjes.lava.core.repository.DocumentRepository
-import io.github.ptitjes.lava.theme.LavaTheme
-import io.github.ptitjes.lava.ui.editor.DocumentEditorView
-import io.github.ptitjes.lava.ui.grid.MultiWindowEditorHost
-import io.github.ptitjes.lava.ui.keyring.PeerKeyringView
-import io.github.ptitjes.lava.ui.pairing.DevicePairingView
-import io.github.ptitjes.lava.ui.tree.TreeNavigatorView
-import io.github.ptitjes.lava.ui.workbench.WorkbenchShell
+import io.github.ptitjes.lava.oldui.editor.DocumentEditorView
+import io.github.ptitjes.lava.oldui.grid.MultiWindowEditorHost
+import io.github.ptitjes.lava.oldui.keyring.PeerKeyringView
+import io.github.ptitjes.lava.oldui.pairing.DevicePairingView
+import io.github.ptitjes.lava.oldui.tree.TreeNavigatorView
+import io.github.ptitjes.lava.oldui.workbench.WorkbenchShell
+import io.github.ptitjes.lava.ui.di.AppGraph
+import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
 
 @Composable
@@ -138,7 +138,7 @@ public fun OldApp(
         if (targetDocId != null) {
             val targetRow = treeState.linearizedItems.find {
                 (it is TreeItemRow.DocRefRow && it.docId == targetDocId) ||
-                (it is TreeItemRow.DocAliasRow && it.docId == targetDocId)
+                        (it is TreeItemRow.DocAliasRow && it.docId == targetDocId)
             }
             val title = when (targetRow) {
                 is TreeItemRow.DocRefRow -> targetRow.name
@@ -171,7 +171,7 @@ public fun OldApp(
         if (rootId != null && docId != null) {
             val targetRow = treeState.linearizedItems.find {
                 (it is TreeItemRow.DocRefRow && it.docId == docId) ||
-                (it is TreeItemRow.DocAliasRow && it.docId == docId)
+                        (it is TreeItemRow.DocAliasRow && it.docId == docId)
             }
             val title = when (targetRow) {
                 is TreeItemRow.DocRefRow -> targetRow.name
@@ -198,6 +198,7 @@ public fun OldApp(
                         state = treeState,
                         accessPolicyPresenterFactory = graph.rootAccessPolicyPresenterFactory,
                     )
+
                     ActivityItem.KEYRING -> PeerKeyringView(state = keyringState)
                     ActivityItem.SETTINGS -> DevicePairingView(state = pairingState)
                     else -> Unit
