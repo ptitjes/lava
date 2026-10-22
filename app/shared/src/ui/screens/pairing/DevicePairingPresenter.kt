@@ -39,7 +39,7 @@ public class DevicePairingPresenter(
     private val identityRepository: IdentityRepository,
     private val loom: Loom,
     @Assisted private val screen: DevicePairingScreen,
-) : Presenter<DevicePairingUiState> {
+) : Presenter<DevicePairingScreen.State> {
 
     @CircuitInject(DevicePairingScreen::class, AppScope::class)
     @AssistedFactory
@@ -48,12 +48,12 @@ public class DevicePairingPresenter(
     }
 
     @Composable
-    override fun present(): DevicePairingUiState {
+    override fun present(): DevicePairingScreen.State {
         val scope = rememberStableCoroutineScope()
         var mode by retain { mutableStateOf(screen.initialMode) }
         var selectedTab by retain {
             mutableStateOf(
-                if (screen.initialMode == PairingMode.SCANNER_AUTHORIZE) PairingTab.CAMERA_SCANNER else PairingTab.QR_CODE
+                if (screen.initialMode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE) DevicePairingScreen.Tab.CAMERA_SCANNER else DevicePairingScreen.Tab.QR_CODE
             )
         }
         var pairingPayload by retain { mutableStateOf<PairingPayloadState?>(null) }
@@ -212,30 +212,30 @@ public class DevicePairingPresenter(
             errorMessage = errorMessage,
             eventSink = { event ->
                 when (event) {
-                    is DevicePairingUiEvent.SetMode -> {
+                    is DevicePairingScreen.Event.SetMode -> {
                         mode = event.mode
                         errorMessage = null
-                        if (event.mode == PairingMode.HOST_ENROLL) {
-                            selectedTab = PairingTab.QR_CODE
+                        if (event.mode == DevicePairingScreen.Mode.HOST_ENROLL) {
+                            selectedTab = DevicePairingScreen.Tab.QR_CODE
                             generateHostPayload(180)
                         } else {
-                            if (event.mode == PairingMode.SCANNER_AUTHORIZE) {
-                                selectedTab = PairingTab.CAMERA_SCANNER
+                            if (event.mode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                                selectedTab = DevicePairingScreen.Tab.CAMERA_SCANNER
                             }
                             timerJob?.cancel()
                             hostSeamJob?.cancel()
                             activeHostSeam = null
                         }
                     }
-                    is DevicePairingUiEvent.SelectTab -> {
+                    is DevicePairingScreen.Event.SelectTab -> {
                         selectedTab = event.tab
                     }
-                    is DevicePairingUiEvent.StartHostEnrollment -> {
-                        mode = PairingMode.HOST_ENROLL
-                        selectedTab = PairingTab.QR_CODE
+                    is DevicePairingScreen.Event.StartHostEnrollment -> {
+                        mode = DevicePairingScreen.Mode.HOST_ENROLL
+                        selectedTab = DevicePairingScreen.Tab.QR_CODE
                         generateHostPayload(event.ttlSeconds)
                     }
-                    is DevicePairingUiEvent.ScanQrPayload -> {
+                    is DevicePairingScreen.Event.ScanQrPayload -> {
                         errorMessage = null
                         try {
                             val qrUri = event.uri.trim()
@@ -318,7 +318,7 @@ public class DevicePairingPresenter(
                             errorMessage = "Failed to parse QR code: ${e.message}"
                         }
                     }
-                    is DevicePairingUiEvent.UpdateSasInput -> {
+                    is DevicePairingScreen.Event.UpdateSasInput -> {
                         val input = event.code
                         sasInput = input
                         val activePayload = pairingPayload
@@ -337,10 +337,10 @@ public class DevicePairingPresenter(
                             isSasValid = false
                         }
                     }
-                    is DevicePairingUiEvent.SetDeviceNameInput -> {
+                    is DevicePairingScreen.Event.SetDeviceNameInput -> {
                         deviceNameInput = event.name
                     }
-                    is DevicePairingUiEvent.ConfirmAuthorization -> {
+                    is DevicePairingScreen.Event.ConfirmAuthorization -> {
                         isAuthorizing = true
                         errorMessage = null
                         scope.launch {
@@ -382,18 +382,18 @@ public class DevicePairingPresenter(
                             }
                         }
                     }
-                    is DevicePairingUiEvent.RevokeDevice -> {
+                    is DevicePairingScreen.Event.RevokeDevice -> {
                         scope.launch {
                             identityRepository.revokeDevice(event.deviceId)
                         }
                     }
-                    is DevicePairingUiEvent.ToggleTorch -> {
+                    is DevicePairingScreen.Event.ToggleTorch -> {
                         isTorchEnabled = !isTorchEnabled
                     }
-                    is DevicePairingUiEvent.TickTimer -> {
+                    is DevicePairingScreen.Event.TickTimer -> {
                         remainingSeconds = event.remainingSeconds
                     }
-                    is DevicePairingUiEvent.CancelPairing -> {
+                    is DevicePairingScreen.Event.CancelPairing -> {
                         timerJob?.cancel()
                         hostSeamJob?.cancel()
                         joinerSeamJob?.cancel()
@@ -404,7 +404,7 @@ public class DevicePairingPresenter(
                         isPairingSuccessful = false
                         errorMessage = null
                     }
-                    is DevicePairingUiEvent.RefreshPairingPayload -> {
+                    is DevicePairingScreen.Event.RefreshPairingPayload -> {
                         generateHostPayload(180)
                     }
                 }

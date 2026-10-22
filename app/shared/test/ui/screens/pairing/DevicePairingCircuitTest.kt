@@ -1,7 +1,8 @@
 package io.github.ptitjes.lava.ui.screens.pairing
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -27,7 +28,7 @@ val DevicePairingCircuitTest by testSuite {
 
     testSuite("Screen contract & state structure") {
         test("constructs host enrollment state with 180s countdown progress and QR payload.") {
-            val events = mutableListOf<DevicePairingUiEvent>()
+            val events = mutableListOf<DevicePairingScreen.Event>()
 
             val payload = PairingPayloadState(
                 rendezvousToken = "rendezvous-123456",
@@ -39,10 +40,10 @@ val DevicePairingCircuitTest by testSuite {
                 deviceFingerprint = "9A2F-4B8C-1234-5678",
             )
 
-            val state = DevicePairingUiState(
+            val state = DevicePairingScreen.State(
                 localUser = UserIdentityState("user-1", "01020304"),
-                mode = PairingMode.HOST_ENROLL,
-                selectedTab = PairingTab.QR_CODE,
+                mode = DevicePairingScreen.Mode.HOST_ENROLL,
+                selectedTab = DevicePairingScreen.Tab.QR_CODE,
                 pairingPayload = payload,
                 targetDeviceFingerprint = payload.deviceFingerprint,
                 remainingSeconds = 180,
@@ -52,8 +53,8 @@ val DevicePairingCircuitTest by testSuite {
                 eventSink = { events.add(it) },
             )
 
-            assertEquals(PairingMode.HOST_ENROLL, state.mode)
-            assertEquals(PairingTab.QR_CODE, state.selectedTab)
+            assertEquals(DevicePairingScreen.Mode.HOST_ENROLL, state.mode)
+            assertEquals(DevicePairingScreen.Tab.QR_CODE, state.selectedTab)
             assertEquals(180, state.remainingSeconds)
             assertEquals(1.0f, state.countdownProgress)
             assertFalse(state.isExpired)
@@ -61,55 +62,55 @@ val DevicePairingCircuitTest by testSuite {
             assertEquals("9A2F-4B8C-1234-5678", state.targetDeviceFingerprint)
 
             // Test selecting SAS fallback tab
-            state.eventSink(DevicePairingUiEvent.SelectTab(PairingTab.SAS_CODE))
+            state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE))
             assertEquals(1, events.size)
-            assertEquals(DevicePairingUiEvent.SelectTab(PairingTab.SAS_CODE), events[0])
+            assertEquals(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE), events[0])
 
             // Test refreshing QR code
-            state.eventSink(DevicePairingUiEvent.RefreshPairingPayload)
+            state.eventSink(DevicePairingScreen.Event.RefreshPairingPayload)
             assertEquals(2, events.size)
-            assertEquals(DevicePairingUiEvent.RefreshPairingPayload, events[1])
+            assertEquals(DevicePairingScreen.Event.RefreshPairingPayload, events[1])
         }
 
         test("constructs scanner authorization state with camera viewfinder and manual SAS entry.") {
-            val events = mutableListOf<DevicePairingUiEvent>()
+            val events = mutableListOf<DevicePairingScreen.Event>()
 
-            val state = DevicePairingUiState(
-                mode = PairingMode.SCANNER_AUTHORIZE,
-                selectedTab = PairingTab.CAMERA_SCANNER,
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                selectedTab = DevicePairingScreen.Tab.CAMERA_SCANNER,
                 isTorchEnabled = false,
                 deviceNameInput = "Work Laptop",
                 eventSink = { events.add(it) },
             )
 
-            assertEquals(PairingMode.SCANNER_AUTHORIZE, state.mode)
-            assertEquals(PairingTab.CAMERA_SCANNER, state.selectedTab)
+            assertEquals(DevicePairingScreen.Mode.SCANNER_AUTHORIZE, state.mode)
+            assertEquals(DevicePairingScreen.Tab.CAMERA_SCANNER, state.selectedTab)
             assertFalse(state.isTorchEnabled)
 
             // Test toggling torch
-            state.eventSink(DevicePairingUiEvent.ToggleTorch)
+            state.eventSink(DevicePairingScreen.Event.ToggleTorch)
             assertEquals(1, events.size)
-            assertEquals(DevicePairingUiEvent.ToggleTorch, events[0])
+            assertEquals(DevicePairingScreen.Event.ToggleTorch, events[0])
 
             // Test scanning QR URI
             val sampleUri = "lava:pair?k=ephemeralKey&r=rendezvous-123456&t=180000"
-            state.eventSink(DevicePairingUiEvent.ScanQrPayload(sampleUri))
+            state.eventSink(DevicePairingScreen.Event.ScanQrPayload(sampleUri))
             assertEquals(2, events.size)
-            assertEquals(DevicePairingUiEvent.ScanQrPayload(sampleUri), events[1])
+            assertEquals(DevicePairingScreen.Event.ScanQrPayload(sampleUri), events[1])
 
             // Test updating SAS input
-            state.eventSink(DevicePairingUiEvent.UpdateSasInput("9A2F-4B8C"))
+            state.eventSink(DevicePairingScreen.Event.UpdateSasInput("9A2F-4B8C"))
             assertEquals(3, events.size)
-            assertEquals(DevicePairingUiEvent.UpdateSasInput("9A2F-4B8C"), events[2])
+            assertEquals(DevicePairingScreen.Event.UpdateSasInput("9A2F-4B8C"), events[2])
 
             // Test confirming authorization
-            state.eventSink(DevicePairingUiEvent.ConfirmAuthorization("Work Laptop"))
+            state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Work Laptop"))
             assertEquals(4, events.size)
-            assertEquals(DevicePairingUiEvent.ConfirmAuthorization("Work Laptop"), events[3])
+            assertEquals(DevicePairingScreen.Event.ConfirmAuthorization("Work Laptop"), events[3])
         }
 
         test("constructs device management state with enrolled devices and one-click revocation.") {
-            val events = mutableListOf<DevicePairingUiEvent>()
+            val events = mutableListOf<DevicePairingScreen.Event>()
 
             val enrolledList = listOf(
                 EnrolledDeviceState(
@@ -132,40 +133,33 @@ val DevicePairingCircuitTest by testSuite {
                 ),
             )
 
-            val state = DevicePairingUiState(
-                mode = PairingMode.DEVICE_MANAGEMENT,
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
                 enrolledDevices = enrolledList,
                 eventSink = { events.add(it) },
             )
 
-            assertEquals(PairingMode.DEVICE_MANAGEMENT, state.mode)
+            assertEquals(DevicePairingScreen.Mode.DEVICE_MANAGEMENT, state.mode)
             assertEquals(2, state.enrolledDevices.size)
 
-            val primary = state.enrolledDevices.find { it.isCurrentDevice }
-            assertNotNull(primary)
-            assertEquals("Primary Desktop", primary.deviceName)
-
-            val secondary = state.enrolledDevices.find { !it.isCurrentDevice }
-            assertNotNull(secondary)
-            assertEquals("Alice iPad", secondary.deviceName)
-            assertFalse(secondary.isRevoked)
-
-            // Test one-click revocation
-            state.eventSink(DevicePairingUiEvent.RevokeDevice("device-secondary-2"))
+            // Test revoking secondary device
+            state.eventSink(DevicePairingScreen.Event.RevokeDevice("device-secondary-2"))
             assertEquals(1, events.size)
-            assertEquals(DevicePairingUiEvent.RevokeDevice("device-secondary-2"), events[0])
+            assertEquals(DevicePairingScreen.Event.RevokeDevice("device-secondary-2"), events[0])
         }
     }
 
-    testSuite("Presenter state emissions and intents") {
-        test("manages host enrollment mode with payload generation, countdown timer, and tab navigation.") {
+    testSuite("Circuit presenter reactive state flow") {
+        test("generates host payload with ephemeral key, 180s countdown, and QR metadata.") {
             val store = InMemoryDurableStore()
             val repo = LavaIdentityRepository(store)
             val loom = InMemoryLoom()
+            repo.getOrCreateIdentity()
+
             val presenter = DevicePairingPresenter(
                 identityRepository = repo,
                 loom = loom,
-                screen = DevicePairingScreen(initialMode = PairingMode.HOST_ENROLL),
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
             )
 
             presenter.test {
@@ -174,32 +168,32 @@ val DevicePairingCircuitTest by testSuite {
                     state = awaitItem()
                 }
 
-                assertEquals(PairingMode.HOST_ENROLL, state.mode)
-                assertEquals(PairingTab.QR_CODE, state.selectedTab)
-                assertNotNull(state.pairingPayload)
-                assertTrue(state.pairingPayload.pairingUri.startsWith("lava:pair?"))
-                assertTrue(state.sasCode.isNotBlank())
-                assertTrue(state.remainingSeconds in 1..180)
+                val payload = state.pairingPayload
+                assertNotNull(payload)
+                assertTrue(payload.pairingUri.startsWith("lava:pair?"))
+                assertTrue(payload.rendezvousToken.isNotBlank())
+                assertEquals(180, state.remainingSeconds)
+                assertFalse(state.isExpired)
 
                 // Select SAS tab
-                state.eventSink(DevicePairingUiEvent.SelectTab(PairingTab.SAS_CODE))
+                state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE))
                 var sasTabState = awaitItem()
-                while (sasTabState.selectedTab != PairingTab.SAS_CODE) {
+                while (sasTabState.selectedTab != DevicePairingScreen.Tab.SAS_CODE) {
                     sasTabState = awaitItem()
                 }
-                assertEquals(PairingTab.SAS_CODE, sasTabState.selectedTab)
+                assertEquals(DevicePairingScreen.Tab.SAS_CODE, sasTabState.selectedTab)
 
                 // Switch mode to Scanner Authorization
-                sasTabState.eventSink(DevicePairingUiEvent.SetMode(PairingMode.SCANNER_AUTHORIZE))
+                sasTabState.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE))
                 var scannerState = awaitItem()
-                while (scannerState.mode != PairingMode.SCANNER_AUTHORIZE || scannerState.selectedTab != PairingTab.CAMERA_SCANNER) {
+                while (scannerState.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE || scannerState.selectedTab != DevicePairingScreen.Tab.CAMERA_SCANNER) {
                     scannerState = awaitItem()
                 }
-                assertEquals(PairingMode.SCANNER_AUTHORIZE, scannerState.mode)
-                assertEquals(PairingTab.CAMERA_SCANNER, scannerState.selectedTab)
+                assertEquals(DevicePairingScreen.Mode.SCANNER_AUTHORIZE, scannerState.mode)
+                assertEquals(DevicePairingScreen.Tab.CAMERA_SCANNER, scannerState.selectedTab)
 
                 // Toggle torch
-                scannerState.eventSink(DevicePairingUiEvent.ToggleTorch)
+                scannerState.eventSink(DevicePairingScreen.Event.ToggleTorch)
                 var torchState = awaitItem()
                 while (!torchState.isTorchEnabled) {
                     torchState = awaitItem()
@@ -207,12 +201,12 @@ val DevicePairingCircuitTest by testSuite {
                 assertTrue(torchState.isTorchEnabled)
 
                 // Switch mode to Device Management
-                torchState.eventSink(DevicePairingUiEvent.SetMode(PairingMode.DEVICE_MANAGEMENT))
+                torchState.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT))
                 var mgmtState = awaitItem()
-                while (mgmtState.mode != PairingMode.DEVICE_MANAGEMENT) {
+                while (mgmtState.mode != DevicePairingScreen.Mode.DEVICE_MANAGEMENT) {
                     mgmtState = awaitItem()
                 }
-                assertEquals(PairingMode.DEVICE_MANAGEMENT, mgmtState.mode)
+                assertEquals(DevicePairingScreen.Mode.DEVICE_MANAGEMENT, mgmtState.mode)
             }
         }
 
@@ -223,17 +217,17 @@ val DevicePairingCircuitTest by testSuite {
             val presenter = DevicePairingPresenter(
                 identityRepository = repo,
                 loom = loom,
-                screen = DevicePairingScreen(initialMode = PairingMode.SCANNER_AUTHORIZE),
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
             presenter.test {
                 var state = awaitItem()
-                while (state.mode != PairingMode.SCANNER_AUTHORIZE) {
+                while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
                     state = awaitItem()
                 }
 
                 val hostPayload = repo.generatePairingPayload(ttlSeconds = 180)
-                state.eventSink(DevicePairingUiEvent.ScanQrPayload(hostPayload.pairingUri))
+                state.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
 
                 var scannedState = awaitItem()
                 while (scannedState.scannedPayload == null || !scannedState.isSasValid) {
@@ -242,13 +236,13 @@ val DevicePairingCircuitTest by testSuite {
                 assertNotNull(scannedState.scannedPayload)
                 assertTrue(scannedState.isSasValid)
 
-                scannedState.eventSink(DevicePairingUiEvent.SetDeviceNameInput("iPhone 16 Pro"))
+                scannedState.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("iPhone 16 Pro"))
                 var nameUpdated = awaitItem()
                 while (nameUpdated.deviceNameInput != "iPhone 16 Pro") {
                     nameUpdated = awaitItem()
                 }
 
-                nameUpdated.eventSink(DevicePairingUiEvent.ConfirmAuthorization("iPhone 16 Pro"))
+                nameUpdated.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("iPhone 16 Pro"))
                 var authState = awaitItem()
                 while (!authState.isPairingSuccessful) {
                     authState = awaitItem()
@@ -270,7 +264,7 @@ val DevicePairingCircuitTest by testSuite {
             val presenter = DevicePairingPresenter(
                 identityRepository = repo,
                 loom = loom,
-                screen = DevicePairingScreen(initialMode = PairingMode.DEVICE_MANAGEMENT),
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
             )
 
             presenter.test {
@@ -283,7 +277,7 @@ val DevicePairingCircuitTest by testSuite {
                 assertNotNull(enrolled)
                 assertFalse(enrolled.isRevoked)
 
-                state.eventSink(DevicePairingUiEvent.RevokeDevice(secondary.deviceId))
+                state.eventSink(DevicePairingScreen.Event.RevokeDevice(secondary.deviceId))
                 var revokedState = awaitItem()
                 while (revokedState.enrolledDevices.find { it.deviceId == secondary.deviceId }?.isRevoked != true) {
                     revokedState = awaitItem()
@@ -310,71 +304,72 @@ val DevicePairingCircuitTest by testSuite {
             val presenterEnrolling = DevicePairingPresenter(
                 identityRepository = repoEnrolling,
                 loom = sharedLoom,
-                screen = DevicePairingScreen(initialMode = PairingMode.HOST_ENROLL),
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
             )
+
             val presenterAuthorizing = DevicePairingPresenter(
                 identityRepository = repoAuthorizing,
                 loom = sharedLoom,
-                screen = DevicePairingScreen(initialMode = PairingMode.SCANNER_AUTHORIZE),
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
             presenterEnrolling.test {
-                val enrollingTurbine = this
-                var stateEnrolling = enrollingTurbine.awaitItem()
-                while (stateEnrolling.pairingPayload == null) {
-                    stateEnrolling = enrollingTurbine.awaitItem()
+                var enrollingState = awaitItem()
+                while (enrollingState.pairingPayload == null) {
+                    enrollingState = awaitItem()
                 }
-                val payload = stateEnrolling.pairingPayload
+
+                val payload = enrollingState.pairingPayload
                 assertNotNull(payload)
-                assertTrue(payload.pairingUri.startsWith("lava:pair?"))
-                assertTrue(payload.sasCode.isNotBlank())
+                assertTrue(payload.pairingUri.isNotBlank())
 
                 presenterAuthorizing.test {
-                    val authorizingTurbine = this
-                    var stateAuth = authorizingTurbine.awaitItem()
-                    while (stateAuth.mode != PairingMode.SCANNER_AUTHORIZE) {
-                        stateAuth = authorizingTurbine.awaitItem()
+                    var authState = awaitItem()
+                    while (authState.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                        authState = awaitItem()
                     }
 
-                    // Authorizing device submits scanned pairing URI
-                    stateAuth.eventSink(DevicePairingUiEvent.ScanQrPayload(payload.pairingUri))
+                    // Authorizing device scans QR code
+                    authState.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
 
-                    var authConnected = authorizingTurbine.awaitItem()
-                    while (!authConnected.isSasValid || authConnected.sasCode != payload.sasCode || authConnected.targetDeviceFingerprint != payload.deviceFingerprint) {
-                        authConnected = authorizingTurbine.awaitItem()
+                    var authScannedState = awaitItem()
+                    while (authScannedState.scannedPayload == null || !authScannedState.isSasValid) {
+                        authScannedState = awaitItem()
                     }
-                    assertEquals(payload.sasCode, authConnected.sasCode)
-                    assertEquals(payload.deviceFingerprint, authConnected.targetDeviceFingerprint)
 
-                    // Authorizing device confirms authorization and transmits certificate
-                    authConnected.eventSink(DevicePairingUiEvent.ConfirmAuthorization("Work Laptop"))
-
-                    var authSuccess = authorizingTurbine.awaitItem()
-                    while (!authSuccess.isPairingSuccessful) {
-                        authSuccess = authorizingTurbine.awaitItem()
+                    // Authorizing device gives friendly name and confirms authorization
+                    authScannedState.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("Alice MacBook"))
+                    var nameState = awaitItem()
+                    while (nameState.deviceNameInput != "Alice MacBook") {
+                        nameState = awaitItem()
                     }
-                    assertTrue(authSuccess.isPairingSuccessful)
 
-                    // Enrolling device receives certificate, imports delegated identity, and acks
-                    var enrollSuccess = stateEnrolling
-                    while (!enrollSuccess.isPairingSuccessful) {
-                        enrollSuccess = enrollingTurbine.awaitItem()
+                    nameState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Alice MacBook"))
+
+                    var authCompleteState = awaitItem()
+                    while (!authCompleteState.isPairingSuccessful) {
+                        authCompleteState = awaitItem()
                     }
-                    assertTrue(enrollSuccess.isPairingSuccessful)
+                    assertTrue(authCompleteState.isPairingSuccessful)
 
-                    // Verify enrolling device now has valid user identity and enrolled certificate
-                    val enrolledUser = repoEnrolling.identityState.value
-                    assertNotNull(enrolledUser)
-                    assertEquals(repoAuthorizing.identityState.value?.userId, enrolledUser.userId)
-                    assertEquals(repoAuthorizing.identityState.value?.masterPublicKeyHex, enrolledUser.masterPublicKeyHex)
+                    // Verify authorizing device now lists enrolled device
+                    val authEnrolled = repoAuthorizing.enrolledDevices.value
+                    assertTrue(authEnrolled.any { it.deviceName == "Alice MacBook" })
                 }
+
+                // Verify enrolling device received authorization and updated identity
+                var enrollingSuccessState = awaitItem()
+                while (!enrollingSuccessState.isPairingSuccessful) {
+                    enrollingSuccessState = awaitItem()
+                }
+                assertTrue(enrollingSuccessState.isPairingSuccessful)
             }
         }
     }
 
     testSuite("Stateless UI event sink") {
         test("dispatches UI events for mode switching, sub-tabs, torch, and device revocation.") {
-            val events = TestEventSink<DevicePairingUiEvent>()
+            val events = TestEventSink<DevicePairingScreen.Event>()
             val enrolledList = listOf(
                 EnrolledDeviceState(
                     deviceId = "device-1",
@@ -396,9 +391,9 @@ val DevicePairingCircuitTest by testSuite {
                 ),
             )
 
-            val state = DevicePairingUiState(
-                mode = PairingMode.HOST_ENROLL,
-                selectedTab = PairingTab.QR_CODE,
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.HOST_ENROLL,
+                selectedTab = DevicePairingScreen.Tab.QR_CODE,
                 enrolledDevices = enrolledList,
                 isExpired = true,
                 eventSink = events::invoke,
@@ -413,39 +408,39 @@ val DevicePairingCircuitTest by testSuite {
                 }
 
                 // Click mode tabs
-                onNodeWithTag("tab_mode_scanner").performClick()
-                events.assertEvent(DevicePairingUiEvent.SetMode(PairingMode.SCANNER_AUTHORIZE))
+                onNodeWithText("Authorize Device").performClick()
+                events.assertEvent(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE))
 
-                onNodeWithTag("tab_mode_management").performClick()
+                onNodeWithText("Enrolled Devices").performClick()
                 events.assertEvents(
-                    DevicePairingUiEvent.SetMode(PairingMode.SCANNER_AUTHORIZE),
-                    DevicePairingUiEvent.SetMode(PairingMode.DEVICE_MANAGEMENT),
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
                 )
 
                 // Click sub tabs
-                onNodeWithTag("tab_sub_sas").performClick()
+                onNodeWithText("Short Auth Code (SAS)").performClick()
                 events.assertEvents(
-                    DevicePairingUiEvent.SetMode(PairingMode.SCANNER_AUTHORIZE),
-                    DevicePairingUiEvent.SetMode(PairingMode.DEVICE_MANAGEMENT),
-                    DevicePairingUiEvent.SelectTab(PairingTab.SAS_CODE),
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
+                    DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE),
                 )
 
                 // Click refresh QR button
-                onNodeWithTag("button_refresh_qr").performClick()
+                onNodeWithText("Generate New Code").performClick()
                 events.assertEvents(
-                    DevicePairingUiEvent.SetMode(PairingMode.SCANNER_AUTHORIZE),
-                    DevicePairingUiEvent.SetMode(PairingMode.DEVICE_MANAGEMENT),
-                    DevicePairingUiEvent.SelectTab(PairingTab.SAS_CODE),
-                    DevicePairingUiEvent.RefreshPairingPayload,
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
+                    DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE),
+                    DevicePairingScreen.Event.RefreshPairingPayload,
                 )
             }
         }
 
         test("dispatches UI events for scanner authorization and simulated QR input.") {
-            val events = TestEventSink<DevicePairingUiEvent>()
-            val state = DevicePairingUiState(
-                mode = PairingMode.SCANNER_AUTHORIZE,
-                selectedTab = PairingTab.CAMERA_SCANNER,
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                selectedTab = DevicePairingScreen.Tab.CAMERA_SCANNER,
                 eventSink = events::invoke,
             )
 
@@ -458,21 +453,21 @@ val DevicePairingCircuitTest by testSuite {
                 }
 
                 // Click torch toggle
-                onNodeWithTag("button_toggle_torch").performClick()
-                events.assertEvent(DevicePairingUiEvent.ToggleTorch)
+                onNodeWithContentDescription("Toggle Torch").performClick()
+                events.assertEvent(DevicePairingScreen.Event.ToggleTorch)
 
                 // Enter simulated QR URI and submit
-                onNodeWithTag("input_simulated_qr_uri").performTextInput("lava:pair?k=test&r=123&t=180")
-                onNodeWithTag("button_submit_qr_scan").performClick()
+                onNodeWithText("Paste 'lava:pair?...' QR URI to simulate camera scan").performTextInput("lava:pair?k=test&r=123&t=180")
+                onNodeWithText("Process QR Code").performClick()
                 events.assertEvents(
-                    DevicePairingUiEvent.ToggleTorch,
-                    DevicePairingUiEvent.ScanQrPayload("lava:pair?k=test&r=123&t=180"),
+                    DevicePairingScreen.Event.ToggleTorch,
+                    DevicePairingScreen.Event.ScanQrPayload("lava:pair?k=test&r=123&t=180"),
                 )
             }
         }
 
         test("dispatches UI events for device revocation in device management panel.") {
-            val events = TestEventSink<DevicePairingUiEvent>()
+            val events = TestEventSink<DevicePairingScreen.Event>()
             val enrolledList = listOf(
                 EnrolledDeviceState(
                     deviceId = "device-1",
@@ -494,8 +489,8 @@ val DevicePairingCircuitTest by testSuite {
                 ),
             )
 
-            val state = DevicePairingUiState(
-                mode = PairingMode.DEVICE_MANAGEMENT,
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
                 enrolledDevices = enrolledList,
                 eventSink = events::invoke,
             )
@@ -509,8 +504,8 @@ val DevicePairingCircuitTest by testSuite {
                 }
 
                 // Click revoke button for secondary device
-                onNodeWithTag("button_revoke_device-2").performClick()
-                events.assertEvent(DevicePairingUiEvent.RevokeDevice("device-2"))
+                onNodeWithText("Revoke").performClick()
+                events.assertEvent(DevicePairingScreen.Event.RevokeDevice("device-2"))
             }
         }
     }

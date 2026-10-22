@@ -43,7 +43,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +64,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 @CircuitInject(DevicePairingScreen::class, AppScope::class)
 @Composable
 public fun DevicePairingUi(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -73,8 +74,7 @@ public fun DevicePairingUi(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
-            .padding(spacing.xl)
-            .testTag("device_pairing_view"),
+            .padding(spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Mode Header Navigation
@@ -83,13 +83,13 @@ public fun DevicePairingUi(
         Spacer(modifier = Modifier.height(spacing.md))
 
         when (state.mode) {
-            PairingMode.HOST_ENROLL -> {
+            DevicePairingScreen.Mode.HOST_ENROLL -> {
                 HostEnrollmentPanel(state = state)
             }
-            PairingMode.SCANNER_AUTHORIZE -> {
+            DevicePairingScreen.Mode.SCANNER_AUTHORIZE -> {
                 ScannerAuthorizationPanel(state = state)
             }
-            PairingMode.DEVICE_MANAGEMENT -> {
+            DevicePairingScreen.Mode.DEVICE_MANAGEMENT -> {
                 DeviceManagementPanel(state = state)
             }
         }
@@ -98,10 +98,9 @@ public fun DevicePairingUi(
 
 @Composable
 private fun PairingModeHeader(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
 ) {
     val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
 
     Row(
         modifier = Modifier
@@ -113,21 +112,21 @@ private fun PairingModeHeader(
     ) {
         ModeTabButton(
             title = "Pair New Device",
-            isSelected = state.mode == PairingMode.HOST_ENROLL,
-            onClick = { state.eventSink(DevicePairingUiEvent.SetMode(PairingMode.HOST_ENROLL)) },
-            modifier = Modifier.weight(1f).testTag("tab_mode_host"),
+            isSelected = state.mode == DevicePairingScreen.Mode.HOST_ENROLL,
+            onClick = { state.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL)) },
+            modifier = Modifier.weight(1f),
         )
         ModeTabButton(
             title = "Authorize Device",
-            isSelected = state.mode == PairingMode.SCANNER_AUTHORIZE,
-            onClick = { state.eventSink(DevicePairingUiEvent.SetMode(PairingMode.SCANNER_AUTHORIZE)) },
-            modifier = Modifier.weight(1f).testTag("tab_mode_scanner"),
+            isSelected = state.mode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+            onClick = { state.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE)) },
+            modifier = Modifier.weight(1f),
         )
         ModeTabButton(
             title = "Enrolled Devices",
-            isSelected = state.mode == PairingMode.DEVICE_MANAGEMENT,
-            onClick = { state.eventSink(DevicePairingUiEvent.SetMode(PairingMode.DEVICE_MANAGEMENT)) },
-            modifier = Modifier.weight(1f).testTag("tab_mode_management"),
+            isSelected = state.mode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
+            onClick = { state.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT)) },
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -162,7 +161,7 @@ private fun ModeTabButton(
 
 @Composable
 private fun HostEnrollmentPanel(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
 ) {
     val spacing = LavaTheme.spacing
 
@@ -177,22 +176,20 @@ private fun HostEnrollmentPanel(
         ) {
             SubTabButton(
                 title = "Pairing QR",
-                isSelected = state.selectedTab == PairingTab.QR_CODE,
-                onClick = { state.eventSink(DevicePairingUiEvent.SelectTab(PairingTab.QR_CODE)) },
-                modifier = Modifier.testTag("tab_sub_qr"),
+                isSelected = state.selectedTab == DevicePairingScreen.Tab.QR_CODE,
+                onClick = { state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.QR_CODE)) },
             )
             Spacer(modifier = Modifier.width(spacing.md))
             SubTabButton(
                 title = "Short Auth Code (SAS)",
-                isSelected = state.selectedTab == PairingTab.SAS_CODE,
-                onClick = { state.eventSink(DevicePairingUiEvent.SelectTab(PairingTab.SAS_CODE)) },
-                modifier = Modifier.testTag("tab_sub_sas"),
+                isSelected = state.selectedTab == DevicePairingScreen.Tab.SAS_CODE,
+                onClick = { state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE)) },
             )
         }
 
         Spacer(modifier = Modifier.height(spacing.md))
 
-        if (state.selectedTab == PairingTab.QR_CODE) {
+        if (state.selectedTab == DevicePairingScreen.Tab.QR_CODE) {
             // QR Code + Animated Circular Countdown Ring
             PairingQrWithCountdown(state = state)
         } else {
@@ -204,7 +201,7 @@ private fun HostEnrollmentPanel(
 
 @Composable
 private fun PairingQrWithCountdown(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -212,7 +209,6 @@ private fun PairingQrWithCountdown(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.testTag("pairing_qr_container"),
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -236,7 +232,7 @@ private fun PairingQrWithCountdown(
             ) {
                 QrMatrixCanvas(
                     payload = state.pairingPayload?.pairingUri ?: "lava:pair?k=ephemeral",
-                    modifier = Modifier.size(154.dp).testTag("qr_code_matrix"),
+                    modifier = Modifier.size(154.dp),
                 )
             }
         }
@@ -264,7 +260,6 @@ private fun PairingQrWithCountdown(
             Text(
                 text = if (state.isExpired) "Expired" else "${state.remainingSeconds}s remaining",
                 style = typography.bodySmall.copy(color = ringColor, fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.testTag("timer_remaining_text"),
             )
         }
 
@@ -279,9 +274,8 @@ private fun PairingQrWithCountdown(
         if (state.isExpired) {
             Spacer(modifier = Modifier.height(spacing.xs))
             Button(
-                onClick = { state.eventSink(DevicePairingUiEvent.RefreshPairingPayload) },
+                onClick = { state.eventSink(DevicePairingScreen.Event.RefreshPairingPayload) },
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                modifier = Modifier.testTag("button_refresh_qr"),
             ) {
                 Text("Generate New Code", style = typography.bodySmall.copy(color = Color.White))
             }
@@ -302,7 +296,7 @@ private fun CircularCountdownRing(
         else -> Color(0xFFD32F2F)
     }
 
-    Canvas(modifier = modifier.size(size).testTag("circular_countdown_ring")) {
+    Canvas(modifier = modifier.size(size)) {
         val strokeWidth = 5.dp.toPx()
         val radius = (this.size.minDimension - strokeWidth) / 2
         val center = Offset(this.size.width / 2, this.size.height / 2)
@@ -331,7 +325,7 @@ private fun CircularCountdownRing(
 
 @Composable
 private fun SasCodeFallbackView(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -339,7 +333,7 @@ private fun SasCodeFallbackView(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(spacing.md).testTag("sas_code_container"),
+        modifier = Modifier.padding(spacing.md),
     ) {
         Text(
             text = "Short Authentication String (SAS)",
@@ -362,8 +356,7 @@ private fun SasCodeFallbackView(
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.surfaceContainer)
                 .border(2.dp, colors.accentPrimary, RoundedCornerShape(12.dp))
-                .padding(horizontal = 28.dp, vertical = 16.dp)
-                .testTag("sas_code_display_box"),
+                .padding(horizontal = 28.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -375,7 +368,6 @@ private fun SasCodeFallbackView(
                     color = colors.textPrimary,
                     letterSpacing = 2.sp,
                 ),
-                modifier = Modifier.testTag("sas_code_text"),
             )
         }
 
@@ -386,7 +378,6 @@ private fun SasCodeFallbackView(
             Text(
                 text = "Device Fingerprint: $fingerprint",
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
-                modifier = Modifier.testTag("sas_device_fingerprint"),
             )
         }
     }
@@ -394,7 +385,7 @@ private fun SasCodeFallbackView(
 
 @Composable
 private fun ScannerAuthorizationPanel(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -402,7 +393,7 @@ private fun ScannerAuthorizationPanel(
     var qrUriInput by remember { mutableStateOf("") }
 
     Column(
-        modifier = Modifier.fillMaxWidth().testTag("scanner_authorization_panel"),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: Camera Viewfinder vs Manual SAS Entry
@@ -412,25 +403,23 @@ private fun ScannerAuthorizationPanel(
         ) {
             SubTabButton(
                 title = "Camera Scanner",
-                isSelected = state.selectedTab == PairingTab.CAMERA_SCANNER,
-                onClick = { state.eventSink(DevicePairingUiEvent.SelectTab(PairingTab.CAMERA_SCANNER)) },
-                modifier = Modifier.testTag("tab_sub_camera"),
+                isSelected = state.selectedTab == DevicePairingScreen.Tab.CAMERA_SCANNER,
+                onClick = { state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.CAMERA_SCANNER)) },
             )
             Spacer(modifier = Modifier.width(spacing.md))
             SubTabButton(
                 title = "Manual SAS Code",
-                isSelected = state.selectedTab == PairingTab.MANUAL_ENTRY,
-                onClick = { state.eventSink(DevicePairingUiEvent.SelectTab(PairingTab.MANUAL_ENTRY)) },
-                modifier = Modifier.testTag("tab_sub_manual"),
+                isSelected = state.selectedTab == DevicePairingScreen.Tab.MANUAL_ENTRY,
+                onClick = { state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.MANUAL_ENTRY)) },
             )
         }
 
         Spacer(modifier = Modifier.height(spacing.md))
 
-        if (state.selectedTab == PairingTab.CAMERA_SCANNER) {
+        if (state.selectedTab == DevicePairingScreen.Tab.CAMERA_SCANNER) {
             CameraScannerViewfinder(
                 isTorchEnabled = state.isTorchEnabled,
-                onToggleTorch = { state.eventSink(DevicePairingUiEvent.ToggleTorch) },
+                onToggleTorch = { state.eventSink(DevicePairingScreen.Event.ToggleTorch) },
             )
         } else {
             ManualSasEntryView(state = state)
@@ -444,7 +433,7 @@ private fun ScannerAuthorizationPanel(
             onValueChange = { qrUriInput = it },
             placeholder = { Text("Paste 'lava:pair?...' QR URI to simulate camera scan", style = typography.bodySmall) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("input_simulated_qr_uri"),
+            modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.accentPrimary,
                 unfocusedBorderColor = colors.borderDefault,
@@ -456,11 +445,10 @@ private fun ScannerAuthorizationPanel(
         Button(
             onClick = {
                 if (qrUriInput.isNotBlank()) {
-                    state.eventSink(DevicePairingUiEvent.ScanQrPayload(qrUriInput))
+                    state.eventSink(DevicePairingScreen.Event.ScanQrPayload(qrUriInput))
                 }
             },
             colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-            modifier = Modifier.testTag("button_submit_qr_scan"),
         ) {
             Text("Process QR Code", style = typography.bodySmall.copy(color = Color.White))
         }
@@ -483,7 +471,6 @@ private fun ScannerAuthorizationPanel(
             Text(
                 text = err,
                 style = typography.bodySmall.copy(color = Color(0xFFD32F2F)),
-                modifier = Modifier.testTag("pairing_error_text"),
             )
         }
     }
@@ -511,8 +498,7 @@ private fun CameraScannerViewfinder(
             .size(220.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xFF1E1E1E))
-            .border(2.dp, colors.accentPrimary.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
-            .testTag("camera_viewfinder_box"),
+            .border(2.dp, colors.accentPrimary.copy(alpha = 0.8f), RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -551,16 +537,16 @@ private fun CameraScannerViewfinder(
             drawLine(guideColor, Offset(w - 16.dp.toPx(), h - 16.dp.toPx()), Offset(w - 16.dp.toPx(), h - 16.dp.toPx() - cornerLen), stroke)
         }
 
-        // Torch toggle button
+        // Torch toggle button with accessible semantics
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(12.dp)
                 .clip(CircleShape)
                 .background(if (isTorchEnabled) colors.accentPrimary else Color.Black.copy(alpha = 0.6f))
+                .semantics { contentDescription = "Toggle Torch" }
                 .clickable(onClick = onToggleTorch)
-                .padding(8.dp)
-                .testTag("button_toggle_torch"),
+                .padding(8.dp),
         ) {
             TorchIcon(tint = Color.White, size = 18.dp)
         }
@@ -569,7 +555,7 @@ private fun CameraScannerViewfinder(
 
 @Composable
 private fun ManualSasEntryView(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -577,7 +563,7 @@ private fun ManualSasEntryView(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().testTag("manual_sas_entry_view"),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
             text = "Enter 8-Character Short Auth Code",
@@ -588,10 +574,10 @@ private fun ManualSasEntryView(
 
         OutlinedTextField(
             value = state.sasInput,
-            onValueChange = { state.eventSink(DevicePairingUiEvent.UpdateSasInput(it)) },
+            onValueChange = { state.eventSink(DevicePairingScreen.Event.UpdateSasInput(it)) },
             placeholder = { Text("e.g. 8A3F-2C9B", style = typography.codeMono) },
             singleLine = true,
-            modifier = Modifier.width(220.dp).testTag("input_sas_code"),
+            modifier = Modifier.width(220.dp),
             textStyle = typography.titleLarge.copy(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
@@ -607,7 +593,7 @@ private fun ManualSasEntryView(
 
 @Composable
 private fun AuthorizationConfirmationSection(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -619,8 +605,7 @@ private fun AuthorizationConfirmationSection(
             .clip(RoundedCornerShape(10.dp))
             .background(colors.surfaceContainer)
             .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
-            .padding(spacing.md)
-            .testTag("authorization_confirmation_section"),
+            .padding(spacing.md),
         horizontalAlignment = Alignment.Start,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -639,7 +624,6 @@ private fun AuthorizationConfirmationSection(
             Text(
                 text = "Target Fingerprint: $fingerprint",
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
-                modifier = Modifier.testTag("target_device_fingerprint"),
             )
         }
 
@@ -647,10 +631,10 @@ private fun AuthorizationConfirmationSection(
 
         OutlinedTextField(
             value = state.deviceNameInput,
-            onValueChange = { state.eventSink(DevicePairingUiEvent.SetDeviceNameInput(it)) },
+            onValueChange = { state.eventSink(DevicePairingScreen.Event.SetDeviceNameInput(it)) },
             label = { Text("Device Friendly Name", style = typography.bodySmall) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("input_device_friendly_name"),
+            modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.accentPrimary,
                 unfocusedBorderColor = colors.borderDefault,
@@ -660,10 +644,10 @@ private fun AuthorizationConfirmationSection(
         Spacer(modifier = Modifier.height(spacing.md))
 
         Button(
-            onClick = { state.eventSink(DevicePairingUiEvent.ConfirmAuthorization(state.deviceNameInput)) },
+            onClick = { state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(state.deviceNameInput)) },
             enabled = !state.isAuthorizing && state.deviceNameInput.isNotBlank(),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF388E3C)),
-            modifier = Modifier.fillMaxWidth().testTag("button_authorize_device"),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
                 text = if (state.isAuthorizing) "Authorizing & Signing..." else "Authorize & Issue Certificate",
@@ -684,8 +668,7 @@ private fun SuccessDelegationBanner() {
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFF2E7D32).copy(alpha = 0.15f))
             .border(1.dp, Color(0xFF2E7D32), RoundedCornerShape(8.dp))
-            .padding(spacing.md)
-            .testTag("success_delegation_banner"),
+            .padding(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ShieldCheckIcon(tint = Color(0xFF2E7D32), size = 20.dp)
@@ -699,16 +682,14 @@ private fun SuccessDelegationBanner() {
 
 @Composable
 private fun DeviceManagementPanel(
-    state: DevicePairingUiState,
+    state: DevicePairingScreen.State,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("device_management_panel"),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.Start,
     ) {
         Row(
@@ -722,9 +703,8 @@ private fun DeviceManagementPanel(
             )
 
             Button(
-                onClick = { state.eventSink(DevicePairingUiEvent.SetMode(PairingMode.HOST_ENROLL)) },
+                onClick = { state.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL)) },
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
-                modifier = Modifier.testTag("button_pair_another_device"),
             ) {
                 Text("Pair Another Device", style = typography.bodySmall.copy(color = Color.White))
             }
@@ -733,13 +713,13 @@ private fun DeviceManagementPanel(
         Spacer(modifier = Modifier.height(spacing.md))
 
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().testTag("enrolled_devices_list"),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(state.enrolledDevices, key = { it.deviceId }) { device ->
                 EnrolledDeviceRow(
                     device = device,
-                    onRevoke = { state.eventSink(DevicePairingUiEvent.RevokeDevice(device.deviceId)) },
+                    onRevoke = { state.eventSink(DevicePairingScreen.Event.RevokeDevice(device.deviceId)) },
                 )
             }
         }
@@ -761,8 +741,7 @@ private fun EnrolledDeviceRow(
             .clip(RoundedCornerShape(8.dp))
             .background(colors.surfaceContainer)
             .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-            .padding(spacing.md)
-            .testTag("enrolled_device_row_${device.deviceId}"),
+            .padding(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -826,8 +805,7 @@ private fun EnrolledDeviceRow(
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color(0xFFD32F2F).copy(alpha = 0.1f))
                     .clickable(onClick = onRevoke)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("button_revoke_${device.deviceId}"),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -918,26 +896,26 @@ private fun QrMatrixCanvas(
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFinderPattern(
-    x: Float,
-    y: Float,
+    startX: Float,
+    startY: Float,
     cellSize: Float,
 ) {
-    // Outer 7x7 black border
+    // Outer 7x7 black box
     drawRect(
         color = Color.Black,
-        topLeft = Offset(x, y),
+        topLeft = Offset(startX, startY),
         size = Size(7 * cellSize, 7 * cellSize),
     )
-    // Inner 5x5 white square
+    // Middle 5x5 white box
     drawRect(
         color = Color.White,
-        topLeft = Offset(x + cellSize, y + cellSize),
+        topLeft = Offset(startX + cellSize, startY + cellSize),
         size = Size(5 * cellSize, 5 * cellSize),
     )
-    // Center 3x3 black dot
+    // Inner 3x3 black box
     drawRect(
         color = Color.Black,
-        topLeft = Offset(x + 2 * cellSize, y + 2 * cellSize),
+        topLeft = Offset(startX + 2 * cellSize, startY + 2 * cellSize),
         size = Size(3 * cellSize, 3 * cellSize),
     )
 }
