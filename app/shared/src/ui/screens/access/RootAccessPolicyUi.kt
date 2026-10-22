@@ -33,7 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,7 +49,7 @@ import us.tractat.kuilt.ext.access.AccessRole
 @CircuitInject(RootAccessPolicyScreen::class, AppScope::class)
 @Composable
 public fun RootAccessPolicyUi(
-    state: RootAccessPolicyUiState,
+    state: RootAccessPolicyScreen.State,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -58,8 +59,7 @@ public fun RootAccessPolicyUi(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
-            .testTag("root_access_policy_dialog"),
+            .background(Color.Black.copy(alpha = 0.55f)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -94,8 +94,7 @@ public fun RootAccessPolicyUi(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(colors.accentSelected)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .testTag("active_key_epoch_badge"),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "Key Epoch ${state.activeEpoch}",
@@ -125,9 +124,7 @@ public fun RootAccessPolicyUi(
                     value = state.inviteUri,
                     onValueChange = {},
                     readOnly = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("root_invite_uri_field"),
+                    modifier = Modifier.weight(1f),
                     textStyle = typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = colors.surfaceContainer,
@@ -137,12 +134,11 @@ public fun RootAccessPolicyUi(
                 )
 
                 Button(
-                    onClick = { state.eventSink(RootAccessPolicyUiEvent.CopyInviteUri) },
+                    onClick = { state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state.isInviteCopied) Color(0xFF4CAF50) else colors.accentPrimary,
                     ),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_copy_root_invite"),
                 ) {
                     Text(
                         text = if (state.isInviteCopied) "Copied!" else "Copy",
@@ -166,10 +162,9 @@ public fun RootAccessPolicyUi(
 
                 if (state.isOwner) {
                     Button(
-                        onClick = { state.eventSink(RootAccessPolicyUiEvent.OpenAddMemberDialog) },
+                        onClick = { state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog) },
                         colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.testTag("btn_open_add_member_dialog"),
                     ) {
                         Text(text = "+ Add Collaborator", style = typography.bodySmall.copy(color = colors.textPrimary))
                     }
@@ -189,8 +184,8 @@ public fun RootAccessPolicyUi(
                     MemberRowItem(
                         member = member,
                         isOwner = state.isOwner,
-                        onRoleChange = { role -> state.eventSink(RootAccessPolicyUiEvent.GrantRole(member.userId, role)) },
-                        onRevoke = { state.eventSink(RootAccessPolicyUiEvent.RequestRevokeMember(member)) },
+                        onRoleChange = { role -> state.eventSink(RootAccessPolicyScreen.Event.GrantRole(member.userId, role)) },
+                        onRevoke = { state.eventSink(RootAccessPolicyScreen.Event.RequestRevokeMember(member)) },
                     )
                 }
             }
@@ -206,7 +201,6 @@ public fun RootAccessPolicyUi(
                     onClick = { /* Dismiss or close action handled by parent host/overlay */ },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_close_access_policy"),
                 ) {
                     Text(text = "Done", style = typography.bodyMedium.copy(color = colors.textOnAccent))
                 }
@@ -220,11 +214,11 @@ public fun RootAccessPolicyUi(
                 selectedContact = state.selectedContactToAdd,
                 userIdInput = state.addMemberUserIdInput,
                 role = state.addMemberRole,
-                onSelectContact = { state.eventSink(RootAccessPolicyUiEvent.SelectContactToAdd(it)) },
-                onUserIdChange = { state.eventSink(RootAccessPolicyUiEvent.UpdateAddMemberInput(it)) },
-                onRoleChange = { state.eventSink(RootAccessPolicyUiEvent.UpdateAddMemberRole(it)) },
-                onSubmit = { userId, role -> state.eventSink(RootAccessPolicyUiEvent.AddMember(userId, role)) },
-                onDismiss = { state.eventSink(RootAccessPolicyUiEvent.DismissAddMemberDialog) },
+                onSelectContact = { state.eventSink(RootAccessPolicyScreen.Event.SelectContactToAdd(it)) },
+                onUserIdChange = { state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberInput(it)) },
+                onRoleChange = { state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberRole(it)) },
+                onSubmit = { userId, role -> state.eventSink(RootAccessPolicyScreen.Event.AddMember(userId, role)) },
+                onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.DismissAddMemberDialog) },
             )
         }
 
@@ -234,8 +228,8 @@ public fun RootAccessPolicyUi(
                 target = target,
                 explanation = state.revocationExplanation,
                 isRevoking = state.isRevoking,
-                onConfirm = { state.eventSink(RootAccessPolicyUiEvent.ConfirmRevokeMember(target.userId)) },
-                onDismiss = { state.eventSink(RootAccessPolicyUiEvent.DismissRevokeConfirmation) },
+                onConfirm = { state.eventSink(RootAccessPolicyScreen.Event.ConfirmRevokeMember(target.userId)) },
+                onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.DismissRevokeConfirmation) },
             )
         }
     }
@@ -258,8 +252,7 @@ private fun MemberRowItem(
             .clip(RoundedCornerShape(8.dp))
             .background(colors.surfaceContainer)
             .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-            .padding(horizontal = spacing.md, vertical = spacing.sm)
-            .testTag("member_item_${member.userId}"),
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -338,8 +331,8 @@ private fun MemberRowItem(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
                             .clickable { onRevoke() }
-                            .padding(4.dp)
-                            .testTag("btn_revoke_member_${member.userId}"),
+                            .semantics { contentDescription = "Revoke ${member.displayName}" }
+                            .padding(4.dp),
                     ) {
                         TrashIcon(tint = Color(0xFFE57373), size = 16.dp)
                     }
@@ -385,8 +378,7 @@ private fun RoleBadgeButton(
                 RoundedCornerShape(4.dp),
             )
             .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-            .testTag("btn_role_${role.name}_$userId"),
+            .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text = role.name,
@@ -419,8 +411,7 @@ private fun AddCollaboratorDialog(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.5f))
-            .clickable { onDismiss() }
-            .testTag("add_member_dialog"),
+            .clickable { onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -465,8 +456,7 @@ private fun AddCollaboratorDialog(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(if (isSelected) colors.accentSelected else colors.surfaceContainer)
                                 .clickable { onSelectContact(if (isSelected) null else contact) }
-                                .padding(horizontal = spacing.sm, vertical = 6.dp)
-                                .testTag("pick_contact_${contact.userId}"),
+                                .padding(horizontal = spacing.sm, vertical = 6.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -505,9 +495,7 @@ private fun AddCollaboratorDialog(
                 value = userIdInput,
                 onValueChange = onUserIdChange,
                 placeholder = { Text("e.g. user-alice-123", style = typography.bodySmall) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("add_member_user_id_input"),
+                modifier = Modifier.fillMaxWidth(),
                 textStyle = typography.bodySmall,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = colors.surfaceContainer,
@@ -538,8 +526,7 @@ private fun AddCollaboratorDialog(
                                 RoundedCornerShape(6.dp),
                             )
                             .clickable { onRoleChange(candidateRole) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .testTag("role_option_${candidateRole.name}"),
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
                             text = candidateRole.name,
@@ -562,7 +549,6 @@ private fun AddCollaboratorDialog(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_cancel_add_member"),
                 ) {
                     Text(text = "Cancel", style = typography.bodyMedium.copy(color = colors.textPrimary))
                 }
@@ -574,7 +560,6 @@ private fun AddCollaboratorDialog(
                     enabled = userIdInput.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_submit_add_member"),
                 ) {
                     Text(text = "Grant Access", style = typography.bodyMedium.copy(color = colors.textOnAccent))
                 }
@@ -599,8 +584,7 @@ private fun RevocationConfirmationDialog(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.6f))
-            .clickable(enabled = !isRevoking) { onDismiss() }
-            .testTag("revoke_confirmation_dialog"),
+            .clickable(enabled = !isRevoking) { onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -658,7 +642,6 @@ private fun RevocationConfirmationDialog(
                     enabled = !isRevoking,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_cancel_revoke"),
                 ) {
                     Text(text = "Cancel", style = typography.bodyMedium.copy(color = colors.textPrimary))
                 }
@@ -670,7 +653,6 @@ private fun RevocationConfirmationDialog(
                     enabled = !isRevoking,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_confirm_revoke"),
                 ) {
                     if (isRevoking) {
                         CircularProgressIndicator(

@@ -1,7 +1,8 @@
 package io.github.ptitjes.lava.keyring
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -14,6 +15,7 @@ import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.*
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUi
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUiEvent
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUiState
@@ -82,30 +84,30 @@ val PeerKeyringCircuitTest by testSuite {
                     assertFalse(initial.isPairingActive)
 
                     // Open and dismiss share dialog
-                    initial.eventSink(PeerKeyringUiEvent.OpenShareDialog)
+                    initial.eventSink(OpenShareDialog)
                     val shareOpen = awaitItem()
                     assertTrue(shareOpen.isShareDialogOpen)
 
-                    shareOpen.eventSink(PeerKeyringUiEvent.DismissShareDialog)
+                    shareOpen.eventSink(DismissShareDialog)
                     val shareClosed = awaitItem()
                     assertFalse(shareClosed.isShareDialogOpen)
 
                     // Open import dialog, update text, dismiss
-                    shareClosed.eventSink(PeerKeyringUiEvent.OpenImportDialog)
+                    shareClosed.eventSink(OpenImportDialog)
                     val importOpen = awaitItem()
                     assertTrue(importOpen.isImportDialogOpen)
                     assertEquals("", importOpen.importInputText)
 
-                    importOpen.eventSink(PeerKeyringUiEvent.UpdateImportInput("lava:user?id=test"))
+                    importOpen.eventSink(UpdateImportInput("lava:user?id=test"))
                     val inputUpdated = awaitItem()
                     assertEquals("lava:user?id=test", inputUpdated.importInputText)
 
-                    inputUpdated.eventSink(PeerKeyringUiEvent.DismissImportDialog)
+                    inputUpdated.eventSink(DismissImportDialog)
                     val importClosed = awaitItem()
                     assertFalse(importClosed.isImportDialogOpen)
 
                     // Import invalid contact card
-                    importClosed.eventSink(PeerKeyringUiEvent.ImportContact("invalid:link"))
+                    importClosed.eventSink(ImportContact("invalid:link"))
                     val importFailed = awaitItem()
                     assertEquals("Invalid Contact Card invite link or payload.", importFailed.importErrorMessage)
 
@@ -116,7 +118,7 @@ val PeerKeyringCircuitTest by testSuite {
                         masterPublicKeyHex = "aabbccddeeff00112233445566778899",
                         encryptionPublicKeyHex = "9988776655443322",
                     )
-                    importFailed.eventSink(PeerKeyringUiEvent.ImportContact(validCardUri))
+                    importFailed.eventSink(ImportContact(validCardUri))
 
                     // Consume until contact is present
                     var withBob = awaitItem()
@@ -129,7 +131,7 @@ val PeerKeyringCircuitTest by testSuite {
                     assertEquals("AABB-CCDD-EEFF-0011", withBob.contactItems.first().formattedFingerprint)
 
                     // Search filtering
-                    withBob.eventSink(PeerKeyringUiEvent.UpdateSearchQuery("nonexistent"))
+                    withBob.eventSink(UpdateSearchQuery("nonexistent"))
                     var searchEmpty = awaitItem()
                     while (searchEmpty.searchQuery != "nonexistent") {
                         searchEmpty = awaitItem()
@@ -137,7 +139,7 @@ val PeerKeyringCircuitTest by testSuite {
                     assertEquals("nonexistent", searchEmpty.searchQuery)
                     assertTrue(searchEmpty.filteredContacts.isEmpty())
 
-                    searchEmpty.eventSink(PeerKeyringUiEvent.UpdateSearchQuery("bob"))
+                    searchEmpty.eventSink(UpdateSearchQuery("bob"))
                     var searchFound = awaitItem()
                     while (searchFound.searchQuery != "bob") {
                         searchFound = awaitItem()
@@ -145,7 +147,7 @@ val PeerKeyringCircuitTest by testSuite {
                     assertEquals(1, searchFound.filteredContacts.size)
 
                     // Clear search
-                    searchFound.eventSink(PeerKeyringUiEvent.UpdateSearchQuery(""))
+                    searchFound.eventSink(UpdateSearchQuery(""))
                     var searchCleared = awaitItem()
                     while (searchCleared.searchQuery != "") {
                         searchCleared = awaitItem()
@@ -154,7 +156,7 @@ val PeerKeyringCircuitTest by testSuite {
 
                     // Select contact
                     val bobItem = searchCleared.contactItems.first()
-                    searchCleared.eventSink(PeerKeyringUiEvent.SelectContact(bobItem))
+                    searchCleared.eventSink(SelectContact(bobItem))
                     var contactSelected = awaitItem()
                     while (contactSelected.selectedContact == null) {
                         contactSelected = awaitItem()
@@ -162,7 +164,7 @@ val PeerKeyringCircuitTest by testSuite {
                     assertEquals(bobItem.userId, contactSelected.selectedContact.userId)
 
                     // Remove contact
-                    contactSelected.eventSink(PeerKeyringUiEvent.RemoveContact("peer-bob"))
+                    contactSelected.eventSink(RemoveContact("peer-bob"))
                     var contactRemoved = awaitItem()
                     while (contactRemoved.contacts.any { it.userId == "peer-bob" } || contactRemoved.selectedContact != null) {
                         contactRemoved = awaitItem()
@@ -171,7 +173,7 @@ val PeerKeyringCircuitTest by testSuite {
                     assertNull(contactRemoved.selectedContact)
 
                     // Device pairing
-                    contactRemoved.eventSink(PeerKeyringUiEvent.StartPairing)
+                    contactRemoved.eventSink(StartPairing)
                     var pairingActive = awaitItem()
                     while (!pairingActive.isPairingActive || pairingActive.pairingPayload == null) {
                         pairingActive = awaitItem()
@@ -179,7 +181,7 @@ val PeerKeyringCircuitTest by testSuite {
                     assertTrue(pairingActive.isPairingActive)
                     assertNotNull(pairingActive.pairingPayload)
 
-                    pairingActive.eventSink(PeerKeyringUiEvent.CancelPairing)
+                    pairingActive.eventSink(CancelPairing)
                     var pairingCancelled = awaitItem()
                     while (pairingCancelled.isPairingActive || pairingCancelled.pairingPayload != null) {
                         pairingCancelled = awaitItem()
@@ -195,7 +197,7 @@ val PeerKeyringCircuitTest by testSuite {
 
     testSuite("Stateless UI event sink") {
         test("dispatches UI events for share dialog and contact removal.") {
-            val events = TestEventSink<PeerKeyringUiEvent>()
+            val events = TestEventSink<PeerKeyringScreen.Event>()
             val contact = ContactCardItemState(
                 userId = "user-alice",
                 displayName = "Alice",
@@ -223,28 +225,28 @@ val PeerKeyringCircuitTest by testSuite {
                     }
                 }
 
-                onNodeWithTag("btn_share_contact_card").performClick()
-                events.assertEvent(PeerKeyringUiEvent.OpenShareDialog)
+                onNodeWithText("My Card").performClick()
+                events.assertEvent(OpenShareDialog)
 
-                onNodeWithTag("btn_import_contact_card").performClick()
+                onNodeWithText("+ Import").performClick()
                 events.assertEvents(
-                    PeerKeyringUiEvent.OpenShareDialog,
-                    PeerKeyringUiEvent.OpenImportDialog,
+                    OpenShareDialog,
+                    OpenImportDialog,
                 )
 
-                onNodeWithTag("btn_remove_contact_user-alice").performClick()
+                onNodeWithContentDescription("Remove Alice").performClick()
                 events.assertEvents(
-                    PeerKeyringUiEvent.OpenShareDialog,
-                    PeerKeyringUiEvent.OpenImportDialog,
-                    PeerKeyringUiEvent.RemoveContact("user-alice"),
+                    OpenShareDialog,
+                    OpenImportDialog,
+                    RemoveContact("user-alice"),
                 )
 
-                onNodeWithTag("keyring_search_input").performTextInput("bob")
+                onNodeWithText("Filter contacts by name or fingerprint...").performTextInput("bob")
                 events.assertEvents(
-                    PeerKeyringUiEvent.OpenShareDialog,
-                    PeerKeyringUiEvent.OpenImportDialog,
-                    PeerKeyringUiEvent.RemoveContact("user-alice"),
-                    PeerKeyringUiEvent.UpdateSearchQuery("bob"),
+                    OpenShareDialog,
+                    OpenImportDialog,
+                    RemoveContact("user-alice"),
+                    UpdateSearchQuery("bob"),
                 )
             }
         }

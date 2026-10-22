@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.editor.SlashMenuItem
 import io.github.ptitjes.lava.core.editor.SlashMenuState
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -32,7 +33,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 @Composable
 public fun SlashCommandMenuView(
     menuState: SlashMenuState,
-    eventSink: (DocumentEditorUiEvent) -> Unit,
+    eventSink: (DocumentEditorScreen.Event) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -93,7 +94,7 @@ public fun SlashCommandMenuView(
                             item = item,
                             isSelected = isSelected,
                             onClick = {
-                                eventSink(DocumentEditorUiEvent.SelectSlashItem(item))
+                                eventSink(SelectSlashItem(item))
                             },
                         )
                     }

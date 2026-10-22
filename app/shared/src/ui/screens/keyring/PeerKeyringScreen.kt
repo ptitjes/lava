@@ -11,7 +11,41 @@ import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 
 @Serializable
-public data object PeerKeyringScreen : Screen
+public data object PeerKeyringScreen : Screen {
+
+    public sealed interface Event : CircuitUiEvent {
+        public data object StartPairing : Event
+        public data object CancelPairing : Event
+        public data class AddContact(val contact: ContactCardState) : Event
+        public data class RemoveContact(val userId: String) : Event
+        public data class UpdateSearchQuery(val query: String) : Event
+        public data class SelectContact(val contact: ContactCardItemState?) : Event
+        public data object OpenShareDialog : Event
+        public data object DismissShareDialog : Event
+        public data object OpenImportDialog : Event
+        public data object DismissImportDialog : Event
+        public data class UpdateImportInput(val input: String) : Event
+        public data class ImportContact(val rawUriOrText: String) : Event
+    }
+
+    public data class State(
+        val localUser: UserIdentityState? = null,
+        val localFingerprint: String = "",
+        val localContactCardUri: String = "",
+        val contacts: List<ContactCardState> = emptyList(),
+        val contactItems: List<ContactCardItemState> = emptyList(),
+        val searchQuery: String = "",
+        val filteredContacts: List<ContactCardItemState> = emptyList(),
+        val selectedContact: ContactCardItemState? = null,
+        val isShareDialogOpen: Boolean = false,
+        val isImportDialogOpen: Boolean = false,
+        val importInputText: String = "",
+        val importErrorMessage: String? = null,
+        val isPairingActive: Boolean = false,
+        val pairingPayload: PairingPayloadState? = null,
+        val eventSink: (Event) -> Unit,
+    ) : CircuitUiState
+}
 
 public fun formatFingerprint(publicKeyHex: String): String {
     val clean = publicKeyHex.filter { it.isLetterOrDigit() }.uppercase()
@@ -81,35 +115,5 @@ public data class ContactCardItemState(
     val isVerifiedInPerson: Boolean = false,
 )
 
-public sealed interface PeerKeyringUiEvent : CircuitUiEvent {
-    public data object StartPairing : PeerKeyringUiEvent
-    public data object CancelPairing : PeerKeyringUiEvent
-    public data class AddContact(val contact: ContactCardState) : PeerKeyringUiEvent
-    public data class RemoveContact(val userId: String) : PeerKeyringUiEvent
-    public data class UpdateSearchQuery(val query: String) : PeerKeyringUiEvent
-    public data class SelectContact(val contact: ContactCardItemState?) : PeerKeyringUiEvent
-    public data object OpenShareDialog : PeerKeyringUiEvent
-    public data object DismissShareDialog : PeerKeyringUiEvent
-    public data object OpenImportDialog : PeerKeyringUiEvent
-    public data object DismissImportDialog : PeerKeyringUiEvent
-    public data class UpdateImportInput(val input: String) : PeerKeyringUiEvent
-    public data class ImportContact(val rawUriOrText: String) : PeerKeyringUiEvent
-}
-
-public data class PeerKeyringUiState(
-    val localUser: UserIdentityState? = null,
-    val localFingerprint: String = "",
-    val localContactCardUri: String = "",
-    val contacts: List<ContactCardState> = emptyList(),
-    val contactItems: List<ContactCardItemState> = emptyList(),
-    val searchQuery: String = "",
-    val filteredContacts: List<ContactCardItemState> = emptyList(),
-    val selectedContact: ContactCardItemState? = null,
-    val isShareDialogOpen: Boolean = false,
-    val isImportDialogOpen: Boolean = false,
-    val importInputText: String = "",
-    val importErrorMessage: String? = null,
-    val isPairingActive: Boolean = false,
-    val pairingPayload: PairingPayloadState? = null,
-    val eventSink: (PeerKeyringUiEvent) -> Unit,
-) : CircuitUiState
+public typealias PeerKeyringUiEvent = PeerKeyringScreen.Event
+public typealias PeerKeyringUiState = PeerKeyringScreen.State

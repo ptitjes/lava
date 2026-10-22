@@ -31,7 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,7 +49,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 @CircuitInject(PeerKeyringScreen::class, AppScope::class)
 @Composable
 public fun PeerKeyringUi(
-    state: PeerKeyringUiState,
+    state: PeerKeyringScreen.State,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -59,8 +60,7 @@ public fun PeerKeyringUi(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
-            .padding(spacing.xl)
-            .testTag("peer_keyring_view"),
+            .padding(spacing.xl),
     ) {
         // Top Header
         Row(
@@ -79,19 +79,17 @@ public fun PeerKeyringUi(
 
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 Button(
-                    onClick = { state.eventSink(PeerKeyringUiEvent.OpenShareDialog) },
+                    onClick = { state.eventSink(PeerKeyringScreen.Event.OpenShareDialog) },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_share_contact_card"),
                 ) {
                     Text(text = "My Card", style = typography.bodySmall.copy(color = colors.textOnAccent))
                 }
 
                 Button(
-                    onClick = { state.eventSink(PeerKeyringUiEvent.OpenImportDialog) },
+                    onClick = { state.eventSink(PeerKeyringScreen.Event.OpenImportDialog) },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_import_contact_card"),
                 ) {
                     Text(text = "+ Import", style = typography.bodySmall.copy(color = colors.textPrimary))
                 }
@@ -149,7 +147,6 @@ public fun PeerKeyringUi(
                                         color = colors.textSecondary,
                                         fontSize = 11.sp,
                                     ),
-                                    modifier = Modifier.testTag("local_user_fingerprint"),
                                 )
                             }
                         }
@@ -175,12 +172,10 @@ public fun PeerKeyringUi(
         // Search & Filter Bar
         OutlinedTextField(
             value = state.searchQuery,
-            onValueChange = { state.eventSink(PeerKeyringUiEvent.UpdateSearchQuery(it)) },
+            onValueChange = { state.eventSink(PeerKeyringScreen.Event.UpdateSearchQuery(it)) },
             placeholder = { Text("Filter contacts by name or fingerprint...", style = typography.bodyMedium) },
             leadingIcon = { SearchIcon(tint = colors.textSecondary, size = 16.dp) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("keyring_search_input"),
+            modifier = Modifier.fillMaxWidth(),
             textStyle = typography.bodyMedium,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = colors.surfaceContainer,
@@ -231,16 +226,15 @@ public fun PeerKeyringUi(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .testTag("keyring_contacts_list"),
+                    .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 items(state.filteredContacts, key = { it.userId }) { contact ->
                     ContactRowItem(
                         contact = contact,
                         isSelected = state.selectedContact?.userId == contact.userId,
-                        onSelect = { state.eventSink(PeerKeyringUiEvent.SelectContact(contact)) },
-                        onRemove = { state.eventSink(PeerKeyringUiEvent.RemoveContact(contact.userId)) },
+                        onSelect = { state.eventSink(PeerKeyringScreen.Event.SelectContact(contact)) },
+                        onRemove = { state.eventSink(PeerKeyringScreen.Event.RemoveContact(contact.userId)) },
                     )
                 }
             }
@@ -252,7 +246,7 @@ public fun PeerKeyringUi(
         ShareContactCardDialog(
             uri = state.localContactCardUri,
             fingerprint = state.localFingerprint,
-            onDismiss = { state.eventSink(PeerKeyringUiEvent.DismissShareDialog) },
+            onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissShareDialog) },
         )
     }
 
@@ -261,9 +255,9 @@ public fun PeerKeyringUi(
         ImportContactCardDialog(
             inputText = state.importInputText,
             errorMessage = state.importErrorMessage,
-            onInputChange = { state.eventSink(PeerKeyringUiEvent.UpdateImportInput(it)) },
-            onImport = { state.eventSink(PeerKeyringUiEvent.ImportContact(it)) },
-            onDismiss = { state.eventSink(PeerKeyringUiEvent.DismissImportDialog) },
+            onInputChange = { state.eventSink(PeerKeyringScreen.Event.UpdateImportInput(it)) },
+            onImport = { state.eventSink(PeerKeyringScreen.Event.ImportContact(it)) },
+            onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissImportDialog) },
         )
     }
 }
@@ -290,8 +284,7 @@ private fun ContactRowItem(
                 RoundedCornerShape(8.dp),
             )
             .clickable { onSelect() }
-            .padding(spacing.md)
-            .testTag("contact_item_${contact.userId}"),
+            .padding(spacing.md),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -353,8 +346,8 @@ private fun ContactRowItem(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .clickable { onRemove() }
-                        .padding(6.dp)
-                        .testTag("btn_remove_contact_${contact.userId}"),
+                        .semantics { contentDescription = "Remove ${contact.displayName}" }
+                        .padding(6.dp),
                 ) {
                     TrashIcon(tint = colors.textSecondary, size = 16.dp)
                 }
@@ -378,8 +371,7 @@ private fun ShareContactCardDialog(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.5f))
-            .clickable { onDismiss() }
-            .testTag("share_contact_card_dialog"),
+            .clickable { onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -428,9 +420,7 @@ private fun ShareContactCardDialog(
                 value = uri,
                 onValueChange = {},
                 readOnly = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("local_contact_card_uri_field"),
+                modifier = Modifier.fillMaxWidth(),
                 textStyle = typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = colors.surfaceContainer,
@@ -461,7 +451,6 @@ private fun ShareContactCardDialog(
                         containerColor = if (isCopied) Color(0xFF4CAF50) else colors.accentPrimary,
                     ),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_copy_contact_card"),
                 ) {
                     Text(
                         text = if (isCopied) "Copied!" else "Copy Link",
@@ -489,8 +478,7 @@ private fun ImportContactCardDialog(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.5f))
-            .clickable { onDismiss() }
-            .testTag("import_contact_card_dialog"),
+            .clickable { onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -523,9 +511,7 @@ private fun ImportContactCardDialog(
                         style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     )
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("import_contact_card_input"),
+                modifier = Modifier.fillMaxWidth(),
                 textStyle = typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = colors.surfaceContainer,
@@ -541,7 +527,6 @@ private fun ImportContactCardDialog(
                 Text(
                     text = errorMessage,
                     style = typography.bodySmall.copy(color = Color(0xFFEF5350), fontSize = 11.sp),
-                    modifier = Modifier.testTag("import_error_message"),
                 )
             }
 
@@ -566,7 +551,6 @@ private fun ImportContactCardDialog(
                     enabled = inputText.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("btn_submit_import_contact"),
                 ) {
                     Text(text = "Import & Verify", style = typography.bodyMedium.copy(color = colors.textOnAccent))
                 }

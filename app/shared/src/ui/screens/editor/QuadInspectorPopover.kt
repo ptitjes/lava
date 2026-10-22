@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.editor.QuadInspectorState
 import io.github.ptitjes.lava.core.editor.QuadPreview
 import io.github.ptitjes.lava.core.editor.SpanStyleType
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -35,7 +36,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 @Composable
 public fun QuadInspectorPopover(
     inspectorState: QuadInspectorState,
-    eventSink: (DocumentEditorUiEvent) -> Unit,
+    eventSink: (DocumentEditorScreen.Event) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -96,7 +97,7 @@ public fun QuadInspectorPopover(
                     modifier = Modifier
                         .size(20.dp)
                         .clip(CircleShape)
-                        .clickable { eventSink(DocumentEditorUiEvent.CloseQuadInspector) },
+                        .clickable { eventSink(CloseQuadInspector) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

@@ -1,7 +1,8 @@
 package io.github.ptitjes.lava.access
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
@@ -14,6 +15,7 @@ import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.access.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
+import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.*
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUi
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUiEvent
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUiState
@@ -66,31 +68,31 @@ val RootAccessPolicyCircuitTest by testSuite {
                     assertNull(initial.revocationTarget)
 
                     // Copy invite URI
-                    initial.eventSink(RootAccessPolicyUiEvent.CopyInviteUri)
+                    initial.eventSink(CopyInviteUri)
                     val inviteCopied = awaitItem()
                     assertTrue(inviteCopied.isInviteCopied)
 
                     // Open and dismiss Add Member dialog
-                    inviteCopied.eventSink(RootAccessPolicyUiEvent.OpenAddMemberDialog)
+                    inviteCopied.eventSink(OpenAddMemberDialog)
                     val addOpen = awaitItem()
                     assertTrue(addOpen.isAddMemberDialogOpen)
                     assertEquals("", addOpen.addMemberUserIdInput)
                     assertEquals(AccessRole.Editor, addOpen.addMemberRole)
 
-                    addOpen.eventSink(RootAccessPolicyUiEvent.UpdateAddMemberInput("user-bob"))
+                    addOpen.eventSink(UpdateAddMemberInput("user-bob"))
                     val inputUpdated = awaitItem()
                     assertEquals("user-bob", inputUpdated.addMemberUserIdInput)
 
-                    inputUpdated.eventSink(RootAccessPolicyUiEvent.UpdateAddMemberRole(AccessRole.Viewer))
+                    inputUpdated.eventSink(UpdateAddMemberRole(AccessRole.Viewer))
                     val roleUpdated = awaitItem()
                     assertEquals(AccessRole.Viewer, roleUpdated.addMemberRole)
 
-                    roleUpdated.eventSink(RootAccessPolicyUiEvent.DismissAddMemberDialog)
+                    roleUpdated.eventSink(DismissAddMemberDialog)
                     val addDismissed = awaitItem()
                     assertFalse(addDismissed.isAddMemberDialogOpen)
 
                     // Add collaborator member (Editor)
-                    addDismissed.eventSink(RootAccessPolicyUiEvent.AddMember("user-bob", AccessRole.Editor))
+                    addDismissed.eventSink(AddMember("user-bob", AccessRole.Editor))
 
                     // Consume until Bob is added
                     var withBob = awaitItem()
@@ -103,7 +105,7 @@ val RootAccessPolicyCircuitTest by testSuite {
                     assertFalse(bobMember.isCurrentMember)
 
                     // Update role: grant Viewer
-                    withBob.eventSink(RootAccessPolicyUiEvent.GrantRole("user-bob", AccessRole.Viewer))
+                    withBob.eventSink(GrantRole("user-bob", AccessRole.Viewer))
                     var bobViewer = awaitItem()
                     while (bobViewer.members.first { it.userId == "user-bob" }.role != AccessRole.Viewer) {
                         bobViewer = awaitItem()
@@ -112,20 +114,20 @@ val RootAccessPolicyCircuitTest by testSuite {
 
                     // Request revocation confirmation
                     val targetBob = bobViewer.members.first { it.userId == "user-bob" }
-                    bobViewer.eventSink(RootAccessPolicyUiEvent.RequestRevokeMember(targetBob))
+                    bobViewer.eventSink(RequestRevokeMember(targetBob))
                     val revokeTargeted = awaitItem()
                     assertEquals("user-bob", revokeTargeted.revocationTarget?.userId)
 
                     // Dismiss revocation
-                    revokeTargeted.eventSink(RootAccessPolicyUiEvent.DismissRevokeConfirmation)
+                    revokeTargeted.eventSink(DismissRevokeConfirmation)
                     val revokeDismissed = awaitItem()
                     assertNull(revokeDismissed.revocationTarget)
 
                     // Request revocation again and confirm
-                    revokeDismissed.eventSink(RootAccessPolicyUiEvent.RequestRevokeMember(targetBob))
+                    revokeDismissed.eventSink(RequestRevokeMember(targetBob))
                     val revokeRequestedAgain = awaitItem()
 
-                    revokeRequestedAgain.eventSink(RootAccessPolicyUiEvent.ConfirmRevokeMember("user-bob"))
+                    revokeRequestedAgain.eventSink(ConfirmRevokeMember("user-bob"))
 
                     // Transition through revocation and key rotation
                     var postRevoke = awaitItem()
@@ -152,7 +154,7 @@ val RootAccessPolicyCircuitTest by testSuite {
 
     testSuite("Stateless UI event sink") {
         test("dispatches UI events for copy invite, add member, role change, and revocation confirmation.") {
-            val events = TestEventSink<RootAccessPolicyUiEvent>()
+            val events = TestEventSink<RootAccessPolicyScreen.Event>()
             val ownerMember = MemberPolicyItemState(
                 userId = "user-alice",
                 displayName = "Alice",
@@ -187,31 +189,31 @@ val RootAccessPolicyCircuitTest by testSuite {
                 }
 
                 // Copy invite
-                onNodeWithTag("btn_copy_root_invite").performClick()
-                events.assertEvent(RootAccessPolicyUiEvent.CopyInviteUri)
+                onNodeWithText("Copy").performClick()
+                events.assertEvent(CopyInviteUri)
 
                 // Open add collaborator dialog
-                onNodeWithTag("btn_open_add_member_dialog").performClick()
+                onNodeWithText("+ Add Collaborator").performClick()
                 events.assertEvents(
-                    RootAccessPolicyUiEvent.CopyInviteUri,
-                    RootAccessPolicyUiEvent.OpenAddMemberDialog,
+                    CopyInviteUri,
+                    OpenAddMemberDialog,
                 )
 
                 // Role change
-                onNodeWithTag("btn_role_Viewer_user-bob").performClick()
+                onNodeWithText("Viewer").performClick()
                 events.assertEvents(
-                    RootAccessPolicyUiEvent.CopyInviteUri,
-                    RootAccessPolicyUiEvent.OpenAddMemberDialog,
-                    RootAccessPolicyUiEvent.GrantRole("user-bob", AccessRole.Viewer),
+                    CopyInviteUri,
+                    OpenAddMemberDialog,
+                    GrantRole("user-bob", AccessRole.Viewer),
                 )
 
                 // Request revoke member
-                onNodeWithTag("btn_revoke_member_user-bob").performClick()
+                onNodeWithContentDescription("Revoke Bob").performClick()
                 events.assertEvents(
-                    RootAccessPolicyUiEvent.CopyInviteUri,
-                    RootAccessPolicyUiEvent.OpenAddMemberDialog,
-                    RootAccessPolicyUiEvent.GrantRole("user-bob", AccessRole.Viewer),
-                    RootAccessPolicyUiEvent.RequestRevokeMember(editorMember),
+                    CopyInviteUri,
+                    OpenAddMemberDialog,
+                    GrantRole("user-bob", AccessRole.Viewer),
+                    RequestRevokeMember(editorMember),
                 )
             }
         }

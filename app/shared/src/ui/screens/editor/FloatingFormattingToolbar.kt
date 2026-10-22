@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.editor.BlockType
 import io.github.ptitjes.lava.core.editor.SpanStyleType
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
@@ -88,7 +89,7 @@ public fun FloatingFormattingToolbar(
                     isActive = isBold,
                     fontWeight = FontWeight.Bold,
                     onClick = {
-                        state.eventSink(DocumentEditorUiEvent.ToggleFormat(SpanStyleType.Bold, selRange))
+                        state.eventSink(ToggleFormat(SpanStyleType.Bold, selRange))
                     },
                 )
 
@@ -98,7 +99,7 @@ public fun FloatingFormattingToolbar(
                     isActive = isItalic,
                     fontStyle = FontStyle.Italic,
                     onClick = {
-                        state.eventSink(DocumentEditorUiEvent.ToggleFormat(SpanStyleType.Italic, selRange))
+                        state.eventSink(ToggleFormat(SpanStyleType.Italic, selRange))
                     },
                 )
 
@@ -108,7 +109,7 @@ public fun FloatingFormattingToolbar(
                     isActive = isUnderline,
                     textDecoration = TextDecoration.Underline,
                     onClick = {
-                        state.eventSink(DocumentEditorUiEvent.ToggleFormat(SpanStyleType.Underline, selRange))
+                        state.eventSink(ToggleFormat(SpanStyleType.Underline, selRange))
                     },
                 )
 
@@ -118,7 +119,7 @@ public fun FloatingFormattingToolbar(
                     isActive = isStrikethrough,
                     textDecoration = TextDecoration.LineThrough,
                     onClick = {
-                        state.eventSink(DocumentEditorUiEvent.ToggleFormat(SpanStyleType.Strikethrough, selRange))
+                        state.eventSink(ToggleFormat(SpanStyleType.Strikethrough, selRange))
                     },
                 )
 
@@ -128,7 +129,7 @@ public fun FloatingFormattingToolbar(
                     isActive = isCode,
                     fontFamily = FontFamily.Monospace,
                     onClick = {
-                        state.eventSink(DocumentEditorUiEvent.ToggleFormat(SpanStyleType.InlineCode, selRange))
+                        state.eventSink(ToggleFormat(SpanStyleType.InlineCode, selRange))
                     },
                 )
 
@@ -138,7 +139,7 @@ public fun FloatingFormattingToolbar(
                     isActive = isLink,
                     onClick = {
                         state.eventSink(
-                            DocumentEditorUiEvent.ToggleFormat(
+                            ToggleFormat(
                                 SpanStyleType.Link("https://lava.local"),
                                 selRange,
                             )
@@ -151,7 +152,7 @@ public fun FloatingFormattingToolbar(
                     label = "Tx",
                     isActive = false,
                     onClick = {
-                        state.eventSink(DocumentEditorUiEvent.ClearFormatting(selRange))
+                        state.eventSink(ClearFormatting(selRange))
                     },
                 )
 
@@ -170,7 +171,7 @@ public fun FloatingFormattingToolbar(
                         val activeBlockId = state.activeBlockId
                         if (activeBlockId != null) {
                             state.eventSink(
-                                DocumentEditorUiEvent.ChangeBlockType(
+                                ChangeBlockType(
                                     activeBlockId,
                                     BlockType.Heading(1),
                                 )
@@ -186,7 +187,7 @@ public fun FloatingFormattingToolbar(
                         val activeBlockId = state.activeBlockId
                         if (activeBlockId != null) {
                             state.eventSink(
-                                DocumentEditorUiEvent.ChangeBlockType(
+                                ChangeBlockType(
                                     activeBlockId,
                                     BlockType.Heading(2),
                                 )
@@ -202,7 +203,7 @@ public fun FloatingFormattingToolbar(
                         val activeBlockId = state.activeBlockId
                         if (activeBlockId != null) {
                             state.eventSink(
-                                DocumentEditorUiEvent.ChangeBlockType(
+                                ChangeBlockType(
                                     activeBlockId,
                                     BlockType.Paragraph,
                                 )

@@ -19,10 +19,10 @@ import kotlinx.coroutines.launch
 @Inject
 public class PeerKeyringPresenter(
     private val repository: IdentityRepository,
-) : Presenter<PeerKeyringUiState> {
+) : Presenter<PeerKeyringScreen.State> {
 
     @Composable
-    override fun present(): PeerKeyringUiState {
+    override fun present(): PeerKeyringScreen.State {
         val scope = rememberStableCoroutineScope()
         var isPairingActive by retain { mutableStateOf(false) }
         var pairingPayload by retain { mutableStateOf<PairingPayloadState?>(null) }
@@ -70,7 +70,7 @@ public class PeerKeyringPresenter(
             }
         }
 
-        return PeerKeyringUiState(
+        return PeerKeyringScreen.State(
             localUser = identityState,
             localFingerprint = localFingerprint,
             localContactCardUri = localContactCardUri,
@@ -87,23 +87,23 @@ public class PeerKeyringPresenter(
             pairingPayload = pairingPayload,
             eventSink = { event ->
                 when (event) {
-                    is PeerKeyringUiEvent.StartPairing -> {
+                    is PeerKeyringScreen.Event.StartPairing -> {
                         scope.launch {
                             val payload = repository.generatePairingPayload()
                             pairingPayload = payload
                             isPairingActive = true
                         }
                     }
-                    is PeerKeyringUiEvent.CancelPairing -> {
+                    is PeerKeyringScreen.Event.CancelPairing -> {
                         isPairingActive = false
                         pairingPayload = null
                     }
-                    is PeerKeyringUiEvent.AddContact -> {
+                    is PeerKeyringScreen.Event.AddContact -> {
                         scope.launch {
                             repository.addTrustedContact(event.contact)
                         }
                     }
-                    is PeerKeyringUiEvent.RemoveContact -> {
+                    is PeerKeyringScreen.Event.RemoveContact -> {
                         scope.launch {
                             repository.removeTrustedContact(event.userId)
                             if (selectedContact?.userId == event.userId) {
@@ -111,32 +111,32 @@ public class PeerKeyringPresenter(
                             }
                         }
                     }
-                    is PeerKeyringUiEvent.UpdateSearchQuery -> {
+                    is PeerKeyringScreen.Event.UpdateSearchQuery -> {
                         searchQuery = event.query
                     }
-                    is PeerKeyringUiEvent.SelectContact -> {
+                    is PeerKeyringScreen.Event.SelectContact -> {
                         selectedContact = event.contact
                     }
-                    is PeerKeyringUiEvent.OpenShareDialog -> {
+                    is PeerKeyringScreen.Event.OpenShareDialog -> {
                         isShareDialogOpen = true
                     }
-                    is PeerKeyringUiEvent.DismissShareDialog -> {
+                    is PeerKeyringScreen.Event.DismissShareDialog -> {
                         isShareDialogOpen = false
                     }
-                    is PeerKeyringUiEvent.OpenImportDialog -> {
+                    is PeerKeyringScreen.Event.OpenImportDialog -> {
                         importInputText = ""
                         importErrorMessage = null
                         isImportDialogOpen = true
                     }
-                    is PeerKeyringUiEvent.DismissImportDialog -> {
+                    is PeerKeyringScreen.Event.DismissImportDialog -> {
                         isImportDialogOpen = false
                         importErrorMessage = null
                     }
-                    is PeerKeyringUiEvent.UpdateImportInput -> {
+                    is PeerKeyringScreen.Event.UpdateImportInput -> {
                         importInputText = event.input
                         importErrorMessage = null
                     }
-                    is PeerKeyringUiEvent.ImportContact -> {
+                    is PeerKeyringScreen.Event.ImportContact -> {
                         val parsed = parseContactCardUri(event.rawUriOrText)
                         if (parsed != null) {
                             scope.launch {

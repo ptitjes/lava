@@ -26,90 +26,94 @@ public data class DocumentEditorScreen(
     val rootId: String,
     val docId: String,
     val initialFragment: String? = null,
-) : Screen
+) : Screen {
 
-public sealed interface DocumentEditorUiEvent : CircuitUiEvent {
-    public data class InsertText(val offset: Int, val text: String) : DocumentEditorUiEvent
-    public data class DeleteText(val offset: Int, val length: Int) : DocumentEditorUiEvent
-    public data class UpdateCaret(val offset: Int, val selectionStart: Int? = null, val selectionEnd: Int? = null) : DocumentEditorUiEvent
-    public data class ApplyFormat(val start: Int, val end: Int, val style: SpanStyleType) : DocumentEditorUiEvent
-    public data class RemoveFormat(val spanId: String) : DocumentEditorUiEvent
-    public data class ToggleFormat(val style: SpanStyleType, val range: IntRange? = null) : DocumentEditorUiEvent
-    public data class ClearFormatting(val range: IntRange? = null) : DocumentEditorUiEvent
-    public data class ToggleTaskItem(val blockId: String) : DocumentEditorUiEvent
-    public data class ChangeBlockType(val blockId: String, val newType: BlockType) : DocumentEditorUiEvent
-    public data class SplitBlock(val blockId: String, val offsetInBlock: Int) : DocumentEditorUiEvent
-    public data class UpdateImeComposition(
-        val blockId: String,
-        val offsetInBlock: Int,
-        val composingText: String,
-        val selectionStart: Int? = null,
-        val selectionEnd: Int? = null,
-    ) : DocumentEditorUiEvent
-    public data class CommitImeComposition(val blockId: String, val offsetInBlock: Int, val text: String) : DocumentEditorUiEvent
-    public data object CancelImeComposition : DocumentEditorUiEvent
-    public data class HandleShortcut(val shortcut: EditorShortcut) : DocumentEditorUiEvent
-    public data class HandleBackspace(val offset: Int) : DocumentEditorUiEvent
-    public data object Undo : DocumentEditorUiEvent
-    public data object Redo : DocumentEditorUiEvent
-    public data object Save : DocumentEditorUiEvent
-    public data class OpenSlashMenu(val blockId: String, val offsetInBlock: Int) : DocumentEditorUiEvent
-    public data class UpdateSlashQuery(val query: String) : DocumentEditorUiEvent
-    public data class SelectSlashItem(val item: SlashMenuItem) : DocumentEditorUiEvent
-    public data class MoveSlashSelection(val delta: Int) : DocumentEditorUiEvent
-    public data object ExecuteSelectedSlashItem : DocumentEditorUiEvent
-    public data object CloseSlashMenu : DocumentEditorUiEvent
-    public data class InspectQuad(val spanId: String) : DocumentEditorUiEvent
-    public data class UpdateQuadSpan(val spanId: String, val newStyle: SpanStyleType) : DocumentEditorUiEvent
-    public data object CloseQuadInspector : DocumentEditorUiEvent
-    public data class JumpToCollaborator(val peerId: String) : DocumentEditorUiEvent
-    public data class FollowCollaborator(val peerId: String) : DocumentEditorUiEvent
-    public data object StopFollowingCollaborator : DocumentEditorUiEvent
-    public data class SetPresenceDensity(val density: PresenceDensity) : DocumentEditorUiEvent
-    public data class ToggleIncognito(val enabled: Boolean) : DocumentEditorUiEvent
-    public data object ToggleRosterPopover : DocumentEditorUiEvent
-    public data object ClearJumpHighlight : DocumentEditorUiEvent
-    public data class NavigateToFragment(val fragment: String) : DocumentEditorUiEvent
-    public data class CopyCanonicalUrl(val fragment: String? = null) : DocumentEditorUiEvent
-    public data class CopyPathAlias(val fragment: String? = null) : DocumentEditorUiEvent
-    public data class UpdateActiveHeading(val heading: String?) : DocumentEditorUiEvent
+    public sealed interface Event : CircuitUiEvent {
+        public data class InsertText(val offset: Int, val text: String) : Event
+        public data class DeleteText(val offset: Int, val length: Int) : Event
+        public data class UpdateCaret(val offset: Int, val selectionStart: Int? = null, val selectionEnd: Int? = null) : Event
+        public data class ApplyFormat(val start: Int, val end: Int, val style: SpanStyleType) : Event
+        public data class RemoveFormat(val spanId: String) : Event
+        public data class ToggleFormat(val style: SpanStyleType, val range: IntRange? = null) : Event
+        public data class ClearFormatting(val range: IntRange? = null) : Event
+        public data class ToggleTaskItem(val blockId: String) : Event
+        public data class ChangeBlockType(val blockId: String, val newType: BlockType) : Event
+        public data class SplitBlock(val blockId: String, val offsetInBlock: Int) : Event
+        public data class UpdateImeComposition(
+            val blockId: String,
+            val offsetInBlock: Int,
+            val composingText: String,
+            val selectionStart: Int? = null,
+            val selectionEnd: Int? = null,
+        ) : Event
+        public data class CommitImeComposition(val blockId: String, val offsetInBlock: Int, val text: String) : Event
+        public data object CancelImeComposition : Event
+        public data class HandleShortcut(val shortcut: EditorShortcut) : Event
+        public data class HandleBackspace(val offset: Int) : Event
+        public data object Undo : Event
+        public data object Redo : Event
+        public data object Save : Event
+        public data class OpenSlashMenu(val blockId: String, val offsetInBlock: Int) : Event
+        public data class UpdateSlashQuery(val query: String) : Event
+        public data class SelectSlashItem(val item: SlashMenuItem) : Event
+        public data class MoveSlashSelection(val delta: Int) : Event
+        public data object ExecuteSelectedSlashItem : Event
+        public data object CloseSlashMenu : Event
+        public data class InspectQuad(val spanId: String) : Event
+        public data class UpdateQuadSpan(val spanId: String, val newStyle: SpanStyleType) : Event
+        public data object CloseQuadInspector : Event
+        public data class JumpToCollaborator(val peerId: String) : Event
+        public data class FollowCollaborator(val peerId: String) : Event
+        public data object StopFollowingCollaborator : Event
+        public data class SetPresenceDensity(val density: PresenceDensity) : Event
+        public data class ToggleIncognito(val enabled: Boolean) : Event
+        public data object ToggleRosterPopover : Event
+        public data object ClearJumpHighlight : Event
+        public data class NavigateToFragment(val fragment: String) : Event
+        public data class CopyCanonicalUrl(val fragment: String? = null) : Event
+        public data class CopyPathAlias(val fragment: String? = null) : Event
+        public data class UpdateActiveHeading(val heading: String?) : Event
+    }
+
+    public data class State(
+        val docId: String,
+        val rootId: String,
+        val title: String,
+        val text: String,
+        val blocks: List<EditorBlock> = emptyList(),
+        val spans: List<EditorSpan> = emptyList(),
+        val activeBlockId: String? = null,
+        val caretUnicodeIndex: Int = 0,
+        val caretEntityIndex: Int = 0,
+        val selectionRange: IntRange? = null,
+        val imeComposition: ImeCompositionState? = null,
+        val lastAutoTransform: AutoTransformRecord? = null,
+        val slashMenu: SlashMenuState? = null,
+        val quadInspector: QuadInspectorState? = null,
+        val layoutCache: IncrementalTextLayoutCache = IncrementalTextLayoutCache(),
+        val translator: DualCoordinateTranslator = DualCoordinateTranslator(),
+        val lamportClock: Long = 0L,
+        val isLoaded: Boolean = false,
+        val canUndo: Boolean = false,
+        val canRedo: Boolean = false,
+        val remoteCarets: List<PresenceCaret> = emptyList(),
+        val collaborators: List<CollaboratorRosterItem> = emptyList(),
+        val presenceDensity: PresenceDensity = PresenceDensity.FullAwareness,
+        val isIncognito: Boolean = false,
+        val followingPeerId: String? = null,
+        val jumpTargetBlockId: String? = null,
+        val focusPulseTimestamp: Long = 0L,
+        val isRosterPopoverOpen: Boolean = false,
+        val scrollbarMarkers: List<ScrollbarMarker> = emptyList(),
+        val activeHeading: String? = null,
+        val activeFragment: String? = null,
+        val lastCopiedUrl: String? = null,
+        val eventSink: (Event) -> Unit,
+    ) : CircuitUiState {
+        public val hasSelection: Boolean
+            get() = selectionRange != null && !selectionRange.isEmpty()
+    }
 }
 
-public data class DocumentEditorUiState(
-    val docId: String,
-    val rootId: String,
-    val title: String,
-    val text: String,
-    val blocks: List<EditorBlock> = emptyList(),
-    val spans: List<EditorSpan> = emptyList(),
-    val activeBlockId: String? = null,
-    val caretUnicodeIndex: Int = 0,
-    val caretEntityIndex: Int = 0,
-    val selectionRange: IntRange? = null,
-    val imeComposition: ImeCompositionState? = null,
-    val lastAutoTransform: AutoTransformRecord? = null,
-    val slashMenu: SlashMenuState? = null,
-    val quadInspector: QuadInspectorState? = null,
-    val layoutCache: IncrementalTextLayoutCache = IncrementalTextLayoutCache(),
-    val translator: DualCoordinateTranslator = DualCoordinateTranslator(),
-    val lamportClock: Long = 0L,
-    val isLoaded: Boolean = false,
-    val canUndo: Boolean = false,
-    val canRedo: Boolean = false,
-    val remoteCarets: List<PresenceCaret> = emptyList(),
-    val collaborators: List<CollaboratorRosterItem> = emptyList(),
-    val presenceDensity: PresenceDensity = PresenceDensity.FullAwareness,
-    val isIncognito: Boolean = false,
-    val followingPeerId: String? = null,
-    val jumpTargetBlockId: String? = null,
-    val focusPulseTimestamp: Long = 0L,
-    val isRosterPopoverOpen: Boolean = false,
-    val scrollbarMarkers: List<ScrollbarMarker> = emptyList(),
-    val activeHeading: String? = null,
-    val activeFragment: String? = null,
-    val lastCopiedUrl: String? = null,
-    val eventSink: (DocumentEditorUiEvent) -> Unit,
-) : CircuitUiState {
-    public val hasSelection: Boolean
-        get() = selectionRange != null && !selectionRange.isEmpty()
-}
+public typealias DocumentEditorUiEvent = DocumentEditorScreen.Event
+public typealias DocumentEditorUiState = DocumentEditorScreen.State

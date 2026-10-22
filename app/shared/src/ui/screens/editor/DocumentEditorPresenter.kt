@@ -44,6 +44,7 @@ import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.launch
@@ -54,7 +55,7 @@ public class DocumentEditorPresenter(
     private val repository: DocumentRepository,
     @Assisted private val screen: DocumentEditorScreen,
     @Assisted private val navigator: Navigator,
-) : Presenter<DocumentEditorUiState> {
+) : Presenter<DocumentEditorScreen.State> {
 
     @CircuitInject(DocumentEditorScreen::class, AppScope::class)
     @AssistedFactory
@@ -66,7 +67,7 @@ public class DocumentEditorPresenter(
     }
 
     @Composable
-    override fun present(): DocumentEditorUiState {
+    override fun present(): DocumentEditorScreen.State {
         val scope = rememberStableCoroutineScope()
 
         val layoutCache = retain { IncrementalTextLayoutCache() }
@@ -318,7 +319,7 @@ public class DocumentEditorPresenter(
             repository.setDocumentSpans(screen.docId, newSpans)
         }
 
-        return DocumentEditorUiState(
+        return DocumentEditorScreen.State(
             docId = screen.docId,
             rootId = screen.rootId,
             title = docState.title,
@@ -351,25 +352,25 @@ public class DocumentEditorPresenter(
             activeHeading = activeHeadingValue,
             activeFragment = currentActiveFragment,
             lastCopiedUrl = lastCopiedUrlState,
-            eventSink = { event ->
+            eventSink = eventSink@{ event ->
                 val isLocalModification = when (event) {
-                    is DocumentEditorUiEvent.InsertText,
-                    is DocumentEditorUiEvent.DeleteText,
-                    is DocumentEditorUiEvent.UpdateCaret,
-                    is DocumentEditorUiEvent.ApplyFormat,
-                    is DocumentEditorUiEvent.RemoveFormat,
-                    is DocumentEditorUiEvent.ToggleFormat,
-                    is DocumentEditorUiEvent.ClearFormatting,
-                    is DocumentEditorUiEvent.ToggleTaskItem,
-                    is DocumentEditorUiEvent.ChangeBlockType,
-                    is DocumentEditorUiEvent.SplitBlock,
-                    is DocumentEditorUiEvent.CommitImeComposition,
-                    is DocumentEditorUiEvent.HandleShortcut,
-                    is DocumentEditorUiEvent.HandleBackspace,
-                    is DocumentEditorUiEvent.Undo,
-                    is DocumentEditorUiEvent.Redo,
-                    is DocumentEditorUiEvent.SelectSlashItem,
-                    is DocumentEditorUiEvent.ExecuteSelectedSlashItem -> true
+                    is InsertText,
+                    is DeleteText,
+                    is UpdateCaret,
+                    is ApplyFormat,
+                    is RemoveFormat,
+                    is ToggleFormat,
+                    is ClearFormatting,
+                    is ToggleTaskItem,
+                    is ChangeBlockType,
+                    is SplitBlock,
+                    is CommitImeComposition,
+                    is HandleShortcut,
+                    is HandleBackspace,
+                    is Undo,
+                    is Redo,
+                    is SelectSlashItem,
+                    is ExecuteSelectedSlashItem -> true
                     else -> false
                 }
 
@@ -378,7 +379,7 @@ public class DocumentEditorPresenter(
                 }
 
                 when (event) {
-                    is DocumentEditorUiEvent.InsertText -> {
+                    is InsertText -> {
                         val oldText = docState.text
                         val clampedOffset = event.offset.coerceIn(0, oldText.length)
                         val insertedDocText = oldText.substring(0, clampedOffset) + event.text + oldText.substring(clampedOffset)
@@ -536,7 +537,7 @@ public class DocumentEditorPresenter(
                                     } else {
                                         activeSlashMenu = null
                                     }
-                                    return@DocumentEditorUiState
+                                    return@eventSink
                                 } else if (event.text.any { it.isWhitespace() }) {
                                     activeSlashMenu = null
                                 } else {
@@ -561,7 +562,7 @@ public class DocumentEditorPresenter(
                             }
                         }
                     }
-                    is DocumentEditorUiEvent.DeleteText -> {
+                    is DeleteText -> {
                         if (activeSlashMenu != null) {
                             if (activeSlashMenu!!.query.isNotEmpty()) {
                                 val newQuery = activeSlashMenu!!.query.dropLast(1)
@@ -594,13 +595,13 @@ public class DocumentEditorPresenter(
                             repository.deleteText(screen.rootId, screen.docId, start, end - start)
                         }
                     }
-                    is DocumentEditorUiEvent.UpdateCaret -> {
+                    is UpdateCaret -> {
                         caretOffset = event.offset
                         selStart = event.selectionStart
                         selEnd = event.selectionEnd
                         broadcastCaret(event.offset, event.selectionStart, event.selectionEnd)
                     }
-                    is DocumentEditorUiEvent.ApplyFormat -> {
+                    is ApplyFormat -> {
                         val newSpan = EditorSpan(
                             spanId = "span-${(100000..999999).random()}",
                             start = event.start,
@@ -609,10 +610,10 @@ public class DocumentEditorPresenter(
                         )
                         updateSpans(currentSpans + newSpan)
                     }
-                    is DocumentEditorUiEvent.RemoveFormat -> {
+                    is RemoveFormat -> {
                         updateSpans(currentSpans.filter { it.spanId != event.spanId })
                     }
-                    is DocumentEditorUiEvent.ToggleFormat -> {
+                    is ToggleFormat -> {
                         val targetRange = event.range ?: (if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset))
                         if (targetRange.first <= targetRange.last && targetRange.first >= 0) {
                             val start = targetRange.first
@@ -632,13 +633,13 @@ public class DocumentEditorPresenter(
                             }
                         }
                     }
-                    is DocumentEditorUiEvent.ClearFormatting -> {
+                    is ClearFormatting -> {
                         val targetRange = event.range ?: (if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(0, docState.text.length))
                         val start = targetRange.first
                         val end = if (event.range != null || (selStart != null && selEnd != null)) targetRange.last else docState.text.length
                         updateSpans(currentSpans.filter { it.end <= start || it.start >= end })
                     }
-                    is DocumentEditorUiEvent.ToggleTaskItem -> {
+                    is ToggleTaskItem -> {
                         val block = previousBlocks.firstOrNull { it.id == event.blockId }
                         val blockType = block?.type
                         if (block != null && blockType is BlockType.ListItem && blockType.itemType == ListItemType.Task) {
@@ -657,7 +658,7 @@ public class DocumentEditorPresenter(
                             }
                         }
                     }
-                    is DocumentEditorUiEvent.ChangeBlockType -> {
+                    is ChangeBlockType -> {
                         val updatedBlocks = previousBlocks.map {
                             if (it.id == event.blockId) it.copy(type = event.newType, revision = it.revision + 1) else it
                         }
@@ -669,7 +670,7 @@ public class DocumentEditorPresenter(
                             repository.insertText(screen.rootId, screen.docId, 0, newText)
                         }
                     }
-                    is DocumentEditorUiEvent.SplitBlock -> {
+                    is SplitBlock -> {
                         val block = previousBlocks.firstOrNull { it.id == event.blockId }
                         if (block != null) {
                             val contentStart = BlockDecomposer.contentDocStart(block.type, block.docStartIndex)
@@ -686,7 +687,7 @@ public class DocumentEditorPresenter(
                             }
                         }
                     }
-                    is DocumentEditorUiEvent.UpdateImeComposition -> {
+                    is UpdateImeComposition -> {
                         activeImeComposition = ImeCompositionState(
                             blockId = event.blockId,
                             offsetInBlock = event.offsetInBlock,
@@ -695,7 +696,7 @@ public class DocumentEditorPresenter(
                             selectionEnd = event.selectionEnd,
                         )
                     }
-                    is DocumentEditorUiEvent.CommitImeComposition -> {
+                    is CommitImeComposition -> {
                         activeImeComposition = null
                         val block = previousBlocks.firstOrNull { it.id == event.blockId }
                         val docOffset = (block?.docStartIndex ?: 0) + event.offsetInBlock
@@ -709,10 +710,10 @@ public class DocumentEditorPresenter(
                             repository.insertText(screen.rootId, screen.docId, clampedOffset, event.text)
                         }
                     }
-                    is DocumentEditorUiEvent.CancelImeComposition -> {
+                    is CancelImeComposition -> {
                         activeImeComposition = null
                     }
-                    is DocumentEditorUiEvent.HandleShortcut -> {
+                    is HandleShortcut -> {
                         when (event.shortcut) {
                             EditorShortcut.ToggleBold -> {
                                 val targetRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset)
@@ -829,7 +830,7 @@ public class DocumentEditorPresenter(
                             }
                         }
                     }
-                    is DocumentEditorUiEvent.HandleBackspace -> {
+                    is HandleBackspace -> {
                         val autoTransform = activeAutoTransform
                         if (autoTransform != null) {
                             when (autoTransform) {
@@ -896,7 +897,7 @@ public class DocumentEditorPresenter(
                             }
                         }
                     }
-                    is DocumentEditorUiEvent.OpenSlashMenu -> {
+                    is OpenSlashMenu -> {
                         activeSlashMenu = SlashMenuState(
                             blockId = event.blockId,
                             triggerOffsetInBlock = event.offsetInBlock,
@@ -905,7 +906,7 @@ public class DocumentEditorPresenter(
                             selectedIndex = 0,
                         )
                     }
-                    is DocumentEditorUiEvent.UpdateSlashQuery -> {
+                    is UpdateSlashQuery -> {
                         if (activeSlashMenu != null) {
                             val filtered = SlashCommandCatalog.filter(event.query)
                             activeSlashMenu = activeSlashMenu!!.copy(
@@ -915,14 +916,14 @@ public class DocumentEditorPresenter(
                             )
                         }
                     }
-                    is DocumentEditorUiEvent.MoveSlashSelection -> {
+                    is MoveSlashSelection -> {
                         if (activeSlashMenu != null && activeSlashMenu!!.items.isNotEmpty()) {
                             val count = activeSlashMenu!!.items.size
                             val newIndex = (activeSlashMenu!!.selectedIndex + event.delta).mod(count)
                             activeSlashMenu = activeSlashMenu!!.copy(selectedIndex = newIndex)
                         }
                     }
-                    is DocumentEditorUiEvent.SelectSlashItem -> {
+                    is SelectSlashItem -> {
                         val menu = activeSlashMenu
                         val targetBlock = if (menu != null) previousBlocks.firstOrNull { it.id == menu.blockId } else (previousBlocks.firstOrNull())
                         val trigOffset = menu?.triggerOffsetInBlock ?: 0
@@ -1021,7 +1022,7 @@ public class DocumentEditorPresenter(
                             }
                         }
                     }
-                    is DocumentEditorUiEvent.ExecuteSelectedSlashItem -> {
+                    is ExecuteSelectedSlashItem -> {
                         val item = activeSlashMenu?.selectedItem
                         if (item != null) {
                             val menu = activeSlashMenu
@@ -1125,10 +1126,10 @@ public class DocumentEditorPresenter(
                             activeSlashMenu = null
                         }
                     }
-                    is DocumentEditorUiEvent.CloseSlashMenu -> {
+                    is CloseSlashMenu -> {
                         activeSlashMenu = null
                     }
-                    is DocumentEditorUiEvent.InspectQuad -> {
+                    is InspectQuad -> {
                         val span = currentSpans.firstOrNull { it.spanId == event.spanId }
                         if (span != null) {
                             val text = docState.text
@@ -1145,7 +1146,7 @@ public class DocumentEditorPresenter(
                             )
                         }
                     }
-                    is DocumentEditorUiEvent.UpdateQuadSpan -> {
+                    is UpdateQuadSpan -> {
                         updateSpans(currentSpans.map { if (it.spanId == event.spanId) it.copy(style = event.newStyle) else it })
                         val span = currentSpans.firstOrNull { it.spanId == event.spanId }
                         if (span != null) {
@@ -1163,10 +1164,10 @@ public class DocumentEditorPresenter(
                             )
                         }
                     }
-                    is DocumentEditorUiEvent.CloseQuadInspector -> {
+                    is CloseQuadInspector -> {
                         activeQuadInspector = null
                     }
-                    is DocumentEditorUiEvent.JumpToCollaborator -> {
+                    is JumpToCollaborator -> {
                         val caret = presenceState.remoteCarets.firstOrNull { it.peerId == event.peerId }
                         if (caret != null) {
                             val blockRanges = currentBlocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
@@ -1175,7 +1176,7 @@ public class DocumentEditorPresenter(
                             currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
                         }
                     }
-                    is DocumentEditorUiEvent.FollowCollaborator -> {
+                    is FollowCollaborator -> {
                         if (currentFollowingPeerId == event.peerId) {
                             currentFollowingPeerId = null
                         } else {
@@ -1189,49 +1190,49 @@ public class DocumentEditorPresenter(
                             }
                         }
                     }
-                    is DocumentEditorUiEvent.StopFollowingCollaborator -> {
+                    is StopFollowingCollaborator -> {
                         currentFollowingPeerId = null
                     }
-                    is DocumentEditorUiEvent.SetPresenceDensity -> {
+                    is SetPresenceDensity -> {
                         currentDensity = event.density
                     }
-                    is DocumentEditorUiEvent.ToggleIncognito -> {
+                    is ToggleIncognito -> {
                         isIncognitoMode = event.enabled
                         if (!isIncognitoMode) {
                             broadcastCaret(caretOffset, selStart, selEnd)
                         }
                     }
-                    is DocumentEditorUiEvent.ToggleRosterPopover -> {
+                    is ToggleRosterPopover -> {
                         isRosterPopoverOpenState = !isRosterPopoverOpenState
                     }
-                    is DocumentEditorUiEvent.ClearJumpHighlight -> {
+                    is ClearJumpHighlight -> {
                         currentJumpTargetBlockId = null
                     }
-                    is DocumentEditorUiEvent.NavigateToFragment -> {
+                    is NavigateToFragment -> {
                         resolveAndJumpToFragment(event.fragment, docState.text, currentBlocks)
                     }
-                    is DocumentEditorUiEvent.CopyCanonicalUrl -> {
+                    is CopyCanonicalUrl -> {
                         val url = DocumentUrlHelper.buildCanonicalUrl(screen.docId, event.fragment ?: currentActiveFragment)
                         lastCopiedUrlState = url
                     }
-                    is DocumentEditorUiEvent.CopyPathAlias -> {
+                    is CopyPathAlias -> {
                         val url = DocumentUrlHelper.buildPathAlias(screen.rootId, listOf(screen.docId), event.fragment ?: currentActiveFragment)
                         lastCopiedUrlState = url
                     }
-                    is DocumentEditorUiEvent.UpdateActiveHeading -> {
+                    is UpdateActiveHeading -> {
                         currentActiveHeading = event.heading
                     }
-                    is DocumentEditorUiEvent.Undo -> {
+                    is Undo -> {
                         scope.launch {
                             repository.undo(screen.rootId, screen.docId)
                         }
                     }
-                    is DocumentEditorUiEvent.Redo -> {
+                    is Redo -> {
                         scope.launch {
                             repository.redo(screen.rootId, screen.docId)
                         }
                     }
-                    is DocumentEditorUiEvent.Save -> {
+                    is Save -> {
                         scope.launch {
                             repository.saveDocument(screen.rootId, screen.docId)
                         }

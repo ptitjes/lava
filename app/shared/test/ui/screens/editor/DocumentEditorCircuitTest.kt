@@ -1,16 +1,25 @@
 package io.github.ptitjes.lava.editor
 
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.editor.BlockType
+import io.github.ptitjes.lava.core.editor.EditorBlock
 import io.github.ptitjes.lava.core.editor.EditorShortcut
 import io.github.ptitjes.lava.core.editor.EditorSpan
 import io.github.ptitjes.lava.core.editor.ListItemType
+import io.github.ptitjes.lava.core.editor.QuadInspectorState
+import io.github.ptitjes.lava.core.editor.QuadPreview
 import io.github.ptitjes.lava.core.editor.SlashAction
 import io.github.ptitjes.lava.core.editor.SlashMenuItem
+import io.github.ptitjes.lava.core.editor.SlashMenuState
 import io.github.ptitjes.lava.core.editor.SpanStyleType
+import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.DocumentState
@@ -19,7 +28,10 @@ import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUiEvent
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUi
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUiState
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -155,7 +167,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals(1, state.blocks.size)
 
                 // Insert text
-                state.eventSink(DocumentEditorUiEvent.InsertText(offset = 5, text = " Collaborative"))
+                state.eventSink(InsertText(offset = 5, text = " Collaborative"))
                 var insertedState = awaitItem()
                 while (insertedState.text != "Hello Collaborative World") {
                     insertedState = awaitItem()
@@ -163,7 +175,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals("Hello Collaborative World", insertedState.text)
 
                 // Delete text
-                insertedState.eventSink(DocumentEditorUiEvent.DeleteText(offset = 5, length = 14))
+                insertedState.eventSink(DeleteText(offset = 5, length = 14))
                 var deletedState = awaitItem()
                 while (deletedState.text != "Hello World") {
                     deletedState = awaitItem()
@@ -171,7 +183,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals("Hello World", deletedState.text)
 
                 // Undo
-                deletedState.eventSink(DocumentEditorUiEvent.Undo)
+                deletedState.eventSink(Undo)
                 var undoneState = awaitItem()
                 while (undoneState.text != "Hello Collaborative World") {
                     undoneState = awaitItem()
@@ -179,7 +191,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals("Hello Collaborative World", undoneState.text)
 
                 // Redo
-                undoneState.eventSink(DocumentEditorUiEvent.Redo)
+                undoneState.eventSink(Redo)
                 var redoneState = awaitItem()
                 while (redoneState.text != "Hello World") {
                     redoneState = awaitItem()
@@ -208,7 +220,7 @@ val DocumentEditorCircuitTest by testSuite {
                 }
 
                 // Update Caret position
-                state.eventSink(DocumentEditorUiEvent.UpdateCaret(offset = 10, selectionStart = 0, selectionEnd = 9))
+                state.eventSink(UpdateCaret(offset = 10, selectionStart = 0, selectionEnd = 9))
                 var caretState = awaitItem()
                 while (caretState.selectionRange != 0..9) {
                     caretState = awaitItem()
@@ -218,7 +230,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertTrue(caretState.hasSelection)
 
                 // Apply Bold formatting
-                caretState.eventSink(DocumentEditorUiEvent.ApplyFormat(start = 0, end = 9, style = SpanStyleType.Bold))
+                caretState.eventSink(ApplyFormat(start = 0, end = 9, style = SpanStyleType.Bold))
                 var boldState = awaitItem()
                 while (boldState.spans.none { it.style is SpanStyleType.Bold }) {
                     boldState = awaitItem()
@@ -227,7 +239,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals(SpanStyleType.Bold, boldState.spans.first().style)
 
                 // Toggle Italic
-                boldState.eventSink(DocumentEditorUiEvent.ToggleFormat(style = SpanStyleType.Italic, range = 10..14))
+                boldState.eventSink(ToggleFormat(style = SpanStyleType.Italic, range = 10..14))
                 var italicState = awaitItem()
                 while (italicState.spans.none { it.style is SpanStyleType.Italic }) {
                     italicState = awaitItem()
@@ -235,7 +247,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals(2, italicState.spans.size)
 
                 // Clear Formatting in range 0..9
-                italicState.eventSink(DocumentEditorUiEvent.ClearFormatting(range = 0..9))
+                italicState.eventSink(ClearFormatting(range = 0..9))
                 var clearedState = awaitItem()
                 while (clearedState.spans.any { it.style is SpanStyleType.Bold }) {
                     clearedState = awaitItem()
@@ -267,7 +279,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                 // Update IME composition (transient strokes in progress)
                 state.eventSink(
-                    DocumentEditorUiEvent.UpdateImeComposition(
+                    UpdateImeComposition(
                         blockId = blockId,
                         offsetInBlock = 5,
                         composingText = "nihon",
@@ -285,7 +297,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals("Base ", imeState.text) // CRDT text remains untouched during buffer phase
 
                 // Cancel IME Composition
-                imeState.eventSink(DocumentEditorUiEvent.CancelImeComposition)
+                imeState.eventSink(CancelImeComposition)
                 var cancelledState = awaitItem()
                 while (cancelledState.imeComposition != null) {
                     cancelledState = awaitItem()
@@ -295,7 +307,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                 // Update IME and Commit
                 cancelledState.eventSink(
-                    DocumentEditorUiEvent.UpdateImeComposition(
+                    UpdateImeComposition(
                         blockId = blockId,
                         offsetInBlock = 5,
                         composingText = "日本",
@@ -307,7 +319,7 @@ val DocumentEditorCircuitTest by testSuite {
                 }
 
                 newImeState.eventSink(
-                    DocumentEditorUiEvent.CommitImeComposition(
+                    CommitImeComposition(
                         blockId = blockId,
                         offsetInBlock = 5,
                         text = "日本",
@@ -343,7 +355,7 @@ val DocumentEditorCircuitTest by testSuite {
                 val blockId = state.blocks.first().id
 
                 // Open slash menu
-                state.eventSink(DocumentEditorUiEvent.OpenSlashMenu(blockId = blockId, offsetInBlock = 0))
+                state.eventSink(OpenSlashMenu(blockId = blockId, offsetInBlock = 0))
                 var menuState = awaitItem()
                 while (menuState.slashMenu == null) {
                     menuState = awaitItem()
@@ -353,7 +365,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertTrue(slashMenu.items.isNotEmpty())
 
                 // Filter query
-                menuState.eventSink(DocumentEditorUiEvent.UpdateSlashQuery("h1"))
+                menuState.eventSink(UpdateSlashQuery("h1"))
                 var filteredState = awaitItem()
                 while (filteredState.slashMenu?.query != "h1") {
                     filteredState = awaitItem()
@@ -363,7 +375,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals(1, filteredMenu.items.size)
 
                 // Execute Heading 1 item
-                filteredState.eventSink(DocumentEditorUiEvent.SelectSlashItem(filteredMenu.items.first()))
+                filteredState.eventSink(SelectSlashItem(filteredMenu.items.first()))
                 var h1State = awaitItem()
                 while (h1State.slashMenu != null || h1State.blocks.first().type !is BlockType.Heading) {
                     h1State = awaitItem()
@@ -382,7 +394,7 @@ val DocumentEditorCircuitTest by testSuite {
                     category = "Linked Data",
                     action = SlashAction.InsertSemanticPill(SpanStyleType.Subject("lava:entity/project-1"), "ProjectX"),
                 )
-                h1State.eventSink(DocumentEditorUiEvent.SelectSlashItem(subjectItem))
+                h1State.eventSink(SelectSlashItem(subjectItem))
                 var pillState = awaitItem()
                 while (pillState.quadInspector == null) {
                     pillState = awaitItem()
@@ -395,7 +407,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals(2, inspector.emittedQuads.size)
 
                 // Close Quad Inspector
-                pillState.eventSink(DocumentEditorUiEvent.CloseQuadInspector)
+                pillState.eventSink(CloseQuadInspector)
                 var closedQuadState = awaitItem()
                 while (closedQuadState.quadInspector != null) {
                     closedQuadState = awaitItem()
@@ -447,7 +459,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals(1, state.scrollbarMarkers.size)
 
                 // Follow mode activation
-                state.eventSink(DocumentEditorUiEvent.FollowCollaborator("peer-bob"))
+                state.eventSink(FollowCollaborator("peer-bob"))
                 var followingState = awaitItem()
                 while (followingState.followingPeerId != "peer-bob") {
                     followingState = awaitItem()
@@ -456,7 +468,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertTrue(followingState.collaborators.first().isFollowed)
 
                 // Soft detachment on local typing
-                followingState.eventSink(DocumentEditorUiEvent.InsertText(offset = 0, text = "Local edit "))
+                followingState.eventSink(InsertText(offset = 0, text = "Local edit "))
                 var detachedState = awaitItem()
                 while (detachedState.followingPeerId != null) {
                     detachedState = awaitItem()
@@ -464,7 +476,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertNull(detachedState.followingPeerId)
 
                 // Presence density change
-                detachedState.eventSink(DocumentEditorUiEvent.SetPresenceDensity(PresenceDensity.DistractionFree))
+                detachedState.eventSink(SetPresenceDensity(PresenceDensity.DistractionFree))
                 var densityState = awaitItem()
                 while (densityState.presenceDensity != PresenceDensity.DistractionFree) {
                     densityState = awaitItem()
@@ -472,7 +484,7 @@ val DocumentEditorCircuitTest by testSuite {
                 assertEquals(PresenceDensity.DistractionFree, densityState.presenceDensity)
 
                 // Copy canonical URL and path alias
-                densityState.eventSink(DocumentEditorUiEvent.CopyCanonicalUrl(fragment = "heading-1"))
+                densityState.eventSink(CopyCanonicalUrl(fragment = "heading-1"))
                 var copiedState = awaitItem()
                 while (copiedState.lastCopiedUrl == null) {
                     copiedState = awaitItem()
@@ -486,21 +498,204 @@ val DocumentEditorCircuitTest by testSuite {
         }
     }
 
-    testSuite("DocumentEditorUi Event Sink validation") {
-        test("dispatches UI events for shortcuts, presence toggles, and formatting") {
-            val events = TestEventSink<DocumentEditorUiEvent>()
-
-            events.invoke(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleBold))
-            events.invoke(DocumentEditorUiEvent.SetPresenceDensity(PresenceDensity.SubtleGutter))
-            events.invoke(DocumentEditorUiEvent.ToggleIncognito(true))
-            events.invoke(DocumentEditorUiEvent.ToggleTaskItem("block-1"))
-
-            events.assertEvents(
-                DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleBold),
-                DocumentEditorUiEvent.SetPresenceDensity(PresenceDensity.SubtleGutter),
-                DocumentEditorUiEvent.ToggleIncognito(true),
-                DocumentEditorUiEvent.ToggleTaskItem("block-1"),
+    testSuite("DocumentEditorUi Compose UI rendering and interactions") {
+        test("renders document blocks and content") {
+            val events = TestEventSink<DocumentEditorScreen.Event>()
+            val state = DocumentEditorUiState(
+                docId = "roadmap.md",
+                rootId = "root-1",
+                title = "roadmap.md",
+                text = "# Roadmap\nCollaborative CRDT Editor\n[ ] Review pull requests",
+                blocks = listOf(
+                    EditorBlock(id = "b1", type = BlockType.Heading(1), text = "Roadmap", docStartIndex = 0),
+                    EditorBlock(id = "b2", type = BlockType.Paragraph, text = "Collaborative CRDT Editor", docStartIndex = 10),
+                    EditorBlock(id = "b3", type = BlockType.ListItem(itemType = ListItemType.Task, checked = false), text = "Review pull requests", docStartIndex = 37),
+                ),
+                isLoaded = true,
+                eventSink = events::invoke,
             )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DocumentEditorUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Roadmap").assertExists()
+                onNodeWithText("Collaborative CRDT Editor").assertExists()
+                onNodeWithText("Review pull requests").assertExists()
+            }
+        }
+
+        test("displays floating formatting toolbar on selection and dispatches formatting events") {
+            val events = TestEventSink<DocumentEditorScreen.Event>()
+            val state = DocumentEditorUiState(
+                docId = "doc-1.md",
+                rootId = "root-1",
+                title = "doc-1.md",
+                text = "Selected phrase in text",
+                blocks = listOf(
+                    EditorBlock(id = "b1", type = BlockType.Paragraph, text = "Selected phrase in text", docStartIndex = 0),
+                ),
+                selectionRange = 0..15,
+                isLoaded = true,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DocumentEditorUi(state = state)
+                    }
+                }
+
+                // Format buttons
+                onNodeWithText("B").performClick()
+                events.assertEvent(ToggleFormat(SpanStyleType.Bold, 0..15))
+
+                onNodeWithText("I").performClick()
+                events.assertEvents(
+                    ToggleFormat(SpanStyleType.Bold, 0..15),
+                    ToggleFormat(SpanStyleType.Italic, 0..15),
+                )
+
+                onNodeWithText("Tx").performClick()
+                events.assertEvents(
+                    ToggleFormat(SpanStyleType.Bold, 0..15),
+                    ToggleFormat(SpanStyleType.Italic, 0..15),
+                    ClearFormatting(0..15),
+                )
+            }
+        }
+
+        test("displays slash command menu and dispatches command selection") {
+            val events = TestEventSink<DocumentEditorScreen.Event>()
+            val slashItems = listOf(
+                SlashMenuItem("h1", "Heading 1", "Large heading", "H1", "Headings", SlashAction.ChangeBlockType(BlockType.Heading(1))),
+                SlashMenuItem("bullet", "Bullet List", "Unordered list", "•", "Lists", SlashAction.ChangeBlockType(BlockType.ListItem(ListItemType.Bullet))),
+            )
+            val state = DocumentEditorUiState(
+                docId = "doc-1.md",
+                rootId = "root-1",
+                title = "doc-1.md",
+                text = "/",
+                blocks = listOf(
+                    EditorBlock(id = "b1", type = BlockType.Paragraph, text = "/", docStartIndex = 0),
+                ),
+                slashMenu = SlashMenuState(
+                    blockId = "b1",
+                    triggerOffsetInBlock = 0,
+                    query = "",
+                    selectedIndex = 0,
+                    items = slashItems,
+                ),
+                isLoaded = true,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DocumentEditorUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Heading 1").performClick()
+                events.assertEvent(SelectSlashItem(slashItems.first()))
+            }
+        }
+
+        test("displays Quad Inspector and dispatches close event") {
+            val events = TestEventSink<DocumentEditorScreen.Event>()
+            val state = DocumentEditorUiState(
+                docId = "doc-1.md",
+                rootId = "root-1",
+                title = "doc-1.md",
+                text = "TargetEntity",
+                blocks = listOf(
+                    EditorBlock(id = "b1", type = BlockType.Paragraph, text = "TargetEntity", docStartIndex = 0),
+                ),
+                quadInspector = QuadInspectorState(
+                    spanId = "span-1",
+                    blockId = "b1",
+                    style = SpanStyleType.Subject("lava:Doc"),
+                    textCarrier = "TargetEntity",
+                    emittedQuads = listOf(
+                        QuadPreview(
+                            subject = "lava:Doc",
+                            predicate = "rdf:type",
+                            obj = "schema:Article",
+                            graph = "urn:lava:graph",
+                        ),
+                    ),
+                ),
+                isLoaded = true,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DocumentEditorUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Linked Data Inspector").assertExists()
+                onNodeWithText("TargetEntity").assertExists()
+
+                onNodeWithText("✕").performClick()
+                events.assertEvent(CloseQuadInspector)
+            }
+        }
+
+        test("displays collaborator roster and dispatches follow and jump intents") {
+            val events = TestEventSink<DocumentEditorScreen.Event>()
+            val bob = CollaboratorRosterItem(
+                peerId = "peer-bob",
+                displayName = "Bob",
+                colorSlot = 2,
+                pingLatencyMs = 28L,
+                isFollowed = false,
+            )
+            val state = DocumentEditorUiState(
+                docId = "doc-1.md",
+                rootId = "root-1",
+                title = "doc-1.md",
+                text = "Collab text",
+                blocks = listOf(
+                    EditorBlock(id = "b1", type = BlockType.Paragraph, text = "Collab text", docStartIndex = 0),
+                ),
+                collaborators = listOf(bob),
+                isRosterPopoverOpen = true,
+                isLoaded = true,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DocumentEditorUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Active Collaborators (1)").assertExists()
+                onNodeWithText("Bob").assertExists()
+
+                onNodeWithText("Follow").performClick()
+                events.assertEvent(FollowCollaborator("peer-bob"))
+
+                onNodeWithText("Jump").performClick()
+                events.assertEvents(
+                    FollowCollaborator("peer-bob"),
+                    JumpToCollaborator("peer-bob"),
+                )
+            }
         }
     }
 }

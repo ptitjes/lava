@@ -28,7 +28,7 @@ public class RootAccessPolicyPresenter(
     private val accessRepository: AccessRepository,
     private val identityRepository: IdentityRepository,
     @Assisted private val screen: RootAccessPolicyScreen,
-) : Presenter<RootAccessPolicyUiState> {
+) : Presenter<RootAccessPolicyScreen.State> {
 
     @CircuitInject(RootAccessPolicyScreen::class, AppScope::class)
     @AssistedFactory
@@ -37,7 +37,7 @@ public class RootAccessPolicyPresenter(
     }
 
     @Composable
-    override fun present(): RootAccessPolicyUiState {
+    override fun present(): RootAccessPolicyScreen.State {
         val scope = rememberStableCoroutineScope()
         var isAddMemberDialogOpen by retain { mutableStateOf(false) }
         var addMemberUserIdInput by retain { mutableStateOf("") }
@@ -92,7 +92,7 @@ public class RootAccessPolicyPresenter(
             )
         }
 
-        return RootAccessPolicyUiState(
+        return RootAccessPolicyScreen.State(
             rootId = screen.rootId,
             rootName = screen.rootId,
             inviteUri = inviteUri,
@@ -111,40 +111,40 @@ public class RootAccessPolicyPresenter(
             lastRatchetResult = lastRatchetResult,
             eventSink = { event ->
                 when (event) {
-                    is RootAccessPolicyUiEvent.GrantRole -> {
+                    is RootAccessPolicyScreen.Event.GrantRole -> {
                         scope.launch {
                             accessRepository.grantAccess(screen.rootId, event.userId, event.role)
                         }
                     }
-                    is RootAccessPolicyUiEvent.RevokeRole -> {
+                    is RootAccessPolicyScreen.Event.RevokeRole -> {
                         scope.launch {
                             accessRepository.revokeAccess(screen.rootId, event.userId)
                         }
                     }
-                    is RootAccessPolicyUiEvent.OpenAddMemberDialog -> {
+                    is RootAccessPolicyScreen.Event.OpenAddMemberDialog -> {
                         addMemberUserIdInput = ""
                         addMemberRole = AccessRole.Editor
                         selectedContactToAdd = null
                         isAddMemberDialogOpen = true
                     }
-                    is RootAccessPolicyUiEvent.DismissAddMemberDialog -> {
+                    is RootAccessPolicyScreen.Event.DismissAddMemberDialog -> {
                         isAddMemberDialogOpen = false
                         addMemberUserIdInput = ""
                         selectedContactToAdd = null
                     }
-                    is RootAccessPolicyUiEvent.UpdateAddMemberInput -> {
+                    is RootAccessPolicyScreen.Event.UpdateAddMemberInput -> {
                         addMemberUserIdInput = event.userId
                     }
-                    is RootAccessPolicyUiEvent.UpdateAddMemberRole -> {
+                    is RootAccessPolicyScreen.Event.UpdateAddMemberRole -> {
                         addMemberRole = event.role
                     }
-                    is RootAccessPolicyUiEvent.SelectContactToAdd -> {
+                    is RootAccessPolicyScreen.Event.SelectContactToAdd -> {
                         selectedContactToAdd = event.contact
                         if (event.contact != null) {
                             addMemberUserIdInput = event.contact.userId
                         }
                     }
-                    is RootAccessPolicyUiEvent.AddMember -> {
+                    is RootAccessPolicyScreen.Event.AddMember -> {
                         scope.launch {
                             accessRepository.grantAccess(screen.rootId, event.userId, event.role)
                             isAddMemberDialogOpen = false
@@ -152,16 +152,16 @@ public class RootAccessPolicyPresenter(
                             selectedContactToAdd = null
                         }
                     }
-                    is RootAccessPolicyUiEvent.CopyInviteUri -> {
+                    is RootAccessPolicyScreen.Event.CopyInviteUri -> {
                         isInviteCopied = true
                     }
-                    is RootAccessPolicyUiEvent.RequestRevokeMember -> {
+                    is RootAccessPolicyScreen.Event.RequestRevokeMember -> {
                         revocationTarget = event.member
                     }
-                    is RootAccessPolicyUiEvent.DismissRevokeConfirmation -> {
+                    is RootAccessPolicyScreen.Event.DismissRevokeConfirmation -> {
                         revocationTarget = null
                     }
-                    is RootAccessPolicyUiEvent.ConfirmRevokeMember -> {
+                    is RootAccessPolicyScreen.Event.ConfirmRevokeMember -> {
                         scope.launch {
                             isRevoking = true
                             try {

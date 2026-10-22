@@ -59,6 +59,7 @@ import io.github.ptitjes.lava.core.editor.EditorBlock
 import io.github.ptitjes.lava.core.editor.ImeCompositionState
 import io.github.ptitjes.lava.core.editor.ListItemType
 import io.github.ptitjes.lava.core.editor.SpanStyleType
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
 import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -344,13 +345,13 @@ public fun EditableBlockText(
                 if (selectionRange != null && selectionRange.first < selectionRange.last &&
                     (selectionRange.first < baseOffset || selectionRange.last > baseOffset + block.text.length)) {
                     val sel = selectionRange
-                    eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = sel.first, length = sel.last - sel.first))
+                    eventSink?.invoke(DeleteText(offset = sel.first, length = sel.last - sel.first))
                     val inserted = if (newValue.text.length > oldValue.text.length) {
                         val diff = computeBlockTextEditDiff(oldValue, newValue)
                         diff.insertedText
                     } else ""
                     if (inserted.isNotEmpty()) {
-                        eventSink?.invoke(DocumentEditorUiEvent.InsertText(offset = sel.first, text = inserted))
+                        eventSink?.invoke(InsertText(offset = sel.first, text = inserted))
                     }
                     return@BasicTextField
                 }
@@ -360,10 +361,10 @@ public fun EditableBlockText(
                 val editOffset = baseOffset + diff.offsetInBlock
 
                 if (diff.deletedLength > 0) {
-                    eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = editOffset, length = diff.deletedLength))
+                    eventSink?.invoke(DeleteText(offset = editOffset, length = diff.deletedLength))
                 }
                 if (diff.insertedText.isNotEmpty()) {
-                    eventSink?.invoke(DocumentEditorUiEvent.InsertText(offset = editOffset, text = diff.insertedText))
+                    eventSink?.invoke(InsertText(offset = editOffset, text = diff.insertedText))
                 }
 
                 val newSel = newValue.selection
@@ -371,7 +372,7 @@ public fun EditableBlockText(
                     val caretOffset = baseOffset + newSel.end
                     val selStart = baseOffset + newSel.min
                     val selEnd = baseOffset + newSel.max
-                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+                    eventSink?.invoke(UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
                 }
             } else if (newValue.selection != oldValue.selection) {
                 if (newValue.selection != targetSelection) {
@@ -381,10 +382,10 @@ public fun EditableBlockText(
                         val caretOffset = baseOffset + newValue.selection.end
                         val selStart = if (!newValue.selection.collapsed) baseOffset + newValue.selection.min else null
                         val selEnd = if (!newValue.selection.collapsed) baseOffset + newValue.selection.max else null
-                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
+                        eventSink?.invoke(UpdateCaret(offset = caretOffset, selectionStart = selStart, selectionEnd = selEnd))
                     } else if (newValue.selection.collapsed) {
                         val caretOffset = baseOffset + newValue.selection.end
-                        eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = caretOffset, selectionStart = null, selectionEnd = null))
+                        eventSink?.invoke(UpdateCaret(offset = caretOffset, selectionStart = null, selectionEnd = null))
                     }
                 }
             }
@@ -405,9 +406,9 @@ public fun EditableBlockText(
                                 val splitOffset = sel.min
                                 if (!sel.collapsed) {
                                     val delDocStart = baseOffset + sel.min
-                                    eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = delDocStart, length = sel.length))
+                                    eventSink?.invoke(DeleteText(offset = delDocStart, length = sel.length))
                                 }
-                                eventSink?.invoke(DocumentEditorUiEvent.SplitBlock(blockId = block.id, offsetInBlock = splitOffset))
+                                eventSink?.invoke(SplitBlock(blockId = block.id, offsetInBlock = splitOffset))
                                 return@onPreviewKeyEvent true
                             }
                         }
@@ -422,7 +423,7 @@ public fun EditableBlockText(
                                     val newCaret = nextContentStart + targetOffset
                                     val newStart = minOf(anchor, newCaret)
                                     val newEnd = maxOf(anchor, newCaret)
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = newStart, selectionEnd = newEnd))
+                                    eventSink?.invoke(UpdateCaret(offset = newCaret, selectionStart = newStart, selectionEnd = newEnd))
                                     return@onPreviewKeyEvent true
                                 }
                             } else {
@@ -430,7 +431,7 @@ public fun EditableBlockText(
                                     val nextContentStart = blockContentDocStart(nextBlock)
                                     val targetOffset = minOf(textFieldValue.selection.end, nextBlock.text.length)
                                     val newCaret = nextContentStart + targetOffset
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
+                                    eventSink?.invoke(UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -446,7 +447,7 @@ public fun EditableBlockText(
                                     val newCaret = prevContentStart + targetOffset
                                     val newStart = minOf(anchor, newCaret)
                                     val newEnd = maxOf(anchor, newCaret)
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = newStart, selectionEnd = newEnd))
+                                    eventSink?.invoke(UpdateCaret(offset = newCaret, selectionStart = newStart, selectionEnd = newEnd))
                                     return@onPreviewKeyEvent true
                                 }
                             } else {
@@ -454,7 +455,7 @@ public fun EditableBlockText(
                                     val prevContentStart = blockContentDocStart(prevBlock)
                                     val targetOffset = minOf(textFieldValue.selection.start, prevBlock.text.length)
                                     val newCaret = prevContentStart + targetOffset
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
+                                    eventSink?.invoke(UpdateCaret(offset = newCaret, selectionStart = null, selectionEnd = null))
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -469,13 +470,13 @@ public fun EditableBlockText(
                                     val newCaret = nextContentStart
                                     val newStart = minOf(anchor, newCaret)
                                     val newEnd = maxOf(anchor, newCaret)
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = newStart, selectionEnd = newEnd))
+                                    eventSink?.invoke(UpdateCaret(offset = newCaret, selectionStart = newStart, selectionEnd = newEnd))
                                     return@onPreviewKeyEvent true
                                 }
                             } else {
                                 if (textFieldValue.selection.end >= block.text.length && nextBlock != null) {
                                     val nextContentStart = blockContentDocStart(nextBlock)
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = nextContentStart, selectionStart = null, selectionEnd = null))
+                                    eventSink?.invoke(UpdateCaret(offset = nextContentStart, selectionStart = null, selectionEnd = null))
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -490,14 +491,14 @@ public fun EditableBlockText(
                                     val newCaret = prevContentStart + prevBlock.text.length
                                     val newStart = minOf(anchor, newCaret)
                                     val newEnd = maxOf(anchor, newCaret)
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = newCaret, selectionStart = newStart, selectionEnd = newEnd))
+                                    eventSink?.invoke(UpdateCaret(offset = newCaret, selectionStart = newStart, selectionEnd = newEnd))
                                     return@onPreviewKeyEvent true
                                 }
                             } else {
                                 if (textFieldValue.selection.start <= 0 && prevBlock != null) {
                                     val prevContentStart = blockContentDocStart(prevBlock)
                                     val targetPos = prevContentStart + prevBlock.text.length
-                                    eventSink?.invoke(DocumentEditorUiEvent.UpdateCaret(offset = targetPos, selectionStart = null, selectionEnd = null))
+                                    eventSink?.invoke(UpdateCaret(offset = targetPos, selectionStart = null, selectionEnd = null))
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -505,23 +506,23 @@ public fun EditableBlockText(
                         Key.Backspace -> {
                             if (selectionRange != null && selectionRange.first < selectionRange.last) {
                                 val sel = selectionRange
-                                eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = sel.first, length = sel.last - sel.first))
+                                eventSink?.invoke(DeleteText(offset = sel.first, length = sel.last - sel.first))
                                 return@onPreviewKeyEvent true
                             }
                             if (!textFieldValue.selection.collapsed) {
                                 val sel = textFieldValue.selection
                                 val docStart = baseOffset + sel.min
-                                eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = docStart, length = sel.length))
+                                eventSink?.invoke(DeleteText(offset = docStart, length = sel.length))
                                 return@onPreviewKeyEvent true
                             }
                             if (textFieldValue.selection.start == 0) {
                                 if (block.type !is BlockType.Paragraph) {
-                                    eventSink?.invoke(DocumentEditorUiEvent.ChangeBlockType(blockId = block.id, newType = BlockType.Paragraph))
+                                    eventSink?.invoke(ChangeBlockType(blockId = block.id, newType = BlockType.Paragraph))
                                     return@onPreviewKeyEvent true
                                 } else if (prevBlock != null) {
                                     val prevContentStart = blockContentDocStart(prevBlock)
                                     val joinOffset = prevContentStart + prevBlock.text.length
-                                    eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = joinOffset, length = 1))
+                                    eventSink?.invoke(DeleteText(offset = joinOffset, length = 1))
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -529,18 +530,18 @@ public fun EditableBlockText(
                         Key.Delete -> {
                             if (selectionRange != null && selectionRange.first < selectionRange.last) {
                                 val sel = selectionRange
-                                eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = sel.first, length = sel.last - sel.first))
+                                eventSink?.invoke(DeleteText(offset = sel.first, length = sel.last - sel.first))
                                 return@onPreviewKeyEvent true
                             }
                             if (!textFieldValue.selection.collapsed) {
                                 val sel = textFieldValue.selection
                                 val docStart = baseOffset + sel.min
-                                eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = docStart, length = sel.length))
+                                eventSink?.invoke(DeleteText(offset = docStart, length = sel.length))
                                 return@onPreviewKeyEvent true
                             }
                             if (textFieldValue.selection.end == block.text.length && nextBlock != null) {
                                 val joinOffset = baseOffset + block.text.length
-                                eventSink?.invoke(DocumentEditorUiEvent.DeleteText(offset = joinOffset, length = 1))
+                                eventSink?.invoke(DeleteText(offset = joinOffset, length = 1))
                                 return@onPreviewKeyEvent true
                             }
                         }
@@ -548,7 +549,7 @@ public fun EditableBlockText(
                             if (keyEvent.isCtrlPressed || keyEvent.isMetaPressed) {
                                 val totalDocLen = allBlocks.sumOf { it.text.length + 1 }.coerceAtLeast(0)
                                 eventSink?.invoke(
-                                    DocumentEditorUiEvent.UpdateCaret(
+                                    UpdateCaret(
                                         offset = totalDocLen,
                                         selectionStart = 0,
                                         selectionEnd = totalDocLen,
@@ -568,7 +569,7 @@ public fun EditableBlockText(
                     val selStart = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.min else null
                     val selEnd = if (!textFieldValue.selection.collapsed) baseOffset + textFieldValue.selection.max else null
                     eventSink?.invoke(
-                        DocumentEditorUiEvent.UpdateCaret(
+                        UpdateCaret(
                             offset = caretDocOffset,
                             selectionStart = selStart,
                             selectionEnd = selEnd,
@@ -780,7 +781,7 @@ public fun ListItemBlockView(
                 Checkbox(
                     checked = checked == true,
                     onCheckedChange = {
-                        eventSink?.invoke(DocumentEditorUiEvent.ToggleTaskItem(block.id))
+                        eventSink?.invoke(ToggleTaskItem(block.id))
                     },
                     colors = CheckboxDefaults.colors(
                         checkedColor = colors.accentPrimary,

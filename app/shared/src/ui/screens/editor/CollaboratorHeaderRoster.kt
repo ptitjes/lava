@@ -37,6 +37,7 @@ import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -49,7 +50,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 public fun CollaboratorHeaderRoster(
     collaborators: List<CollaboratorRosterItem>,
     isPopoverOpen: Boolean,
-    eventSink: (DocumentEditorUiEvent) -> Unit,
+    eventSink: (DocumentEditorScreen.Event) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
@@ -72,8 +73,8 @@ public fun CollaboratorHeaderRoster(
             for (collaborator in visibleCollaborators) {
                 CollaboratorAvatarChip(
                     collaborator = collaborator,
-                    onJump = { eventSink(DocumentEditorUiEvent.JumpToCollaborator(collaborator.peerId)) },
-                    onFollow = { eventSink(DocumentEditorUiEvent.FollowCollaborator(collaborator.peerId)) },
+                    onJump = { eventSink(JumpToCollaborator(collaborator.peerId)) },
+                    onFollow = { eventSink(FollowCollaborator(collaborator.peerId)) },
                 )
             }
 
@@ -85,7 +86,7 @@ public fun CollaboratorHeaderRoster(
                         .background(colors.surfaceElevated)
                         .border(1.dp, colors.borderDefault, CircleShape)
                         .combinedClickable(
-                            onClick = { eventSink(DocumentEditorUiEvent.ToggleRosterPopover) },
+                            onClick = { eventSink(ToggleRosterPopover) },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -102,10 +103,10 @@ public fun CollaboratorHeaderRoster(
         if (isPopoverOpen) {
             CollaboratorRosterPopover(
                 collaborators = collaborators,
-                onClose = { eventSink(DocumentEditorUiEvent.ToggleRosterPopover) },
-                onJump = { peerId -> eventSink(DocumentEditorUiEvent.JumpToCollaborator(peerId)) },
-                onFollow = { peerId -> eventSink(DocumentEditorUiEvent.FollowCollaborator(peerId)) },
-                onStopFollow = { eventSink(DocumentEditorUiEvent.StopFollowingCollaborator) },
+                onClose = { eventSink(ToggleRosterPopover) },
+                onJump = { peerId -> eventSink(JumpToCollaborator(peerId)) },
+                onFollow = { peerId -> eventSink(FollowCollaborator(peerId)) },
+                onStopFollow = { eventSink(StopFollowingCollaborator) },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(y = 36.dp),

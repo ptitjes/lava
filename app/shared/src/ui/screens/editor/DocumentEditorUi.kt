@@ -50,6 +50,7 @@ import io.github.ptitjes.lava.core.editor.EditorBlock
 import io.github.ptitjes.lava.core.editor.EditorShortcut
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -124,32 +125,32 @@ public fun DocumentEditorView(
                     if (state.slashMenu != null) {
                         when (event.key) {
                             Key.DirectionUp -> {
-                                state.eventSink(DocumentEditorUiEvent.MoveSlashSelection(-1))
+                                state.eventSink(MoveSlashSelection(-1))
                                 return@onPreviewKeyEvent true
                             }
                             Key.DirectionDown -> {
-                                state.eventSink(DocumentEditorUiEvent.MoveSlashSelection(1))
+                                state.eventSink(MoveSlashSelection(1))
                                 return@onPreviewKeyEvent true
                             }
                             Key.Enter -> {
-                                state.eventSink(DocumentEditorUiEvent.ExecuteSelectedSlashItem)
+                                state.eventSink(ExecuteSelectedSlashItem)
                                 return@onPreviewKeyEvent true
                             }
                             Key.Escape -> {
-                                state.eventSink(DocumentEditorUiEvent.CloseSlashMenu)
+                                state.eventSink(CloseSlashMenu)
                                 return@onPreviewKeyEvent true
                             }
                         }
                     }
 
                     if (state.quadInspector != null && event.key == Key.Escape) {
-                        state.eventSink(DocumentEditorUiEvent.CloseQuadInspector)
+                        state.eventSink(CloseQuadInspector)
                         return@onPreviewKeyEvent true
                     }
 
                     if ((event.key == Key.Backspace || event.key == Key.Delete) && state.hasSelection) {
                         val sel = state.selectionRange!!
-                        state.eventSink(DocumentEditorUiEvent.DeleteText(offset = sel.first, length = sel.last - sel.first))
+                        state.eventSink(DeleteText(offset = sel.first, length = sel.last - sel.first))
                         return@onPreviewKeyEvent true
                     }
 
@@ -158,69 +159,69 @@ public fun DocumentEditorView(
                         when (event.key) {
                             Key.A -> {
                                 if (state.text.isNotEmpty()) {
-                                    state.eventSink(DocumentEditorUiEvent.UpdateCaret(offset = state.text.length, selectionStart = 0, selectionEnd = state.text.length))
+                                    state.eventSink(UpdateCaret(offset = state.text.length, selectionStart = 0, selectionEnd = state.text.length))
                                     true
                                 } else false
                             }
                             Key.B -> {
-                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleBold))
+                                state.eventSink(HandleShortcut(EditorShortcut.ToggleBold))
                                 true
                             }
                             Key.I -> {
-                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleItalic))
+                                state.eventSink(HandleShortcut(EditorShortcut.ToggleItalic))
                                 true
                             }
                             Key.U -> {
-                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleUnderline))
+                                state.eventSink(HandleShortcut(EditorShortcut.ToggleUnderline))
                                 true
                             }
                             Key.X -> {
                                 if (event.isShiftPressed) {
-                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleStrikethrough))
+                                    state.eventSink(HandleShortcut(EditorShortcut.ToggleStrikethrough))
                                     true
                                 } else false
                             }
                             Key.E -> {
-                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.ToggleInlineCode))
+                                state.eventSink(HandleShortcut(EditorShortcut.ToggleInlineCode))
                                 true
                             }
                             Key.K -> {
-                                state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.InsertLink))
+                                state.eventSink(HandleShortcut(EditorShortcut.InsertLink))
                                 true
                             }
                             Key.One -> {
                                 if (event.isAltPressed) {
-                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading1))
+                                    state.eventSink(HandleShortcut(EditorShortcut.Heading1))
                                     true
                                 } else false
                             }
                             Key.Two -> {
                                 if (event.isAltPressed) {
-                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading2))
+                                    state.eventSink(HandleShortcut(EditorShortcut.Heading2))
                                     true
                                 } else false
                             }
                             Key.Three -> {
                                 if (event.isAltPressed) {
-                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading3))
+                                    state.eventSink(HandleShortcut(EditorShortcut.Heading3))
                                     true
                                 } else false
                             }
                             Key.Four -> {
                                 if (event.isAltPressed) {
-                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading4))
+                                    state.eventSink(HandleShortcut(EditorShortcut.Heading4))
                                     true
                                 } else false
                             }
                             Key.Five -> {
                                 if (event.isAltPressed) {
-                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading5))
+                                    state.eventSink(HandleShortcut(EditorShortcut.Heading5))
                                     true
                                 } else false
                             }
                             Key.Six -> {
                                 if (event.isAltPressed) {
-                                    state.eventSink(DocumentEditorUiEvent.HandleShortcut(EditorShortcut.Heading6))
+                                    state.eventSink(HandleShortcut(EditorShortcut.Heading6))
                                     true
                                 } else false
                             }
@@ -278,7 +279,7 @@ public fun DocumentEditorView(
                                                     }
                                                     val selStart = minOf(startDocOffset, currentDocOffset)
                                                     val selEnd = maxOf(startDocOffset, currentDocOffset)
-                                                    state.eventSink(DocumentEditorUiEvent.UpdateCaret(offset = currentDocOffset, selectionStart = selStart, selectionEnd = selEnd))
+                                                    state.eventSink(UpdateCaret(offset = currentDocOffset, selectionStart = selStart, selectionEnd = selEnd))
                                                 }
                                             }
                                         }
@@ -391,8 +392,8 @@ public fun DocumentEditorView(
             PresenceDensityToolbar(
                 currentDensity = state.presenceDensity,
                 isIncognito = state.isIncognito,
-                onDensityChange = { state.eventSink(DocumentEditorUiEvent.SetPresenceDensity(it)) },
-                onIncognitoToggle = { state.eventSink(DocumentEditorUiEvent.ToggleIncognito(it)) },
+                onDensityChange = { state.eventSink(SetPresenceDensity(it)) },
+                onIncognitoToggle = { state.eventSink(ToggleIncognito(it)) },
             )
 
             if (state.collaborators.isNotEmpty()) {
@@ -412,7 +413,7 @@ public fun DocumentEditorView(
                     .align(Alignment.CenterEnd)
                     .padding(end = 2.dp),
                 onMarkerClick = { blockId ->
-                    state.eventSink(DocumentEditorUiEvent.JumpToCollaborator(blockId))
+                    state.eventSink(JumpToCollaborator(blockId))
                 },
             )
         }
