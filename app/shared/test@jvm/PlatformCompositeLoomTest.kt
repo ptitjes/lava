@@ -233,6 +233,7 @@ val PlatformCompositeLoomTest by testSuite {
             waitUntil {
                 stateAuthorizing.value.scannedPayload != null &&
                     stateAuthorizing.value.sasCode == payload.sasCode &&
+                    stateAuthorizing.value.targetDeviceFingerprint == payload.deviceFingerprint &&
                     stateAuthorizing.value.isSasValid
             }
             assertEquals(payload.sasCode, stateAuthorizing.value.sasCode)
