@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.di
+package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
@@ -9,8 +9,7 @@ import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
-import io.github.ptitjes.lava.ui.di.AppGraph
-import io.ktor.client.HttpClient
+import io.ktor.client.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem

@@ -3,7 +3,7 @@ package io.github.ptitjes.lava
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import io.github.ptitjes.lava.di.JvmAppGraphs
+import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.App
 
 fun main(args: Array<String>) = application {

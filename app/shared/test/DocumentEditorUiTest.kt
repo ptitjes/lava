@@ -14,9 +14,9 @@ import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
-import io.github.ptitjes.lava.ui.editor.computeBlockTextEditDiff
-import io.github.ptitjes.lava.ui.editor.syncBlockSelection
-import io.github.ptitjes.lava.ui.editor.syncBlockTextFieldValue
+import io.github.ptitjes.lava.oldui.editor.computeBlockTextEditDiff
+import io.github.ptitjes.lava.oldui.editor.syncBlockSelection
+import io.github.ptitjes.lava.oldui.editor.syncBlockTextFieldValue
 import io.github.ptitjes.lava.ui.theme.LavaColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -285,7 +285,7 @@ val DocumentEditorUiTest by testSuite {
                     )
                 ),
             )
-            val headingAnnotated = io.github.ptitjes.lava.ui.editor.buildAnnotatedBlockText(headingBlock, colors)
+            val headingAnnotated = io.github.ptitjes.lava.oldui.editor.buildAnnotatedBlockText(headingBlock, colors)
             val headingSpanStyles = headingAnnotated.spanStyles
             assertEquals(1, headingSpanStyles.size)
             assertEquals(androidx.compose.ui.text.font.FontWeight.Black, headingSpanStyles[0].item.fontWeight)
@@ -303,7 +303,7 @@ val DocumentEditorUiTest by testSuite {
                     )
                 ),
             )
-            val paraAnnotated = io.github.ptitjes.lava.ui.editor.buildAnnotatedBlockText(paraBlock, colors)
+            val paraAnnotated = io.github.ptitjes.lava.oldui.editor.buildAnnotatedBlockText(paraBlock, colors)
             val paraSpanStyles = paraAnnotated.spanStyles
             assertEquals(1, paraSpanStyles.size)
             assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, paraSpanStyles[0].item.fontWeight)

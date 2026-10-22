@@ -1,4 +1,4 @@
-package io.github.ptitjes.lava.di
+package io.github.ptitjes.lava.ui.di
 
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver

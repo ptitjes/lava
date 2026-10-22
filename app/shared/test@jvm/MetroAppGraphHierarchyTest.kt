@@ -10,7 +10,7 @@ import io.github.ptitjes.lava.core.circuit.PeerKeyringScreen
 import io.github.ptitjes.lava.core.circuit.RootAccessPolicyScreen
 import io.github.ptitjes.lava.core.circuit.TreeNavigatorScreen
 import io.github.ptitjes.lava.core.circuit.WorkbenchScreen
-import io.github.ptitjes.lava.di.JvmAppGraphs
+import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals

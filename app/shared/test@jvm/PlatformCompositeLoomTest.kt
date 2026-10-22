@@ -4,7 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.LavaTag
-import io.github.ptitjes.lava.di.JvmAppGraphs
+import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.async

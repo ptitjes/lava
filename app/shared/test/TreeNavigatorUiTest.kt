@@ -11,7 +11,7 @@ import io.github.ptitjes.lava.core.repository.InMemoryTreeExpansionStorage
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.TreeRepository
-import io.github.ptitjes.lava.ui.tree.TREE_INDENTATION_STEP
+import io.github.ptitjes.lava.oldui.tree.TREE_INDENTATION_STEP
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
