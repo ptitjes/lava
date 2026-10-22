@@ -1,20 +1,39 @@
 package io.github.ptitjes.lava.core
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
-import io.github.ptitjes.lava.core.repository.SqliteTreeExpansionStorage
+import kotlinx.coroutines.flow.first
+import kotlinx.io.files.FileSystem
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.files.SystemTemporaryDirectory
 import us.tractat.kuilt.ext.tree.FileSystemDurableStore
 import us.tractat.kuilt.ext.tree.StoreKey
-import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+
+private fun deleteRecursively(path: Path, fs: FileSystem = SystemFileSystem) {
+    if (!fs.exists(path)) return
+    val metadata = fs.metadataOrNull(path)
+    if (metadata?.isDirectory == true) {
+        for (child in fs.list(path)) {
+            deleteRecursively(child, fs)
+        }
+    }
+    fs.delete(path, mustExist = false)
+}
+
+private fun createTestTempDirectory(prefix: String): Path {
+    val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+    val suffix = (1..12).map { chars.random() }.joinToString("")
+    val dir = Path(SystemTemporaryDirectory, "${prefix}${suffix}")
+    SystemFileSystem.createDirectories(dir)
+    return dir
+}
 
 val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
 
@@ -92,9 +111,9 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
 
     testSuite("FileSystemDurableStore with kotlinx-io") {
         test("persists, reads, lists, and deletes hierarchical keys on disk") {
-            val tempDir = java.nio.file.Files.createTempDirectory("lava_store_test_").toFile()
+            val tempDir = createTestTempDirectory("lava_store_test_")
             try {
-                val storePath = Path(tempDir.absolutePath)
+                val storePath = tempDir
                 var store = FileSystemDurableStore(storePath, SystemFileSystem)
 
                 val key1 = StoreKey("roots/root-a/manifest.json")
@@ -127,16 +146,16 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
 
                 store.close()
             } finally {
-                tempDir.deleteRecursively()
+                deleteRecursively(tempDir)
             }
         }
     }
 
     testSuite("Identity bootstrapping and profile isolation") {
         test("bootstraps and persists UserIdentity, DeviceKeyPair, DeviceCertificate, and peerId on first launch") {
-            val tempDir = java.nio.file.Files.createTempDirectory("lava_identity_test_").toFile()
+            val tempDir = createTestTempDirectory("lava_identity_test_")
             try {
-                val store = FileSystemDurableStore(Path(tempDir.absolutePath), SystemFileSystem)
+                val store = FileSystemDurableStore(tempDir, SystemFileSystem)
                 val repo1 = LavaIdentityRepository(store)
 
                 val identity1 = repo1.getOrCreateIdentity()
@@ -179,19 +198,22 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
                 assertEquals(1, repo2.trustedContacts.value.size)
                 assertEquals("user-bob", repo2.trustedContacts.value[0].userId)
 
+                repo1.enrolledDevices.first { it.isNotEmpty() }
+                repo2.enrolledDevices.first { it.isNotEmpty() }
+
                 repo2.close()
                 store.close()
             } finally {
-                tempDir.deleteRecursively()
+                deleteRecursively(tempDir)
             }
         }
 
         test("separate profile directories create completely isolated identities and peerIds") {
-            val tempDir1 = java.nio.file.Files.createTempDirectory("lava_prof1_").toFile()
-            val tempDir2 = java.nio.file.Files.createTempDirectory("lava_prof2_").toFile()
+            val tempDir1 = createTestTempDirectory("lava_prof1_")
+            val tempDir2 = createTestTempDirectory("lava_prof2_")
             try {
-                val store1 = FileSystemDurableStore(Path(tempDir1.absolutePath), SystemFileSystem)
-                val store2 = FileSystemDurableStore(Path(tempDir2.absolutePath), SystemFileSystem)
+                val store1 = FileSystemDurableStore(tempDir1, SystemFileSystem)
+                val store2 = FileSystemDurableStore(tempDir2, SystemFileSystem)
 
                 val repo1 = LavaIdentityRepository(store1)
                 val repo2 = LavaIdentityRepository(store2)
@@ -203,96 +225,16 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
                 assertNotEquals(id1.masterPublicKeyHex, id2.masterPublicKeyHex)
                 assertNotEquals(repo1.getPeerId(), repo2.getPeerId())
 
+                repo1.enrolledDevices.first { it.isNotEmpty() }
+                repo2.enrolledDevices.first { it.isNotEmpty() }
+
                 repo1.close()
                 repo2.close()
                 store1.close()
                 store2.close()
             } finally {
-                tempDir1.deleteRecursively()
-                tempDir2.deleteRecursively()
-            }
-        }
-    }
-
-    testSuite("SQLDelight projection persistence and self-healing recovery") {
-        test("persists TreeProjection, FTS5 index, QuadStore, and expansion state across restarts") {
-            val tempDir = java.nio.file.Files.createTempDirectory("lava_proj_test_").toFile()
-            try {
-                val storePath = Path(tempDir.absolutePath, "store")
-                val dbFile = File(tempDir, "projection.db")
-                val store = FileSystemDurableStore(storePath, SystemFileSystem)
-
-                // Session 1: Create engine backed by disk store and disk SQLite database
-                var driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                var engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
-                var expansionStorage = SqliteTreeExpansionStorage(driver)
-
-                val root = engine.createRoot("Research Workspace", "root-research")
-                val folder = root.createFolder("Articles")
-                val docRef = root.createDocRef("CRDT Deep Dive", "doc-crdt", "markdown-ld", parentFolderId = folder.nodeId)
-                val doc = engine.openDocument("doc-crdt", "root-research")
-                doc.appendText("# CRDT Deep Dive\nExplaining state-based replication.")
-                doc.save(store, "doc-crdt")
-
-                // Update expansion state in SQLite
-                expansionStorage.setNodeExpanded("root-research", folder.nodeId, true)
-                val expandedBefore = expansionStorage.loadExpandedNodes("root-research")
-                assertTrue(expandedBefore.contains(folder.nodeId))
-
-                // Flush projections
-                engine.projectionManager?.catchUp()
-
-                val searchRes1 = engine.searchDocuments("replication")
-                assertEquals(1, searchRes1.size)
-                assertEquals("doc-crdt", searchRes1[0].docId)
-
-                // Close Session 1
-                engine.close()
-                driver.close()
-
-                // Session 2: Reopen from disk without deleting database
-                driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
-                expansionStorage = SqliteTreeExpansionStorage(driver)
-
-                // Verify folder expansion survived restart
-                val expandedAfter = expansionStorage.loadExpandedNodes("root-research")
-                assertTrue(expandedAfter.contains(folder.nodeId))
-
-                // Verify search index survived restart
-                val searchRes2 = engine.searchDocuments("replication")
-                assertEquals(1, searchRes2.size)
-                assertEquals("doc-crdt", searchRes2[0].docId)
-
-                engine.close()
-                driver.close()
-
-                // Session 3: Disaster Recovery Simulation - Delete projection.db
-                assertTrue(dbFile.delete())
-                assertFalse(dbFile.exists())
-
-                // Reopen with fresh empty SQLite DB - ProjectionManager catches up and reconstructs everything
-                driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
-
-                // Catch-up / rebuild projections from authoritative FileSystemDurableStore
-                engine.projectionManager?.catchUp()
-
-                val searchRes3 = engine.searchDocuments("replication")
-                assertEquals(1, searchRes3.size)
-                assertEquals("doc-crdt", searchRes3[0].docId)
-
-                val recoveredRoot = engine.openRoot("root-research")
-                assertNotNull(recoveredRoot)
-                val treeNodes = recoveredRoot.listChildren(folder.nodeId)
-                assertEquals(1, treeNodes.size)
-                assertEquals("CRDT Deep Dive", treeNodes[0].name)
-
-                engine.close()
-                driver.close()
-                store.close()
-            } finally {
-                tempDir.deleteRecursively()
+                deleteRecursively(tempDir1)
+                deleteRecursively(tempDir2)
             }
         }
     }

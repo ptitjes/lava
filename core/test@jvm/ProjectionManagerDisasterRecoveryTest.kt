@@ -3,6 +3,10 @@ package io.github.ptitjes.lava.core
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.repository.SqliteTreeExpansionStorage
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import us.tractat.kuilt.ext.tree.FileSystemDurableStore
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import java.io.File
 import kotlin.test.assertEquals
@@ -271,6 +275,88 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
 
             // Cleanup temp dir
             tempDir.deleteRecursively()
+        }
+
+        test("persists TreeProjection, FTS5 index, QuadStore, and expansion state across restarts with FileSystemDurableStore") {
+            val tempDir = File(System.getProperty("java.io.tmpdir"), "lava_proj_test_${System.nanoTime()}")
+            tempDir.mkdirs()
+            try {
+                val storePath = Path(tempDir.absolutePath, "store")
+                val dbFile = File(tempDir, "projection.db")
+                val store = FileSystemDurableStore(storePath, SystemFileSystem)
+
+                // Session 1: Create engine backed by disk store and disk SQLite database
+                var driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
+                var engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                var expansionStorage = SqliteTreeExpansionStorage(driver)
+
+                val root = engine.createRoot("Research Workspace", "root-research")
+                val folder = root.createFolder("Articles")
+                val docRef = root.createDocRef("CRDT Deep Dive", "doc-crdt", "markdown-ld", parentFolderId = folder.nodeId)
+                val doc = engine.openDocument("doc-crdt", "root-research")
+                doc.appendText("# CRDT Deep Dive\nExplaining state-based replication.")
+                doc.save(store, "doc-crdt")
+
+                // Update expansion state in SQLite
+                expansionStorage.setNodeExpanded("root-research", folder.nodeId, true)
+                val expandedBefore = expansionStorage.loadExpandedNodes("root-research")
+                assertTrue(expandedBefore.contains(folder.nodeId))
+
+                // Flush projections
+                engine.projectionManager?.catchUp()
+
+                val searchRes1 = engine.searchDocuments("replication")
+                assertEquals(1, searchRes1.size)
+                assertEquals("doc-crdt", searchRes1[0].docId)
+
+                // Close Session 1
+                engine.close()
+                driver.close()
+
+                // Session 2: Reopen from disk without deleting database
+                driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
+                engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                expansionStorage = SqliteTreeExpansionStorage(driver)
+
+                // Verify folder expansion survived restart
+                val expandedAfter = expansionStorage.loadExpandedNodes("root-research")
+                assertTrue(expandedAfter.contains(folder.nodeId))
+
+                // Verify search index survived restart
+                val searchRes2 = engine.searchDocuments("replication")
+                assertEquals(1, searchRes2.size)
+                assertEquals("doc-crdt", searchRes2[0].docId)
+
+                engine.close()
+                driver.close()
+
+                // Session 3: Disaster Recovery Simulation - Delete projection.db
+                assertTrue(dbFile.delete())
+                assertFalse(dbFile.exists())
+
+                // Reopen with fresh empty SQLite DB - ProjectionManager catches up and reconstructs everything
+                driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
+                engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+
+                // Catch-up / rebuild projections from authoritative FileSystemDurableStore
+                engine.projectionManager?.catchUp()
+
+                val searchRes3 = engine.searchDocuments("replication")
+                assertEquals(1, searchRes3.size)
+                assertEquals("doc-crdt", searchRes3[0].docId)
+
+                val recoveredRoot = engine.openRoot("root-research")
+                assertNotNull(recoveredRoot)
+                val treeNodes = recoveredRoot.listChildren(folder.nodeId)
+                assertEquals(1, treeNodes.size)
+                assertEquals("CRDT Deep Dive", treeNodes[0].name)
+
+                engine.close()
+                driver.close()
+                store.close()
+            } finally {
+                tempDir.deleteRecursively()
+            }
         }
     }
 }

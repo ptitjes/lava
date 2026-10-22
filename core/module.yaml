@@ -19,6 +19,7 @@ dependencies:
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.serialization.cbor
+  - $libs.kotlinx.io.core
   - $libs.metro.runtime
 
 dependencies@jvm:
