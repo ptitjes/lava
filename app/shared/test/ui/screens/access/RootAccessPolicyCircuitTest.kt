@@ -44,6 +44,7 @@ val RootAccessPolicyCircuitTest by testSuite {
                 val presenter = RootAccessPolicyPresenter(
                     accessRepository = accessRepo,
                     identityRepository = identityRepo,
+                    syncRepository = graph.syncRepository,
                     screen = screen,
                 )
 
@@ -55,6 +56,8 @@ val RootAccessPolicyCircuitTest by testSuite {
                     }
 
                     assertEquals(rootId, initial.rootId)
+                    assertTrue(initial.inviteUri.contains("peer=${graph.engine.peerId}"))
+                    assertTrue(graph.syncRepository.syncState.value.activeRooms.contains(rootId))
                     assertTrue(initial.isOwner)
                     assertEquals(1L, initial.activeEpoch)
                     assertEquals(1, initial.members.size)

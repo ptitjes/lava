@@ -32,7 +32,7 @@ import us.tractat.kuilt.session.RoomReplicator
  */
 public class TreeReplicator<K, M>(
     private val replicatedTree: ReplicatedTree<K, M>,
-    private val room: Room,
+    public val room: Room,
     private val rootId: String,
     private val kindSerializer: KSerializer<K>,
     private val metadataSerializer: KSerializer<M>,

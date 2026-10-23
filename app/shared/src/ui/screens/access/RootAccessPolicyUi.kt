@@ -33,8 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,8 @@ public fun RootAccessPolicyUi(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
 
     Box(
         modifier = modifier
@@ -135,7 +139,12 @@ public fun RootAccessPolicyUi(
                 )
 
                 Button(
-                    onClick = { state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri) },
+                    onClick = {
+                        if (state.inviteUri.isNotBlank()) {
+                            runCatching { clipboardManager.setText(AnnotatedString(state.inviteUri)) }
+                        }
+                        state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri)
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state.isInviteCopied) Color(0xFF4CAF50) else colors.accentPrimary,
                     ),

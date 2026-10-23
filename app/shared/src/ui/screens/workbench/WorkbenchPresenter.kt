@@ -351,6 +351,9 @@ public class WorkbenchPresenter(
                         isDiagnosticsDrawerOpen = event.isOpen
                     }
                     is WorkbenchScreen.Event.OpenShareRoot -> {
+                        scope.launch {
+                            syncRepository.hostSharedRoot(event.rootId)
+                        }
                         activeShareRootId = event.rootId
                     }
                     is WorkbenchScreen.Event.DismissShareRoot -> {

@@ -37,13 +37,14 @@ public interface TreeRepository {
     public suspend fun getExpandedNodes(rootId: String): Set<String>
     public suspend fun setNodeExpanded(rootId: String, nodeId: String, isExpanded: Boolean)
     public suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>)
+    public suspend fun setRootShared(rootId: String, isShared: Boolean) {}
 }
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 @Inject
 public class LavaTreeRepository(
-    private val engine: LavaEngine,
+    public val engine: LavaEngine,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : TreeRepository {
 
@@ -58,6 +59,9 @@ public class LavaTreeRepository(
     private val treeFlows = mutableMapOf<String, MutableStateFlow<List<TreeNodeItemState>>>()
 
     init {
+        engine.addRootManifestListener {
+            refreshRoots()
+        }
         scope.launch(dispatcher) {
             refreshRoots()
         }
@@ -70,11 +74,16 @@ public class LavaTreeRepository(
                 rootId = manifest.rootId,
                 name = manifest.name,
                 createdAt = manifest.createdAt,
-                isShared = false,
+                isShared = manifest.isShared,
                 role = AccessRole.Owner,
                 isPinned = engine.isPinned(manifest.rootId, manifest.rootId),
             )
         }
+    }
+
+    override suspend fun setRootShared(rootId: String, isShared: Boolean): Unit = withContext(dispatcher) {
+        engine.setRootShared(rootId, isShared)
+        refreshRoots()
     }
 
     override fun observeTree(rootId: String): StateFlow<List<TreeNodeItemState>> {
@@ -153,11 +162,12 @@ public class LavaTreeRepository(
         refreshRoots()
         val flow = treeFlows.getOrPut(created.rootId) { MutableStateFlow(emptyList()) }
         updateTreeFlow(created.rootId, flow)
+        val isShared = engine.isRootShared(created.rootId)
         RootItemState(
             rootId = created.rootId,
             name = created.name,
             createdAt = 0L,
-            isShared = false,
+            isShared = isShared,
             role = AccessRole.Owner,
         )
     }

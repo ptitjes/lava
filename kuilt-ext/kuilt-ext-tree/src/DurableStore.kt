@@ -17,12 +17,16 @@ public value class StoreKey(public val path: String) {
  * Standardized deterministic store key conventions across Lava.
  */
 public object DurableStoreKeys {
+    public const val ROOT_SYNC_METADATA_PREFIX: String = "sync/roots/"
+
     public fun rootManifest(rootId: String): StoreKey = StoreKey("roots/$rootId/manifest.json")
     public fun rootTree(rootId: String): StoreKey = StoreKey("roots/$rootId/tree.crdt")
     public fun rootNodeMeta(rootId: String): StoreKey = StoreKey("roots/$rootId/node-meta.crdt")
     public fun rootKinds(rootId: String): StoreKey = StoreKey("roots/$rootId/kinds.json")
     public fun rootClock(rootId: String): StoreKey = StoreKey("roots/$rootId/clock.meta")
     public fun rootPolicy(rootId: String): StoreKey = StoreKey("roots/$rootId/policy.crdt")
+    public fun rootSyncMetadata(rootId: String): StoreKey = StoreKey("${ROOT_SYNC_METADATA_PREFIX}$rootId.json")
+    public fun rootContentKey(rootId: String): StoreKey = StoreKey("keys/roots/$rootId.bin")
     public fun docContent(docId: String): StoreKey = StoreKey("docs/$docId/content.crdt")
     public fun docText(docId: String): StoreKey = StoreKey("docs/$docId/content.txt")
     public fun docFrontier(docId: String): StoreKey = StoreKey("docs/$docId/frontier.clock")

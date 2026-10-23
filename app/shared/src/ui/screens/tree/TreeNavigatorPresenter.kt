@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.RootItemState
+import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
@@ -42,9 +43,25 @@ public class TreeNavigatorPresenter(
     private val treeRepository: TreeRepository,
     private val accessRepository: AccessRepository,
     private val identityRepository: IdentityRepository,
+    private val syncRepository: SyncRepository,
     @Assisted private val screen: TreeNavigatorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<TreeNavigatorScreen.State> {
+
+    public constructor(
+        treeRepository: TreeRepository,
+        accessRepository: AccessRepository,
+        identityRepository: IdentityRepository,
+        screen: TreeNavigatorScreen,
+        navigator: Navigator,
+    ) : this(
+        treeRepository = treeRepository,
+        accessRepository = accessRepository,
+        identityRepository = identityRepository,
+        syncRepository = io.github.ptitjes.lava.core.repository.NoOpSyncRepository,
+        screen = screen,
+        navigator = navigator,
+    )
 
     @CircuitInject(TreeNavigatorScreen::class, AppScope::class)
     @AssistedFactory
@@ -520,14 +537,20 @@ public class TreeNavigatorPresenter(
                             try {
                                 val uri = event.uri.ifBlank { joinRootUriInput }.trim()
                                 val parsed = LavaRendezvous.parseRootInviteUri(uri)
-                                val (targetRootId, targetRootName) = if (parsed != null) {
-                                    parsed.rootId to parsed.name
-                                } else if (uri.isNotBlank()) {
-                                    uri to uri
+                                val created = if (parsed != null && syncRepository !== io.github.ptitjes.lava.core.repository.NoOpSyncRepository) {
+                                    syncRepository.joinSharedRoot(parsed)
                                 } else {
-                                    null to "Joined Root"
+                                    val (targetRootId, targetRootName) = if (parsed != null) {
+                                        parsed.rootId to parsed.name
+                                    } else if (uri.isNotBlank()) {
+                                        uri to uri
+                                    } else {
+                                        null to "Joined Root"
+                                    }
+                                    val c = treeRepository.createRoot(name = targetRootName, rootId = targetRootId)
+                                    treeRepository.setRootShared(c.rootId, true)
+                                    c.copy(isShared = true)
                                 }
-                                val created = treeRepository.createRoot(name = targetRootName, rootId = targetRootId)
                                 expandedNodeIds = expandedNodeIds + created.rootId
                                 isJoinRootDialogOpen = false
                                 joinRootUriInput = ""
@@ -539,6 +562,13 @@ public class TreeNavigatorPresenter(
                         }
                     }
                     is TreeNavigatorScreen.Event.OpenShareRoot -> {
+                        scope.launch {
+                            if (syncRepository !== io.github.ptitjes.lava.core.repository.NoOpSyncRepository) {
+                                syncRepository.hostSharedRoot(event.rootId)
+                            } else {
+                                treeRepository.setRootShared(event.rootId, true)
+                            }
+                        }
                         navigator.goTo(RootAccessPolicyScreen(event.rootId))
                     }
                     is TreeNavigatorScreen.Event.DismissShareRoot -> {

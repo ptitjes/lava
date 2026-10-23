@@ -16,7 +16,10 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.KeyRatchetState
+import io.github.ptitjes.lava.core.repository.LavaAccessRepository
+import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
+import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
@@ -28,9 +31,24 @@ import us.tractat.kuilt.ext.access.AccessRole
 public class RootAccessPolicyPresenter(
     private val accessRepository: AccessRepository,
     private val identityRepository: IdentityRepository,
+    private val syncRepository: SyncRepository,
     @Assisted private val screen: RootAccessPolicyScreen,
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<RootAccessPolicyScreen.State> {
+
+    public constructor(
+        accessRepository: AccessRepository,
+        identityRepository: IdentityRepository,
+        screen: RootAccessPolicyScreen,
+        navigator: Navigator? = null,
+    ) : this(
+        accessRepository = accessRepository,
+        identityRepository = identityRepository,
+        syncRepository = (accessRepository as? LavaAccessRepository)?.let { LavaSyncRepository(it.engine) }
+            ?: io.github.ptitjes.lava.core.repository.NoOpSyncRepository,
+        screen = screen,
+        navigator = navigator,
+    )
 
     @CircuitInject(RootAccessPolicyScreen::class, AppScope::class)
     @AssistedFactory
@@ -63,7 +81,9 @@ public class RootAccessPolicyPresenter(
         val contacts by identityRepository.trustedContacts.collectAsRetainedState(emptyList())
 
         LaunchedEffect(screen.rootId) {
-            val uri = accessRepository.getRootInviteUri(screen.rootId)
+            val hostedUri = syncRepository.hostSharedRoot(screen.rootId).takeIf { it.isNotBlank() }
+            val uri = hostedUri
+                ?: accessRepository.getRootInviteUri(screen.rootId)
                 ?: "lava:root?id=${screen.rootId}&name=SharedRoot&addr=ws://127.0.0.1:8080&key=defaultKey"
             inviteUri = uri
         }
@@ -173,7 +193,8 @@ public class RootAccessPolicyPresenter(
                                 val ratchet = accessRepository.revokeAccess(screen.rootId, event.userId)
                                 lastRatchetResult = ratchet
                                 revocationTarget = null
-                                val updatedUri = accessRepository.getRootInviteUri(screen.rootId)
+                                val updatedUri = syncRepository.hostSharedRoot(screen.rootId).takeIf { it.isNotBlank() }
+                                    ?: accessRepository.getRootInviteUri(screen.rootId)
                                 if (updatedUri != null) {
                                     inviteUri = updatedUri
                                 }

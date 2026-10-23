@@ -35,7 +35,7 @@ public interface AccessRepository {
 @ContributesBinding(AppScope::class)
 @Inject
 public class LavaAccessRepository(
-    private val engine: LavaEngine,
+    public val engine: LavaEngine,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AccessRepository {
 
@@ -163,7 +163,7 @@ public class LavaAccessRepository(
         val rootName = root.name
         val policy = root.accessPolicy
         val epoch = policy?.activeEpoch ?: 1L
-        val contentKey = ByteArray(32)
+        val contentKey = engine.getOrCreateRootContentKey(rootId)
         val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, epoch)
         val effectiveEndpoint = if (wsEndpoint == "ws://127.0.0.1:8080" && !engine.localRendezvousEndpoint.isNullOrBlank()) {
             engine.localRendezvousEndpoint!!
