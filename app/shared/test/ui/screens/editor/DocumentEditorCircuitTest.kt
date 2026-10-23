@@ -128,6 +128,11 @@ private class TestDocumentRepository(
         return true
     }
 
+    override suspend fun renameDocument(rootId: String, docId: String, newName: String): Boolean {
+        docStateFlow.value = docStateFlow.value.copy(title = newName)
+        return true
+    }
+
     override suspend fun saveDocument(rootId: String, docId: String) {}
     override suspend fun updateLocalCaret(docId: String, offset: Int, selectionStart: Int?, selectionEnd: Int?) {}
 
@@ -196,6 +201,14 @@ val DocumentEditorCircuitTest by testSuite {
                     redoneState = awaitItem()
                 }
                 assertEquals("Hello World", redoneState.text)
+
+                // Rename Document
+                redoneState.eventSink(RenameDocument("Renamed Document.md"))
+                var renamedState = awaitItem()
+                while (renamedState.title != "Renamed Document.md") {
+                    renamedState = awaitItem()
+                }
+                assertEquals("Renamed Document.md", renamedState.title)
 
                 cancelAndIgnoreRemainingEvents()
             }

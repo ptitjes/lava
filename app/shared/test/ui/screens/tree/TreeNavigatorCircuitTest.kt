@@ -212,6 +212,10 @@ private class FakeTreeRepository(
     }
 
     override suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean {
+        if (nodeId == rootId) {
+            _roots.value = _roots.value.map { if (it.rootId == rootId) it.copy(name = newName) else it }
+            return true
+        }
         val flow = treeFlows[rootId] ?: return false
         flow.value = flow.value.map { item ->
             if (item.nodeId == nodeId) {

@@ -5,6 +5,7 @@ import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.LavaSearchRepository
+import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.session.DocumentSessionStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -257,6 +258,90 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals(1, collectedResults.size)
 
             job.cancel()
+            engine.close()
+        }
+    }
+
+    testSuite("Document and Root Renaming Synchronisation") {
+        test("renaming a document via TreeRepository synchronizes tree, engine title, and active session contentState") {
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-rename-1")
+            val treeRepo = LavaTreeRepository(engine)
+            val docRepo = LavaDocumentRepository(engine)
+
+            val root = treeRepo.createRoot("Original Workspace", rootId = "root-rename-1")
+            val docRef = treeRepo.createDocRef(
+                rootId = root.rootId,
+                docId = "doc-alpha.md",
+                name = "Alpha.md",
+            )
+            assertEquals("Alpha.md", docRef.name)
+
+            // Open active session via DocumentRepository
+            val docStateFlow = docRepo.observeDocument(root.rootId, "doc-alpha.md")
+            waitUntil { docStateFlow.value.isLoaded }
+            assertEquals("Alpha.md", docStateFlow.value.title)
+
+            // Rename node in TreeRepository
+            val renamed = treeRepo.renameNode(root.rootId, docRef.nodeId, "Beta.md")
+            assertTrue(renamed)
+
+            // Verify tree flow updated
+            val treeFlow = treeRepo.observeTree(root.rootId)
+            waitUntil { treeFlow.value.firstOrNull { it.nodeId == docRef.nodeId }?.name == "Beta.md" }
+
+            // Verify document title in engine and docStateFlow updated
+            assertEquals("Beta.md", engine.getDocumentTitle(root.rootId, "doc-alpha.md"))
+            assertEquals("Beta.md", docStateFlow.value.title)
+
+            engine.close()
+        }
+
+        test("renaming a document via DocumentRepository synchronizes root node metadata and active session") {
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-rename-2")
+            val treeRepo = LavaTreeRepository(engine)
+            val docRepo = LavaDocumentRepository(engine)
+
+            val root = treeRepo.createRoot("Workspace", rootId = "root-rename-2")
+            val docRef = treeRepo.createDocRef(
+                rootId = root.rootId,
+                docId = "doc-gamma.md",
+                name = "Gamma.md",
+            )
+
+            val docStateFlow = docRepo.observeDocument(root.rootId, "doc-gamma.md")
+            waitUntil { docStateFlow.value.isLoaded }
+            assertEquals("Gamma.md", docStateFlow.value.title)
+
+            // Rename document via DocumentRepository
+            val renamed = docRepo.renameDocument(root.rootId, "doc-gamma.md", "Delta.md")
+            assertTrue(renamed)
+
+            // Verify DocumentState title updated
+            assertEquals("Delta.md", docStateFlow.value.title)
+
+            // Verify tree node in root is updated
+            val rootObj = engine.openRoot(root.rootId)
+            assertEquals("Delta.md", rootObj?.findDocNode("doc-gamma.md")?.name)
+
+            engine.close()
+        }
+
+        test("renaming a workspace root via TreeRepository updates root manifest and root collection") {
+            val store = InMemoryDurableStore()
+            val engine = LavaEngine(store = store, peerId = "peer-rename-3")
+            val treeRepo = LavaTreeRepository(engine)
+
+            val root = treeRepo.createRoot("Old Root Name", rootId = "root-rename-3")
+            treeRepo.refreshRoots()
+            assertEquals("Old Root Name", treeRepo.roots.value.first { it.rootId == "root-rename-3" }.name)
+
+            val renamed = treeRepo.renameNode("root-rename-3", "root-rename-3", "New Root Name")
+            assertTrue(renamed)
+
+            assertEquals("New Root Name", treeRepo.roots.value.first { it.rootId == "root-rename-3" }.name)
+
             engine.close()
         }
     }

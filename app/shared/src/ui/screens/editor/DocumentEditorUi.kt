@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -35,12 +38,14 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
@@ -294,18 +299,41 @@ public fun DocumentEditorView(
                     }
                 },
         ) {
-            // Optional Document Title Header
+            // Editable Document Title Header
             item(key = "header-title") {
-                if (state.title.isNotEmpty()) {
-                    Text(
-                        text = state.title,
-                        style = typography.titleLarge,
-                        color = colors.textPrimary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = spacing.md),
-                    )
-                }
+                var titleText by remember(state.title) { mutableStateOf(state.title) }
+                BasicTextField(
+                    value = titleText,
+                    onValueChange = {
+                        titleText = it
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = spacing.md)
+                        .testTag("document_title_input")
+                        .onKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyDown && (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)) {
+                                val trimmed = titleText.trim()
+                                if (trimmed.isNotBlank() && trimmed != state.title) {
+                                    state.eventSink(RenameDocument(trimmed))
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        .onFocusChanged { focusState ->
+                            if (!focusState.isFocused) {
+                                val trimmed = titleText.trim()
+                                if (trimmed.isNotBlank() && trimmed != state.title) {
+                                    state.eventSink(RenameDocument(trimmed))
+                                }
+                            }
+                        },
+                    textStyle = typography.titleLarge.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accentPrimary),
+                    singleLine = true,
+                )
             }
 
             // Virtualized Blocks

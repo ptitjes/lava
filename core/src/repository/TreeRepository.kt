@@ -386,10 +386,28 @@ public class LavaTreeRepository(
     }
 
     override suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean = withContext(dispatcher) {
+        if (nodeId == rootId) {
+            val success = engine.renameRoot(rootId, newName)
+            if (success) {
+                refreshRoots()
+            }
+            return@withContext success
+        }
         val root = engine.openRoot(rootId) ?: return@withContext false
         root.rename(nodeId = nodeId, newName = newName)
         val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
         updateTreeFlow(rootId, flow)
+
+        val node = root.findNode(nodeId)
+        val docId = when (node) {
+            is LavaTreeNode.DocRefNode -> node.docId
+            is LavaTreeNode.DocAliasNode -> node.docId
+            else -> null
+        }
+        if (docId != null) {
+            engine.indexDocumentText(docId, rootId, newName)
+            engine.notifyTitleChanged(docId, rootId, newName)
+        }
         true
     }
 

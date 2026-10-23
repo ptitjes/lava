@@ -31,6 +31,7 @@ public interface DocumentRepository {
     }
     public suspend fun undo(rootId: String, docId: String): Boolean
     public suspend fun redo(rootId: String, docId: String): Boolean
+    public suspend fun renameDocument(rootId: String, docId: String, newName: String): Boolean
     public suspend fun saveDocument(rootId: String, docId: String)
     public fun observePresence(docId: String): StateFlow<PresenceState>
     public fun observePresenceFramePaced(docId: String, frameDurationMs: Long = 16L): Flow<PresenceState>
@@ -60,6 +61,15 @@ public class LavaDocumentRepository(
     private val presenceFlows = mutableMapOf<String, MutableStateFlow<PresenceState>>()
     private val documentSpans = mutableMapOf<String, List<EditorSpan>>()
 
+    init {
+        engine.addTitleListener { docId, _, newTitle ->
+            val flow = documentFlows[docId]
+            if (flow != null) {
+                flow.value = flow.value.copy(title = newTitle)
+            }
+        }
+    }
+
     override fun getDocumentSpans(docId: String): List<EditorSpan> {
         return documentSpans[docId] ?: emptyList()
     }
@@ -82,11 +92,12 @@ public class LavaDocumentRepository(
 
         scope.launch(dispatcher) {
             val docSeq = engine.openDocument(docId, rootId)
+            val title = engine.getDocumentTitle(rootId, docId)
             val text = docSeq.text()
             documentFlow.value = DocumentState(
                 docId = docId,
                 rootId = rootId,
-                title = docId,
+                title = title,
                 text = text,
                 lamportClock = docSeq.lamportClock,
                 isLoaded = true,
@@ -127,6 +138,26 @@ public class LavaDocumentRepository(
             docSeq.redo()
         }
 
+    override suspend fun renameDocument(rootId: String, docId: String, newName: String): Boolean = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        val success = if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.rename(newName)
+            true
+        } else {
+            val root = engine.openRoot(rootId)
+            val renamed = root?.renameDocument(docId, newName) ?: false
+            if (renamed) {
+                engine.indexDocumentText(docId, rootId, newName)
+            }
+            renamed
+        }
+        val flow = documentFlows[docId]
+        if (flow != null) {
+            flow.value = flow.value.copy(title = newName)
+        }
+        success
+    }
+
     override suspend fun saveDocument(rootId: String, docId: String): Unit = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)
         val docSeq = if (existingSession != null && !existingSession.isDisposed) {
@@ -155,7 +186,8 @@ public class LavaDocumentRepository(
             if (flush) {
                 docSeq.flushActiveGroup()
             }
-            engine.indexDocumentText(docId, rootId, docId)
+            val title = existingSession?.title ?: engine.getDocumentTitle(rootId, docId)
+            engine.indexDocumentText(docId, rootId, title)
             existingSession?.updateContentState()
 
             val flow = getDocumentFlow(docId, rootId, isLoaded = true)
@@ -163,7 +195,7 @@ public class LavaDocumentRepository(
             flow.value = DocumentState(
                 docId = docId,
                 rootId = rootId,
-                title = docId,
+                title = title,
                 text = docSeq.text(),
                 lamportClock = docSeq.lamportClock,
                 isLoaded = true,

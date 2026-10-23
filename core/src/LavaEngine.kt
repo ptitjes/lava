@@ -137,6 +137,47 @@ public class LavaEngine(
     }
 
     /**
+     * Rename an existing Root manifest.
+     */
+    public suspend fun renameRoot(rootId: String, newName: String): Boolean {
+        val manifest = RootManifest(rootId = rootId, name = newName)
+        store.writeAtomically(
+            DurableStoreKeys.rootManifest(rootId),
+            json.encodeToString(RootManifest.serializer(), manifest).encodeToByteArray(),
+        )
+        val openRoot = openRoots[rootId]
+        if (openRoot != null) {
+            openRoots[rootId] = LavaRoot(
+                rootId = rootId,
+                name = newName,
+                tree = openRoot.tree,
+                store = openRoot.store,
+                projection = openRoot.projection,
+                initialAccessPolicy = openRoot.accessPolicy,
+            )
+        }
+        return true
+    }
+
+    private val titleListeners = mutableListOf<(docId: String, rootId: String, newTitle: String) -> Unit>()
+
+    public fun addTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit) {
+        titleListeners.add(listener)
+    }
+
+    public fun notifyTitleChanged(docId: String, rootId: String, newTitle: String) {
+        titleListeners.forEach { it(docId, rootId, newTitle) }
+    }
+
+    /**
+     * Resolve the human-readable display title for a document in a root.
+     */
+    public suspend fun getDocumentTitle(rootId: String, docId: String): String {
+        val root = openRoots[rootId] ?: openRoot(rootId)
+        return root?.findDocNode(docId)?.name ?: docId
+    }
+
+    /**
      * Open or create a document and return its [DocumentSequence].
      *
      * Opening a document triggers on-demand content replication for that document,
@@ -156,11 +197,12 @@ public class LavaEngine(
         openDocuments[docId] = docSeq
         openedDocIds.add(docId)
 
+        val title = getDocumentTitle(rootId, docId)
         // Project initial document content to FTS5 index
         ftsProjection?.queueUpdate(
             docId = docId,
             rootId = rootId,
-            title = docId,
+            title = title,
             content = docSeq.text(),
         )
 

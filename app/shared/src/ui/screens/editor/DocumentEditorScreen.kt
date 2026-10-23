@@ -50,6 +50,7 @@ public data class DocumentEditorScreen(
         public data object CancelImeComposition : Event
         public data class HandleShortcut(val shortcut: EditorShortcut) : Event
         public data class HandleBackspace(val offset: Int) : Event
+        public data class RenameDocument(val newTitle: String) : Event
         public data object Undo : Event
         public data object Redo : Event
         public data object Save : Event

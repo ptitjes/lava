@@ -1222,6 +1222,14 @@ public class DocumentEditorPresenter(
                     is UpdateActiveHeading -> {
                         currentActiveHeading = event.heading
                     }
+                    is RenameDocument -> {
+                        val trimmed = event.newTitle.trim()
+                        if (trimmed.isNotBlank()) {
+                            scope.launch {
+                                repository.renameDocument(screen.rootId, screen.docId, trimmed)
+                            }
+                        }
+                    }
                     is Undo -> {
                         scope.launch {
                             repository.undo(screen.rootId, screen.docId)

@@ -73,9 +73,11 @@ public class DocumentSessionManager(
 
         // Open or load CRDT document sequence from engine
         val docSeq = engine.openDocument(docId, rootId)
+        val title = engine.getDocumentTitle(rootId, docId)
         session = DocumentSession(
             rootId = rootId,
             docId = docId,
+            initialTitle = title,
             documentSequence = docSeq,
             engine = engine,
             manager = this,

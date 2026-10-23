@@ -61,11 +61,15 @@ public interface DocumentSessionHandle : AutoCloseable {
 public class DocumentSession(
     public val rootId: String,
     public val docId: String,
+    initialTitle: String = docId,
     public val documentSequence: DocumentSequence,
     private val engine: LavaEngine,
     private val manager: DocumentSessionManager,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
+    private var _title: String = initialTitle
+    public val title: String get() = _title
+
     private val sessionJob = SupervisorJob()
     private val sessionScope = CoroutineScope(sessionJob + dispatcher)
 
@@ -82,7 +86,7 @@ public class DocumentSession(
         DocumentState(
             docId = docId,
             rootId = rootId,
-            title = docId,
+            title = _title,
             text = documentSequence.text(),
             lamportClock = documentSequence.lamportClock,
             isLoaded = true,
@@ -113,6 +117,11 @@ public class DocumentSession(
         // Observe mutations from remote peers or local compactions
         documentSequence.addMutationListener {
             updateContentState()
+        }
+        engine.addTitleListener { changedDocId, _, newTitle ->
+            if (changedDocId == docId) {
+                updateContentState(newTitle)
+            }
         }
     }
 
@@ -162,7 +171,7 @@ public class DocumentSession(
             documentSequence.insertAt(offset + i, text[i])
         }
         documentSequence.flushActiveGroup()
-        engine.indexDocumentText(docId, rootId, docId)
+        engine.indexDocumentText(docId, rootId, _title)
         updateContentState()
     }
 
@@ -172,7 +181,7 @@ public class DocumentSession(
             documentSequence.removeAt(offset)
         }
         documentSequence.flushActiveGroup()
-        engine.indexDocumentText(docId, rootId, docId)
+        engine.indexDocumentText(docId, rootId, _title)
         updateContentState()
     }
 
@@ -180,7 +189,7 @@ public class DocumentSession(
         check(!isDisposed) { "Cannot undo disposed DocumentSession($docId)" }
         val success = documentSequence.undo()
         if (success) {
-            engine.indexDocumentText(docId, rootId, docId)
+            engine.indexDocumentText(docId, rootId, _title)
             updateContentState()
         }
         success
@@ -190,10 +199,20 @@ public class DocumentSession(
         check(!isDisposed) { "Cannot redo disposed DocumentSession($docId)" }
         val success = documentSequence.redo()
         if (success) {
-            engine.indexDocumentText(docId, rootId, docId)
+            engine.indexDocumentText(docId, rootId, _title)
             updateContentState()
         }
         success
+    }
+
+    public suspend fun rename(newName: String): Unit = withContext(dispatcher) {
+        check(!isDisposed) { "Cannot rename disposed DocumentSession($docId)" }
+        _title = newName
+        val root = engine.openRoot(rootId)
+        root?.renameDocument(docId, newName)
+        engine.indexDocumentText(docId, rootId, newName)
+        engine.notifyTitleChanged(docId, rootId, newName)
+        updateContentState()
     }
 
     public suspend fun save(): Unit = withContext(dispatcher) {
@@ -266,11 +285,14 @@ public class DocumentSession(
         }
     }
 
-    internal fun updateContentState() {
+    internal fun updateContentState(newTitle: String? = null) {
+        if (newTitle != null) {
+            _title = newTitle
+        }
         _contentState.value = DocumentState(
             docId = docId,
             rootId = rootId,
-            title = docId,
+            title = _title,
             text = documentSequence.text(),
             lamportClock = documentSequence.lamportClock,
             isLoaded = true,
