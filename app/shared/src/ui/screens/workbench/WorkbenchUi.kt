@@ -25,6 +25,7 @@ import com.slack.circuit.foundation.CircuitContent
 import com.slack.circuit.foundation.NavEvent
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.components.DrawerCard
+import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
@@ -76,6 +77,10 @@ public fun WorkbenchUi(
                                                     docId = targetScreen.docId,
                                                     initialFragment = targetScreen.initialFragment,
                                                 )
+                                            )
+                                        } else if (targetScreen is RootAccessPolicyScreen) {
+                                            state.eventSink(
+                                                WorkbenchScreen.Event.OpenShareRoot(targetScreen.rootId)
                                             )
                                         }
                                     }
@@ -221,6 +226,18 @@ public fun WorkbenchUi(
                     }
                 )
             }
+        }
+
+        // Share Root Modal Overlay
+        state.activeShareRootId?.let { rootId ->
+            CircuitContent(
+                screen = RootAccessPolicyScreen(rootId),
+                onNavEvent = { navEvent ->
+                    if (navEvent is NavEvent.Pop) {
+                        state.eventSink(WorkbenchScreen.Event.DismissShareRoot)
+                    }
+                }
+            )
         }
     }
 }

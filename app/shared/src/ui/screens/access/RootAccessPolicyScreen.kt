@@ -27,6 +27,7 @@ public data class RootAccessPolicyScreen(
         public data class RequestRevokeMember(val member: MemberPolicyItemState) : Event
         public data object DismissRevokeConfirmation : Event
         public data class ConfirmRevokeMember(val userId: String) : Event
+        public data object Dismiss : Event
     }
 
     public data class State(

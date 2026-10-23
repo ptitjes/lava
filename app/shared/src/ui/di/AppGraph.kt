@@ -93,7 +93,7 @@ public interface CircuitGraphModule {
                 is DocumentEditorScreen -> documentEditorFactory.create(screen, navigator)
                 is OmnisearchScreen -> omnisearchFactory.create(screen, navigator)
                 is PeerKeyringScreen -> peerKeyringPresenter
-                is RootAccessPolicyScreen -> rootAccessPolicyFactory.create(screen)
+                is RootAccessPolicyScreen -> rootAccessPolicyFactory.create(screen, navigator)
                 is DevicePairingScreen -> devicePairingFactory.create(screen)
                 is NetworkDiagnosticsScreen -> networkDiagnosticsPresenter
                 is EditorGridScreen -> editorGridFactory.create(screen)

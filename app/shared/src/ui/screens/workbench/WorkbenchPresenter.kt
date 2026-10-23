@@ -70,6 +70,7 @@ public class WorkbenchPresenter(
         var inspectorWidthDp by retain { mutableStateOf(280f) }
         var isQuickSwitcherOpen by retain { mutableStateOf(false) }
         var isDiagnosticsDrawerOpen by retain { mutableStateOf(false) }
+        var activeShareRootId by retain { mutableStateOf<String?>(null) }
         var expandedSections by retain {
             mutableStateOf(
                 setOf(
@@ -232,6 +233,7 @@ public class WorkbenchPresenter(
             inspectorWidthDp = inspectorWidthDp,
             isQuickSwitcherOpen = isQuickSwitcherOpen,
             isDiagnosticsDrawerOpen = isDiagnosticsDrawerOpen,
+            activeShareRootId = activeShareRootId,
             syncStatus = if (syncState?.isConnected == true) SyncStatus.SYNCED else SyncStatus.OFFLINE,
             networkTopology = syncState?.transportMode?.name ?: "P2P Mesh",
             collaboratorCount = syncState?.connectedPeerCount ?: 1,
@@ -347,6 +349,12 @@ public class WorkbenchPresenter(
                     }
                     is WorkbenchScreen.Event.SetDiagnosticsDrawerOpen -> {
                         isDiagnosticsDrawerOpen = event.isOpen
+                    }
+                    is WorkbenchScreen.Event.OpenShareRoot -> {
+                        activeShareRootId = event.rootId
+                    }
+                    is WorkbenchScreen.Event.DismissShareRoot -> {
+                        activeShareRootId = null
                     }
                     is WorkbenchScreen.Event.UpdateCursorPosition -> {
                         cursorPosition = event.position

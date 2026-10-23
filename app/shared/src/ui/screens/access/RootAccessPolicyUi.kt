@@ -59,7 +59,8 @@ public fun RootAccessPolicyUi(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f)),
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { state.eventSink(RootAccessPolicyScreen.Event.Dismiss) },
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -198,7 +199,7 @@ public fun RootAccessPolicyUi(
                 horizontalArrangement = Arrangement.End,
             ) {
                 Button(
-                    onClick = { /* Dismiss or close action handled by parent host/overlay */ },
+                    onClick = { state.eventSink(RootAccessPolicyScreen.Event.Dismiss) },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
                 ) {

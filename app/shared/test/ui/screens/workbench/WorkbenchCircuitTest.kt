@@ -310,6 +310,48 @@ val WorkbenchCircuitTest by testSuite {
         }
     }
 
+    test("opens and dismisses share root dialog overlay") {
+        val engine = LavaEngine.createInMemory()
+        try {
+            val treeRepo = LavaTreeRepository(engine)
+            treeRepo.createRoot("vault-1", rootId = "vault-1")
+            treeRepo.refreshRoots()
+
+            val presenter = WorkbenchPresenter(
+                treeRepository = treeRepo,
+                documentRepository = LavaDocumentRepository(engine),
+                searchRepository = LavaSearchRepository(engine),
+                syncRepository = LavaSyncRepository(engine),
+                screen = WorkbenchScreen(),
+            )
+
+            presenter.test {
+                var state = awaitItem()
+                assertEquals(null, state.activeShareRootId)
+
+                // Open share root
+                state.eventSink(WorkbenchScreen.Event.OpenShareRoot("vault-1"))
+                state = awaitItem()
+                while (state.activeShareRootId != "vault-1") {
+                    state = awaitItem()
+                }
+                assertEquals("vault-1", state.activeShareRootId)
+
+                // Dismiss share root
+                state.eventSink(WorkbenchScreen.Event.DismissShareRoot)
+                state = awaitItem()
+                while (state.activeShareRootId != null) {
+                    state = awaitItem()
+                }
+                assertEquals(null, state.activeShareRootId)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            engine.close()
+        }
+    }
+
     test("renders full workbench UI shell in Compose") {
         val graph = getPlatformAppGraph()
         try {

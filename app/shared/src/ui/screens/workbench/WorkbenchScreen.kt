@@ -46,6 +46,8 @@ public data class WorkbenchScreen(
         public data object DismissQuickSwitcher : Event
         public data object ToggleDiagnosticsDrawer : Event
         public data class SetDiagnosticsDrawerOpen(val isOpen: Boolean) : Event
+        public data class OpenShareRoot(val rootId: String) : Event
+        public data object DismissShareRoot : Event
         public data class UpdateCursorPosition(val position: CursorPosition?) : Event
         public data class UpdateWordCount(val count: Int) : Event
     }
@@ -66,6 +68,7 @@ public data class WorkbenchScreen(
         val inspectorWidthDp: Float = 280f,
         val isQuickSwitcherOpen: Boolean = false,
         val isDiagnosticsDrawerOpen: Boolean = false,
+        val activeShareRootId: String? = null,
         val syncStatus: SyncStatus = SyncStatus.SYNCED,
         val networkTopology: String = "P2P Mesh",
         val collaboratorCount: Int = 1,

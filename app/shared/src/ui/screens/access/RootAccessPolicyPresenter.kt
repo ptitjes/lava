@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
+import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -28,12 +29,16 @@ public class RootAccessPolicyPresenter(
     private val accessRepository: AccessRepository,
     private val identityRepository: IdentityRepository,
     @Assisted private val screen: RootAccessPolicyScreen,
+    @Assisted private val navigator: Navigator? = null,
 ) : Presenter<RootAccessPolicyScreen.State> {
 
     @CircuitInject(RootAccessPolicyScreen::class, AppScope::class)
     @AssistedFactory
     public fun interface Factory {
-        public fun create(screen: RootAccessPolicyScreen): RootAccessPolicyPresenter
+        public fun create(
+            screen: RootAccessPolicyScreen,
+            navigator: Navigator?,
+        ): RootAccessPolicyPresenter
     }
 
     @Composable
@@ -176,6 +181,9 @@ public class RootAccessPolicyPresenter(
                                 isRevoking = false
                             }
                         }
+                    }
+                    is RootAccessPolicyScreen.Event.Dismiss -> {
+                        navigator?.pop()
                     }
                 }
             },
