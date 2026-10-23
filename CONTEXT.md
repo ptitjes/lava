@@ -291,3 +291,11 @@ _Avoid_: MultiTransport, TransportManager, MultipeerLoom
 **FileSystemDurableStore**:
 The `kotlinx-io` (`SystemFileSystem`) implementation of `DurableStore` persisting authoritative CRDT snapshots, root manifests, and identity keys in the user's profile data directory via atomic write-to-temp-and-rename operations.
 _Avoid_: FileCache, DiskDatabase, LocalFileStore
+
+**Peer Host Endpoint**:
+The locally embedded WebSocket server endpoint (`ws://127.0.0.1:<port>/ws` or LAN address) started on an ephemeral port by a desktop peer and optionally advertised via mDNS, allowing collaborating peers to dial directly via `KtorClientLoom` without an external relay server.
+_Avoid_: Central relay, hub server, local proxy
+
+**Root Invite URI**:
+A shareable capability URI (`lava:root?id=<rootId>&name=<name>&addr=<wsUrl>&peer=<hostPeerId>&key=<roomKey>`) encoding a Shared Root's identity, the host's Peer Host Endpoint and PeerId, and the epoch-bound room bearer secret required to join its Sync Room.
+_Avoid_: Share URL, join token, invite string

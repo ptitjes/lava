@@ -47,5 +47,5 @@ Lava's headless `core` engine and `app/shared` Compose Multiplatform UI were ini
 
 5. **End-to-End Multi-User & Multi-Device Rendezvous**:
    - `ContactCardState` and `lava:user?...` URIs include both the user's Ed25519 signing public key (`masterPublicKeyHex`), X25519 encryption public key (`encryptionPublicKeyHex`) for `RootAccessPolicy` key-box wrapping, and an optional `rendezvousHint` (e.g., local WebSocket/mDNS endpoint).
-   - `ActivityItem.KEYRING` mounts `PeerKeyringView` (distinct from `DevicePairingView` on `ActivityItem.SETTINGS`), and `TreeNavigatorView` exposes both `RootAccessPolicyView` ("Share Root" with a **"Copy Root Invite Link"** `lava:root?id=<rootId>&addr=<wsUrl>&key=<roomKey>`) and a **"Join Shared Root"** action.
+   - `ActivityItem.KEYRING` mounts `PeerKeyringView` (distinct from `DevicePairingView` on `ActivityItem.SETTINGS`), and `TreeNavigatorView` exposes both `RootAccessPolicyView` ("Share Root" with a **"Copy Root Invite Link"** `lava:root?id=<rootId>&name=<name>&addr=<wsUrl>&peer=<hostPeerId>&key=<roomKey>`) and a **"Join Shared Root"** action.
    - Peers discover and connect automatically over LAN (`mDNS` / `nw` / `rendezvousHint`) or directly via the `lava:root?...` invite URI, opening a `SeamRoom` and attaching `connectTreeChannel`, `connectDocumentChannel`, and `connectPresenceChannel`.

@@ -1,0 +1,13 @@
+# 02: Embedded Desktop Peer Host Endpoint, Multi-Session WebSocket Routing, & Root Invite URIs
+
+**What to build:** Every Desktop JVM instance of Lava automatically starts an embedded `Peer Host Endpoint` (`KtorServerLoom` on an ephemeral local port `ws://127.0.0.1:<port>/ws`, plus optional `MDNSPeerLinkFactory` when multicast `JmDNS` is available) bound to the profile's persistent `peerId` and capable of hosting multiple concurrent `SeamRoom` sessions (`Shared Root`s and `Device Pairing`) and multiple connecting collaborators without requiring Apple `Network.framework` or an external relay server. `Root Invite URI`s (`lava:root?id=<rootId>&name=<name>&addr=<wsUrl>&peer=<hostPeerId>&key=<roomKey>`) encode the host's `peerId` alongside the live WebSocket address and room bearer key so a joining peer's `DynamicCompositeLoom` constructs a matching `WebSocketAdvertisement` and establishes a live `SeamRoom` over localhost or LAN WebSockets.
+
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-agent
+
+- [ ] `JvmAppGraphs.createDefaultLoom` starts an embedded Ktor WebSocket server (`Peer Host Endpoint`) on an ephemeral port (`ws://127.0.0.1:<port>/ws`) using the profile's persistent `peerId` and exposes the bound WebSocket URL (`localRendezvousEndpoint`) on `DynamicCompositeLoom` / `AppGraph`, enabling `loom.weave(Rendezvous.New(pattern))` to succeed on Linux, Windows, and macOS JVM even when `NwPlatformLoom` and multicast `JmDNS` are unavailable.
+- [ ] Hosted WebSocket sessions on the embedded `Peer Host Endpoint` demux/route incoming connections across active hosted sessions and support continuous multi-connection accept loops so hosting multiple `Shared Root`s, reconnecting a peer, or running `Device Pairing` concurrently never steals or drops WebSocket connections.
+- [ ] `LavaRendezvous.formatRootInviteUri` and `parseRootInviteUri` (`RootInviteState`) encode and parse `peer=<hostPeerId>` alongside `id`, `name`, `addr`, and `key` (preserving backward-compatible fallback when `peer` is omitted).
+- [ ] `LavaRendezvous.createExistingRendezvous` populates `WebSocketAdvertisement(urls = listOf(endpoint), serverPeerId = PeerId(hostPeerId), roomKey = roomKeyBytes)` with the host's actual `PeerId` so `KtorClientLoom` handshake validation succeeds when dialing another peer's `Peer Host Endpoint`.
+- [ ] TestBalloon suites on JVM verify that two independent `DynamicCompositeLoom` / `JvmAppGraph` instances with distinct `peerId`s can host and join multiple concurrent `SeamRoom` sessions over localhost WebSockets using `Root Invite URI`s and reconnect cleanly without connection collision.
