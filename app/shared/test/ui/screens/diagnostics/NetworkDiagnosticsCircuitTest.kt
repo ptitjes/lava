@@ -8,6 +8,8 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
+import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
@@ -213,6 +215,73 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
                 onNodeWithText("Rebuild Derived Projections").performClick()
                 events.assertEvent(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
+            }
+        }
+
+        test("renders empty state messages when peer and channel metrics are empty.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                peerMetrics = emptyMap(),
+                syncState = NetworkSyncState(channelMetrics = emptyList()),
+                eventSink = {},
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Active Peer Mesh Topology (0 Peers)").assertExists()
+                onNodeWithText("No active peers connected in mesh.").assertExists()
+                onNodeWithText("Active Replication Channels (0)").assertExists()
+                onNodeWithText("No active replication channels.").assertExists()
+            }
+        }
+
+        test("renders live peer and channel metrics without fake fallback data.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                peerMetrics = mapOf(
+                    "peer-custom-node" to PeerMetricsState(
+                        peerId = "peer-custom-node",
+                        displayName = "Node-X (Direct)",
+                        rttMillis = 15L,
+                        packetLossRate = 0.0,
+                        isConnected = true,
+                        transportMode = NetworkTransportMode.DirectP2P,
+                        activeChannels = listOf("lava:root:team:tree"),
+                    ),
+                ),
+                syncState = NetworkSyncState(
+                    channelMetrics = listOf(
+                        ChannelSyncMetricsState(
+                            channelId = "lava:root:team:tree",
+                            channelType = "Team Document Tree",
+                            messagesSent = 10L,
+                            messagesReceived = 8L,
+                            pendingOps = 1,
+                            syncStatus = "Syncing",
+                        ),
+                    ),
+                ),
+                eventSink = {},
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Active Peer Mesh Topology (1 Peers)").assertExists()
+                onNodeWithText("Node-X (Direct)").assertExists()
+                onNodeWithText("Active Replication Channels (1)").assertExists()
+                onNodeWithText("Team Document Tree").assertExists()
             }
         }
     }

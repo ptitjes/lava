@@ -216,32 +216,7 @@ private fun PeerMeshTopologySection(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    val peers = state.peerMetrics.values.toList()
-    val displayPeers = if (peers.isNotEmpty()) {
-        peers
-    } else {
-        // Fallback default peer metrics representation when room is active
-        listOf(
-            PeerMetricsState(
-                peerId = "peer-desktop-alice",
-                displayName = "Alice's MacBook (Direct)",
-                rttMillis = 24L,
-                packetLossRate = 0.0,
-                isConnected = true,
-                transportMode = NetworkTransportMode.DirectP2P,
-                activeChannels = listOf("lava:root:main:tree", "lava:doc:Welcome.md:content"),
-            ),
-            PeerMetricsState(
-                peerId = "peer-phone-bob",
-                displayName = "Bob's Mobile (Relay)",
-                rttMillis = 88L,
-                packetLossRate = 0.005,
-                isConnected = true,
-                transportMode = NetworkTransportMode.Relay,
-                activeChannels = listOf("lava:root:main:tree"),
-            ),
-        )
-    }
+    val displayPeers = state.peerMetrics.values.toList()
 
     SectionCard(
         title = "Active Peer Mesh Topology (${displayPeers.size} Peers)",
@@ -256,11 +231,26 @@ private fun PeerMeshTopologySection(
             }
         },
     ) {
-        Spacer(modifier = Modifier.height(spacing.sm))
+        if (displayPeers.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = spacing.md),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No active peers connected in mesh.",
+                    style = typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.height(spacing.sm))
 
-        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            displayPeers.forEach { peer ->
-                PeerMetricCard(peer = peer, watermark = state.syncState.projectionWatermark)
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                displayPeers.forEach { peer ->
+                    PeerMetricCard(peer = peer, watermark = state.syncState.projectionWatermark)
+                }
             }
         }
     }
@@ -357,45 +347,32 @@ private fun ChannelTelemetrySection(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    val channels = state.syncState.channelMetrics
-    val displayChannels = if (channels.isNotEmpty()) {
-        channels
-    } else {
-        listOf(
-            ChannelSyncMetricsState(
-                channelId = "lava:root:main:tree",
-                channelType = "Document Tree",
-                messagesSent = 42L,
-                messagesReceived = 42L,
-                pendingOps = 0,
-                syncStatus = "Synced",
-            ),
-            ChannelSyncMetricsState(
-                channelId = "lava:doc:Welcome.md:content",
-                channelType = "RichText Editor",
-                messagesSent = 128L,
-                messagesReceived = 126L,
-                pendingOps = 2,
-                syncStatus = "Syncing",
-            ),
-            ChannelSyncMetricsState(
-                channelId = "lava:session:presence",
-                channelType = "Presence Ephemeral",
-                messagesSent = 12L,
-                messagesReceived = 12L,
-                pendingOps = 0,
-                syncStatus = "Synced",
-            ),
-        )
-    }
+    val displayChannels = state.syncState.channelMetrics
 
     SectionCard(
         title = "Active Replication Channels (${displayChannels.size})",
         subtitle = "Per-channel CRDT vector clock and outbound queue metrics across active sync rooms.",
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            displayChannels.forEach { channel ->
-                ChannelMetricRow(channel = channel)
+        if (displayChannels.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = spacing.md),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No active replication channels.",
+                    style = typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.height(spacing.sm))
+
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                displayChannels.forEach { channel ->
+                    ChannelMetricRow(channel = channel)
+                }
             }
         }
     }
