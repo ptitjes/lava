@@ -22,7 +22,8 @@ import kotlinx.coroutines.launch
 @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
 @Inject
 public class NetworkDiagnosticsPresenter(
-    private val repository: SyncRepository,
+    public val repository: SyncRepository,
+    private val navigator: Navigator? = null,
 ) : Presenter<NetworkDiagnosticsScreen.State> {
 
     @ContributesIntoSet(AppScope::class)
@@ -35,7 +36,7 @@ public class NetworkDiagnosticsPresenter(
             navigator: Navigator,
             context: CircuitContext,
         ): Presenter<*>? = when (screen) {
-            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(repository)
+            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(repository, navigator)
             else -> null
         }
     }
@@ -43,7 +44,7 @@ public class NetworkDiagnosticsPresenter(
     @Composable
     override fun present(): NetworkDiagnosticsScreen.State {
         val scope = rememberStableCoroutineScope()
-        var isOpen by retain { mutableStateOf(false) }
+        var isOpen by retain { mutableStateOf(true) }
         var isResyncing by retain { mutableStateOf(false) }
         var isRebuildingProjections by retain { mutableStateOf(false) }
         var lastActionStatus by retain { mutableStateOf<String?>(null) }
@@ -120,9 +121,13 @@ public class NetworkDiagnosticsPresenter(
                     }
                     is NetworkDiagnosticsScreen.Event.ToggleDrawer -> {
                         isOpen = !isOpen
+                        if (!isOpen) {
+                            navigator?.pop()
+                        }
                     }
                     is NetworkDiagnosticsScreen.Event.CloseDrawer -> {
                         isOpen = false
+                        navigator?.pop()
                     }
                     is NetworkDiagnosticsScreen.Event.OpenDrawer -> {
                         isOpen = true

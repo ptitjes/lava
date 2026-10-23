@@ -24,7 +24,7 @@ public data class NetworkDiagnosticsScreen(val tag: String = "") : Screen {
     }
 
     public data class State(
-        val isOpen: Boolean = false,
+        val isOpen: Boolean = true,
         val syncState: NetworkSyncState = NetworkSyncState(),
         val peerMetrics: Map<String, PeerMetricsState> = emptyMap(),
         val isResyncing: Boolean = false,

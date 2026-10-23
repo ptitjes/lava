@@ -56,46 +56,45 @@ public fun NetworkDiagnosticsUi(
 
     val spacing = LavaTheme.spacing
 
-    DrawerCard(
-        onDismissRequest = { state.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer) },
-        modifier = modifier,
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(spacing.md),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Header Bar
-            DiagnosticsHeader(state = state)
+        // Header Bar
+        DiagnosticsHeader(state = state)
 
+        Spacer(modifier = Modifier.height(spacing.md))
+
+        // Action Feedback Banner
+        state.lastActionStatus?.let { status ->
+            StatusBanner(
+                status = status,
+                isBusy = state.isResyncing || state.isRebuildingProjections,
+            )
             Spacer(modifier = Modifier.height(spacing.md))
+        }
 
-            // Action Feedback Banner
-            state.lastActionStatus?.let { status ->
-                StatusBanner(
-                    status = status,
-                    isBusy = state.isResyncing || state.isRebuildingProjections,
-                )
-                Spacer(modifier = Modifier.height(spacing.md))
+        // Main Telemetry & Action Sections
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.lg),
+        ) {
+            // Section 1: Self-Healing Actions
+            item {
+                SelfHealingActionsSection(state = state)
             }
 
-            // Main Telemetry & Action Sections
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(spacing.lg),
-            ) {
-                // Section 1: Self-Healing Actions
-                item {
-                    SelfHealingActionsSection(state = state)
-                }
+            // Section 2: Active Peer Mesh Topology & Transport Modes
+            item {
+                PeerMeshTopologySection(state = state)
+            }
 
-                // Section 2: Active Peer Mesh Topology & Transport Modes
-                item {
-                    PeerMeshTopologySection(state = state)
-                }
-
-                // Section 3: Per-Channel Synchronization Telemetry
-                item {
-                    ChannelTelemetrySection(state = state)
-                }
+            // Section 3: Per-Channel Synchronization Telemetry
+            item {
+                ChannelTelemetrySection(state = state)
             }
         }
     }

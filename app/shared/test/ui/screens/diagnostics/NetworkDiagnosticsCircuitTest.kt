@@ -49,15 +49,26 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
                 presenter.test {
                     val initial = awaitItem()
-                    assertFalse(initial.isOpen)
+                    assertTrue(initial.isOpen)
                     assertFalse(initial.isResyncing)
                     assertFalse(initial.isRebuildingProjections)
                     assertNull(initial.lastActionStatus)
                     assertTrue(initial.peerMetrics.isEmpty())
 
+                    // Close drawer
+                    initial.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer)
+                    var closed = awaitItem()
+                    while (closed.isOpen) {
+                        closed = awaitItem()
+                    }
+                    assertFalse(closed.isOpen)
+
                     // Open drawer
-                    initial.eventSink(NetworkDiagnosticsScreen.Event.OpenDrawer)
-                    val opened = awaitItem()
+                    closed.eventSink(NetworkDiagnosticsScreen.Event.OpenDrawer)
+                    var opened = awaitItem()
+                    while (!opened.isOpen) {
+                        opened = awaitItem()
+                    }
                     assertTrue(opened.isOpen)
 
                     // Update peer telemetry
@@ -78,13 +89,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     assertEquals(1, current.peerMetrics.size)
                     assertEquals("Alice", current.peerMetrics["peer-1"]?.displayName)
 
-                    // Close drawer
-                    current.eventSink(NetworkDiagnosticsScreen.Event.CloseDrawer)
-                    var closed = awaitItem()
-                    while (closed.isOpen) {
-                        closed = awaitItem()
-                    }
-                    assertFalse(closed.isOpen)
+                    cancelAndIgnoreRemainingEvents()
                 }
             } finally {
                 graph.engine.close()

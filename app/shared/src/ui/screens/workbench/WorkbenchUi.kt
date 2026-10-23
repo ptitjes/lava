@@ -24,6 +24,7 @@ import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.foundation.CircuitContent
 import com.slack.circuit.foundation.NavEvent
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
@@ -80,6 +81,7 @@ public fun WorkbenchUi(
                                     }
                                 )
                             }
+
                             ActivityItem.SEARCH -> {
                                 CircuitContent(
                                     screen = OmnisearchScreen(),
@@ -97,6 +99,7 @@ public fun WorkbenchUi(
                                     }
                                 )
                             }
+
                             ActivityItem.KEYRING -> {
                                 CircuitContent(
                                     screen = PeerKeyringScreen,
@@ -108,9 +111,11 @@ public fun WorkbenchUi(
                                     }
                                 )
                             }
+
                             ActivityItem.BACKLINKS -> {
                                 SecondaryInspectorPanel(state = state)
                             }
+
                             ActivityItem.SETTINGS -> {
                                 CircuitContent(screen = DevicePairingScreen())
                             }
@@ -204,37 +209,17 @@ public fun WorkbenchUi(
 
         // Diagnostics Drawer Overlay
         if (state.isDiagnosticsDrawerOpen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false)) }
-                    ),
-                contentAlignment = Alignment.CenterEnd,
+            DrawerCard(
+                onDismissRequest = { state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false)) },
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(420.dp)
-                        .background(colors.surfaceElevated)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {} // Consume clicks inside drawer
-                        )
-                ) {
-                    CircuitContent(
-                        screen = NetworkDiagnosticsScreen(),
-                        onNavEvent = { navEvent ->
-                            if (navEvent is NavEvent.Pop) {
-                                state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false))
-                            }
+                CircuitContent(
+                    screen = NetworkDiagnosticsScreen(),
+                    onNavEvent = { navEvent ->
+                        if (navEvent is NavEvent.Pop) {
+                            state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false))
                         }
-                    )
-                }
+                    }
+                )
             }
         }
     }
