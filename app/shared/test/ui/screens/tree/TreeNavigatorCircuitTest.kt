@@ -51,6 +51,11 @@ private class FakeTreeRepository(
     private val treeFlows = initialNodes.mapValues { MutableStateFlow(it.value) }.toMutableMap()
     private val expandedSetByRoot = mutableMapOf<String, MutableSet<String>>()
 
+    fun setNodesForRoot(rootId: String, nodes: List<TreeNodeItemState>) {
+        val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
+        flow.value = nodes
+    }
+
     override suspend fun refreshRoots() {}
 
     override fun observeTree(rootId: String): StateFlow<List<TreeNodeItemState>> {
@@ -472,6 +477,41 @@ val TreeNavigatorCircuitTest by testSuite {
                 assertIs<DocumentEditorScreen>(createdScreen)
                 assertEquals("root-1", createdScreen.rootId)
                 assertTrue(createdScreen.docId.isNotBlank())
+
+                // Join Shared Root via invite URI
+                val sharedNodes = listOf(
+                    TreeNodeItemState.DocRef(
+                        nodeId = "shared-doc-1",
+                        rootId = "shared-vault",
+                        parentId = null,
+                        name = "SharedNote.md",
+                        sortOrder = 0.0,
+                        isPinned = false,
+                        docId = "doc-shared-1",
+                        docTypeId = "lava:type:markdown-ld",
+                    )
+                )
+                fakeRepo.setNodesForRoot("shared-vault", sharedNodes)
+
+                renamedState.eventSink(OpenJoinRootDialog)
+                var dialogState = awaitItem()
+                while (!dialogState.isJoinRootDialogOpen) {
+                    dialogState = awaitItem()
+                }
+                assertTrue(dialogState.isJoinRootDialogOpen)
+
+                dialogState.eventSink(
+                    SubmitJoinRoot("lava:root?id=shared-vault&name=Shared%20Vault&addr=ws://127.0.0.1:8080&key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                )
+
+                var joinedState = awaitItem()
+                while (joinedState.isJoinRootDialogOpen || joinedState.roots.size < 2 || joinedState.linearizedItems.none { it.id == "shared-doc-1" }) {
+                    joinedState = awaitItem()
+                }
+                assertFalse(joinedState.isJoinRootDialogOpen)
+                assertTrue(joinedState.roots.any { it.rootId == "shared-vault" && it.name == "Shared Vault" })
+                assertTrue(joinedState.expandedNodeIds.contains("shared-vault"))
+                assertTrue(joinedState.linearizedItems.any { it.id == "shared-doc-1" && it.name == "SharedNote.md" })
 
                 cancelAndIgnoreRemainingEvents()
             }

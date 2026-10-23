@@ -40,6 +40,15 @@ public class LavaEngine(
 
     // Active tree replicators keyed by rootId
     private val replicators = mutableMapOf<String, TreeReplicator<LavaNodeKind, LavaNodeMetadata>>()
+    private val treeChangeListeners = mutableMapOf<String, MutableList<suspend () -> Unit>>()
+
+    public fun registerTreeChangeListener(rootId: String, listener: suspend () -> Unit) {
+        treeChangeListeners.getOrPut(rootId) { mutableListOf() }.add(listener)
+    }
+
+    public suspend fun notifyTreeChanged(rootId: String) {
+        treeChangeListeners[rootId]?.forEach { it.invoke() }
+    }
 
     // Active document replicators keyed by docId
     private val docReplicators = mutableMapOf<String, DocumentReplicator>()
@@ -95,7 +104,11 @@ public class LavaEngine(
      * @param rootId the Root to replicate
      * @return the [TreeReplicator] for the specified root, or null if the root is not open
      */
-    public fun connectTreeChannel(room: Room, rootId: String): TreeReplicator<LavaNodeKind, LavaNodeMetadata>? {
+    public fun connectTreeChannel(
+        room: Room,
+        rootId: String,
+        onTreeUpdated: (suspend () -> Unit)? = null,
+    ): TreeReplicator<LavaNodeKind, LavaNodeMetadata>? {
         val root = openRoots[rootId] ?: return null
         val replicator = TreeReplicator(
             replicatedTree = root.tree,
@@ -104,6 +117,11 @@ public class LavaEngine(
             kindSerializer = LavaNodeKind.serializer(),
             metadataSerializer = LavaNodeMetadata.serializer(),
             scope = engineScope,
+            onTreeUpdated = {
+                root.onRemoteStateMerged()
+                notifyTreeChanged(rootId)
+                onTreeUpdated?.invoke()
+            },
         )
         replicators[rootId] = replicator
         root.setReplicator(replicator)
@@ -452,26 +470,70 @@ public class LavaEngine(
     }
 
     public suspend fun createRoot(name: String, rootId: String = generateRootId(name)): LavaRoot {
-        val manifest = RootManifest(rootId = rootId, name = name)
+        openRoots[rootId]?.let { return it }
+
+        val existingManifestBytes = store.read(DurableStoreKeys.rootManifest(rootId))
+            ?: store.read(StoreKey("roots/$rootId/manifest.json"))
+        val existingManifest = existingManifestBytes?.let {
+            try {
+                json.decodeFromString(RootManifest.serializer(), it.decodeToString())
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val effectiveName = if (existingManifest != null && (name == "Joined Root" || name.isBlank())) {
+            existingManifest.name
+        } else {
+            name
+        }
+        val manifest = RootManifest(rootId = rootId, name = effectiveName)
         store.writeAtomically(
             DurableStoreKeys.rootManifest(rootId),
             json.encodeToString(RootManifest.serializer(), manifest).encodeToByteArray(),
         )
 
-        val tree = ReplicatedTree(
+        val existingTree = ReplicatedTree.load(
+            store = store,
+            keyPrefix = "roots/$rootId",
             replicaId = peerId,
             kindSerializer = LavaNodeKind.serializer(),
             metadataSerializer = LavaNodeMetadata.serializer(),
         )
-        tree.save(store, "roots/$rootId")
+        val tree = existingTree ?: ReplicatedTree(
+            replicaId = peerId,
+            kindSerializer = LavaNodeKind.serializer(),
+            metadataSerializer = LavaNodeMetadata.serializer(),
+        )
+        if (existingTree == null) {
+            tree.save(store, "roots/$rootId")
+        }
+
+        val policyBytes = store.read(DurableStoreKeys.rootPolicy(rootId))
+            ?: store.read(StoreKey("roots/$rootId/policy.crdt"))
+        val accessPolicy = policyBytes?.let {
+            try {
+                RootAccessPolicy.deserialize(it)
+            } catch (_: Exception) {
+                null
+            }
+        }
 
         val projection = projectionDriver?.let { driver ->
             // Ensure all projection tables are created
             TreeProjection.createTables(driver)
-            TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            val proj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            proj.rebuildFromTree(tree)
+            proj
         }
 
-        val root = LavaRoot(rootId = rootId, name = name, tree = tree, store = store, projection = projection)
+        val root = LavaRoot(
+            rootId = rootId,
+            name = name,
+            tree = tree,
+            store = store,
+            projection = projection,
+            initialAccessPolicy = accessPolicy,
+        )
         openRoots[rootId] = root
         return root
     }

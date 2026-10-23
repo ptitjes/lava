@@ -80,6 +80,9 @@ public class LavaTreeRepository(
     override fun observeTree(rootId: String): StateFlow<List<TreeNodeItemState>> {
         return treeFlows.getOrPut(rootId) {
             val flow = MutableStateFlow<List<TreeNodeItemState>>(emptyList())
+            engine.registerTreeChangeListener(rootId) {
+                updateTreeFlow(rootId, flow)
+            }
             scope.launch(dispatcher) {
                 updateTreeFlow(rootId, flow)
             }
@@ -148,6 +151,8 @@ public class LavaTreeRepository(
     override suspend fun createRoot(name: String, rootId: String?): RootItemState = withContext(dispatcher) {
         val created = if (rootId != null) engine.createRoot(name, rootId) else engine.createRoot(name)
         refreshRoots()
+        val flow = treeFlows.getOrPut(created.rootId) { MutableStateFlow(emptyList()) }
+        updateTreeFlow(created.rootId, flow)
         RootItemState(
             rootId = created.rootId,
             name = created.name,

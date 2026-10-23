@@ -38,6 +38,7 @@ public class TreeReplicator<K, M>(
     private val metadataSerializer: KSerializer<M>,
     scope: CoroutineScope,
     config: QuilterConfig = QuilterConfig(),
+    private val onTreeUpdated: (suspend () -> Unit)? = null,
 ) {
     public val channelId: String = "lava:root:$rootId:tree"
 
@@ -81,7 +82,10 @@ public class TreeReplicator<K, M>(
         // Observe Quilter state updates (applied from remote peers or local compaction) and piece into replicatedTree
         _quilter.state
             .onEach { remoteState ->
-                replicatedTree.piece(remoteState)
+                val changed = replicatedTree.piece(remoteState)
+                if (changed) {
+                    onTreeUpdated?.invoke()
+                }
             }
             .launchIn(replicatorScope)
     }

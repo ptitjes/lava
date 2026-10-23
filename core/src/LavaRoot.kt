@@ -54,6 +54,13 @@ public class LavaRoot internal constructor(
         replicator = null
     }
 
+    internal suspend fun onRemoteStateMerged() {
+        mutationMutex.withLock {
+            persist()
+            projection?.rebuildFromTree(tree)
+        }
+    }
+
     public suspend fun createFolder(
         name: String,
         parentFolderId: String? = null,

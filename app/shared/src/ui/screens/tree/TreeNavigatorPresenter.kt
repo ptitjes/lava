@@ -14,6 +14,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.RootItemState
@@ -517,7 +518,17 @@ public class TreeNavigatorPresenter(
                         scope.launch {
                             isJoiningRoot = true
                             try {
-                                treeRepository.createRoot(name = "Joined Root")
+                                val uri = event.uri.ifBlank { joinRootUriInput }.trim()
+                                val parsed = LavaRendezvous.parseRootInviteUri(uri)
+                                val (targetRootId, targetRootName) = if (parsed != null) {
+                                    parsed.rootId to parsed.name
+                                } else if (uri.isNotBlank()) {
+                                    uri to uri
+                                } else {
+                                    null to "Joined Root"
+                                }
+                                val created = treeRepository.createRoot(name = targetRootName, rootId = targetRootId)
+                                expandedNodeIds = expandedNodeIds + created.rootId
                                 isJoinRootDialogOpen = false
                                 joinRootUriInput = ""
                             } catch (e: Exception) {

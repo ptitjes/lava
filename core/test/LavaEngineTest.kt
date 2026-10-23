@@ -31,6 +31,29 @@ val LavaEngineTest by testSuite {
             assertNotNull(openedTeam)
             assertEquals("Team", openedTeam.name)
         }
+
+        test("retains child documents and folders when joining or re-creating an existing root.") {
+            val store = InMemoryDurableStore()
+            val engine1 = LavaEngine(store = store, peerId = "peer-1")
+
+            val root1 = engine1.createRoot("Shared Workspace", rootId = "root-shared")
+            val folder = root1.createFolder("Notes")
+            val docRef = root1.createDocRef("Guide.md", docId = "doc-guide", docTypeId = "lava:type:markdown-ld", parentFolderId = folder.nodeId)
+
+            // Joining peer creating/opening the same rootId
+            val engine2 = LavaEngine(store = store, peerId = "peer-2")
+            val joinedRoot = engine2.createRoot("Shared Workspace", rootId = "root-shared")
+
+            val topChildren = joinedRoot.listChildren()
+            assertEquals(1, topChildren.size)
+            assertEquals("Notes", topChildren[0].name)
+
+            val folderChildren = joinedRoot.listChildren(folder.nodeId)
+            assertEquals(1, folderChildren.size)
+            assertEquals("Guide.md", folderChildren[0].name)
+            val docRefNode = folderChildren[0] as LavaTreeNode.DocRefNode
+            assertEquals("doc-guide", docRefNode.docId)
+        }
     }
 
     testSuite("Folder hierarchy") {
