@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -43,8 +45,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -166,7 +170,9 @@ private fun HostEnrollmentPanel(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: QR Code vs SAS Code
@@ -206,6 +212,9 @@ private fun PairingQrWithCountdown(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    val pairingUri = state.pairingPayload?.pairingUri ?: ""
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -279,6 +288,42 @@ private fun PairingQrWithCountdown(
             ) {
                 Text("Generate New Code", style = typography.bodySmall.copy(color = Color.White))
             }
+        } else if (pairingUri.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(spacing.md))
+
+            OutlinedTextField(
+                value = pairingUri,
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.borderSubtle,
+                    unfocusedBorderColor = colors.borderSubtle,
+                    focusedTextColor = colors.textSecondary,
+                    unfocusedTextColor = colors.textSecondary,
+                ),
+                textStyle = typography.codeMono.copy(fontSize = 11.sp),
+            )
+
+            Spacer(modifier = Modifier.height(spacing.xs))
+
+            Button(
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(pairingUri))
+                    copied = true
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (copied) Color(0xFF388E3C) else colors.surfaceContainer,
+                    contentColor = if (copied) Color.White else colors.textPrimary,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (copied) "Copied Pairing URI!" else "Copy Pairing URI",
+                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                )
+            }
         }
     }
 }
@@ -330,6 +375,9 @@ private fun SasCodeFallbackView(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    val pairingUri = state.pairingPayload?.pairingUri ?: ""
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -380,6 +428,44 @@ private fun SasCodeFallbackView(
                 style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
             )
         }
+
+        if (pairingUri.isNotEmpty() && !state.isExpired) {
+            Spacer(modifier = Modifier.height(spacing.md))
+
+            OutlinedTextField(
+                value = pairingUri,
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.borderSubtle,
+                    unfocusedBorderColor = colors.borderSubtle,
+                    focusedTextColor = colors.textSecondary,
+                    unfocusedTextColor = colors.textSecondary,
+                ),
+                textStyle = typography.codeMono.copy(fontSize = 11.sp),
+            )
+
+            Spacer(modifier = Modifier.height(spacing.xs))
+
+            Button(
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(pairingUri))
+                    copied = true
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (copied) Color(0xFF388E3C) else colors.surfaceContainer,
+                    contentColor = if (copied) Color.White else colors.textPrimary,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (copied) "Copied Pairing URI!" else "Copy Pairing URI",
+                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                )
+            }
+        }
     }
 }
 
@@ -393,7 +479,9 @@ private fun ScannerAuthorizationPanel(
     var qrUriInput by remember { mutableStateOf("") }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: Camera Viewfinder vs Manual SAS Entry

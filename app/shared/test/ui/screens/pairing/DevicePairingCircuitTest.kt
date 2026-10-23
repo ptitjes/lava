@@ -508,5 +508,39 @@ val DevicePairingCircuitTest by testSuite {
                 events.assertEvent(DevicePairingScreen.Event.RevokeDevice("device-2"))
             }
         }
+
+        test("renders copy pairing URI button and text on host enrollment screen.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val sampleUri = "lava:pair?k=ephemeralKey&r=rendezvous-123456&t=180000"
+            val payload = PairingPayloadState(
+                rendezvousToken = "rendezvous-123456",
+                masterPublicKeyHex = "0102030405060708",
+                sasCode = "9A2F-4B8C",
+                expiresAt = 180000L,
+                pairingUri = sampleUri,
+                ephemeralPublicKeyHex = "ephemeralKey",
+                deviceFingerprint = "9A2F-4B8C-1234-5678",
+            )
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.HOST_ENROLL,
+                selectedTab = DevicePairingScreen.Tab.QR_CODE,
+                pairingPayload = payload,
+                remainingSeconds = 175,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DevicePairingUi(state = state)
+                    }
+                }
+
+                onNodeWithText(sampleUri).assertExists()
+                onNodeWithText("Copy Pairing URI").performClick()
+                onNodeWithText("Copied Pairing URI!").assertExists()
+            }
+        }
     }
 }
