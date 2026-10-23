@@ -112,7 +112,7 @@ public fun WorkbenchUi(
                                 SecondaryInspectorPanel(state = state)
                             }
                             ActivityItem.SETTINGS -> {
-                                CircuitContent(screen = PeerKeyringScreen)
+                                CircuitContent(screen = DevicePairingScreen())
                             }
                         }
                     }
