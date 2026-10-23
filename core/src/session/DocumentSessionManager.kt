@@ -68,6 +68,10 @@ public class DocumentSessionManager(
         var session = sessions[docId]
         if (session != null && !session.isDisposed) {
             session.markActive()
+            for (room in engine.getActiveRootRooms(rootId)) {
+                engine.connectDocumentChannel(room, docId)
+                engine.connectPresenceChannel(room, docId)
+            }
             return session.acquire()
         }
 
@@ -84,6 +88,10 @@ public class DocumentSessionManager(
             dispatcher = dispatcher,
         )
         sessions[docId] = session
+        for (room in engine.getActiveRootRooms(rootId)) {
+            engine.connectDocumentChannel(room, docId)
+            engine.connectPresenceChannel(room, docId)
+        }
         return session.acquire()
     }
 

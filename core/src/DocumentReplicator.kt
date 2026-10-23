@@ -33,7 +33,7 @@ import us.tractat.kuilt.session.RoomReplicator
 public class DocumentReplicator(
     public val docId: String = "",
     private val documentSequence: DocumentSequence,
-    private val room: Room,
+    public val room: Room,
     scope: CoroutineScope,
     config: QuilterConfig = QuilterConfig(),
     private val onRemoteMerged: (suspend () -> Unit)? = null,

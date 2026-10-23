@@ -11,8 +11,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.random.Random
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.access.RootAccessPolicy
@@ -28,6 +30,7 @@ public data class RootManifest(
     public val rootId: String,
     public val name: String,
     public val createdAt: Long = 0L,
+    public val isShared: Boolean = false,
 )
 
 @SingleIn(AppScope::class)
@@ -42,11 +45,17 @@ public class LavaEngine(
     private val json = Json { ignoreUnknownKeys = true }
 
     // Active tree replicators keyed by rootId
-    private val replicators = mutableMapOf<String, TreeReplicator<LavaNodeKind, LavaNodeMetadata>>()
+    private val replicators = mutableMapOf<String, MutableList<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>>()
+    private val activeRootRooms = mutableMapOf<String, MutableList<Room>>()
     private val treeChangeListeners = mutableMapOf<String, MutableList<suspend () -> Unit>>()
+    private val rootManifestListeners = mutableListOf<suspend () -> Unit>()
     private val closeListeners = mutableListOf<() -> Unit>()
 
     public var localRendezvousEndpoint: String? = null
+
+    public fun addRootManifestListener(listener: suspend () -> Unit) {
+        rootManifestListeners.add(listener)
+    }
 
     public fun addCloseListener(listener: () -> Unit) {
         closeListeners.add(listener)
@@ -122,6 +131,30 @@ public class LavaEngine(
         onTreeUpdated: (suspend () -> Unit)? = null,
     ): TreeReplicator<LavaNodeKind, LavaNodeMetadata>? {
         val root = openRoots[rootId] ?: return null
+        val roomsForRoot = activeRootRooms.getOrPut(rootId) { mutableListOf() }
+        if (room !in roomsForRoot) {
+            roomsForRoot.add(room)
+        }
+        root.onDocRefCreated = { docId ->
+            openDocument(docId, rootId)
+            for (activeRoom in activeRootRooms[rootId].orEmpty().toList()) {
+                connectDocumentChannel(activeRoom, docId)
+            }
+        }
+        // Eagerly attach DocumentReplicator for all existing DocRefs in this root
+        engineScope.launch {
+            for (nodeId in root.tree.allNodes()) {
+                val kind = root.tree.getKind(nodeId)
+                if (kind is LavaNodeKind.DocRef) {
+                    openDocument(kind.docId, rootId)
+                    connectDocumentChannel(room, kind.docId)
+                }
+            }
+        }
+        val repList = replicators.getOrPut(rootId) { mutableListOf() }
+        val existingRep = repList.firstOrNull { it.room === room }
+        if (existingRep != null) return existingRep
+
         val replicator = TreeReplicator(
             replicatedTree = root.tree,
             room = room,
@@ -129,6 +162,7 @@ public class LavaEngine(
             kindSerializer = LavaNodeKind.serializer(),
             metadataSerializer = LavaNodeMetadata.serializer(),
             scope = engineScope,
+            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyIntervalMs = 250L),
             onTreeUpdated = {
                 root.onRemoteStateMerged()
                 for (nodeId in root.tree.allNodes()) {
@@ -136,22 +170,40 @@ public class LavaEngine(
                     val meta = root.tree.getMetadata(nodeId)
                     if (kind is LavaNodeKind.DocRef && meta != null) {
                         notifyTitleChanged(kind.docId, rootId, meta.name)
+                        openDocument(kind.docId, rootId)
+                        for (activeRoom in activeRootRooms[rootId].orEmpty().toList()) {
+                            connectDocumentChannel(activeRoom, kind.docId)
+                        }
+                        getDocumentReplicators(kind.docId).forEach { it.broadcast() }
                     }
                 }
                 notifyTreeChanged(rootId)
                 onTreeUpdated?.invoke()
             },
         )
-        replicators[rootId] = replicator
+        repList.add(replicator)
         root.setReplicator(replicator)
         return replicator
     }
 
     /**
+     * Get all active rooms connected for a root.
+     */
+    public fun getActiveRootRooms(rootId: String): List<Room> =
+        activeRootRooms[rootId]?.toList() ?: emptyList()
+
+    /**
+     * Get all active tree replicators for a root.
+     */
+    public fun getTreeReplicators(rootId: String): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> =
+        replicators[rootId]?.toList() ?: emptyList()
+
+    /**
      * Disconnect the tree replication channel for the specified root.
      */
     public fun disconnectTreeChannel(rootId: String) {
-        replicators.remove(rootId)?.close()
+        activeRootRooms.remove(rootId)
+        replicators.remove(rootId)?.forEach { it.close() }
         openRoots[rootId]?.clearReplicator()
     }
 
@@ -159,7 +211,16 @@ public class LavaEngine(
      * Rename an existing Root manifest.
      */
     public suspend fun renameRoot(rootId: String, newName: String): Boolean {
-        val manifest = RootManifest(rootId = rootId, name = newName)
+        val existingBytes = store.read(DurableStoreKeys.rootManifest(rootId))
+        val existingManifest = existingBytes?.let {
+            runCatching { json.decodeFromString(RootManifest.serializer(), it.decodeToString()) }.getOrNull()
+        }
+        val manifest = RootManifest(
+            rootId = rootId,
+            name = newName,
+            createdAt = existingManifest?.createdAt ?: 0L,
+            isShared = existingManifest?.isShared ?: false,
+        )
         store.writeAtomically(
             DurableStoreKeys.rootManifest(rootId),
             json.encodeToString(RootManifest.serializer(), manifest).encodeToByteArray(),
@@ -238,6 +299,13 @@ public class LavaEngine(
             title = title,
             content = docSeq.text(),
         )
+
+        // If the owning root has active rooms, eagerly attach DocumentReplicator for this document
+        if (rootId.isNotBlank()) {
+            for (room in activeRootRooms[rootId].orEmpty().toList()) {
+                connectDocumentChannel(room, docId)
+            }
+        }
 
         return docSeq
     }
@@ -486,11 +554,16 @@ public class LavaEngine(
      */
     public fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator? {
         val docSeq = openDocuments[docId] ?: return null
+        val list = docReplicators.getOrPut(docId) { mutableListOf() }
+        val existingForRoom = list.firstOrNull { it.room === room }
+        if (existingForRoom != null) return existingForRoom
+
         val replicator = DocumentReplicator(
             docId = docId,
             documentSequence = docSeq,
             room = room,
             scope = engineScope,
+            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyIntervalMs = 250L),
             onRemoteMerged = {
                 docSeq.save(store, docId)
                 val rootId = docRootIds[docId] ?: ""
@@ -498,9 +571,15 @@ public class LavaEngine(
                 indexDocumentText(docId, rootId, title)
             },
         )
-        docReplicators.getOrPut(docId) { mutableListOf() }.add(replicator)
+        list.add(replicator)
         return replicator
     }
+
+    /**
+     * Get all active document replicators for a document.
+     */
+    public fun getDocumentReplicators(docId: String): List<DocumentReplicator> =
+        docReplicators[docId]?.toList() ?: emptyList()
 
     /**
      * Disconnect the document replication channel for the specified document.
@@ -521,13 +600,16 @@ public class LavaEngine(
      * @return the [PresenceChannel] for the specified document, or null if the document is not open
      */
     public fun connectPresenceChannel(room: Room, docId: String): PresenceChannel? {
+        val list = presenceChannels.getOrPut(docId) { mutableListOf() }
+        val existingForRoom = list.firstOrNull { it.room === room }
+        if (existingForRoom != null) return existingForRoom
+
         val channel = PresenceChannel(
             docId = docId,
             localPeerId = peerId,
             room = room,
             scope = engineScope,
         )
-        val list = presenceChannels.getOrPut(docId) { mutableListOf() }
         list.add(channel)
         docPresenceFlows.getOrPut(docId) { MutableStateFlow(emptyList()) }.value = list.toList()
         return channel
@@ -584,7 +666,12 @@ public class LavaEngine(
         } else {
             name
         }
-        val manifest = RootManifest(rootId = rootId, name = effectiveName)
+        val manifest = RootManifest(
+            rootId = rootId,
+            name = effectiveName,
+            createdAt = existingManifest?.createdAt ?: 0L,
+            isShared = existingManifest?.isShared ?: false,
+        )
         store.writeAtomically(
             DurableStoreKeys.rootManifest(rootId),
             json.encodeToString(RootManifest.serializer(), manifest).encodeToByteArray(),
@@ -626,7 +713,7 @@ public class LavaEngine(
 
         val root = LavaRoot(
             rootId = rootId,
-            name = name,
+            name = effectiveName,
             tree = tree,
             store = store,
             projection = projection,
@@ -731,6 +818,54 @@ public class LavaEngine(
     }
 
     /**
+     * Persist `isShared` status in the root's manifest in [DurableStore].
+     */
+    public suspend fun setRootShared(rootId: String, isShared: Boolean) {
+        val existingBytes = store.read(DurableStoreKeys.rootManifest(rootId))
+        val existingManifest = existingBytes?.let {
+            runCatching { json.decodeFromString(RootManifest.serializer(), it.decodeToString()) }.getOrNull()
+        }
+        val name = openRoots[rootId]?.name ?: existingManifest?.name ?: rootId
+        val updated = RootManifest(
+            rootId = rootId,
+            name = name,
+            createdAt = existingManifest?.createdAt ?: 0L,
+            isShared = isShared,
+        )
+        store.writeAtomically(
+            DurableStoreKeys.rootManifest(rootId),
+            json.encodeToString(RootManifest.serializer(), updated).encodeToByteArray(),
+        )
+        rootManifestListeners.toList().forEach { it.invoke() }
+    }
+
+    /**
+     * Check whether a root is marked `isShared` in [DurableStore].
+     */
+    public suspend fun isRootShared(rootId: String): Boolean {
+        val bytes = store.read(DurableStoreKeys.rootManifest(rootId)) ?: return false
+        val manifest = runCatching { json.decodeFromString(RootManifest.serializer(), bytes.decodeToString()) }.getOrNull()
+        return manifest?.isShared ?: false
+    }
+
+    /**
+     * Get or generate a persistent non-zero 32-byte root content key for [rootId].
+     */
+    public suspend fun getOrCreateRootContentKey(rootId: String): ByteArray {
+        val key = DurableStoreKeys.rootContentKey(rootId)
+        val existing = store.read(key)
+        if (existing != null && existing.size == 32 && existing.any { it != 0.toByte() }) {
+            return existing
+        }
+        val generated = Random.Default.nextBytes(32)
+        if (generated.all { it == 0.toByte() }) {
+            generated[0] = 1
+        }
+        store.writeAtomically(key, generated)
+        return generated
+    }
+
+    /**
      * Completely rebuild all SQLite projection tables, full-text search indices,
      * and graph quads from authoritative CRDT snapshots in [store].
      */
@@ -741,8 +876,9 @@ public class LavaEngine(
     override fun close() {
         engineScope.cancel()
         sessionManager.close()
-        replicators.values.forEach { it.close() }
+        replicators.values.flatten().forEach { it.close() }
         replicators.clear()
+        activeRootRooms.clear()
         docReplicators.values.flatten().forEach { it.close() }
         docReplicators.clear()
         presenceChannels.values.flatten().forEach { it.close() }

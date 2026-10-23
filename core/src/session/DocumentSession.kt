@@ -220,6 +220,7 @@ public class DocumentSession(
             documentSequence.insertAt(offset + i, text[i])
         }
         documentSequence.flushActiveGroup()
+        documentSequence.save(engine.store, docId)
         engine.indexDocumentText(docId, rootId, _title)
         updateContentState()
     }
@@ -230,6 +231,7 @@ public class DocumentSession(
             documentSequence.removeAt(offset)
         }
         documentSequence.flushActiveGroup()
+        documentSequence.save(engine.store, docId)
         engine.indexDocumentText(docId, rootId, _title)
         updateContentState()
     }
@@ -238,6 +240,7 @@ public class DocumentSession(
         check(!isDisposed) { "Cannot undo disposed DocumentSession($docId)" }
         val success = documentSequence.undo()
         if (success) {
+            documentSequence.save(engine.store, docId)
             engine.indexDocumentText(docId, rootId, _title)
             updateContentState()
         }
@@ -248,6 +251,7 @@ public class DocumentSession(
         check(!isDisposed) { "Cannot redo disposed DocumentSession($docId)" }
         val success = documentSequence.redo()
         if (success) {
+            documentSequence.save(engine.store, docId)
             engine.indexDocumentText(docId, rootId, _title)
             updateContentState()
         }
@@ -332,7 +336,11 @@ public class DocumentSession(
         if (_status.value == DocumentSessionStatus.DISPOSED) return@withContext
         _status.value = DocumentSessionStatus.DISPOSED
         save()
-        disconnectReplicator()
+        if (engine.getActiveRootRooms(rootId).isEmpty() && docId !in engine.getEagerDocIds(rootId)) {
+            disconnectReplicator()
+        } else {
+            replicator = null
+        }
         disconnectPresence()
         sessionScope.cancel()
     }

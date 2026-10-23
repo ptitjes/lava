@@ -90,9 +90,9 @@ public data class PeerPresence(
  */
 @OptIn(ExperimentalSerializationApi::class)
 public class PresenceChannel(
-    private val docId: String,
-    private val localPeerId: String,
-    private val room: Room,
+    public val docId: String,
+    public val localPeerId: String,
+    public val room: Room,
     scope: CoroutineScope,
     public val ttlMs: Long = DEFAULT_TTL_MS,
     clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -137,11 +137,32 @@ public class PresenceChannel(
             .onEach { swatch ->
                 try {
                     val update = Cbor.decodeFromByteArray(serializer, swatch.toByteArray())
+                    val prevKeys = presenceState.value.keys
                     tracker.received(update)
                     updatePresenceState()
+                    val hasNewRemotePeer = presenceState.value.keys.any { it != localPeerId && it !in prevKeys }
+                    if (hasNewRemotePeer) {
+                        val localPresence = tracker.live()[localReplica]
+                        if (localPresence != null) {
+                            broadcastPresence(
+                                EphemeralMap.empty<PeerPresence>().put(localReplica, localPresence, localClock)
+                            )
+                        }
+                    }
                 } catch (_: Exception) {
                     // Dropped or corrupted presence packets are silently ignored
                     // to avoid blocking document editing or sequence replication.
+                }
+            }
+            .launchIn(channelScope)
+
+        channelSeam.peers
+            .onEach {
+                val localPresence = tracker.live()[localReplica]
+                if (localPresence != null) {
+                    broadcastPresence(
+                        EphemeralMap.empty<PeerPresence>().put(localReplica, localPresence, localClock)
+                    )
                 }
             }
             .launchIn(channelScope)

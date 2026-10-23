@@ -421,4 +421,122 @@ val PlatformCompositeLoomTest by testSuite {
             graphJoiner2.engine.close()
         }
     }
+
+    test("End-to-end two-instance shared editing over localhost WebSockets: Share Root -> Join Shared Root -> Open Document -> Concurrent Fugue Editing, FTS5/Backlinks Projection, & Live Presence Carets") {
+        val dirHost = java.nio.file.Files.createTempDirectory("lava-e2e-host").toFile().absolutePath
+        val dirJoiner = java.nio.file.Files.createTempDirectory("lava-e2e-joiner").toFile().absolutePath
+
+        val graphHost = JvmAppGraphs.create(dataDir = dirHost)
+        val graphJoiner = JvmAppGraphs.create(dataDir = dirJoiner)
+
+        try {
+            // 1. Host creates a Root and an initial Document
+            val hostRoot = graphHost.treeRepository.createRoot("Shared Team Vault", rootId = "root-team-e2e")
+            graphHost.treeRepository.createDocRef(
+                rootId = hostRoot.rootId,
+                docId = "doc-collab-1",
+                name = "DesignDoc.md",
+            )
+            graphHost.documentRepository.insertText(
+                rootId = hostRoot.rootId,
+                docId = "doc-collab-1",
+                offset = 0,
+                text = "Hello",
+            )
+
+            // 2. Host shares the Root via SyncRepository.hostSharedRoot (as triggered by RootAccessPolicyPresenter)
+            val inviteUri = graphHost.syncRepository.hostSharedRoot(hostRoot.rootId)
+            val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
+            assertEquals("root-team-e2e", parsedInvite.rootId)
+            assertEquals(graphHost.engine.peerId, parsedInvite.hostPeerId)
+            assertTrue(parsedInvite.wsEndpoint.startsWith("ws://127.0.0.1:"))
+
+            // 3. Joiner joins the Shared Root via SyncRepository.joinSharedRoot (as triggered by TreeNavigatorPresenter)
+            val joinedRoot = graphJoiner.syncRepository.joinSharedRoot(parsedInvite)
+            assertEquals("root-team-e2e", joinedRoot.rootId)
+            assertTrue(joinedRoot.isShared)
+
+            // 4. Verify DesignDoc.md replicates to Joiner's TreeRepository and its initial content converges
+            val joinerTreeFlow = graphJoiner.treeRepository.observeTree(hostRoot.rootId)
+            waitUntil { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } }
+
+            // 5. Both Host and Joiner open DesignDoc.md in DocumentSession / DocumentEditorPresenter
+            val handleHost = graphHost.documentRepository.acquireSession(hostRoot.rootId, "doc-collab-1")
+            val handleJoiner = graphJoiner.documentRepository.acquireSession(hostRoot.rootId, "doc-collab-1")
+
+            val hostDocFlow = graphHost.documentRepository.observeDocument(hostRoot.rootId, "doc-collab-1")
+            val joinerDocFlow = graphJoiner.documentRepository.observeDocument(hostRoot.rootId, "doc-collab-1")
+            val hostPresenceFlow = graphHost.documentRepository.observePresence("doc-collab-1")
+            val joinerPresenceFlow = graphJoiner.documentRepository.observePresence("doc-collab-1")
+
+            waitUntil { joinerDocFlow.value.text == "Hello" }
+
+            // 6. Joiner appends " World" and moves cursor to offset 11; Host observes live text and caret convergence
+            graphJoiner.documentRepository.insertText(
+                rootId = hostRoot.rootId,
+                docId = "doc-collab-1",
+                offset = 5,
+                text = " World {?schema:mentions}TargetNote{/}",
+            )
+            graphJoiner.documentRepository.updateLocalCaret(
+                docId = "doc-collab-1",
+                offset = 11,
+                selectionStart = 6,
+                selectionEnd = 11,
+            )
+
+            waitUntil { hostDocFlow.value.text == "Hello World {?schema:mentions}TargetNote{/}" }
+            assertEquals("Hello World {?schema:mentions}TargetNote{/}", hostDocFlow.value.text)
+
+            // Verify Host's FTS5 search index and Quad Store backlinks were updated by remote DocumentReplicator merge
+            waitUntil {
+                graphHost.searchRepository.search("World").any { it.docId == "doc-collab-1" }
+            }
+            waitUntil {
+                graphHost.searchRepository.getBacklinks("TargetNote").any { it.sourceDocId == "doc-collab-1" }
+            }
+
+            // Verify Host observes Joiner's live remote caret over PresenceChannel
+            waitUntil {
+                hostPresenceFlow.value.remoteCarets.any {
+                    it.peerId == graphJoiner.engine.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
+                }
+            }
+
+            // 7. Host updates its local caret; Joiner observes Host's remote caret
+            graphHost.documentRepository.updateLocalCaret(
+                docId = "doc-collab-1",
+                offset = 5,
+            )
+            waitUntil {
+                joinerPresenceFlow.value.remoteCarets.any {
+                    it.peerId == graphHost.engine.peerId && it.offset == 5
+                }
+            }
+
+            // 8. Host creates a second document AFTER the room is connected, types into it, and Joiner opens it in EditorGridPresenter
+            graphHost.treeRepository.createDocRef(
+                rootId = hostRoot.rootId,
+                docId = "doc-collab-2",
+                name = "LateCreated.md",
+            )
+            graphHost.documentRepository.insertText(
+                rootId = hostRoot.rootId,
+                docId = "doc-collab-2",
+                offset = 0,
+                text = "Late document content",
+            )
+
+            waitUntil { joinerTreeFlow.value.any { it.name == "LateCreated.md" } }
+            val joinerLateDocFlow = graphJoiner.documentRepository.observeDocument(hostRoot.rootId, "doc-collab-2")
+            waitUntil { joinerLateDocFlow.value.text == "Late document content" }
+            assertEquals("Late document content", joinerLateDocFlow.value.text)
+
+            handleHost.close()
+            handleJoiner.close()
+        } finally {
+            graphJoiner.engine.close()
+            graphHost.engine.close()
+        }
+    }
 }
