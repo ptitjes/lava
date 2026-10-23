@@ -43,9 +43,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.circuit.TreeDropPosition
-import io.github.ptitjes.lava.core.circuit.TreeDropTarget
-import io.github.ptitjes.lava.core.circuit.TreeItemRow
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import us.tractat.kuilt.ext.access.AccessRole
 

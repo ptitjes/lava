@@ -11,7 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.circuit.DockQuadrant
+import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**

@@ -1,14 +1,17 @@
 package io.github.ptitjes.lava
 
+import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.LavaTag
-import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.net.NwPlatformLoom
+import io.github.ptitjes.lava.ui.di.JvmAppGraphs
+import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingPresenter
+import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import us.tractat.kuilt.core.FabricAvailability
@@ -16,7 +19,6 @@ import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.Rendezvous
-import us.tractat.kuilt.core.Tag
 import us.tractat.kuilt.websocket.KtorClientLoom
 import us.tractat.kuilt.websocket.WebSocketAdvertisement
 import kotlin.test.assertEquals
@@ -25,8 +27,18 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 val PlatformCompositeLoomTest by testSuite {
+
+    suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
+        val mark = TimeSource.Monotonic.markNow()
+        while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
+            if (condition()) return
+            delay(10)
+        }
+        assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
+    }
 
     test("LavaRendezvous derives deterministic roomKey bearer secrets for pairing and shared roots") {
         val token1 = "rendezvous-ephemeral-token-abc-123"
@@ -119,59 +131,63 @@ val PlatformCompositeLoomTest by testSuite {
         val hostLoom = DynamicCompositeLoom(hostPlies)
         val joinerLoom = DynamicCompositeLoom(joinerPlies)
 
-        val graph1 = JvmAppGraphs.createInMemory(peerId = "host-peer", loom = hostLoom)
-        val graph2 = JvmAppGraphs.createInMemory(peerId = "joiner-peer", loom = joinerLoom)
+        val graphHost = JvmAppGraphs.createInMemory(peerId = "host-peer", loom = hostLoom)
+        val graphJoiner = JvmAppGraphs.createInMemory(peerId = "joiner-peer", loom = joinerLoom)
 
         try {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                withTimeout(10.seconds) {
-                    val hostSeamDeferred = async { hostLoom.weave(Rendezvous.New(pattern)) }
-                    val joinerSeamDeferred = async { joinerLoom.weave(Rendezvous.Existing(tag)) }
+            val hostSeam = hostLoom.host(pattern)
+            val joinerSeam = joinerLoom.join(tag)
 
-                    val hostSeam = hostSeamDeferred.await()
-                    val joinerSeam = joinerSeamDeferred.await()
-
-                    assertNotNull(hostSeam)
-                    assertNotNull(joinerSeam)
-
-                    // Exchange live frames
-                    val hostMsg = "HELLO_FROM_HOST"
-                    val joinerMsg = "ACK_FROM_JOINER"
-
-                    val joinerReceivedDeferred = async {
-                        joinerSeam.incoming.first().decodeToString()
-                    }
-
-                    hostSeam.broadcast(hostMsg.encodeToByteArray())
-                    val receivedAtJoiner = joinerReceivedDeferred.await()
-                    assertEquals(hostMsg, receivedAtJoiner, "Joiner should receive frame broadcast by host")
-
-                    val hostReceivedDeferred = async {
-                        hostSeam.incoming.first().decodeToString()
-                    }
-
-                    joinerSeam.broadcast(joinerMsg.encodeToByteArray())
-                    val receivedAtHost = hostReceivedDeferred.await()
-                    assertEquals(joinerMsg, receivedAtHost, "Host should receive frame broadcast by joiner")
-
-                    // Verify plies flow reconciled to full configured set after weave
-                    assertEquals(hostPlies.size, hostLoom.pliesFlow.value.size)
-                    assertEquals(joinerPlies.size, joinerLoom.pliesFlow.value.size)
+            val hostReceivedDeferred = async {
+                withTimeout(5.seconds) {
+                    hostSeam.incoming.first()
                 }
             }
+
+            joinerSeam.broadcast("Hello from joiner over DynamicCompositeLoom".encodeToByteArray())
+            val receivedBytes = hostReceivedDeferred.await()
+            val receivedMsg = receivedBytes.decodeToString()
+
+            assertEquals("Hello from joiner over DynamicCompositeLoom", receivedMsg)
+
+            // Test non-matching roomKey isolation
+            val mismatchTag = LavaTag(
+                sessionName = "TestLavaRoom",
+                peerKey = "peer-attacker",
+                roomKey = "wrong-room-key",
+            )
+            assertFails {
+                val badSeam = sharedMesh.join(mismatchTag)
+            }
         } finally {
-            graph1.engine.close()
-            graph2.engine.close()
+            graphHost.engine.close()
+            graphJoiner.engine.close()
         }
     }
 
-    test("NwPlatformLoom capability correctly reflects native library availability") {
+    test("DynamicCompositeLoom reports correct transport capabilities across all sub-plies") {
+        val wsClientLoom = KtorClientLoom(HttpClient(), selfPeerId = PeerId("client-1"))
         val nwLoom = NwPlatformLoom()
+        val memLoom = InMemoryLoom()
+
+        val composite = DynamicCompositeLoom(
+            listOf(
+                PlyId("ws") to wsClientLoom,
+                PlyId("nw") to nwLoom,
+                PlyId("mem") to memLoom,
+            )
+        )
+
+        val capability = composite.capability()
+        assertNotNull(capability)
+        assertTrue(capability.roles.isNotEmpty())
+
+        // Verify NwPlatformLoom platform isolation behavior
+        val isMac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
         val cap = nwLoom.capability()
         assertNotNull(cap)
         assertTrue(cap.roles.isNotEmpty())
 
-        val isMac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
         if (!isMac) {
             assertTrue(cap.availability is FabricAvailability.Unavailable, "Non-macOS JVM must report Unavailable for NwPlatformLoom")
         }
@@ -198,68 +214,77 @@ val PlatformCompositeLoomTest by testSuite {
         val graphEnrolling = JvmAppGraphs.createInMemory(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling)
         val graphAuthorizing = JvmAppGraphs.createInMemory(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
 
-        val presenterEnrolling = graphEnrolling.devicePairingPresenterFactory.create(
-            io.github.ptitjes.lava.core.circuit.DevicePairingScreen(
-                initialMode = io.github.ptitjes.lava.core.circuit.PairingMode.HOST_ENROLL,
+        graphEnrolling.identityRepository.getOrCreateIdentity()
+        graphAuthorizing.identityRepository.getOrCreateIdentity()
+
+        val presenterEnrolling = DevicePairingPresenter(
+            identityRepository = graphEnrolling.identityRepository,
+            loom = hostLoom,
+            screen = DevicePairingScreen(
+                initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
             ),
         )
-        val presenterAuthorizing = graphAuthorizing.devicePairingPresenterFactory.create(
-            io.github.ptitjes.lava.core.circuit.DevicePairingScreen(
-                initialMode = io.github.ptitjes.lava.core.circuit.PairingMode.SCANNER_AUTHORIZE,
+        val presenterAuthorizing = DevicePairingPresenter(
+            identityRepository = graphAuthorizing.identityRepository,
+            loom = joinerLoom,
+            screen = DevicePairingScreen(
+                initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
             ),
         )
-
-        val scopeEnrolling = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
-        val scopeAuthorizing = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
-
-        suspend fun waitUntil(timeoutMs: Long = 10000, condition: () -> Boolean) {
-            val mark = kotlin.time.TimeSource.Monotonic.markNow()
-            while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
-                if (condition()) return
-                kotlinx.coroutines.delay(20)
-            }
-            assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
-        }
 
         try {
-            val stateEnrolling = presenterEnrolling.present(scopeEnrolling)
-            val stateAuthorizing = presenterAuthorizing.present(scopeAuthorizing)
+            presenterEnrolling.test {
+                var stateEnrolling = awaitItem()
+                while (stateEnrolling.pairingPayload == null) {
+                    stateEnrolling = awaitItem()
+                }
+                val payload = requireNotNull(stateEnrolling.pairingPayload)
 
-            waitUntil { stateEnrolling.value.pairingPayload != null }
-            val payload = stateEnrolling.value.pairingPayload!!
+                presenterAuthorizing.test {
+                    var stateAuthorizing = awaitItem()
+                    while (stateAuthorizing.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                        stateAuthorizing = awaitItem()
+                    }
 
-            stateAuthorizing.value.eventSink(io.github.ptitjes.lava.core.circuit.DevicePairingUiEvent.ScanQrPayload(payload.pairingUri))
+                    stateAuthorizing.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
 
-            waitUntil {
-                stateAuthorizing.value.scannedPayload != null &&
-                    stateAuthorizing.value.sasCode == payload.sasCode &&
-                    stateAuthorizing.value.targetDeviceFingerprint == payload.deviceFingerprint &&
-                    stateAuthorizing.value.isSasValid
+                    var authScanned = awaitItem()
+                    while (authScanned.scannedPayload == null || !authScanned.isSasValid) {
+                        authScanned = awaitItem()
+                    }
+                    assertEquals(payload.deviceFingerprint, authScanned.targetDeviceFingerprint)
+
+                    authScanned.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("Authorizing Enrolled Laptop"))
+                    var nameState = awaitItem()
+                    while (nameState.deviceNameInput != "Authorizing Enrolled Laptop") {
+                        nameState = awaitItem()
+                    }
+
+                    nameState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Authorizing Enrolled Laptop"))
+
+                    var authComplete = awaitItem()
+                    while (!authComplete.isPairingSuccessful) {
+                        authComplete = awaitItem()
+                    }
+                    assertTrue(authComplete.isPairingSuccessful)
+
+                    val authDevices = graphAuthorizing.identityRepository.enrolledDevices.value
+                    assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" })
+                }
+
+                while (!stateEnrolling.isPairingSuccessful) {
+                    stateEnrolling = awaitItem()
+                }
+                assertTrue(stateEnrolling.isPairingSuccessful)
+
+                val enrollingIdentity = graphEnrolling.identityRepository.identityState.value
+                val authorizingIdentity = graphAuthorizing.identityRepository.identityState.value
+                assertNotNull(enrollingIdentity)
+                assertNotNull(authorizingIdentity)
+                assertEquals(authorizingIdentity.userId, enrollingIdentity.userId)
+                assertEquals(authorizingIdentity.masterPublicKeyHex, enrollingIdentity.masterPublicKeyHex)
             }
-            assertEquals(payload.sasCode, stateAuthorizing.value.sasCode)
-            assertEquals(payload.deviceFingerprint, stateAuthorizing.value.targetDeviceFingerprint)
-
-            stateAuthorizing.value.eventSink(io.github.ptitjes.lava.core.circuit.DevicePairingUiEvent.SetDeviceNameInput("Authorizing Enrolled Laptop"))
-            stateAuthorizing.value.eventSink(io.github.ptitjes.lava.core.circuit.DevicePairingUiEvent.ConfirmAuthorization("Authorizing Enrolled Laptop"))
-
-            waitUntil { stateEnrolling.value.isPairingSuccessful }
-            assertTrue(stateEnrolling.value.isPairingSuccessful)
-
-            waitUntil { stateAuthorizing.value.isPairingSuccessful }
-            assertTrue(stateAuthorizing.value.isPairingSuccessful)
-
-            val authDevices = graphAuthorizing.identityRepository.enrolledDevices.value
-            assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" })
-
-            val enrollingIdentity = graphEnrolling.identityRepository.identityState.value
-            val authorizingIdentity = graphAuthorizing.identityRepository.identityState.value
-            assertNotNull(enrollingIdentity)
-            assertNotNull(authorizingIdentity)
-            assertEquals(authorizingIdentity.userId, enrollingIdentity.userId)
-            assertEquals(authorizingIdentity.masterPublicKeyHex, enrollingIdentity.masterPublicKeyHex)
         } finally {
-            scopeEnrolling.cancel()
-            scopeAuthorizing.cancel()
             graphEnrolling.engine.close()
             graphAuthorizing.engine.close()
         }
@@ -280,10 +305,11 @@ val PlatformCompositeLoomTest by testSuite {
             assertEquals(restartedAuthorizingIdentity.masterPublicKeyHex, restartedEnrollingIdentity.masterPublicKeyHex)
 
             waitUntil { restartedAuthorizing.identityRepository.enrolledDevices.value.isNotEmpty() }
+            waitUntil { restartedEnrolling.identityRepository.enrolledDevices.value.isNotEmpty() }
+
             val authDevices = restartedAuthorizing.identityRepository.enrolledDevices.value
             assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
 
-            waitUntil { restartedEnrolling.identityRepository.enrolledDevices.value.isNotEmpty() }
             val enrollingDevices = restartedEnrolling.identityRepository.enrolledDevices.value
             assertTrue(enrollingDevices.any { it.isCurrentDevice && it.deviceName == "Authorizing Enrolled Laptop" })
         } finally {

@@ -1,16 +1,17 @@
 package io.github.ptitjes.lava
 
+import com.slack.circuit.test.FakeNavigator
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.circuit.DevicePairingScreen
-import io.github.ptitjes.lava.core.circuit.DocumentEditorScreen
-import io.github.ptitjes.lava.core.circuit.EditorGridScreen
-import io.github.ptitjes.lava.core.circuit.NetworkDiagnosticsScreen
-import io.github.ptitjes.lava.core.circuit.OmnisearchScreen
-import io.github.ptitjes.lava.core.circuit.PeerKeyringScreen
-import io.github.ptitjes.lava.core.circuit.RootAccessPolicyScreen
-import io.github.ptitjes.lava.core.circuit.TreeNavigatorScreen
-import io.github.ptitjes.lava.core.circuit.WorkbenchScreen
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
+import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
+import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
+import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
+import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -34,7 +35,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertTrue(peerId2.isNotBlank(), "PeerId 2 should not be blank")
             assertNotEquals(peerId1, peerId2, "Graphs with separate profiles must have distinct peerIds")
 
-            // Verify all repository and presenter factory dependencies are bound and injected
+            // Verify all repository and core dependencies are bound and injected
             assertNotNull(graph1.treeRepository)
             assertNotNull(graph1.documentRepository)
             assertNotNull(graph1.searchRepository)
@@ -43,6 +44,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotNull(graph1.syncRepository)
             assertNotNull(graph1.sessionManager)
             assertNotNull(graph1.loom)
+            assertNotNull(graph1.circuit)
 
             // Modify state in graph1
             graph1.engine.createRoot("AlphaRoot", rootId = "root-alpha")
@@ -97,20 +99,41 @@ val MetroAppGraphHierarchyTest by testSuite {
         }
     }
 
-    test("CircuitPresenterFactory correctly constructs presenters for all screens") {
+    test("Circuit correctly constructs presenters for all nine screens via multibindings") {
         val graph = JvmAppGraphs.createInMemory()
         try {
-            val factory = graph.presenterFactory
+            val circuit = graph.circuit
+            val navigator = FakeNavigator(WorkbenchScreen())
 
-            assertNotNull(factory.createPresenter(WorkbenchScreen()))
-            assertNotNull(factory.createPresenter(TreeNavigatorScreen(initialRootId = "root-1")))
-            assertNotNull(factory.createPresenter(DocumentEditorScreen("root-1", "doc-1")))
-            assertNotNull(factory.createPresenter(OmnisearchScreen()))
-            assertNotNull(factory.createPresenter(PeerKeyringScreen))
-            assertNotNull(factory.createPresenter(RootAccessPolicyScreen("root-1")))
-            assertNotNull(factory.createPresenter(DevicePairingScreen()))
-            assertNotNull(factory.createPresenter(NetworkDiagnosticsScreen))
-            assertNotNull(factory.createPresenter(EditorGridScreen()))
+            println("--- TESTING CIRCUIT PRESENTERS ---")
+            val pWorkbench = circuit.presenter(WorkbenchScreen(), navigator)
+            println("WorkbenchPresenter: $pWorkbench")
+            val pTree = circuit.presenter(TreeNavigatorScreen(initialRootId = "root-1"), navigator)
+            println("TreeNavigatorPresenter: $pTree")
+            val pEditor = circuit.presenter(DocumentEditorScreen("root-1", "doc-1"), navigator)
+            println("DocumentEditorPresenter: $pEditor")
+            val pOmni = circuit.presenter(OmnisearchScreen(), navigator)
+            println("OmnisearchPresenter: $pOmni")
+            val pKeyring = circuit.presenter(PeerKeyringScreen, navigator)
+            println("PeerKeyringPresenter: $pKeyring")
+            val pAccess = circuit.presenter(RootAccessPolicyScreen("root-1"), navigator)
+            println("RootAccessPolicyPresenter: $pAccess")
+            val pPairing = circuit.presenter(DevicePairingScreen(), navigator)
+            println("DevicePairingPresenter: $pPairing")
+            val pDiag = circuit.presenter(NetworkDiagnosticsScreen(), navigator)
+            println("NetworkDiagnosticsPresenter: $pDiag")
+            val pGrid = circuit.presenter(EditorGridScreen(), navigator)
+            println("EditorGridPresenter: $pGrid")
+
+            assertNotNull(pWorkbench, "WorkbenchPresenter")
+            assertNotNull(pTree, "TreeNavigatorPresenter")
+            assertNotNull(pEditor, "DocumentEditorPresenter")
+            assertNotNull(pOmni, "OmnisearchPresenter")
+            assertNotNull(pKeyring, "PeerKeyringPresenter")
+            assertNotNull(pAccess, "RootAccessPolicyPresenter")
+            assertNotNull(pPairing, "DevicePairingPresenter")
+            assertNotNull(pDiag, "NetworkDiagnosticsPresenter")
+            assertNotNull(pGrid, "EditorGridPresenter")
         } finally {
             graph.engine.close()
         }

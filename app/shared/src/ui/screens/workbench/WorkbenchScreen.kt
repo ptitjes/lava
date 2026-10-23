@@ -1,0 +1,151 @@
+package io.github.ptitjes.lava.ui.screens.workbench
+
+import com.slack.circuit.runtime.CircuitUiEvent
+import com.slack.circuit.runtime.CircuitUiState
+import com.slack.circuit.runtime.screen.Screen
+import io.github.ptitjes.lava.core.navigation.NavPosition
+import io.github.ptitjes.lava.core.repository.BacklinkGroupState
+import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
+import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
+import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
+import kotlinx.serialization.Serializable
+
+@Serializable
+public enum class InspectorSection {
+    INCOMING_BACKLINKS,
+    OUTGOING_REFERENCES,
+    SEMANTIC_ASSERTIONS,
+    UNLINKED_MENTIONS,
+}
+
+@Serializable
+public data class WorkbenchScreen(
+    val initialRootId: String? = null,
+    val initialDocId: String? = null,
+) : Screen {
+
+    public sealed interface Event : CircuitUiEvent {
+        public data class NavigateTo(val screen: Screen) : Event
+        public data class SelectDocument(val rootId: String, val docId: String, val initialFragment: String? = null) : Event
+        public data object NavigateBack : Event
+        public data object NavigateForward : Event
+        public data class RecordNavPosition(val position: NavPosition) : Event
+        public data class SelectBreadcrumbSibling(val sibling: BreadcrumbSibling) : Event
+        public data class NavigateToBreadcrumb(val segment: BreadcrumbSegment) : Event
+        public data class UpdateActiveHeading(val heading: String?) : Event
+        public data class CopyCanonicalUrl(val docId: String, val fragment: String? = null) : Event
+        public data class CopyPathAlias(val docId: String, val fragment: String? = null) : Event
+        public data class SelectActivity(val activity: ActivityItem) : Event
+        public data object ToggleSidebar : Event
+        public data class SetSidebarWidth(val widthDp: Float) : Event
+        public data object ToggleInspector : Event
+        public data class SelectInspectorTab(val tab: InspectorTab) : Event
+        public data class ToggleInspectorSection(val section: InspectorSection) : Event
+        public data class SetInspectorWidth(val widthDp: Float) : Event
+        public data object TriggerQuickSwitcher : Event
+        public data object DismissQuickSwitcher : Event
+        public data object ToggleDiagnosticsDrawer : Event
+        public data class SetDiagnosticsDrawerOpen(val isOpen: Boolean) : Event
+        public data class UpdateCursorPosition(val position: CursorPosition?) : Event
+        public data class UpdateWordCount(val count: Int) : Event
+    }
+
+    public data class State(
+        val activeRootId: String? = null,
+        val activeDocId: String? = null,
+        val activeDocumentTitle: String = "Untitled",
+        val activeHeading: String? = null,
+        val breadcrumbSegments: List<BreadcrumbSegment> = emptyList(),
+        val canGoBack: Boolean = false,
+        val canGoForward: Boolean = false,
+        val activeActivity: ActivityItem = ActivityItem.EXPLORER,
+        val isSidebarVisible: Boolean = true,
+        val sidebarWidthDp: Float = 240f,
+        val isInspectorVisible: Boolean = false,
+        val activeInspectorTab: InspectorTab = InspectorTab.METADATA,
+        val inspectorWidthDp: Float = 280f,
+        val isQuickSwitcherOpen: Boolean = false,
+        val isDiagnosticsDrawerOpen: Boolean = false,
+        val syncStatus: SyncStatus = SyncStatus.SYNCED,
+        val networkTopology: String = "P2P Mesh",
+        val collaboratorCount: Int = 1,
+        val lamportEpoch: Long = 0L,
+        val cursorPosition: CursorPosition? = null,
+        val wordCount: Int = 0,
+        val statusText: String = "Ready",
+        val incomingBacklinks: List<BacklinkGroupState> = emptyList(),
+        val outgoingReferences: List<OutgoingReferenceState> = emptyList(),
+        val semanticAssertions: List<SemanticAssertionGroupState> = emptyList(),
+        val unlinkedMentions: List<UnlinkedMentionItemState> = emptyList(),
+        val expandedInspectorSections: Set<InspectorSection> = setOf(
+            InspectorSection.INCOMING_BACKLINKS,
+            InspectorSection.OUTGOING_REFERENCES,
+            InspectorSection.SEMANTIC_ASSERTIONS,
+        ),
+        val eventSink: (Event) -> Unit = {},
+    ) : CircuitUiState {
+        public val breadcrumbs: List<String>
+            get() = breadcrumbSegments.map { it.title }
+    }
+}
+
+@Serializable
+public enum class ActivityItem {
+    EXPLORER,
+    SEARCH,
+    KEYRING,
+    BACKLINKS,
+    SETTINGS,
+}
+
+@Serializable
+public enum class InspectorTab {
+    METADATA,
+    OUTLINE,
+    ROSTER,
+    BACKLINKS,
+}
+
+@Serializable
+public enum class SyncStatus {
+    CONNECTED,
+    CONNECTING,
+    SYNCED,
+    OFFLINE,
+}
+
+@Serializable
+public enum class BreadcrumbKind {
+    ROOT,
+    FOLDER,
+    DOCUMENT,
+    HEADING,
+}
+
+@Serializable
+public data class BreadcrumbSibling(
+    val id: String,
+    val title: String,
+    val rootId: String,
+    val docId: String? = null,
+    val isFolder: Boolean = false,
+    val isSelected: Boolean = false,
+)
+
+@Serializable
+public data class BreadcrumbSegment(
+    val id: String,
+    val title: String,
+    val kind: BreadcrumbKind,
+    val rootId: String? = null,
+    val docId: String? = null,
+    val fragment: String? = null,
+    val siblings: List<BreadcrumbSibling> = emptyList(),
+)
+
+@Serializable
+public data class CursorPosition(
+    val line: Int = 1,
+    val column: Int = 1,
+    val offset: Int = 0,
+)

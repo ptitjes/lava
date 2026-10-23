@@ -3,13 +3,13 @@ package io.github.ptitjes.lava.ui.screens.grid
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.circuit.DetachedWindow
-import io.github.ptitjes.lava.core.circuit.DockQuadrant
-import io.github.ptitjes.lava.core.circuit.EditorTab
-import io.github.ptitjes.lava.core.circuit.PaneNode
-import io.github.ptitjes.lava.core.circuit.SplitOrientation
-import io.github.ptitjes.lava.core.circuit.WindowBounds
-import io.github.ptitjes.lava.core.circuit.WorkspaceGeometry
+import io.github.ptitjes.lava.core.workspace.DetachedWindow
+import io.github.ptitjes.lava.core.workspace.DockQuadrant
+import io.github.ptitjes.lava.core.workspace.EditorTab
+import io.github.ptitjes.lava.core.workspace.PaneNode
+import io.github.ptitjes.lava.core.workspace.SplitOrientation
+import io.github.ptitjes.lava.core.workspace.WindowBounds
+import io.github.ptitjes.lava.core.workspace.WorkspaceGeometry
 import kotlinx.serialization.Serializable
 
 @Serializable

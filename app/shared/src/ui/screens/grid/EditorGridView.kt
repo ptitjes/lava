@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import io.github.ptitjes.lava.core.circuit.DockQuadrant
-import io.github.ptitjes.lava.core.circuit.EditorTab
-import io.github.ptitjes.lava.core.circuit.PaneNode
-import io.github.ptitjes.lava.core.circuit.SplitOrientation
-import io.github.ptitjes.lava.oldui.workbench.DraggableSplitter
+import io.github.ptitjes.lava.core.workspace.DockQuadrant
+import io.github.ptitjes.lava.core.workspace.EditorTab
+import io.github.ptitjes.lava.core.workspace.PaneNode
+import io.github.ptitjes.lava.core.workspace.SplitOrientation
+import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
 
 /**
  * Recursive Compose container rendering a Binary Space Partitioning (BSP) editor grid.

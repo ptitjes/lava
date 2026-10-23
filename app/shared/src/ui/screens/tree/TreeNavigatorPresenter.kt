@@ -14,11 +14,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.circuit.TreeDropPosition
-import io.github.ptitjes.lava.core.circuit.TreeDropTarget
-import io.github.ptitjes.lava.core.circuit.TreeItemRow
-import io.github.ptitjes.lava.core.circuit.calculateBaseNameSelection
-import io.github.ptitjes.lava.core.circuit.projectLinearizedTree
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.RootItemState

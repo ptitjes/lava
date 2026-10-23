@@ -19,9 +19,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import com.slack.circuit.foundation.CircuitContent
-import io.github.ptitjes.lava.core.circuit.DockQuadrant
-import io.github.ptitjes.lava.core.circuit.EditorTab
-import io.github.ptitjes.lava.core.circuit.PaneNode
+import io.github.ptitjes.lava.core.workspace.DockQuadrant
+import io.github.ptitjes.lava.core.workspace.EditorTab
+import io.github.ptitjes.lava.core.workspace.PaneNode
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 

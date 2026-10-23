@@ -28,11 +28,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.circuit.DetachedWindow
-import io.github.ptitjes.lava.core.circuit.DockQuadrant
-import io.github.ptitjes.lava.core.circuit.EditorTab
-import io.github.ptitjes.lava.oldui.workbench.CloseIcon
-import io.github.ptitjes.lava.oldui.workbench.TearOffIcon
+import io.github.ptitjes.lava.core.workspace.DetachedWindow
+import io.github.ptitjes.lava.core.workspace.DockQuadrant
+import io.github.ptitjes.lava.core.workspace.EditorTab
+import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
+import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.roundToInt
 

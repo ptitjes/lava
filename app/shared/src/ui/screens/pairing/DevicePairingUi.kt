@@ -54,11 +54,11 @@ import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
-import io.github.ptitjes.lava.oldui.workbench.DeviceLaptopIcon
-import io.github.ptitjes.lava.oldui.workbench.DevicePhoneIcon
-import io.github.ptitjes.lava.oldui.workbench.ShieldCheckIcon
-import io.github.ptitjes.lava.oldui.workbench.TorchIcon
-import io.github.ptitjes.lava.oldui.workbench.TrashIcon
+import io.github.ptitjes.lava.ui.screens.workbench.DeviceLaptopIcon
+import io.github.ptitjes.lava.ui.screens.workbench.DevicePhoneIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
+import io.github.ptitjes.lava.ui.screens.workbench.TorchIcon
+import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(DevicePairingScreen::class, AppScope::class)

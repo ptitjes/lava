@@ -1,0 +1,138 @@
+package io.github.ptitjes.lava.ui.screens.workbench
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+
+@Composable
+public fun StatusBar(
+    state: WorkbenchScreen.State,
+    modifier: Modifier = Modifier,
+    height: Dp = LavaTheme.spacing.statusBarHeightDesktop,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(colors.surfaceStatusBar)
+            .padding(horizontal = spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Left section: Sync Status & Network Topology
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            // Sync status pill & Diagnostics drawer toggle
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(3.dp))
+                    .clickable { state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                val syncColor = when (state.syncStatus) {
+                    SyncStatus.SYNCED, SyncStatus.CONNECTED -> colors.syncConnected
+                    SyncStatus.CONNECTING -> colors.syncConnecting
+                    SyncStatus.OFFLINE -> colors.syncOffline
+                }
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(syncColor)
+                )
+                Text(
+                    text = state.syncStatus.name.lowercase().replaceFirstChar { it.uppercase() },
+                    style = typography.labelSmall,
+                    color = colors.textSecondary,
+                )
+            }
+
+            // Topology & Collaborators
+            Text(
+                text = "${state.networkTopology} • ${state.collaboratorCount} peer${if (state.collaboratorCount != 1) "s" else ""}",
+                style = typography.labelSmall,
+                color = colors.textMuted,
+            )
+        }
+
+        // Center / Right section: Lamport Epoch, Word Count, Cursor Position
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            // Lamport clock
+            Text(
+                text = "Epoch: ${state.lamportEpoch}",
+                style = typography.labelSmall,
+                color = colors.textMuted,
+                fontFamily = FontFamily.Monospace,
+            )
+
+            // Word count
+            if (state.wordCount > 0) {
+                Text(
+                    text = "${state.wordCount} words",
+                    style = typography.labelSmall,
+                    color = colors.textMuted,
+                )
+            }
+
+            // Cursor offset / line-col
+            state.cursorPosition?.let { cursor ->
+                Text(
+                    text = "Ln ${cursor.line}, Col ${cursor.column}",
+                    style = typography.labelSmall,
+                    color = colors.textSecondary,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+
+            // Diagnostics Button
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (state.isDiagnosticsDrawerOpen) colors.surfaceElevated else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable { state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    NetworkIcon(tint = if (state.isDiagnosticsDrawerOpen) colors.accentPrimary else colors.textMuted, size = 12.dp)
+                    Text(
+                        text = "Diagnostics",
+                        style = typography.labelSmall,
+                        color = if (state.isDiagnosticsDrawerOpen) colors.accentPrimary else colors.textMuted,
+                    )
+                }
+            }
+        }
+    }
+}

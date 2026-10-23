@@ -9,17 +9,17 @@ import com.slack.circuit.foundation.LocalCircuit
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.circuit.DetachedWindow
-import io.github.ptitjes.lava.core.circuit.DockQuadrant
-import io.github.ptitjes.lava.core.circuit.EditorTab
-import io.github.ptitjes.lava.core.circuit.InMemoryWorkspaceGeometryStorage
-import io.github.ptitjes.lava.core.circuit.PaneNode
-import io.github.ptitjes.lava.core.circuit.SplitOrientation
-import io.github.ptitjes.lava.core.circuit.WindowBounds
-import io.github.ptitjes.lava.core.circuit.WorkspaceGeometry
-import io.github.ptitjes.lava.core.circuit.WorkspaceGeometrySerializer
-import io.github.ptitjes.lava.core.circuit.allLeaves
-import io.github.ptitjes.lava.core.circuit.allTabs
+import io.github.ptitjes.lava.core.workspace.DetachedWindow
+import io.github.ptitjes.lava.core.workspace.DockQuadrant
+import io.github.ptitjes.lava.core.workspace.EditorTab
+import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
+import io.github.ptitjes.lava.core.workspace.PaneNode
+import io.github.ptitjes.lava.core.workspace.SplitOrientation
+import io.github.ptitjes.lava.core.workspace.WindowBounds
+import io.github.ptitjes.lava.core.workspace.WorkspaceGeometry
+import io.github.ptitjes.lava.core.workspace.WorkspaceGeometrySerializer
+import io.github.ptitjes.lava.core.workspace.allLeaves
+import io.github.ptitjes.lava.core.workspace.allTabs
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridPresenter
@@ -393,7 +393,7 @@ val EditorGridCircuitTest by testSuite {
 
             val detached = listOf(
                 DetachedWindow(
-                    windowId = "win-1",
+                    id = "win-1",
                     title = "Floating Doc",
                     bounds = WindowBounds(100, 200, 800, 600),
                     rootPane = PaneNode.Leaf(

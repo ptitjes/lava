@@ -3,8 +3,6 @@ package io.github.ptitjes.lava.ui.screens.tree
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.circuit.TreeDropTarget
-import io.github.ptitjes.lava.core.circuit.TreeItemRow
 import io.github.ptitjes.lava.core.repository.RootItemState
 import kotlinx.serialization.Serializable
 

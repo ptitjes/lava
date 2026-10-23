@@ -22,6 +22,6 @@ class MainActivity : ComponentActivity() {
 
 @Preview
 @Composable
-fun OldAppAndroidPreview() {
+fun AppAndroidPreview() {
     App()
 }

@@ -52,8 +52,8 @@ import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
-import io.github.ptitjes.lava.oldui.workbench.CloseIcon
-import io.github.ptitjes.lava.oldui.workbench.SearchIcon
+import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
+import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 public fun buildHighlightedAnnotatedString(

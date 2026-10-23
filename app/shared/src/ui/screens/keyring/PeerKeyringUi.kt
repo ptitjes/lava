@@ -40,10 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
-import io.github.ptitjes.lava.oldui.workbench.KeyringIcon
-import io.github.ptitjes.lava.oldui.workbench.SearchIcon
-import io.github.ptitjes.lava.oldui.workbench.ShieldCheckIcon
-import io.github.ptitjes.lava.oldui.workbench.TrashIcon
+import io.github.ptitjes.lava.ui.screens.workbench.KeyringIcon
+import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
+import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
+import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(PeerKeyringScreen::class, AppScope::class)

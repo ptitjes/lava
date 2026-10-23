@@ -29,14 +29,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.circuit.EditorTab
-import io.github.ptitjes.lava.core.circuit.PaneNode
-import io.github.ptitjes.lava.core.circuit.SplitOrientation
-import io.github.ptitjes.lava.oldui.workbench.CloseIcon
-import io.github.ptitjes.lava.oldui.workbench.PinIcon
-import io.github.ptitjes.lava.oldui.workbench.SplitHorizontalIcon
-import io.github.ptitjes.lava.oldui.workbench.SplitVerticalIcon
-import io.github.ptitjes.lava.oldui.workbench.TearOffIcon
+import io.github.ptitjes.lava.core.workspace.EditorTab
+import io.github.ptitjes.lava.core.workspace.PaneNode
+import io.github.ptitjes.lava.core.workspace.SplitOrientation
+import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
+import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
+import io.github.ptitjes.lava.ui.screens.workbench.SplitHorizontalIcon
+import io.github.ptitjes.lava.ui.screens.workbench.SplitVerticalIcon
+import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
