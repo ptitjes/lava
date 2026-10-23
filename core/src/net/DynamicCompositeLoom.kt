@@ -36,7 +36,19 @@ public class DynamicCompositeLoom(
     private val dispatcher: CoroutineContext = Dispatchers.Default,
     private val policy: DeliveryPolicy = DeliveryPolicy.Reliable,
     private val onPlyFailure: (PlyReconcileException) -> Unit = {},
-) : Loom {
+    public var localRendezvousEndpoint: String? = null,
+) : Loom, AutoCloseable {
+
+    private val closeables = mutableListOf<AutoCloseable>()
+
+    public fun addCloseable(closeable: AutoCloseable) {
+        closeables.add(closeable)
+    }
+
+    override fun close() {
+        closeables.toList().forEach { runCatching { it.close() } }
+        closeables.clear()
+    }
 
     private val _pliesStateFlow = MutableStateFlow(configuredPlies)
     public val pliesFlow: StateFlow<List<Pair<PlyId, Loom>>> = _pliesStateFlow.asStateFlow()
@@ -57,24 +69,33 @@ public class DynamicCompositeLoom(
         // 1. Seed strictly with the compatible plies before weaving
         _pliesStateFlow.value = compatible
 
-        val targetRendezvous = if (rendezvous is Rendezvous.Existing && rendezvous.tag !is InMemoryTag && compatible.all { it.second is InMemoryLoom }) {
-            val t = rendezvous.tag
-            Rendezvous.Existing(InMemoryTag(sessionName = t.sessionName, peerKey = t.peerKey, roomKey = t.roomKey))
-        } else {
-            rendezvous
-        }
-
-        // 2. Weave the initial compatible plies
-        val seam = compositeLoom.weave(targetRendezvous)
-
-        // 3. Attach remaining plies dynamically after weave succeeds
-        if (_pliesStateFlow.value != configuredPlies) {
-            scope.launch {
-                _pliesStateFlow.value = configuredPlies
+        val targetRendezvous = when {
+            rendezvous is Rendezvous.Existing && rendezvous.tag is WebSocketAdvertisement -> {
+                val ad = rendezvous.tag as WebSocketAdvertisement
+                Rendezvous.Existing(
+                    ad.copy(url = LavaRendezvous.enrichWebSocketUrl(ad.url, ad.roomKey, ad.sessionName))
+                )
             }
+            rendezvous is Rendezvous.Existing && rendezvous.tag !is InMemoryTag && compatible.all { it.second is InMemoryLoom } -> {
+                val t = rendezvous.tag
+                Rendezvous.Existing(InMemoryTag(sessionName = t.sessionName, peerKey = t.peerKey, roomKey = t.roomKey))
+            }
+            else -> rendezvous
         }
 
-        return seam
+        // 2. When a single compatible ply is selected, weave it directly so single-transport
+        // sessions (e.g. WebSocket or InMemoryLoom) avoid CompositeSeam's asynchronous PlyFrame.Announce race
+        if (compatible.size == 1) {
+            return compatible.single().second.weave(targetRendezvous)
+        }
+
+        val perWeaveComposite = CompositeLoom(
+            plies = compatible,
+            dispatcher = dispatcher,
+            policy = policy,
+            onPlyFailure = onPlyFailure,
+        )
+        return perWeaveComposite.weave(targetRendezvous)
     }
 
     override fun capability(): TransportCapability = compositeLoom.capability()
@@ -90,7 +111,8 @@ public class DynamicCompositeLoom(
                 val hostingPlies = configuredPlies.filter { (id, loom) ->
                     val idVal = id.value.lowercase()
                     val isCandidate = idVal == "mdns" || idVal == "nw" || idVal == "nearby" ||
-                        idVal.contains("host") || idVal.contains("memory") || idVal.contains("fake") || idVal.contains("test")
+                        idVal.contains("host") || idVal.contains("server") || idVal.contains("memory") ||
+                        idVal.contains("fake") || idVal.contains("test")
                     isCandidate && loom.capability().availability !is FabricAvailability.Unavailable
                 }
                 if (hostingPlies.isNotEmpty()) {

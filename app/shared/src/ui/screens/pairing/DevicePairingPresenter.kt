@@ -163,7 +163,16 @@ public class DevicePairingPresenter(
             scope.launch {
                 errorMessage = null
                 isPairingSuccessful = false
-                val payload = identityRepository.generatePairingPayload(ttlSeconds)
+                val rawPayload = identityRepository.generatePairingPayload(ttlSeconds)
+                val wsEndpoint = (loom as? io.github.ptitjes.lava.core.net.DynamicCompositeLoom)?.localRendezvousEndpoint
+                val hostPeerId = identityRepository.getPeerId()
+                val payload = if (!wsEndpoint.isNullOrBlank() && "addr=" !in rawPayload.pairingUri) {
+                    rawPayload.copy(
+                        pairingUri = "${rawPayload.pairingUri}&addr=$wsEndpoint&peer=$hostPeerId"
+                    )
+                } else {
+                    rawPayload
+                }
                 pairingPayload = payload
                 startCountdown(ttlSeconds.toInt())
                 startHostListener(payload)
@@ -263,14 +272,28 @@ public class DevicePairingPresenter(
                                         peerKey = peerId,
                                         rendezvousToken = parsed.rendezvous,
                                     )
-                                    val tag = if (loom is InMemoryLoom) {
-                                        InMemoryTag(
+                                    val uriParams = qrUri.removePrefix("lava:pair?").split('&').associate {
+                                        val parts = it.split('=', limit = 2)
+                                        parts[0] to (parts.getOrNull(1) ?: "")
+                                    }
+                                    val wsAddr = uriParams["addr"].orEmpty()
+                                    val wsPeer = uriParams["peer"].orEmpty()
+                                    val tag = when {
+                                        loom is InMemoryLoom -> InMemoryTag(
                                             sessionName = baseTag.sessionName,
                                             peerKey = baseTag.peerKey,
                                             roomKey = baseTag.roomKey,
                                         )
-                                    } else {
-                                        baseTag
+                                        (wsAddr.startsWith("ws://") || wsAddr.startsWith("wss://")) &&
+                                            (loom !is io.github.ptitjes.lava.core.net.DynamicCompositeLoom ||
+                                                loom.configuredPlies.none { it.second is InMemoryLoom }) ->
+                                            us.tractat.kuilt.websocket.WebSocketAdvertisement(
+                                                url = wsAddr,
+                                                serverPeerId = us.tractat.kuilt.core.PeerId(wsPeer.ifBlank { peerId }),
+                                                sessionName = baseTag.sessionName,
+                                                roomKey = baseTag.roomKey,
+                                            )
+                                        else -> baseTag
                                     }
                                     val seam = try {
                                         loom.join(tag)

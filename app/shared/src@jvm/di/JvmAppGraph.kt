@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.ktor.client.*
+import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -46,9 +47,13 @@ public object JvmAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
         mdnsFactory: MDNSPeerLinkFactory? = null,
-        httpClient: HttpClient = HttpClient(),
-    ): Loom {
+        httpClient: HttpClient = HttpClient {
+            install(WebSockets)
+        },
+    ): DynamicCompositeLoom {
+        val peerHostServerLoom = PeerHostServerLoom(selfPeerId = PeerId(peerId))
         val plies = mutableListOf<Pair<PlyId, Loom>>()
+        plies.add(PlyId("ws-host") to peerHostServerLoom)
         plies.add(PlyId("ws") to KtorClientLoom(httpClient = httpClient, selfPeerId = PeerId(peerId)))
         if (mdnsFactory != null) {
             plies.add(PlyId("mdns") to mdnsFactory)
@@ -56,7 +61,13 @@ public object JvmAppGraphs {
         if (NwPlatformLoom.isAvailable()) {
             plies.add(PlyId("nw") to NwPlatformLoom())
         }
-        return DynamicCompositeLoom(plies)
+        return DynamicCompositeLoom(
+            configuredPlies = plies,
+            localRendezvousEndpoint = peerHostServerLoom.wsEndpoint,
+        ).also { composite ->
+            composite.addCloseable(peerHostServerLoom)
+            composite.addCloseable(AutoCloseable { httpClient.close() })
+        }
     }
 
     public fun create(
@@ -78,7 +89,8 @@ public object JvmAppGraphs {
         // Bootstrap persistent identity and peerId
         val storedIdentity = runBlocking { LavaIdentityRepository.bootstrap(store) }
         val peerId = storedIdentity.peerId
-        val activeLoom = loom ?: createDefaultLoom(peerId)
+        val createdDefaultLoom = if (loom == null) createDefaultLoom(peerId) else null
+        val activeLoom = loom ?: createdDefaultLoom!!
 
         val factory = createGraphFactory<JvmAppGraph.Factory>()
         val graph = factory.create(
@@ -87,6 +99,13 @@ public object JvmAppGraphs {
             peerId = peerId,
             loom = activeLoom,
         )
+
+        if (activeLoom is DynamicCompositeLoom && activeLoom.localRendezvousEndpoint != null) {
+            graph.engine.localRendezvousEndpoint = activeLoom.localRendezvousEndpoint
+        }
+        if (createdDefaultLoom != null) {
+            graph.engine.addCloseListener { createdDefaultLoom.close() }
+        }
 
         // Trigger projection catch-up
         runBlocking {
@@ -109,6 +128,9 @@ public object JvmAppGraphs {
             peerId = peerId,
             loom = loom,
         )
+        if (loom is DynamicCompositeLoom && loom.localRendezvousEndpoint != null) {
+            graph.engine.localRendezvousEndpoint = loom.localRendezvousEndpoint
+        }
         runBlocking {
             graph.engine.projectionManager?.catchUp()
         }

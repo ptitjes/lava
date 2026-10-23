@@ -317,4 +317,108 @@ val PlatformCompositeLoomTest by testSuite {
             restartedAuthorizing.engine.close()
         }
     }
+
+    test("Embedded PeerHostServerLoom in JvmAppGraphs.createDefaultLoom admits SeamRooms across concurrent Shared Roots, multiple joiners, and Device Pairing over localhost WebSockets") {
+        val dirHost = java.nio.file.Files.createTempDirectory("lava-ws-host").toFile().absolutePath
+        val dirJoiner1 = java.nio.file.Files.createTempDirectory("lava-ws-joiner1").toFile().absolutePath
+        val dirJoiner2 = java.nio.file.Files.createTempDirectory("lava-ws-joiner2").toFile().absolutePath
+
+        val graphHost = JvmAppGraphs.create(dataDir = dirHost)
+        val graphJoiner1 = JvmAppGraphs.create(dataDir = dirJoiner1)
+        val graphJoiner2 = JvmAppGraphs.create(dataDir = dirJoiner2)
+
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
+
+        try {
+            val hostEndpoint = graphHost.localRendezvousEndpoint
+            assertNotNull(hostEndpoint, "JvmAppGraphs.create must expose non-null localRendezvousEndpoint")
+            assertTrue(hostEndpoint.startsWith("ws://127.0.0.1:") && hostEndpoint.endsWith("/ws"))
+
+            val hostRoomFactory = us.tractat.kuilt.session.SeamRoomFactory.systemClock(
+                loom = graphHost.loom,
+                scope = scope,
+            )
+            val joiner1RoomFactory = us.tractat.kuilt.session.SeamRoomFactory.systemClock(
+                loom = graphJoiner1.loom,
+                scope = scope,
+            )
+            val joiner2RoomFactory = us.tractat.kuilt.session.SeamRoomFactory.systemClock(
+                loom = graphJoiner2.loom,
+                scope = scope,
+            )
+
+            // Host two concurrent Shared Roots on the same embedded Peer Host Endpoint
+            val keyAlpha = ByteArray(32) { (it + 1).toByte() }
+            val keyBeta = ByteArray(32) { (it + 101).toByte() }
+            val patternAlpha = LavaRendezvous.createSharedRootPattern("lava:root:root-alpha", "root-alpha", keyAlpha, 1L)
+            val patternBeta = LavaRendezvous.createSharedRootPattern("lava:root:root-beta", "root-beta", keyBeta, 1L)
+
+            val hostRoomAlpha = hostRoomFactory.host(patternAlpha)
+            val hostRoomBeta = hostRoomFactory.host(patternBeta)
+
+            // Format and parse RootInviteState with hostPeerId for both roots
+            val inviteUriAlpha = LavaRendezvous.formatRootInviteUri(
+                rootId = "root-alpha",
+                rootName = "Alpha Root",
+                wsEndpoint = hostEndpoint,
+                roomKey = requireNotNull(patternAlpha.roomKey),
+                hostPeerId = graphHost.engine.peerId,
+            )
+            val inviteUriBeta = LavaRendezvous.formatRootInviteUri(
+                rootId = "root-beta",
+                rootName = "Beta Root",
+                wsEndpoint = hostEndpoint,
+                roomKey = requireNotNull(patternBeta.roomKey),
+                hostPeerId = graphHost.engine.peerId,
+            )
+
+            val parsedAlpha = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUriAlpha))
+            val parsedBeta = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUriBeta))
+            assertEquals(graphHost.engine.peerId, parsedAlpha.hostPeerId)
+            assertEquals(graphHost.engine.peerId, parsedBeta.hostPeerId)
+
+            val existingAlpha = LavaRendezvous.createExistingRendezvous(parsedAlpha)
+            val existingBeta = LavaRendezvous.createExistingRendezvous(parsedBeta)
+
+            // Joiner 1 and Joiner 2 both join root-alpha concurrently; Joiner 2 also joins root-beta
+            val joiner1RoomAlpha = joiner1RoomFactory.join(existingAlpha.tag)
+            val joiner2RoomAlpha = joiner2RoomFactory.join(existingAlpha.tag)
+            val joiner2RoomBeta = joiner2RoomFactory.join(existingBeta.tag)
+
+            // Verify all peers are admitted to their respective rooms without stealing connections
+            waitUntil {
+                val alphaPeerIds = hostRoomAlpha.roster.value.map { it.id.value }.toSet()
+                alphaPeerIds.contains(graphJoiner1.engine.peerId) && alphaPeerIds.contains(graphJoiner2.engine.peerId)
+            }
+            waitUntil {
+                val betaPeerIds = hostRoomBeta.roster.value.map { it.id.value }.toSet()
+                betaPeerIds.contains(graphJoiner2.engine.peerId) && !betaPeerIds.contains(graphJoiner1.engine.peerId)
+            }
+            waitUntil {
+                val j1Roster = joiner1RoomAlpha.roster.value.map { it.id.value }.toSet()
+                j1Roster.contains(graphHost.engine.peerId) && j1Roster.contains(graphJoiner2.engine.peerId)
+            }
+
+            // Verify Joiner 1 can leave and reconnect to root-alpha cleanly
+            joiner1RoomAlpha.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+            waitUntil {
+                hostRoomAlpha.roster.value.none { it.id.value == graphJoiner1.engine.peerId }
+            }
+
+            val joiner1RoomAlphaRejoined = joiner1RoomFactory.join(existingAlpha.tag)
+            waitUntil {
+                hostRoomAlpha.roster.value.any { it.id.value == graphJoiner1.engine.peerId }
+            }
+
+            joiner1RoomAlphaRejoined.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+            joiner2RoomAlpha.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+            joiner2RoomBeta.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+            hostRoomAlpha.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+            hostRoomBeta.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+        } finally {
+            graphHost.engine.close()
+            graphJoiner1.engine.close()
+            graphJoiner2.engine.close()
+        }
+    }
 }

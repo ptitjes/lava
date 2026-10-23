@@ -165,11 +165,17 @@ public class LavaAccessRepository(
         val epoch = policy?.activeEpoch ?: 1L
         val contentKey = ByteArray(32)
         val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, epoch)
+        val effectiveEndpoint = if (wsEndpoint == "ws://127.0.0.1:8080" && !engine.localRendezvousEndpoint.isNullOrBlank()) {
+            engine.localRendezvousEndpoint!!
+        } else {
+            wsEndpoint
+        }
         LavaRendezvous.generateRootInviteUri(
             rootId = rootId,
             name = rootName,
-            wsEndpoint = wsEndpoint,
+            wsEndpoint = effectiveEndpoint,
             roomKey = roomKey,
+            hostPeerId = engine.peerId,
         )
     }
 

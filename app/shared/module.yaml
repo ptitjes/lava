@@ -12,6 +12,7 @@ dependencies:
   - $libs.kuilt.session
   - $libs.kuilt.websocket
   - $libs.ktor.client.core
+  - $libs.ktor.client.websockets
   - $libs.kotlinx.io.core
   - $libs.sqldelight.runtime
   - $compose.runtime
@@ -36,6 +37,9 @@ dependencies@jvm:
   - $compose.uiTooling
   - $libs.kuilt.mdns
   - $libs.kuilt.nw
+  - $libs.ktor.server.core
+  - $libs.ktor.server.cio
+  - $libs.ktor.server.websockets
 
 dependencies@android:
   - $compose.uiTooling

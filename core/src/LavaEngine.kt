@@ -44,6 +44,13 @@ public class LavaEngine(
     // Active tree replicators keyed by rootId
     private val replicators = mutableMapOf<String, TreeReplicator<LavaNodeKind, LavaNodeMetadata>>()
     private val treeChangeListeners = mutableMapOf<String, MutableList<suspend () -> Unit>>()
+    private val closeListeners = mutableListOf<() -> Unit>()
+
+    public var localRendezvousEndpoint: String? = null
+
+    public fun addCloseListener(listener: () -> Unit) {
+        closeListeners.add(listener)
+    }
 
     public fun registerTreeChangeListener(rootId: String, listener: suspend () -> Unit) {
         treeChangeListeners.getOrPut(rootId) { mutableListOf() }.add(listener)
@@ -749,6 +756,8 @@ public class LavaEngine(
         pinnedNodes.clear()
         openedDocIds.clear()
         store.close()
+        closeListeners.toList().forEach { runCatching { it() } }
+        closeListeners.clear()
     }
 
     private fun generateRootId(name: String): String {

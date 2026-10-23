@@ -58,6 +58,9 @@ public interface AppGraph {
     public val syncRepository: SyncRepository
     public val sessionManager: DocumentSessionManager
     public val loom: Loom
+    public val localRendezvousEndpoint: String?
+        get() = (loom as? io.github.ptitjes.lava.core.net.DynamicCompositeLoom)?.localRendezvousEndpoint
+            ?: engine.localRendezvousEndpoint
 
     public val circuit: Circuit
     public val workspaceGeometryStorage: WorkspaceGeometryStorage
