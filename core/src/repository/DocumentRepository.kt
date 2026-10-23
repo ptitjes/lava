@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -45,6 +47,13 @@ public interface DocumentRepository {
     public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle
     public fun getDocumentSpans(docId: String): List<EditorSpan> = emptyList()
     public fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {}
+    public fun setFormatting(rootId: String, docId: String, span: EditorSpan) {
+        val current = getDocumentSpans(docId).filter { it.spanId != span.spanId }
+        setDocumentSpans(docId, current + span)
+    }
+    public fun removeFormatting(rootId: String, docId: String, spanId: String) {
+        setDocumentSpans(docId, getDocumentSpans(docId).filter { it.spanId != spanId })
+    }
 }
 
 @SingleIn(AppScope::class)
@@ -60,6 +69,9 @@ public class LavaDocumentRepository(
     private val documentFlows = mutableMapOf<String, MutableStateFlow<DocumentState>>()
     private val presenceFlows = mutableMapOf<String, MutableStateFlow<PresenceState>>()
     private val documentSpans = mutableMapOf<String, List<EditorSpan>>()
+    private val boundSequences = mutableSetOf<DocumentSequence>()
+    private val boundSessionFlows = mutableSetOf<String>()
+    private val localCarets = mutableMapOf<String, Triple<Int, Int?, Int?>>()
 
     init {
         engine.addTitleListener { docId, _, newTitle ->
@@ -76,22 +88,84 @@ public class LavaDocumentRepository(
 
     override fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {
         documentSpans[docId] = spans
+        val flow = documentFlows[docId]
+        if (flow != null) {
+            flow.value = flow.value.copy(lamportClock = flow.value.lamportClock + 1L)
+        }
     }
 
     override suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle {
-        return sessionManager.acquireSession(rootId, docId)
+        val handle = sessionManager.acquireSession(rootId, docId)
+        val docSeq = handle.session.documentSequence
+        bindSequenceListener(rootId, docId, docSeq)
+        bindSessionState(docId, handle.session.contentState)
+        return handle
+    }
+
+    private fun bindSessionState(docId: String, sessionStateFlow: StateFlow<DocumentState>) {
+        if (boundSessionFlows.add(docId)) {
+            scope.launch(dispatcher) {
+                sessionStateFlow.collect { state ->
+                    val flow = getDocumentFlow(docId, state.rootId, isLoaded = state.isLoaded)
+                    flow.value = state
+                }
+            }
+        }
+    }
+
+    private fun bindSequenceListener(rootId: String, docId: String, docSeq: DocumentSequence) {
+        if (boundSequences.add(docSeq)) {
+            docSeq.addMutationListener {
+                val effectiveRootId = engine.docRootIds[docId] ?: rootId
+                val existingSession = sessionManager.getSession(docId)
+                val title = existingSession?.title
+                    ?: documentFlows[docId]?.value?.title?.takeIf { it.isNotBlank() && it != docId }
+                    ?: engine.peekDocumentTitle(effectiveRootId, docId)
+                existingSession?.updateContentState()
+                val flow = getDocumentFlow(docId, effectiveRootId, isLoaded = true)
+                flow.value = DocumentState(
+                    docId = docId,
+                    rootId = effectiveRootId,
+                    title = title,
+                    text = docSeq.text(),
+                    lamportClock = docSeq.lamportClock,
+                    isLoaded = true,
+                    canUndo = docSeq.undoManager.canUndo(),
+                    canRedo = docSeq.undoManager.canRedo(),
+                )
+            }
+        }
     }
 
     override fun observeDocument(rootId: String, docId: String): StateFlow<DocumentState> {
+        val documentFlow = getDocumentFlow(docId, rootId, false)
+
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
-            return existingSession.contentState
+            bindSequenceListener(rootId, docId, existingSession.documentSequence)
+            bindSessionState(docId, existingSession.contentState)
+            documentFlow.value = existingSession.contentState.value
+        } else {
+            val openSeq = engine.openDocuments[docId]
+            if (openSeq != null) {
+                bindSequenceListener(rootId, docId, openSeq)
+                val title = engine.peekDocumentTitle(rootId, docId)
+                documentFlow.value = DocumentState(
+                    docId = docId,
+                    rootId = rootId,
+                    title = title,
+                    text = openSeq.text(),
+                    lamportClock = openSeq.lamportClock,
+                    isLoaded = true,
+                    canUndo = openSeq.undoManager.canUndo(),
+                    canRedo = openSeq.undoManager.canRedo(),
+                )
+            }
         }
-
-        val documentFlow = getDocumentFlow(docId, rootId, false)
 
         scope.launch(dispatcher) {
             val docSeq = engine.openDocument(docId, rootId)
+            bindSequenceListener(rootId, docId, docSeq)
             val title = engine.getDocumentTitle(rootId, docId)
             val text = docSeq.text()
             documentFlow.value = DocumentState(
@@ -104,6 +178,7 @@ public class LavaDocumentRepository(
                 canUndo = docSeq.undoManager.canUndo(),
                 canRedo = docSeq.undoManager.canRedo(),
             )
+            sessionManager.getSession(docId)?.updateContentState(title)
         }
 
         return documentFlow.asStateFlow()
@@ -148,6 +223,7 @@ public class LavaDocumentRepository(
             val renamed = root?.renameDocument(docId, newName) ?: false
             if (renamed) {
                 engine.indexDocumentText(docId, rootId, newName)
+                engine.notifyTitleChanged(docId, rootId, newName)
             }
             renamed
         }
@@ -180,6 +256,7 @@ public class LavaDocumentRepository(
         } else {
             engine.openDocument(docId, rootId)
         }
+        bindSequenceListener(rootId, docId, docSeq)
 
         val result = block(docSeq)
         if (result != false) {
@@ -187,6 +264,7 @@ public class LavaDocumentRepository(
                 docSeq.flushActiveGroup()
             }
             val title = existingSession?.title ?: engine.getDocumentTitle(rootId, docId)
+            docSeq.save(engine.store, docId)
             engine.indexDocumentText(docId, rootId, title)
             existingSession?.updateContentState()
 
@@ -215,34 +293,57 @@ public class LavaDocumentRepository(
     }
 
     override fun observePresence(docId: String): StateFlow<PresenceState> {
-        val existingSession = sessionManager.getSession(docId)
-        if (existingSession != null && !existingSession.isDisposed) {
-            return existingSession.presenceState
-        }
-
         return presenceFlows.getOrPut(docId) {
             val initial = PresenceState(docId = docId, localPeerId = engine.peerId)
             val flow = MutableStateFlow(initial)
-            val channel = engine.getPresenceChannel(docId)
-            if (channel != null) {
-                scope.launch(dispatcher) {
-                    channel.presence.collect { presenceMap ->
-                        val remote = presenceMap.values.filter { it.peerId != engine.peerId }.map {
-                            PresenceCaret(
-                                peerId = it.peerId,
-                                displayName = it.peerId,
-                                offset = it.cursor.index,
-                                selectionStart = it.selection?.start,
-                                selectionEnd = it.selection?.end,
-                                colorIndex = it.peerId.hashCode().mod(12),
-                                lastActiveTimestamp = it.updatedAt,
-                            )
+            scope.launch(dispatcher) {
+                engine.observePresenceChannels(docId).collectLatest { channels ->
+                    val savedCaret = localCarets[docId]
+                    if (savedCaret != null) {
+                        for (ch in channels) {
+                            ch.setCursor(savedCaret.first)
+                            if (savedCaret.second != null && savedCaret.third != null) {
+                                ch.setSelection(savedCaret.second!!, savedCaret.third!!)
+                            }
                         }
+                    }
+                    if (channels.isEmpty()) {
                         flow.value = PresenceState(
                             docId = docId,
                             localPeerId = engine.peerId,
-                            remoteCarets = remote,
+                            remoteCarets = emptyList(),
                         )
+                    } else {
+                        combine(channels.map { it.presence }) { presenceMaps ->
+                            val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
+                            for (map in presenceMaps) {
+                                for ((peer, p) in map) {
+                                    if (peer != engine.peerId) {
+                                        val prev = merged[peer]
+                                        if (prev == null || p.updatedAt >= prev.updatedAt) {
+                                            merged[peer] = p
+                                        }
+                                    }
+                                }
+                            }
+                            merged.values.map {
+                                PresenceCaret(
+                                    peerId = it.peerId,
+                                    displayName = it.peerId,
+                                    offset = it.cursor.index,
+                                    selectionStart = it.selection?.start,
+                                    selectionEnd = it.selection?.end,
+                                    colorIndex = it.peerId.hashCode().mod(12),
+                                    lastActiveTimestamp = it.updatedAt,
+                                )
+                            }
+                        }.collect { remote ->
+                            flow.value = PresenceState(
+                                docId = docId,
+                                localPeerId = engine.peerId,
+                                remoteCarets = remote,
+                            )
+                        }
                     }
                 }
             }
@@ -251,10 +352,6 @@ public class LavaDocumentRepository(
     }
 
     override fun observePresenceFramePaced(docId: String, frameDurationMs: Long): Flow<PresenceState> {
-        val existingSession = sessionManager.getSession(docId)
-        if (existingSession != null && !existingSession.isDisposed) {
-            return existingSession.presenceState.framePaced(frameDurationMs)
-        }
         return observePresence(docId).framePaced(frameDurationMs)
     }
 
@@ -264,18 +361,21 @@ public class LavaDocumentRepository(
         selectionStart: Int?,
         selectionEnd: Int?,
     ): Unit = withContext(dispatcher) {
+        localCarets[docId] = Triple(offset, selectionStart, selectionEnd)
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.updateLocalCaret(offset, selectionStart, selectionEnd)
             return@withContext
         }
 
-        val channel = engine.getPresenceChannel(docId) ?: return@withContext
-        channel.setCursor(offset)
-        if (selectionStart != null && selectionEnd != null) {
-            channel.setSelection(selectionStart, selectionEnd)
-        } else {
-            channel.clearSelection()
+        val channels = engine.getPresenceChannels(docId)
+        for (channel in channels) {
+            channel.setCursor(offset)
+            if (selectionStart != null && selectionEnd != null) {
+                channel.setSelection(selectionStart, selectionEnd)
+            } else {
+                channel.clearSelection()
+            }
         }
     }
 }

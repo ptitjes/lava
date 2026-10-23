@@ -36,6 +36,7 @@ public class DocumentReplicator(
     private val room: Room,
     scope: CoroutineScope,
     config: QuilterConfig = QuilterConfig(),
+    private val onRemoteMerged: (suspend () -> Unit)? = null,
 ) {
     public constructor(
         documentSequence: DocumentSequence,
@@ -48,6 +49,7 @@ public class DocumentReplicator(
         room = room,
         scope = scope,
         config = config,
+        onRemoteMerged = null,
     )
 
     public val channelId: String = "lava:doc:$docId:content"
@@ -87,7 +89,10 @@ public class DocumentReplicator(
         // Observe Quilter state updates (applied from remote peers or local compaction) and piece into documentSequence
         _quilter.state
             .onEach { remoteTextCrdt ->
-                documentSequence.piece(remoteTextCrdt)
+                val changed = documentSequence.piece(remoteTextCrdt)
+                if (changed) {
+                    onRemoteMerged?.invoke()
+                }
             }
             .launchIn(replicatorScope)
 

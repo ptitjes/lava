@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 @SingleIn(AppScope::class)
 @Inject
 public class DocumentSessionManager(
-    private val engine: LavaEngine,
+    public val engine: LavaEngine,
     public var evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,

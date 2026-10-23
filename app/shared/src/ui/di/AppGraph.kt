@@ -96,7 +96,7 @@ public interface CircuitGraphModule {
                 is RootAccessPolicyScreen -> rootAccessPolicyFactory.create(screen, navigator)
                 is DevicePairingScreen -> devicePairingFactory.create(screen)
                 is NetworkDiagnosticsScreen -> networkDiagnosticsPresenter
-                is EditorGridScreen -> editorGridFactory.create(screen)
+                is EditorGridScreen -> editorGridFactory.create(screen, navigator)
                 else -> null
             }
         }

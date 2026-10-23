@@ -5,13 +5,21 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
+import com.slack.circuit.retained.collectAsRetainedState
+import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.session.DocumentSessionHandle
+import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.workspace.DetachedWindow
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
@@ -32,11 +40,13 @@ import io.github.ptitjes.lava.core.workspace.setSplitRatio
 import io.github.ptitjes.lava.core.workspace.splitLeaf
 import io.github.ptitjes.lava.core.workspace.tearOffTab
 import io.github.ptitjes.lava.core.workspace.unpinTab
-import io.github.ptitjes.lava.core.session.DocumentSessionHandle
-import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import io.github.ptitjes.lava.core.workspace.updateTabTitle
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.*
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -44,14 +54,30 @@ import kotlin.random.Random
 public class EditorGridPresenter(
     private val sessionManager: DocumentSessionManager,
     private val storage: WorkspaceGeometryStorage,
+    private val treeRepository: TreeRepository,
     @Assisted private val screen: EditorGridScreen,
+    @Assisted private val navigator: Navigator? = null,
 ) : Presenter<EditorGridScreen.State> {
+
+    public constructor(
+        sessionManager: DocumentSessionManager,
+        storage: WorkspaceGeometryStorage,
+        screen: EditorGridScreen,
+        navigator: Navigator? = null,
+    ) : this(
+        sessionManager = sessionManager,
+        storage = storage,
+        treeRepository = LavaTreeRepository(sessionManager.engine),
+        screen = screen,
+        navigator = navigator,
+    )
 
     @CircuitInject(EditorGridScreen::class, AppScope::class)
     @AssistedFactory
     public fun interface Factory {
         public fun create(
             screen: EditorGridScreen,
+            navigator: Navigator?,
         ): EditorGridPresenter
     }
 
@@ -60,12 +86,15 @@ public class EditorGridPresenter(
         val scope = rememberStableCoroutineScope()
         val sessionHandles = retain { mutableMapOf<String, DocumentSessionHandle>() }
 
-        val initialTab = if (screen.initialRootId != null && screen.initialDocId != null) {
+        val roots by treeRepository.roots.collectAsRetainedState(initial = emptyList())
+
+        val initialTab = if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
+            val initialTitle = sessionManager.engine.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
             EditorTab(
                 id = "tab-init",
                 rootId = screen.initialRootId,
                 docId = screen.initialDocId,
-                title = screen.initialDocId,
+                title = initialTitle,
                 isPreview = false,
             )
         } else null
@@ -85,6 +114,48 @@ public class EditorGridPresenter(
         var draggedTabQuadrant by retain { mutableStateOf<DockQuadrant?>(null) }
         var hoveredLeafId by retain { mutableStateOf<String?>(null) }
         var detachedWindows by retain { mutableStateOf<List<DetachedWindow>>(emptyList()) }
+        var isLoaded by retain { mutableStateOf(false) }
+        var lastAppliedScreenDoc by retain { mutableStateOf(screen.initialRootId to screen.initialDocId) }
+
+        val observedRootIds = remember(roots, rootPane, detachedWindows, screen.initialRootId) {
+            (roots.map { it.rootId } +
+                rootPane.allTabs().map { it.rootId } +
+                detachedWindows.flatMap { w -> w.rootPane.allTabs().map { it.rootId } } +
+                listOfNotNull(screen.initialRootId))
+                .filter { it.isNotBlank() }
+                .distinct()
+        }
+
+        val treeNodesFlow = remember(observedRootIds) {
+            if (observedRootIds.isEmpty()) {
+                flowOf(emptyMap<String, List<TreeNodeItemState>>())
+            } else {
+                val flows = observedRootIds.map { rootId ->
+                    treeRepository.observeTree(rootId)
+                }
+                combine(flows) { arrays ->
+                    observedRootIds.mapIndexed { idx, rootId ->
+                        rootId to arrays[idx]
+                    }.toMap()
+                }
+            }
+        }
+        val treeNodesByRoot by treeNodesFlow.collectAsRetainedState(initial = emptyMap())
+
+        fun resolveTitleFromTree(rootId: String, docId: String, fallback: String = docId): String {
+            val nodes = treeNodesByRoot[rootId]
+            if (nodes != null) {
+                val docRef = nodes.filterIsInstance<TreeNodeItemState.DocRef>().firstOrNull { it.docId == docId }
+                if (docRef != null && docRef.name.isNotBlank()) return docRef.name
+                val docAlias = nodes.filterIsInstance<TreeNodeItemState.DocAlias>().firstOrNull { it.docId == docId }
+                if (docAlias != null && docAlias.name.isNotBlank()) return docAlias.name
+            }
+            val sessionTitle = sessionManager.getSession(docId)?.title
+            if (!sessionTitle.isNullOrBlank() && sessionTitle != docId) return sessionTitle
+            val engineTitle = sessionManager.engine.peekDocumentTitle(rootId, docId)
+            if (engineTitle.isNotBlank() && engineTitle != docId) return engineTitle
+            return fallback
+        }
 
         fun extractAllDocKeys(currentRoot: PaneNode, currentDetached: List<DetachedWindow>): Set<Pair<String, String>> {
             val mainTabs = currentRoot.allTabs()
@@ -105,29 +176,6 @@ public class EditorGridPresenter(
             val toRemove = sessionHandles.keys.filter { it !in currentKeys }
             for (key in toRemove) {
                 sessionHandles.remove(key)?.close()
-            }
-        }
-
-        LaunchedEffect(Unit) {
-            val saved = storage.loadGeometry()
-            if (saved != null) {
-                rootPane = saved.rootPane
-                detachedWindows = saved.detachedWindows
-                val leaf = saved.rootPane.allLeaves().firstOrNull()
-                activeLeafId = leaf?.id
-                activeTab = leaf?.activeTab
-                syncSessionHandles(saved.rootPane, saved.detachedWindows)
-            } else if (initialTab != null) {
-                syncSessionHandles(initialLeaf, emptyList())
-            }
-        }
-
-        DisposableEffect(Unit) {
-            onDispose {
-                for (handle in sessionHandles.values) {
-                    handle.close()
-                }
-                sessionHandles.clear()
             }
         }
 
@@ -153,9 +201,222 @@ public class EditorGridPresenter(
                 storage.saveGeometry(
                     WorkspaceGeometry(
                         rootPane = newRootPane,
+                        activeLeafId = newActiveLeafId,
+                        activeTabId = newActiveTab?.id,
                         detachedWindows = newDetachedWindows,
                     )
                 )
+            }
+        }
+
+        suspend fun applyDocumentSelection(
+            baseRootPane: PaneNode,
+            baseDetached: List<DetachedWindow>,
+            baseActiveLeafId: String?,
+            targetRootId: String,
+            targetDocId: String,
+        ) {
+            val currentLeaf = baseActiveLeafId?.let { baseRootPane.findLeaf(it) }
+                ?: baseRootPane.allLeaves().firstOrNull()
+            val currentActive = currentLeaf?.activeTab
+            if (currentActive?.rootId == targetRootId && currentActive.docId == targetDocId) {
+                val resolvedTitle = resolveTitleFromTree(
+                    targetRootId,
+                    targetDocId,
+                    sessionManager.engine.getDocumentTitle(targetRootId, targetDocId),
+                )
+                val updatedPane = baseRootPane.updateTabTitle(targetRootId, targetDocId, resolvedTitle)
+                val updatedLeaf = updatedPane.findLeaf(currentLeaf.id) ?: updatedPane.allLeaves().firstOrNull()
+                updateStateAndPersist(
+                    newRootPane = updatedPane,
+                    newDetachedWindows = baseDetached,
+                    newActiveLeafId = updatedLeaf?.id,
+                    newActiveTab = updatedLeaf?.activeTab,
+                )
+                return
+            }
+
+            val leafWithDoc = if (currentLeaf != null && currentLeaf.tabs.any { it.rootId == targetRootId && it.docId == targetDocId }) {
+                currentLeaf
+            } else {
+                baseRootPane.findLeafForDoc(targetRootId, targetDocId)
+            }
+
+            val resolvedTitle = resolveTitleFromTree(
+                targetRootId,
+                targetDocId,
+                sessionManager.engine.getDocumentTitle(targetRootId, targetDocId),
+            )
+
+            if (leafWithDoc != null) {
+                val existingTab = leafWithDoc.tabs.first { it.rootId == targetRootId && it.docId == targetDocId }
+                val selectedGrid = baseRootPane
+                    .selectTab(leafWithDoc.id, existingTab.id)
+                    .updateTabTitle(targetRootId, targetDocId, resolvedTitle)
+                val updatedLeaf = selectedGrid.findLeaf(leafWithDoc.id)
+                updateStateAndPersist(
+                    newRootPane = selectedGrid,
+                    newDetachedWindows = baseDetached,
+                    newActiveLeafId = updatedLeaf?.id,
+                    newActiveTab = updatedLeaf?.activeTab,
+                )
+            } else {
+                val newTab = EditorTab(
+                    id = "tab-${Random.nextLong().toString(16)}",
+                    rootId = targetRootId,
+                    docId = targetDocId,
+                    title = resolvedTitle,
+                    isPreview = false,
+                )
+                val targetLeafId = currentLeaf?.id ?: baseRootPane.allLeaves().firstOrNull()?.id
+                val updatedGrid = baseRootPane.openTab(newTab, targetLeafId)
+                val updatedLeaf = updatedGrid.findLeafForDoc(targetRootId, targetDocId)
+                    ?: updatedGrid.findLeaf(targetLeafId ?: "")
+                    ?: updatedGrid.allLeaves().firstOrNull()
+                updateStateAndPersist(
+                    newRootPane = updatedGrid,
+                    newDetachedWindows = baseDetached,
+                    newActiveLeafId = updatedLeaf?.id,
+                    newActiveTab = updatedLeaf?.activeTab,
+                )
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            val saved = storage.loadGeometry()
+            if (saved != null) {
+                val leaf = saved.activeLeafId?.let { saved.rootPane.findLeaf(it) }
+                    ?: saved.rootPane.allLeaves().firstOrNull()
+                val initRootId = screen.initialRootId
+                val initDocId = screen.initialDocId
+                if (!initRootId.isNullOrBlank() && !initDocId.isNullOrBlank()) {
+                    lastAppliedScreenDoc = initRootId to initDocId
+                    applyDocumentSelection(
+                        baseRootPane = saved.rootPane,
+                        baseDetached = saved.detachedWindows,
+                        baseActiveLeafId = leaf?.id,
+                        targetRootId = initRootId,
+                        targetDocId = initDocId,
+                    )
+                } else {
+                    rootPane = saved.rootPane
+                    detachedWindows = saved.detachedWindows
+                    activeLeafId = leaf?.id
+                    activeTab = leaf?.activeTab
+                    syncSessionHandles(saved.rootPane, saved.detachedWindows)
+                }
+            } else if (initialTab != null) {
+                val resolved = resolveTitleFromTree(
+                    initialTab.rootId,
+                    initialTab.docId,
+                    sessionManager.engine.getDocumentTitle(initialTab.rootId, initialTab.docId),
+                )
+                if (resolved != initialTab.title) {
+                    rootPane = rootPane.updateTabTitle(initialTab.rootId, initialTab.docId, resolved)
+                    activeTab = rootPane.findLeaf(activeLeafId ?: "")?.activeTab
+                }
+                syncSessionHandles(rootPane, emptyList())
+            }
+            isLoaded = true
+        }
+
+        LaunchedEffect(isLoaded, screen.initialRootId, screen.initialDocId) {
+            if (!isLoaded) return@LaunchedEffect
+            val targetRootId = screen.initialRootId
+            val targetDocId = screen.initialDocId
+            val nextScreenDoc = targetRootId to targetDocId
+            if (nextScreenDoc == lastAppliedScreenDoc) return@LaunchedEffect
+            lastAppliedScreenDoc = nextScreenDoc
+
+            if (!targetRootId.isNullOrBlank() && !targetDocId.isNullOrBlank()) {
+                applyDocumentSelection(
+                    baseRootPane = rootPane,
+                    baseDetached = detachedWindows,
+                    baseActiveLeafId = activeLeafId,
+                    targetRootId = targetRootId,
+                    targetDocId = targetDocId,
+                )
+            }
+        }
+
+        // Reactively update open tab titles when TreeRepository nodes change or documents are renamed
+        LaunchedEffect(treeNodesByRoot) {
+            var updatedGrid = rootPane
+            var gridChanged = false
+            for (tab in rootPane.allTabs()) {
+                val resolved = resolveTitleFromTree(tab.rootId, tab.docId, tab.title)
+                if (resolved != tab.title) {
+                    updatedGrid = updatedGrid.updateTabTitle(tab.rootId, tab.docId, resolved)
+                    gridChanged = true
+                }
+            }
+            var detachedChanged = false
+            val updatedDetached = detachedWindows.map { window ->
+                var winPane = window.rootPane
+                var winTitle = window.title
+                for (tab in window.rootPane.allTabs()) {
+                    val resolved = resolveTitleFromTree(tab.rootId, tab.docId, tab.title)
+                    if (resolved != tab.title) {
+                        winPane = winPane.updateTabTitle(tab.rootId, tab.docId, resolved)
+                        winTitle = resolved
+                        detachedChanged = true
+                    }
+                }
+                if (winPane !== window.rootPane || winTitle != window.title) {
+                    window.copy(rootPane = winPane, title = winTitle)
+                } else {
+                    window
+                }
+            }
+            if (gridChanged || detachedChanged) {
+                val leaf = activeLeafId?.let { updatedGrid.findLeaf(it) }
+                    ?: updatedGrid.allLeaves().firstOrNull()
+                updateStateAndPersist(
+                    newRootPane = updatedGrid,
+                    newDetachedWindows = updatedDetached,
+                    newActiveLeafId = leaf?.id,
+                    newActiveTab = leaf?.activeTab,
+                    newDraggedTab = draggedTab,
+                    newDraggedTabQuadrant = draggedTabQuadrant,
+                    newHoveredLeafId = hoveredLeafId,
+                )
+            }
+        }
+
+        DisposableEffect(sessionManager) {
+            val listener: (String, String, String) -> Unit = { docId, rootId, newTitle ->
+                val updatedGrid = rootPane.updateTabTitle(rootId, docId, newTitle)
+                val updatedDetached = detachedWindows.map { win ->
+                    val newWinPane = win.rootPane.updateTabTitle(rootId, docId, newTitle)
+                    val newWinTitle = if (win.rootPane.allTabs().any { it.rootId == rootId && it.docId == docId }) newTitle else win.title
+                    win.copy(rootPane = newWinPane, title = newWinTitle)
+                }
+                if (updatedGrid != rootPane || updatedDetached != detachedWindows) {
+                    val leaf = activeLeafId?.let { updatedGrid.findLeaf(it) }
+                        ?: updatedGrid.allLeaves().firstOrNull()
+                    updateStateAndPersist(
+                        newRootPane = updatedGrid,
+                        newDetachedWindows = updatedDetached,
+                        newActiveLeafId = leaf?.id,
+                        newActiveTab = leaf?.activeTab,
+                        newDraggedTab = draggedTab,
+                        newDraggedTabQuadrant = draggedTabQuadrant,
+                        newHoveredLeafId = hoveredLeafId,
+                    )
+                }
+            }
+            sessionManager.engine.addTitleListener(listener)
+            onDispose {
+                sessionManager.engine.removeTitleListener(listener)
+            }
+        }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                for (handle in sessionHandles.values) {
+                    handle.close()
+                }
+                sessionHandles.clear()
             }
         }
 
@@ -170,11 +431,16 @@ public class EditorGridPresenter(
             eventSink = { event ->
                 when (event) {
                     is OpenTab -> {
+                        val resolvedTitle = if (event.title == event.docId || event.title.isBlank()) {
+                            resolveTitleFromTree(event.rootId, event.docId, event.title.ifBlank { event.docId })
+                        } else {
+                            event.title
+                        }
                         val newTab = EditorTab(
                             id = "tab-${Random.nextLong().toString(16)}",
                             rootId = event.rootId,
                             docId = event.docId,
-                            title = event.title,
+                            title = resolvedTitle,
                             isPreview = event.isPreview,
                             isPinned = event.isPinned,
                         )
@@ -184,30 +450,82 @@ public class EditorGridPresenter(
                             ?: updatedGrid.findLeafContainingTab(newTab.id)
                             ?: updatedGrid.findLeaf(targetLeaf ?: "")
                             ?: updatedGrid.allLeaves().firstOrNull()
+                        val nextActiveTab = activeLeaf?.activeTab
+                        if (nextActiveTab != null) {
+                            lastAppliedScreenDoc = nextActiveTab.rootId to nextActiveTab.docId
+                        }
                         updateStateAndPersist(
                             newRootPane = updatedGrid,
                             newDetachedWindows = detachedWindows,
                             newActiveLeafId = activeLeaf?.id,
-                            newActiveTab = activeLeaf?.activeTab,
+                            newActiveTab = nextActiveTab,
                         )
                     }
                     is CloseTab -> {
                         val updatedGrid = rootPane.closeTab(event.tabId)
                         val activeLeaf = updatedGrid.findLeaf(activeLeafId ?: "")
                             ?: updatedGrid.allLeaves().firstOrNull()
+                        val nextActiveTab = activeLeaf?.activeTab
+                        lastAppliedScreenDoc = nextActiveTab?.rootId to nextActiveTab?.docId
                         updateStateAndPersist(
                             newRootPane = updatedGrid,
                             newDetachedWindows = detachedWindows,
                             newActiveLeafId = activeLeaf?.id,
-                            newActiveTab = activeLeaf?.activeTab,
+                            newActiveTab = nextActiveTab,
                         )
+                        if (nextActiveTab != null) {
+                            navigator?.goTo(
+                                DocumentEditorScreen(
+                                    rootId = nextActiveTab.rootId,
+                                    docId = nextActiveTab.docId,
+                                )
+                            )
+                        }
                     }
                     is SelectTab -> {
                         val updatedGrid = rootPane.selectTab(event.leafId, event.tabId)
                         val activeLeaf = updatedGrid.findLeaf(event.leafId)
-                        rootPane = updatedGrid
-                        activeLeafId = event.leafId
-                        activeTab = activeLeaf?.activeTab
+                        val nextActiveTab = activeLeaf?.activeTab
+                        if (nextActiveTab != null) {
+                            lastAppliedScreenDoc = nextActiveTab.rootId to nextActiveTab.docId
+                        }
+                        updateStateAndPersist(
+                            newRootPane = updatedGrid,
+                            newDetachedWindows = detachedWindows,
+                            newActiveLeafId = event.leafId,
+                            newActiveTab = nextActiveTab,
+                        )
+                        if (nextActiveTab != null) {
+                            navigator?.goTo(
+                                DocumentEditorScreen(
+                                    rootId = nextActiveTab.rootId,
+                                    docId = nextActiveTab.docId,
+                                )
+                            )
+                        }
+                    }
+                    is FocusPane -> {
+                        val targetLeaf = rootPane.findLeaf(event.leafId)
+                        if (targetLeaf != null) {
+                            val nextActiveTab = targetLeaf.activeTab
+                            if (nextActiveTab != null) {
+                                lastAppliedScreenDoc = nextActiveTab.rootId to nextActiveTab.docId
+                            }
+                            updateStateAndPersist(
+                                newRootPane = rootPane,
+                                newDetachedWindows = detachedWindows,
+                                newActiveLeafId = targetLeaf.id,
+                                newActiveTab = nextActiveTab,
+                            )
+                            if (nextActiveTab != null) {
+                                navigator?.goTo(
+                                    DocumentEditorScreen(
+                                        rootId = nextActiveTab.rootId,
+                                        docId = nextActiveTab.docId,
+                                    )
+                                )
+                            }
+                        }
                     }
                     is PinTab -> {
                         val updatedGrid = rootPane.pinTab(event.tabId)

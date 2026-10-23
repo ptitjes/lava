@@ -300,6 +300,24 @@ public fun PaneNode.unpinTab(tabId: String): PaneNode {
 }
 
 /**
+ * Update the display title of all tabs matching ([rootId], [docId]).
+ */
+public fun PaneNode.updateTabTitle(rootId: String, docId: String, newTitle: String): PaneNode {
+    return transformLeaves { leaf ->
+        var changed = false
+        val updatedTabs = leaf.tabs.map { tab ->
+            if (tab.rootId == rootId && tab.docId == docId && tab.title != newTitle) {
+                changed = true
+                tab.copy(title = newTitle)
+            } else {
+                tab
+            }
+        }
+        if (changed) leaf.copy(tabs = updatedTabs) else leaf
+    }
+}
+
+/**
  * Split a leaf pane either horizontally or vertically.
  */
 public fun PaneNode.splitLeaf(

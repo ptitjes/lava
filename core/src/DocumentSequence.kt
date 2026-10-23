@@ -33,7 +33,7 @@ import us.tractat.kuilt.quilter.CutFrontier
 public class DocumentSequence(
     public val replicaId: String,
     initialState: TextCrdt = TextCrdt.empty(),
-    initialLamportClock: Long = 0L,
+    private val initialLamportClock: Long = 0L,
 ) {
     public constructor(
         replicaId: String,
@@ -62,8 +62,8 @@ public class DocumentSequence(
     public val peerDeletions: ReversibleDeletions<FugueId>
         get() = state.deletions
 
-    public var lamportClock: Long = initialLamportClock
-        private set
+    public val lamportClock: Long
+        get() = maxOf(initialLamportClock, state.maxLamport())
 
     public fun deletingPeers(id: FugueId): Set<ReplicaId> = state.deletingPeers(id)
 
@@ -223,6 +223,7 @@ public class DocumentSequence(
             val current = _state.load()
             val result = current.undeleteById(ReplicaId(peerId), id)
             if (_state.compareAndSet(current, result.state)) {
+                notifyMutation(FugueOp.Compact(emptyMap()))
                 notifyPatch(result.patch)
                 return true
             }
@@ -259,6 +260,7 @@ public class DocumentSequence(
             val merged = current.piece(other)
             if (merged == current) return false
             if (_state.compareAndSet(current, merged)) {
+                notifyMutation(FugueOp.Compact(emptyMap()))
                 return true
             }
         }
@@ -277,6 +279,7 @@ public class DocumentSequence(
             if (mergedFull == current.fullSequence) return false
             val newState = TextCrdt(fullSequence = mergedFull, deletions = current.deletions)
             if (_state.compareAndSet(current, newState)) {
+                notifyMutation(FugueOp.Compact(emptyMap()))
                 return true
             }
         }
@@ -292,6 +295,7 @@ public class DocumentSequence(
             if (mergedDeletions == current.deletions) return false
             val newState = TextCrdt(fullSequence = current.fullSequence, deletions = mergedDeletions)
             if (_state.compareAndSet(current, newState)) {
+                notifyMutation(FugueOp.Compact(emptyMap()))
                 return true
             }
         }
@@ -350,6 +354,7 @@ public class DocumentSequence(
             val (newState, changed) = current.apply(op)
             if (!changed) return false
             if (_state.compareAndSet(current, newState)) {
+                notifyMutation(op)
                 return true
             }
         }
@@ -382,6 +387,7 @@ public class DocumentSequence(
             val (newState, patch) = current.compact(stableCut, frontierMax, delivered)
             if (patch == null) return false
             if (_state.compareAndSet(current, newState)) {
+                notifyMutation(FugueOp.Compact(emptyMap()))
                 notifyPatch(patch)
                 return true
             }

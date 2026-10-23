@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.tractat.kuilt.session.Room
@@ -121,6 +123,53 @@ public class DocumentSession(
         engine.addTitleListener { changedDocId, _, newTitle ->
             if (changedDocId == docId) {
                 updateContentState(newTitle)
+            }
+        }
+        observeEnginePresenceChannels()
+    }
+
+    private fun observeEnginePresenceChannels() {
+        presenceJob?.cancel()
+        presenceJob = sessionScope.launch {
+            engine.observePresenceChannels(docId).collectLatest { channels ->
+                if (channels.isEmpty()) {
+                    _presenceState.value = PresenceState(
+                        docId = docId,
+                        localPeerId = engine.peerId,
+                        remoteCarets = emptyList(),
+                    )
+                } else {
+                    combine(channels.map { it.presence }) { presenceMaps ->
+                        val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
+                        for (map in presenceMaps) {
+                            for ((peer, p) in map) {
+                                if (peer != engine.peerId) {
+                                    val prev = merged[peer]
+                                    if (prev == null || p.updatedAt >= prev.updatedAt) {
+                                        merged[peer] = p
+                                    }
+                                }
+                            }
+                        }
+                        merged.values.map {
+                            PresenceCaret(
+                                peerId = it.peerId,
+                                displayName = it.peerId,
+                                offset = it.cursor.index,
+                                selectionStart = it.selection?.start,
+                                selectionEnd = it.selection?.end,
+                                colorIndex = it.peerId.hashCode().mod(12),
+                                lastActiveTimestamp = it.updatedAt,
+                            )
+                        }
+                    }.collect { remote ->
+                        _presenceState.value = PresenceState(
+                            docId = docId,
+                            localPeerId = engine.peerId,
+                            remoteCarets = remote,
+                        )
+                    }
+                }
             }
         }
     }
@@ -238,34 +287,10 @@ public class DocumentSession(
         val channel = engine.connectPresenceChannel(room, docId)
             ?: PresenceChannel(docId = docId, localPeerId = engine.peerId, room = room, scope = sessionScope)
         presenceChannel = channel
-
-        presenceJob?.cancel()
-        presenceJob = sessionScope.launch {
-            channel.presence.collect { presenceMap ->
-                val remote = presenceMap.values.filter { it.peerId != engine.peerId }.map {
-                    PresenceCaret(
-                        peerId = it.peerId,
-                        displayName = it.peerId,
-                        offset = it.cursor.index,
-                        selectionStart = it.selection?.start,
-                        selectionEnd = it.selection?.end,
-                        colorIndex = it.peerId.hashCode().mod(12),
-                        lastActiveTimestamp = it.updatedAt,
-                    )
-                }
-                _presenceState.value = PresenceState(
-                    docId = docId,
-                    localPeerId = engine.peerId,
-                    remoteCarets = remote,
-                )
-            }
-        }
         return channel
     }
 
     public fun disconnectPresence() {
-        presenceJob?.cancel()
-        presenceJob = null
         presenceChannel?.close()
         presenceChannel = null
         engine.disconnectPresenceChannel(docId)
@@ -276,12 +301,14 @@ public class DocumentSession(
         selectionStart: Int? = null,
         selectionEnd: Int? = null,
     ): Unit = withContext(dispatcher) {
-        val channel = presenceChannel ?: engine.getPresenceChannel(docId) ?: return@withContext
-        channel.setCursor(offset)
-        if (selectionStart != null && selectionEnd != null) {
-            channel.setSelection(selectionStart, selectionEnd)
-        } else {
-            channel.clearSelection()
+        val channels = (engine.getPresenceChannels(docId) + listOfNotNull(presenceChannel)).distinct()
+        for (channel in channels) {
+            channel.setCursor(offset)
+            if (selectionStart != null && selectionEnd != null) {
+                channel.setSelection(selectionStart, selectionEnd)
+            } else {
+                channel.clearSelection()
+            }
         }
     }
 

@@ -139,6 +139,7 @@ public fun WorkbenchUi(
                             initialRootId = state.activeRootId,
                             initialDocId = state.activeDocId,
                         ),
+                        key = "editor-grid",
                         onNavEvent = { navEvent ->
                             val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
                             if (targetScreen is DocumentEditorScreen) {

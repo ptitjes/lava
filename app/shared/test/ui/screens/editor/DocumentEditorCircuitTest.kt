@@ -508,6 +508,84 @@ val DocumentEditorCircuitTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+        test("propagates remote DocumentReplicator edits and late-connected PresenceChannel carets to mounted DocumentEditorPresenter") {
+            val engineA = io.github.ptitjes.lava.core.LavaEngine.createInMemory(peerId = "peer-editor-a")
+            val engineB = io.github.ptitjes.lava.core.LavaEngine.createInMemory(peerId = "peer-editor-b")
+            try {
+                val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engineA)
+                val docRepoA = io.github.ptitjes.lava.core.repository.LavaDocumentRepository(engineA)
+                val rootA = treeRepoA.createRoot("SharedRoot", rootId = "root-shared")
+                treeRepoA.createDocRef(rootId = rootA.rootId, docId = "doc-live", name = "LiveDoc.md")
+
+                engineB.createRoot("SharedRoot", rootId = "root-shared")
+                val docSeqB = engineB.openDocument("doc-live", "root-shared")
+
+                val screen = DocumentEditorScreen(rootId = "root-shared", docId = "doc-live")
+                val navigator = FakeNavigator(screen)
+                val presenter = DocumentEditorPresenter(
+                    repository = docRepoA,
+                    screen = screen,
+                    navigator = navigator,
+                )
+
+                presenter.test {
+                    var state = awaitItem()
+                    while (!state.isLoaded || state.title != "LiveDoc.md") {
+                        state = awaitItem()
+                    }
+                    assertEquals("LiveDoc.md", state.title)
+                    assertEquals("", state.text)
+                    assertTrue(state.remoteCarets.isEmpty())
+
+                    // Connect room and channels AFTER DocumentEditorPresenter is already mounted
+                    val roomScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
+                    val inMemoryLoom = us.tractat.kuilt.core.InMemoryLoom()
+                    val roomFactory = us.tractat.kuilt.session.SeamRoomFactory.systemClock(
+                        loom = inMemoryLoom,
+                        scope = roomScope,
+                    )
+                    val roomA = roomFactory.host(
+                        us.tractat.kuilt.core.Pattern(
+                            sessionName = "lava:root:root-shared",
+                            roomKey = "root-shared",
+                        )
+                    )
+                    val roomB = roomFactory.join(
+                        us.tractat.kuilt.core.InMemoryTag(
+                            sessionName = "lava:root:root-shared",
+                            roomKey = "root-shared",
+                        )
+                    )
+                    engineA.connectDocumentChannel(roomA, "doc-live")
+                    engineB.connectDocumentChannel(roomB, "doc-live")
+                    engineA.connectPresenceChannel(roomA, "doc-live")
+                    val presB = engineB.connectPresenceChannel(roomB, "doc-live")!!
+
+                    try {
+                        // Peer B types text and sets cursor
+                        docSeqB.appendText("Synced over CRDT!")
+                        presB.setCursor(7)
+
+                        while (state.text != "Synced over CRDT!" || state.remoteCarets.none { it.peerId == "peer-editor-b" && it.offset == 7 }) {
+                            state = awaitItem()
+                        }
+                        assertEquals("Synced over CRDT!", state.text)
+                        assertEquals(1, state.remoteCarets.size)
+                        assertEquals("peer-editor-b", state.remoteCarets.first().peerId)
+                        assertEquals(7, state.remoteCarets.first().offset)
+                    } finally {
+                        roomA.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+                        roomB.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+                    }
+
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                engineA.close()
+                engineB.close()
+            }
+        }
     }
 
     testSuite("DocumentEditorUi Compose UI rendering and interactions") {

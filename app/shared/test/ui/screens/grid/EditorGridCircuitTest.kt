@@ -1,12 +1,16 @@
 package io.github.ptitjes.lava.grid
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.foundation.LocalCircuit
 import com.slack.circuit.test.FakeNavigator
+import com.slack.circuit.test.presenterTestOf
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.workspace.DetachedWindow
@@ -22,6 +26,7 @@ import io.github.ptitjes.lava.core.workspace.allLeaves
 import io.github.ptitjes.lava.core.workspace.allTabs
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridPresenter
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen.Event.*
@@ -29,6 +34,7 @@ import io.github.ptitjes.lava.ui.screens.grid.EditorGridUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -522,6 +528,162 @@ val EditorGridCircuitTest by testSuite {
 
                     onNodeWithText("Document Two").performClick()
                     assertEquals("tab-2", selectedTabId)
+                }
+            } finally {
+                graph.engine.close()
+            }
+        }
+    }
+
+    testSuite("Bidirectional Workbench synchronization and live title updates") {
+        test("reacts to changes in initialRootId and initialDocId after geometry restoration, resolves human-readable titles, updates on rename, and emits DocumentEditorScreen on SelectTab, CloseTab, and FocusPane.") {
+            val graph = getPlatformAppGraph()
+            try {
+                val treeRepo = graph.treeRepository
+                val root = treeRepo.createRoot("Shared Vault", rootId = "root-sync")
+                val docRef1 = treeRepo.createDocRef(rootId = root.rootId, docId = "doc-uuid-1", name = "Architecture.md")
+                val docRef2 = treeRepo.createDocRef(rootId = root.rootId, docId = "doc-uuid-2", name = "Roadmap.md")
+                val docRef3 = treeRepo.createDocRef(rootId = root.rootId, docId = "doc-uuid-3", name = "Changelog.md")
+
+                val savedGeometry = WorkspaceGeometry(
+                    rootPane = PaneNode.Leaf(
+                        id = "leaf-restored",
+                        tabs = listOf(
+                            EditorTab(
+                                id = "tab-saved-1",
+                                rootId = root.rootId,
+                                docId = docRef1.docId,
+                                title = "Architecture.md",
+                            )
+                        ),
+                        activeTabId = "tab-saved-1",
+                    ),
+                    activeLeafId = "leaf-restored",
+                )
+                val storage = InMemoryWorkspaceGeometryStorage(savedGeometry)
+                val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
+                val navigator = FakeNavigator(EditorGridScreen(root.rootId, docRef1.docId))
+
+                var currentScreen by mutableStateOf(
+                    EditorGridScreen(
+                        initialRootId = root.rootId,
+                        initialDocId = docRef2.docId,
+                    )
+                )
+
+                presenterTestOf(
+                    presentFunction = {
+                        val presenter = EditorGridPresenter(
+                            sessionManager = sessionManager,
+                            storage = storage,
+                            treeRepository = treeRepo,
+                            screen = currentScreen,
+                            navigator = navigator,
+                        )
+                        presenter.present()
+                    }
+                ) {
+                    // 1. After geometry restoration, initialDocId (doc-uuid-2) opens alongside saved tab with human-readable title "Roadmap.md"
+                    var state = awaitItem()
+                    while (state.rootPane.allTabs().size < 2 || state.activeTab?.docId != "doc-uuid-2" || state.activeTab?.title != "Roadmap.md") {
+                        state = awaitItem()
+                    }
+                    assertEquals("doc-uuid-2", state.activeTab?.docId)
+                    assertEquals("Roadmap.md", state.activeTab?.title)
+                    assertEquals(2, state.rootPane.allTabs().size)
+
+                    // 2. Reacts to screen change (selecting doc-uuid-3 in Workbench/TreeNavigator)
+                    currentScreen = EditorGridScreen(
+                        initialRootId = root.rootId,
+                        initialDocId = docRef3.docId,
+                    )
+                    while (state.activeTab?.docId != "doc-uuid-3" || state.activeTab?.title != "Changelog.md") {
+                        state = awaitItem()
+                    }
+                    assertEquals("doc-uuid-3", state.activeTab?.docId)
+                    assertEquals("Changelog.md", state.activeTab?.title)
+                    assertEquals(3, state.rootPane.allTabs().size)
+
+                    // 3. Selecting an already-open document via screen change focuses existing tab without duplicating
+                    currentScreen = EditorGridScreen(
+                        initialRootId = root.rootId,
+                        initialDocId = docRef1.docId,
+                    )
+                    while (state.activeTab?.docId != "doc-uuid-1") {
+                        state = awaitItem()
+                    }
+                    assertEquals("doc-uuid-1", state.activeTab?.docId)
+                    assertEquals("Architecture.md", state.activeTab?.title)
+                    assertEquals(3, state.rootPane.allTabs().size)
+
+                    // 4. Renaming document in TreeRepository reactively updates open tab title
+                    treeRepo.renameNode(root.rootId, docRef1.nodeId, "System Architecture.md")
+                    while (state.activeTab?.title != "System Architecture.md") {
+                        state = awaitItem()
+                    }
+                    assertEquals("System Architecture.md", state.activeTab?.title)
+
+                    // 5. SelectTab emits Navigator.goTo(DocumentEditorScreen)
+                    val leafId = requireNotNull(state.activeLeafId)
+                    val tab2 = state.rootPane.allTabs().first { it.docId == "doc-uuid-2" }
+                    state.eventSink(SelectTab(leafId = leafId, tabId = tab2.id))
+                    while (state.activeTab?.docId != "doc-uuid-2") {
+                        state = awaitItem()
+                    }
+                    val navSelect = navigator.awaitNextScreen()
+                    assertIs<DocumentEditorScreen>(navSelect)
+                    assertEquals(root.rootId, navSelect.rootId)
+                    assertEquals("doc-uuid-2", navSelect.docId)
+
+                    // 6. CloseTab emits Navigator.goTo(DocumentEditorScreen) for newly active tab
+                    state.eventSink(CloseTab(tabId = tab2.id))
+                    while (state.activeTab?.docId == "doc-uuid-2") {
+                        state = awaitItem()
+                    }
+                    val navClose = navigator.awaitNextScreen()
+                    assertIs<DocumentEditorScreen>(navClose)
+                    assertEquals(root.rootId, navClose.rootId)
+                    assertEquals(state.activeTab?.docId, navClose.docId)
+
+                    // 7. Split pane, open a tab in secondLeaf, select tab1 in firstLeaf, and FocusPane on secondLeaf emits Navigator.goTo(DocumentEditorScreen)
+                    state.eventSink(SplitPane(leafId = leafId, orientation = SplitOrientation.HORIZONTAL))
+                    while (state.rootPane.allLeaves().size < 2) {
+                        state = awaitItem()
+                    }
+                    val leaves = state.rootPane.allLeaves()
+                    val firstLeaf = leaves[0]
+                    val secondLeaf = leaves[1]
+                    state.eventSink(
+                        OpenTab(
+                            rootId = root.rootId,
+                            docId = docRef2.docId,
+                            title = "Roadmap.md",
+                            leafId = secondLeaf.id,
+                        )
+                    )
+                    while (state.activeLeafId != secondLeaf.id || state.activeTab?.docId != docRef2.docId) {
+                        state = awaitItem()
+                    }
+
+                    val tab1 = firstLeaf.tabs.first { it.docId == "doc-uuid-1" }
+                    state.eventSink(SelectTab(leafId = firstLeaf.id, tabId = tab1.id))
+                    while (state.activeLeafId != firstLeaf.id || state.activeTab?.docId != "doc-uuid-1") {
+                        state = awaitItem()
+                    }
+                    val navBackToFirst = navigator.awaitNextScreen()
+                    assertIs<DocumentEditorScreen>(navBackToFirst)
+                    assertEquals("doc-uuid-1", navBackToFirst.docId)
+
+                    state.eventSink(FocusPane(leafId = secondLeaf.id))
+                    while (state.activeLeafId != secondLeaf.id) {
+                        state = awaitItem()
+                    }
+                    val navFocus = navigator.awaitNextScreen()
+                    assertIs<DocumentEditorScreen>(navFocus)
+                    assertEquals(root.rootId, navFocus.rootId)
+                    assertEquals("doc-uuid-2", navFocus.docId)
+
+                    cancelAndIgnoreRemainingEvents()
                 }
             } finally {
                 graph.engine.close()

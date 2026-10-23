@@ -30,6 +30,7 @@ public data class EditorGridScreen(
 
         public data class CloseTab(val tabId: String) : Event
         public data class SelectTab(val leafId: String, val tabId: String) : Event
+        public data class FocusPane(val leafId: String) : Event
         public data class PinTab(val tabId: String) : Event
         public data class UnpinTab(val tabId: String) : Event
         public data class SplitPane(val leafId: String, val orientation: SplitOrientation) : Event

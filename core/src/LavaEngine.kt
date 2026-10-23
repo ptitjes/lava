@@ -8,6 +8,9 @@ import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.Fugue
@@ -51,13 +54,15 @@ public class LavaEngine(
     }
 
     // Active document replicators keyed by docId
-    private val docReplicators = mutableMapOf<String, DocumentReplicator>()
+    private val docReplicators = mutableMapOf<String, MutableList<DocumentReplicator>>()
 
     // Active presence channels keyed by docId
-    private val presenceChannels = mutableMapOf<String, PresenceChannel>()
+    private val presenceChannels = mutableMapOf<String, MutableList<PresenceChannel>>()
+    private val docPresenceFlows = mutableMapOf<String, MutableStateFlow<List<PresenceChannel>>>()
 
     // Open document sequences keyed by docId
     internal val openDocuments = mutableMapOf<String, DocumentSequence>()
+    internal val docRootIds = mutableMapOf<String, String>()
 
     // Pinned nodes: maps (rootId, nodeId) to pinned state.
     // A pinned node is a Folder or Root that should have all enclosed documents
@@ -119,6 +124,13 @@ public class LavaEngine(
             scope = engineScope,
             onTreeUpdated = {
                 root.onRemoteStateMerged()
+                for (nodeId in root.tree.allNodes()) {
+                    val kind = root.tree.getKind(nodeId)
+                    val meta = root.tree.getMetadata(nodeId)
+                    if (kind is LavaNodeKind.DocRef && meta != null) {
+                        notifyTitleChanged(kind.docId, rootId, meta.name)
+                    }
+                }
                 notifyTreeChanged(rootId)
                 onTreeUpdated?.invoke()
             },
@@ -165,8 +177,12 @@ public class LavaEngine(
         titleListeners.add(listener)
     }
 
+    public fun removeTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit) {
+        titleListeners.remove(listener)
+    }
+
     public fun notifyTitleChanged(docId: String, rootId: String, newTitle: String) {
-        titleListeners.forEach { it(docId, rootId, newTitle) }
+        titleListeners.toList().forEach { it(docId, rootId, newTitle) }
     }
 
     /**
@@ -175,6 +191,13 @@ public class LavaEngine(
     public suspend fun getDocumentTitle(rootId: String, docId: String): String {
         val root = openRoots[rootId] ?: openRoot(rootId)
         return root?.findDocNode(docId)?.name ?: docId
+    }
+
+    /**
+     * Synchronously peek the human-readable display title for a document if the root is already open.
+     */
+    public fun peekDocumentTitle(rootId: String, docId: String): String {
+        return openRoots[rootId]?.findDocNode(docId)?.name ?: docId
     }
 
     /**
@@ -188,6 +211,9 @@ public class LavaEngine(
      * @return the [DocumentSequence] for editing the document content
      */
     public suspend fun openDocument(docId: String, rootId: String): DocumentSequence {
+        if (rootId.isNotBlank()) {
+            docRootIds[docId] = rootId
+        }
         val existing = openDocuments[docId]
         if (existing != null) return existing
 
@@ -458,8 +484,14 @@ public class LavaEngine(
             documentSequence = docSeq,
             room = room,
             scope = engineScope,
+            onRemoteMerged = {
+                docSeq.save(store, docId)
+                val rootId = docRootIds[docId] ?: ""
+                val title = if (rootId.isNotBlank()) getDocumentTitle(rootId, docId) else docId
+                indexDocumentText(docId, rootId, title)
+            },
         )
-        docReplicators[docId] = replicator
+        docReplicators.getOrPut(docId) { mutableListOf() }.add(replicator)
         return replicator
     }
 
@@ -467,7 +499,7 @@ public class LavaEngine(
      * Disconnect the document replication channel for the specified document.
      */
     public fun disconnectDocumentChannel(docId: String) {
-        docReplicators.remove(docId)?.close()
+        docReplicators.remove(docId)?.forEach { it.close() }
     }
 
     /**
@@ -482,15 +514,15 @@ public class LavaEngine(
      * @return the [PresenceChannel] for the specified document, or null if the document is not open
      */
     public fun connectPresenceChannel(room: Room, docId: String): PresenceChannel? {
-        // Presence channels require the document to be open
-        openDocuments[docId] ?: return null
         val channel = PresenceChannel(
             docId = docId,
             localPeerId = peerId,
             room = room,
             scope = engineScope,
         )
-        presenceChannels[docId] = channel
+        val list = presenceChannels.getOrPut(docId) { mutableListOf() }
+        list.add(channel)
+        docPresenceFlows.getOrPut(docId) { MutableStateFlow(emptyList()) }.value = list.toList()
         return channel
     }
 
@@ -498,7 +530,8 @@ public class LavaEngine(
      * Disconnect the presence channel for the specified document.
      */
     public fun disconnectPresenceChannel(docId: String) {
-        presenceChannels.remove(docId)?.close()
+        presenceChannels.remove(docId)?.forEach { it.close() }
+        docPresenceFlows[docId]?.value = emptyList()
     }
 
     /**
@@ -508,7 +541,23 @@ public class LavaEngine(
      * @return the active [PresenceChannel], or null if not connected
      */
     public fun getPresenceChannel(docId: String): PresenceChannel? {
-        return presenceChannels[docId]
+        return presenceChannels[docId]?.lastOrNull()
+    }
+
+    /**
+     * Get all active presence channels for a document.
+     */
+    public fun getPresenceChannels(docId: String): List<PresenceChannel> {
+        return presenceChannels[docId]?.toList() ?: emptyList()
+    }
+
+    /**
+     * Observe the active presence channels for a document reactively.
+     */
+    public fun observePresenceChannels(docId: String): StateFlow<List<PresenceChannel>> {
+        return docPresenceFlows.getOrPut(docId) {
+            MutableStateFlow(presenceChannels[docId]?.toList() ?: emptyList())
+        }.asStateFlow()
     }
 
     public suspend fun createRoot(name: String, rootId: String = generateRootId(name)): LavaRoot {
@@ -687,14 +736,16 @@ public class LavaEngine(
         sessionManager.close()
         replicators.values.forEach { it.close() }
         replicators.clear()
-        docReplicators.values.forEach { it.close() }
+        docReplicators.values.flatten().forEach { it.close() }
         docReplicators.clear()
-        presenceChannels.values.forEach { it.close() }
+        presenceChannels.values.flatten().forEach { it.close() }
         presenceChannels.clear()
+        docPresenceFlows.clear()
         ftsProjection?.close()
         quadStore?.close()
         openRoots.clear()
         openDocuments.clear()
+        docRootIds.clear()
         pinnedNodes.clear()
         openedDocIds.clear()
         store.close()

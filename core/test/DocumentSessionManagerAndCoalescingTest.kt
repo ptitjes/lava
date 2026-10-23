@@ -22,7 +22,7 @@ import kotlin.time.TimeSource
 @OptIn(ExperimentalCoroutinesApi::class)
 val DocumentSessionManagerAndCoalescingTest by testSuite {
 
-    suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
+    suspend fun waitUntil(timeoutMs: Long = 5000, condition: suspend () -> Boolean) {
         val mark = TimeSource.Monotonic.markNow()
         while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
             if (condition()) return
@@ -343,6 +343,82 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals("New Root Name", treeRepo.roots.value.first { it.rootId == "root-rename-3" }.name)
 
             engine.close()
+        }
+
+        test("unified observeDocument and observePresence propagate remote DocumentReplicator and PresenceChannel updates when room connects after subscription") {
+            val storeA = InMemoryDurableStore()
+            val storeB = InMemoryDurableStore()
+            val engineA = LavaEngine(store = storeA, peerId = "peer-a")
+            val engineB = LavaEngine(store = storeB, peerId = "peer-b")
+            val treeRepoA = LavaTreeRepository(engineA)
+            val docRepoA = LavaDocumentRepository(engineA)
+
+            val rootA = treeRepoA.createRoot("Collab Workspace", rootId = "root-collab")
+            treeRepoA.createDocRef(
+                rootId = rootA.rootId,
+                docId = "doc-late-room",
+                name = "LateRoomDoc.md",
+            )
+            engineB.createRoot("Collab Workspace", rootId = "root-collab")
+            val docSeqB = engineB.openDocument("doc-late-room", "root-collab")
+
+            // Subscribe to observeDocument and observePresence on Peer A BEFORE any Sync Room connects
+            // and BEFORE any DocumentSession is acquired
+            val docStateFlowA = docRepoA.observeDocument("root-collab", "doc-late-room")
+            val presenceFlowA = docRepoA.observePresence("doc-late-room")
+            waitUntil { docStateFlowA.value.isLoaded }
+            assertEquals("LateRoomDoc.md", docStateFlowA.value.title)
+            assertEquals("", docStateFlowA.value.text)
+            assertTrue(presenceFlowA.value.remoteCarets.isEmpty())
+
+            // Now connect a Sync Room (DocumentReplicator and PresenceChannel) AFTER subscription
+            val (roomA, roomB) = us.tractat.kuilt.session.test.fakeRoomPair(
+                us.tractat.kuilt.core.PeerId("peer-a"),
+                us.tractat.kuilt.core.PeerId("peer-b"),
+            )
+            val repA = engineA.connectDocumentChannel(roomA, "doc-late-room")!!
+            val repB = engineB.connectDocumentChannel(roomB, "doc-late-room")!!
+            val presA = engineA.connectPresenceChannel(roomA, "doc-late-room")!!
+            val presB = engineB.connectPresenceChannel(roomB, "doc-late-room")!!
+
+            val wireJob = launch {
+                launch {
+                    roomA.incoming.collect { frame ->
+                        roomA.channelOrNull(repA.channelId)?.deliver(frame.sender, frame.payload)
+                        roomA.channelOrNull(presA.channelId)?.deliver(frame.sender, frame.payload)
+                    }
+                }
+                launch {
+                    roomB.incoming.collect { frame ->
+                        roomB.channelOrNull(repB.channelId)?.deliver(frame.sender, frame.payload)
+                        roomB.channelOrNull(presB.channelId)?.deliver(frame.sender, frame.payload)
+                    }
+                }
+            }
+
+            // Remote Peer B types text and moves cursor
+            docSeqB.appendText("Hello from remote Peer B!")
+            presB.setCursor(12)
+            presB.setSelection(6, 17)
+
+            // Verify docStateFlowA immediately receives the remote CRDT merge and persists to DurableStore
+            waitUntil { docStateFlowA.value.text == "Hello from remote Peer B!" }
+            assertEquals("Hello from remote Peer B!", docStateFlowA.value.text)
+            waitUntil {
+                val persisted = DocumentSequence.load(storeA, "doc-late-room", "peer-a")
+                persisted?.text() == "Hello from remote Peer B!"
+            }
+
+            // Verify presenceFlowA reactively receives Peer B's cursor and selection
+            waitUntil { presenceFlowA.value.remoteCarets.any { it.peerId == "peer-b" && it.offset == 12 } }
+            val remoteCaret = presenceFlowA.value.remoteCarets.first { it.peerId == "peer-b" }
+            assertEquals(12, remoteCaret.offset)
+            assertEquals(6, remoteCaret.selectionStart)
+            assertEquals(17, remoteCaret.selectionEnd)
+
+            wireJob.cancel()
+            engineA.close()
+            engineB.close()
         }
     }
 }
