@@ -31,13 +31,13 @@ import kotlin.time.TimeSource
 
 val PlatformCompositeLoomTest by testSuite {
 
-    suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
+    suspend fun waitUntil(timeoutMs: Long = 5000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
         val mark = TimeSource.Monotonic.markNow()
         while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
             if (condition()) return
             delay(10)
         }
-        assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
+        assertTrue(condition(), "$message within ${timeoutMs}ms")
     }
 
     test("LavaRendezvous derives deterministic roomKey bearer secrets for pairing and shared roots") {
@@ -458,7 +458,7 @@ val PlatformCompositeLoomTest by testSuite {
 
             // 4. Verify DesignDoc.md replicates to Joiner's TreeRepository and its initial content converges
             val joinerTreeFlow = graphJoiner.treeRepository.observeTree(hostRoot.rootId)
-            waitUntil { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } }
+            waitUntil(message = "Step 4 DesignDoc in tree") { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } }
 
             // 5. Both Host and Joiner open DesignDoc.md in DocumentSession / DocumentEditorPresenter
             val handleHost = graphHost.documentRepository.acquireSession(hostRoot.rootId, "doc-collab-1")
@@ -469,7 +469,9 @@ val PlatformCompositeLoomTest by testSuite {
             val hostPresenceFlow = graphHost.documentRepository.observePresence("doc-collab-1")
             val joinerPresenceFlow = graphJoiner.documentRepository.observePresence("doc-collab-1")
 
-            waitUntil { joinerDocFlow.value.text == "Hello" }
+            waitUntil(message = "Step 5 Joiner text == Hello") {
+                joinerDocFlow.value.text == "Hello"
+            }
 
             // 6. Joiner appends " World" and moves cursor to offset 11; Host observes live text and caret convergence
             graphJoiner.documentRepository.insertText(
@@ -485,19 +487,21 @@ val PlatformCompositeLoomTest by testSuite {
                 selectionEnd = 11,
             )
 
-            waitUntil { hostDocFlow.value.text == "Hello World {?schema:mentions}TargetNote{/}" }
+            waitUntil(message = "Step 6 Host text updated") {
+                hostDocFlow.value.text == "Hello World {?schema:mentions}TargetNote{/}"
+            }
             assertEquals("Hello World {?schema:mentions}TargetNote{/}", hostDocFlow.value.text)
 
             // Verify Host's FTS5 search index and Quad Store backlinks were updated by remote DocumentReplicator merge
-            waitUntil {
+            waitUntil(message = "Step 6 FTS5 search") {
                 graphHost.searchRepository.search("World").any { it.docId == "doc-collab-1" }
             }
-            waitUntil {
+            waitUntil(message = "Step 6 Backlinks") {
                 graphHost.searchRepository.getBacklinks("TargetNote").any { it.sourceDocId == "doc-collab-1" }
             }
 
             // Verify Host observes Joiner's live remote caret over PresenceChannel
-            waitUntil {
+            waitUntil(message = "Step 6 Host observes Joiner caret") {
                 hostPresenceFlow.value.remoteCarets.any {
                     it.peerId == graphJoiner.engine.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
                 }
@@ -508,7 +512,7 @@ val PlatformCompositeLoomTest by testSuite {
                 docId = "doc-collab-1",
                 offset = 5,
             )
-            waitUntil {
+            waitUntil(message = "Step 7 Joiner observes Host caret") {
                 joinerPresenceFlow.value.remoteCarets.any {
                     it.peerId == graphHost.engine.peerId && it.offset == 5
                 }
@@ -527,9 +531,11 @@ val PlatformCompositeLoomTest by testSuite {
                 text = "Late document content",
             )
 
-            waitUntil { joinerTreeFlow.value.any { it.name == "LateCreated.md" } }
+            waitUntil(message = "Step 8 LateCreated in tree") { joinerTreeFlow.value.any { it.name == "LateCreated.md" } }
             val joinerLateDocFlow = graphJoiner.documentRepository.observeDocument(hostRoot.rootId, "doc-collab-2")
-            waitUntil { joinerLateDocFlow.value.text == "Late document content" }
+            waitUntil(message = "Step 8 Joiner late doc text") {
+                joinerLateDocFlow.value.text == "Late document content"
+            }
             assertEquals("Late document content", joinerLateDocFlow.value.text)
 
             handleHost.close()
