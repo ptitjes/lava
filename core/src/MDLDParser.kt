@@ -220,40 +220,91 @@ public class MDLDParser {
                         content == "/" -> {
                             // {/} is a closing tag — skip it, handled by serializer
                         }
+                        content.startsWith("?") -> {
+                            // {?pred} pattern — predicate annotation with text carrier inside
+                            val pred = content.substring(1).trim()
+                            val closeTag = input.indexOf("{/}", end + 1)
+                            val textCarrier = if (closeTag > end + 1) {
+                                input.substring(end + 1, closeTag)
+                            } else {
+                                ""
+                            }
+                            spanCounter++
+                            tokens.add(Token.EntityStart(
+                                text = textCarrier,
+                                spanId = "mdld-span-$spanCounter",
+                                type = EntityType.Predicate,
+                                value = pred,
+                            ))
+                            if (closeTag >= 0) {
+                                i = closeTag + 3
+                                continue
+                            }
+                        }
                         content.startsWith("=") -> {
                             // {=IRI} pattern — entity definition
                             val iri = content.substring(1).trim()
+                            val closeTag = input.indexOf("{/}", end + 1)
+                            val textCarrier = if (closeTag > end + 1) {
+                                input.substring(end + 1, closeTag)
+                            } else {
+                                iri
+                            }
                             spanCounter++
                             tokens.add(Token.EntityStart(
-                                text = iri,
+                                text = textCarrier,
                                 spanId = "mdld-span-$spanCounter",
                                 type = EntityType.IRI,
                                 value = iri,
                             ))
+                            if (closeTag >= 0) {
+                                i = closeTag + 3
+                                continue
+                            }
                         }
                         content.startsWith("+") -> {
                             // {+IRI ?pred} pattern — entity with predicate
                             val parts = content.substring(1).trim().split(" ")
                             val iri = parts.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: ""
                             val pred = parts.drop(1).joinToString(" ").trim()
+                            val closeTag = input.indexOf("{/}", end + 1)
+                            val textCarrier = if (closeTag > end + 1) {
+                                input.substring(end + 1, closeTag)
+                            } else {
+                                iri
+                            }
                             spanCounter++
                             tokens.add(Token.EntityStart(
-                                text = iri,
+                                text = textCarrier,
                                 spanId = "mdld-span-$spanCounter",
                                 type = EntityType.Predicate,
                                 value = pred,
                             ))
+                            if (closeTag >= 0) {
+                                i = closeTag + 3
+                                continue
+                            }
                         }
                         content.startsWith(".") -> {
                             // {.Class} pattern — type class
                             val className = content.substring(1).trim()
+                            val closeTag = input.indexOf("{/}", end + 1)
+                            val textCarrier = if (closeTag > end + 1) {
+                                input.substring(end + 1, closeTag)
+                            } else {
+                                className
+                            }
                             spanCounter++
                             tokens.add(Token.EntityStart(
-                                text = className,
+                                text = textCarrier,
                                 spanId = "mdld-span-$spanCounter",
                                 type = EntityType.Class,
                                 value = className,
                             ))
+                            if (closeTag >= 0) {
+                                i = closeTag + 3
+                                continue
+                            }
                         }
                         content.startsWith(":") -> {
                             // {:label} pattern — label
