@@ -2,9 +2,9 @@ package io.github.ptitjes.lava
 
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.net.LavaTag
+import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingPresenter
@@ -14,15 +14,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.FabricAvailability
-import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.Rendezvous
-import us.tractat.kuilt.websocket.KtorClientLoom
-import us.tractat.kuilt.websocket.WebSocketAdvertisement
+import us.tractat.kuilt.core.composite.CompositeLoom
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -66,7 +64,6 @@ val PlatformCompositeLoomTest by testSuite {
         assertNotEquals(rootRoomKey1, rootRoomKeyOtherRoot, "Different root must produce distinct roomKey")
         assertNotEquals(rootRoomKey1, rootRoomKeyOtherKey, "Different content key must produce distinct roomKey")
 
-        // Test Pattern and Tag creation helpers
         val pairingPattern = LavaRendezvous.createPairingPattern("PairSession", token1)
         val pairingTag = LavaRendezvous.createPairingTag("PairSession", "peer-joiner", token1)
         assertEquals(pairingPattern.roomKey, pairingTag.roomKey, "Pairing pattern and tag must carry matching roomKey")
@@ -76,137 +73,122 @@ val PlatformCompositeLoomTest by testSuite {
         assertEquals(sharedPattern.roomKey, sharedTag.roomKey, "Shared root pattern and tag must carry matching roomKey")
     }
 
-    test("DynamicCompositeLoom dynamically seeds compatible plies for Rendezvous.New and Rendezvous.Existing") {
-        val inMemoryHostLoom = InMemoryLoom()
-        val wsClientLoom = KtorClientLoom(HttpClient(), selfPeerId = PeerId("client-1"))
-        val nwLoom = NwPlatformLoom()
+    test("InMemoryMeshLoom symmetrically connects 3 peers, isolates non-matching roomKey, deduplicates links, and tracks departures") {
+        val peerA = PeerId("peer-a")
+        val peerB = PeerId("peer-b")
+        val peerC = PeerId("peer-c")
+        val peerIsolated = PeerId("peer-iso")
 
-        val plies = listOf(
-            PlyId("ws") to wsClientLoom,
-            PlyId("nw") to nwLoom,
-            PlyId("memory") to inMemoryHostLoom,
-        )
+        val loomA = InMemoryMeshLoom(peerA)
+        val loomB = InMemoryMeshLoom(peerB)
+        val loomC = InMemoryMeshLoom(peerC)
+        val loomIsolated = InMemoryMeshLoom(peerIsolated)
 
-        val dynamicLoom = DynamicCompositeLoom(plies)
+        val token = "token-mesh-123"
+        val pattern = LavaRendezvous.createPairingPattern("SymmetricMeshRoom", token)
+        val patternIso = LavaRendezvous.createPairingPattern("SymmetricMeshRoom", "token-different-456")
 
-        // Hosting Rendezvous.New should seed with non-client-only plies without throwing
-        val pairingPattern = LavaRendezvous.createPairingPattern("DynamicHost", "token-123")
-        val compatibleNew = dynamicLoom.selectCompatiblePlies(Rendezvous.New(pairingPattern))
-        assertTrue(compatibleNew.none { it.first.value == "ws" }, "Hosting Rendezvous.New must not select client-only ws ply")
-        assertTrue(compatibleNew.any { it.first.value == "memory" }, "Hosting Rendezvous.New must select memory ply")
-
-        // Joining Rendezvous.Existing with WebSocketAdvertisement must select ws ply
-        val wsAd = WebSocketAdvertisement(
-            url = "ws://127.0.0.1:8080/sync",
-            serverPeerId = PeerId("server-1"),
-            sessionName = "WsSession",
-            roomKey = "test-room",
-        )
-        val compatibleWs = dynamicLoom.selectCompatiblePlies(Rendezvous.Existing(wsAd))
-        assertEquals(1, compatibleWs.size)
-        assertEquals("ws", compatibleWs.first().first.value)
-
-        // Joining Rendezvous.Existing with a LavaTag
-        val lavaTag = LavaRendezvous.createPairingTag("DynamicSession", "peer-2", "token-123")
-        val compatibleTag = dynamicLoom.selectCompatiblePlies(Rendezvous.Existing(lavaTag))
-        assertTrue(compatibleTag.isNotEmpty())
-    }
-
-    test("Two AppGraph instances exchange live Seam frames over DynamicCompositeLoom with matching roomKey") {
-        val sharedMesh = InMemoryLoom()
-
-        val token = "pairing-handshake-secret-456"
-        val pattern = LavaRendezvous.createPairingPattern("TestLavaRoom", token)
-        val tag = LavaRendezvous.createPairingTag("TestLavaRoom", "peer-joiner", token)
-
-        val hostPlies = listOf(
-            PlyId("ws") to KtorClientLoom(HttpClient(), selfPeerId = PeerId("host-peer")),
-            PlyId("memory") to sharedMesh,
-        )
-        val joinerPlies = listOf(
-            PlyId("ws") to KtorClientLoom(HttpClient(), selfPeerId = PeerId("joiner-peer")),
-            PlyId("memory") to sharedMesh,
-        )
-
-        val hostLoom = DynamicCompositeLoom(hostPlies)
-        val joinerLoom = DynamicCompositeLoom(joinerPlies)
-
-        val graphHost = JvmAppGraphs.createInMemory(peerId = "host-peer", loom = hostLoom)
-        val graphJoiner = JvmAppGraphs.createInMemory(peerId = "joiner-peer", loom = joinerLoom)
+        val seamA = loomA.weave(Rendezvous.New(pattern))
+        val seamB = loomB.weave(Rendezvous.New(pattern))
+        val seamC = loomC.weave(Rendezvous.New(pattern))
+        val seamIso = loomIsolated.weave(Rendezvous.New(patternIso))
 
         try {
-            val hostSeam = hostLoom.host(pattern)
-            val joinerSeam = joinerLoom.join(tag)
-
-            val hostReceivedDeferred = async {
-                withTimeout(5.seconds) {
-                    hostSeam.incoming.first()
-                }
+            waitUntil {
+                seamA.peers.value == setOf(peerA, peerB, peerC) &&
+                    seamB.peers.value == setOf(peerA, peerB, peerC) &&
+                    seamC.peers.value == setOf(peerA, peerB, peerC)
             }
 
-            joinerSeam.broadcast("Hello from joiner over DynamicCompositeLoom".encodeToByteArray())
-            val receivedBytes = hostReceivedDeferred.await()
-            val receivedMsg = receivedBytes.decodeToString()
+            assertEquals(setOf(peerIsolated), seamIso.peers.value, "Isolated peer must not see main mesh peers")
 
-            assertEquals("Hello from joiner over DynamicCompositeLoom", receivedMsg)
+            val recvA = async(kotlinx.coroutines.Dispatchers.IO) { withTimeout(5.seconds) { seamA.incoming.first() } }
+            val recvB = async(kotlinx.coroutines.Dispatchers.IO) { withTimeout(5.seconds) { seamB.incoming.first() } }
 
-            // Test non-matching roomKey isolation
-            val mismatchTag = LavaTag(
-                sessionName = "TestLavaRoom",
-                peerKey = "peer-attacker",
-                roomKey = "wrong-room-key",
-            )
-            assertFails {
-                val badSeam = sharedMesh.join(mismatchTag)
+            seamC.broadcast("Broadcast from C".encodeToByteArray())
+
+            assertEquals("Broadcast from C", recvA.await().decodeToString())
+            assertEquals("Broadcast from C", recvB.await().decodeToString())
+
+            // Departure
+            seamC.close(CloseReason.Normal)
+            waitUntil {
+                seamA.peers.value == setOf(peerA, peerB) &&
+                    seamB.peers.value == setOf(peerA, peerB)
             }
         } finally {
-            graphHost.engine.close()
-            graphJoiner.engine.close()
+            seamA.close(CloseReason.Normal)
+            seamB.close(CloseReason.Normal)
+            seamIso.close(CloseReason.Normal)
         }
     }
 
-    test("DynamicCompositeLoom reports correct transport capabilities across all sub-plies") {
-        val wsClientLoom = KtorClientLoom(HttpClient(), selfPeerId = PeerId("client-1"))
-        val nwLoom = NwPlatformLoom()
-        val memLoom = InMemoryLoom()
+    test("MdnsWebSocketMeshLoom discovers and links 3 JVM instances over localhost mesh, deduplicating pairwise connections") {
+        val peerA = PeerId("peer-ws-a")
+        val peerB = PeerId("peer-ws-b")
+        val peerC = PeerId("peer-ws-c")
 
-        val composite = DynamicCompositeLoom(
-            listOf(
-                PlyId("ws") to wsClientLoom,
-                PlyId("nw") to nwLoom,
-                PlyId("mem") to memLoom,
-            )
-        )
+        val loomA = MdnsWebSocketMeshLoom(selfPeerId = peerA)
+        val loomB = MdnsWebSocketMeshLoom(selfPeerId = peerB)
+        val loomC = MdnsWebSocketMeshLoom(selfPeerId = peerC)
 
-        val capability = composite.capability()
-        assertNotNull(capability)
-        assertTrue(capability.roles.isNotEmpty())
+        val token = "mdns-mesh-token-789"
+        val pattern = LavaRendezvous.createPairingPattern("MdnsMeshRoom", token)
 
-        // Verify NwPlatformLoom platform isolation behavior
-        val isMac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+        val seamA = loomA.weave(Rendezvous.New(pattern))
+        val seamB = loomB.weave(Rendezvous.New(pattern))
+        val seamC = loomC.weave(Rendezvous.New(pattern))
+
+        try {
+            waitUntil(timeoutMs = 10000, message = "MdnsWebSocketMeshLoom 3-peer mesh convergence") {
+                seamA.peers.value == setOf(peerA, peerB, peerC) &&
+                    seamB.peers.value == setOf(peerA, peerB, peerC) &&
+                    seamC.peers.value == setOf(peerA, peerB, peerC)
+            }
+
+            val recvA = async(kotlinx.coroutines.Dispatchers.IO) { withTimeout(5.seconds) { seamA.incoming.first() } }
+            seamB.sendTo(peerA, "Direct message B -> A".encodeToByteArray())
+            val frameA = recvA.await()
+            assertEquals("Direct message B -> A", frameA.decodeToString())
+            assertEquals(peerB, frameA.sender)
+
+            // Close Peer C and verify update
+            seamC.close(CloseReason.Normal)
+            waitUntil(timeoutMs = 5000, message = "Peer C departure reflected in peers") {
+                seamA.peers.value == setOf(peerA, peerB) &&
+                    seamB.peers.value == setOf(peerA, peerB)
+            }
+        } finally {
+            seamA.close(CloseReason.Normal)
+            seamB.close(CloseReason.Normal)
+            loomA.close()
+            loomB.close()
+            loomC.close()
+        }
+    }
+
+    test("NwPlatformLoom passes local PeerId and roomKey, and reports correct capabilities") {
+        val nwLoom = NwPlatformLoom(selfPeerId = PeerId("nw-peer-1"))
         val cap = nwLoom.capability()
         assertNotNull(cap)
         assertTrue(cap.roles.isNotEmpty())
 
+        val isMac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
         if (!isMac) {
             assertTrue(cap.availability is FabricAvailability.Unavailable, "Non-macOS JVM must report Unavailable for NwPlatformLoom")
         }
     }
 
+    test("JvmAppGraphs.createDefaultLoom produces unified CompositeLoom with MdnsWebSocketMeshLoom") {
+        val loom = JvmAppGraphs.createDefaultLoom("test-jvm-peer")
+        assertTrue(loom is CompositeLoom)
+        val cap = loom.capability()
+        assertTrue(cap.roles.isNotEmpty())
+    }
+
     test("Two AppGraph instances perform live multi-instance device pairing handshake and certificate delegation via DevicePairingPresenter") {
-        val sharedMesh = InMemoryLoom()
-
-        val hostPlies = listOf(
-            PlyId("ws") to KtorClientLoom(HttpClient(), selfPeerId = PeerId("host-peer")),
-            PlyId("memory") to sharedMesh,
-        )
-        val joinerPlies = listOf(
-            PlyId("ws") to KtorClientLoom(HttpClient(), selfPeerId = PeerId("joiner-peer")),
-            PlyId("memory") to sharedMesh,
-        )
-
-        val hostLoom = DynamicCompositeLoom(hostPlies)
-        val joinerLoom = DynamicCompositeLoom(joinerPlies)
+        val hostLoom = InMemoryMeshLoom(PeerId("enrolling-peer"))
+        val joinerLoom = InMemoryMeshLoom(PeerId("authorizing-peer"))
 
         val storeEnrolling = us.tractat.kuilt.ext.tree.InMemoryDurableStore()
         val storeAuthorizing = us.tractat.kuilt.ext.tree.InMemoryDurableStore()
@@ -315,110 +297,6 @@ val PlatformCompositeLoomTest by testSuite {
         } finally {
             restartedEnrolling.engine.close()
             restartedAuthorizing.engine.close()
-        }
-    }
-
-    test("Embedded PeerHostServerLoom in JvmAppGraphs.createDefaultLoom admits SeamRooms across concurrent Shared Roots, multiple joiners, and Device Pairing over localhost WebSockets") {
-        val dirHost = java.nio.file.Files.createTempDirectory("lava-ws-host").toFile().absolutePath
-        val dirJoiner1 = java.nio.file.Files.createTempDirectory("lava-ws-joiner1").toFile().absolutePath
-        val dirJoiner2 = java.nio.file.Files.createTempDirectory("lava-ws-joiner2").toFile().absolutePath
-
-        val graphHost = JvmAppGraphs.create(dataDir = dirHost)
-        val graphJoiner1 = JvmAppGraphs.create(dataDir = dirJoiner1)
-        val graphJoiner2 = JvmAppGraphs.create(dataDir = dirJoiner2)
-
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
-
-        try {
-            val hostEndpoint = graphHost.localRendezvousEndpoint
-            assertNotNull(hostEndpoint, "JvmAppGraphs.create must expose non-null localRendezvousEndpoint")
-            assertTrue(hostEndpoint.startsWith("ws://127.0.0.1:") && hostEndpoint.endsWith("/ws"))
-
-            val hostRoomFactory = us.tractat.kuilt.session.SeamRoomFactory.systemClock(
-                loom = graphHost.loom,
-                scope = scope,
-            )
-            val joiner1RoomFactory = us.tractat.kuilt.session.SeamRoomFactory.systemClock(
-                loom = graphJoiner1.loom,
-                scope = scope,
-            )
-            val joiner2RoomFactory = us.tractat.kuilt.session.SeamRoomFactory.systemClock(
-                loom = graphJoiner2.loom,
-                scope = scope,
-            )
-
-            // Host two concurrent Shared Roots on the same embedded Peer Host Endpoint
-            val keyAlpha = ByteArray(32) { (it + 1).toByte() }
-            val keyBeta = ByteArray(32) { (it + 101).toByte() }
-            val patternAlpha = LavaRendezvous.createSharedRootPattern("lava:root:root-alpha", "root-alpha", keyAlpha, 1L)
-            val patternBeta = LavaRendezvous.createSharedRootPattern("lava:root:root-beta", "root-beta", keyBeta, 1L)
-
-            val hostRoomAlpha = hostRoomFactory.host(patternAlpha)
-            val hostRoomBeta = hostRoomFactory.host(patternBeta)
-
-            // Format and parse RootInviteState with hostPeerId for both roots
-            val inviteUriAlpha = LavaRendezvous.formatRootInviteUri(
-                rootId = "root-alpha",
-                rootName = "Alpha Root",
-                wsEndpoint = hostEndpoint,
-                roomKey = requireNotNull(patternAlpha.roomKey),
-                hostPeerId = graphHost.engine.peerId,
-            )
-            val inviteUriBeta = LavaRendezvous.formatRootInviteUri(
-                rootId = "root-beta",
-                rootName = "Beta Root",
-                wsEndpoint = hostEndpoint,
-                roomKey = requireNotNull(patternBeta.roomKey),
-                hostPeerId = graphHost.engine.peerId,
-            )
-
-            val parsedAlpha = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUriAlpha))
-            val parsedBeta = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUriBeta))
-            assertEquals(graphHost.engine.peerId, parsedAlpha.hostPeerId)
-            assertEquals(graphHost.engine.peerId, parsedBeta.hostPeerId)
-
-            val existingAlpha = LavaRendezvous.createExistingRendezvous(parsedAlpha)
-            val existingBeta = LavaRendezvous.createExistingRendezvous(parsedBeta)
-
-            // Joiner 1 and Joiner 2 both join root-alpha concurrently; Joiner 2 also joins root-beta
-            val joiner1RoomAlpha = joiner1RoomFactory.join(existingAlpha.tag)
-            val joiner2RoomAlpha = joiner2RoomFactory.join(existingAlpha.tag)
-            val joiner2RoomBeta = joiner2RoomFactory.join(existingBeta.tag)
-
-            // Verify all peers are admitted to their respective rooms without stealing connections
-            waitUntil {
-                val alphaPeerIds = hostRoomAlpha.roster.value.map { it.id.value }.toSet()
-                alphaPeerIds.contains(graphJoiner1.engine.peerId) && alphaPeerIds.contains(graphJoiner2.engine.peerId)
-            }
-            waitUntil {
-                val betaPeerIds = hostRoomBeta.roster.value.map { it.id.value }.toSet()
-                betaPeerIds.contains(graphJoiner2.engine.peerId) && !betaPeerIds.contains(graphJoiner1.engine.peerId)
-            }
-            waitUntil {
-                val j1Roster = joiner1RoomAlpha.roster.value.map { it.id.value }.toSet()
-                j1Roster.contains(graphHost.engine.peerId) && j1Roster.contains(graphJoiner2.engine.peerId)
-            }
-
-            // Verify Joiner 1 can leave and reconnect to root-alpha cleanly
-            joiner1RoomAlpha.leave(us.tractat.kuilt.session.LeaveReason.Normal)
-            waitUntil {
-                hostRoomAlpha.roster.value.none { it.id.value == graphJoiner1.engine.peerId }
-            }
-
-            val joiner1RoomAlphaRejoined = joiner1RoomFactory.join(existingAlpha.tag)
-            waitUntil {
-                hostRoomAlpha.roster.value.any { it.id.value == graphJoiner1.engine.peerId }
-            }
-
-            joiner1RoomAlphaRejoined.leave(us.tractat.kuilt.session.LeaveReason.Normal)
-            joiner2RoomAlpha.leave(us.tractat.kuilt.session.LeaveReason.Normal)
-            joiner2RoomBeta.leave(us.tractat.kuilt.session.LeaveReason.Normal)
-            hostRoomAlpha.leave(us.tractat.kuilt.session.LeaveReason.Normal)
-            hostRoomBeta.leave(us.tractat.kuilt.session.LeaveReason.Normal)
-        } finally {
-            graphHost.engine.close()
-            graphJoiner1.engine.close()
-            graphJoiner2.engine.close()
         }
     }
 

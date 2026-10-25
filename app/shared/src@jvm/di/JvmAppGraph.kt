@@ -9,8 +9,9 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.ProfileDirectoryResolver
 import io.github.ptitjes.lava.core.TreeProjection
-import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.ktor.client.*
@@ -18,15 +19,13 @@ import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
+import us.tractat.kuilt.core.composite.CompositeLoom
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.FileSystemDurableStore
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
-import us.tractat.kuilt.mdns.MDNSPeerLinkFactory
-import us.tractat.kuilt.websocket.KtorClientLoom
 
 @SingleIn(AppScope::class)
 @DependencyGraph(AppScope::class)
@@ -46,28 +45,18 @@ public interface JvmAppGraph : AppGraph {
 public object JvmAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
-        mdnsFactory: MDNSPeerLinkFactory? = null,
         httpClient: HttpClient = HttpClient {
             install(WebSockets)
         },
-    ): DynamicCompositeLoom {
-        val peerHostServerLoom = PeerHostServerLoom(selfPeerId = PeerId(peerId))
+    ): Loom {
+        val selfPeerId = PeerId(peerId)
         val plies = mutableListOf<Pair<PlyId, Loom>>()
-        plies.add(PlyId("ws-host") to peerHostServerLoom)
-        plies.add(PlyId("ws") to KtorClientLoom(httpClient = httpClient, selfPeerId = PeerId(peerId)))
-        if (mdnsFactory != null) {
-            plies.add(PlyId("mdns") to mdnsFactory)
-        }
+        val mdnsLoom = MdnsWebSocketMeshLoom(selfPeerId = selfPeerId, httpClient = httpClient)
+        plies.add(PlyId("mdns") to mdnsLoom)
         if (NwPlatformLoom.isAvailable()) {
-            plies.add(PlyId("nw") to NwPlatformLoom())
+            plies.add(PlyId("nw") to NwPlatformLoom(selfPeerId = selfPeerId))
         }
-        return DynamicCompositeLoom(
-            configuredPlies = plies,
-            localRendezvousEndpoint = peerHostServerLoom.wsEndpoint,
-        ).also { composite ->
-            composite.addCloseable(peerHostServerLoom)
-            composite.addCloseable(AutoCloseable { httpClient.close() })
-        }
+        return CompositeLoom(plies = plies)
     }
 
     public fun create(
@@ -100,10 +89,7 @@ public object JvmAppGraphs {
             loom = activeLoom,
         )
 
-        if (activeLoom is DynamicCompositeLoom && activeLoom.localRendezvousEndpoint != null) {
-            graph.engine.localRendezvousEndpoint = activeLoom.localRendezvousEndpoint
-        }
-        if (createdDefaultLoom != null) {
+        if (createdDefaultLoom is AutoCloseable) {
             graph.engine.addCloseListener { createdDefaultLoom.close() }
         }
 
@@ -119,7 +105,7 @@ public object JvmAppGraphs {
         peerId: String = "peer-jvm-1",
         store: DurableStore = InMemoryDurableStore(),
         driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { TreeProjection.createTables(it) },
-        loom: Loom = InMemoryLoom(),
+        loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
     ): JvmAppGraph {
         val factory = createGraphFactory<JvmAppGraph.Factory>()
         val graph = factory.create(
@@ -128,9 +114,6 @@ public object JvmAppGraphs {
             peerId = peerId,
             loom = loom,
         )
-        if (loom is DynamicCompositeLoom && loom.localRendezvousEndpoint != null) {
-            graph.engine.localRendezvousEndpoint = loom.localRendezvousEndpoint
-        }
         runBlocking {
             graph.engine.projectionManager?.catchUp()
         }

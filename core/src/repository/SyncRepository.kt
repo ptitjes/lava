@@ -6,7 +6,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.LavaNodeKind
-import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.RootInviteState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -190,8 +189,6 @@ public class LavaSyncRepository(
             treeRepository.setRootShared(rootId, true)
 
             val effectiveEndpoint = wsEndpoint?.takeIf { it.isNotBlank() }
-                ?: (loom as? DynamicCompositeLoom)?.localRendezvousEndpoint
-                ?: engine.localRendezvousEndpoint
                 ?: "ws://127.0.0.1:8080/ws"
 
             val persistedBytes = engine.store.read(DurableStoreKeys.rootSyncMetadata(rootId))

@@ -164,15 +164,7 @@ public class DevicePairingPresenter(
                 errorMessage = null
                 isPairingSuccessful = false
                 val rawPayload = identityRepository.generatePairingPayload(ttlSeconds)
-                val wsEndpoint = (loom as? io.github.ptitjes.lava.core.net.DynamicCompositeLoom)?.localRendezvousEndpoint
-                val hostPeerId = identityRepository.getPeerId()
-                val payload = if (!wsEndpoint.isNullOrBlank() && "addr=" !in rawPayload.pairingUri) {
-                    rawPayload.copy(
-                        pairingUri = "${rawPayload.pairingUri}&addr=$wsEndpoint&peer=$hostPeerId"
-                    )
-                } else {
-                    rawPayload
-                }
+                val payload = rawPayload
                 pairingPayload = payload
                 startCountdown(ttlSeconds.toInt())
                 startHostListener(payload)
@@ -284,9 +276,7 @@ public class DevicePairingPresenter(
                                             peerKey = baseTag.peerKey,
                                             roomKey = baseTag.roomKey,
                                         )
-                                        (wsAddr.startsWith("ws://") || wsAddr.startsWith("wss://")) &&
-                                            (loom !is io.github.ptitjes.lava.core.net.DynamicCompositeLoom ||
-                                                loom.configuredPlies.none { it.second is InMemoryLoom }) ->
+                                        wsAddr.startsWith("ws://") || wsAddr.startsWith("wss://") ->
                                             us.tractat.kuilt.websocket.WebSocketAdvertisement(
                                                 url = wsAddr,
                                                 serverPeerId = us.tractat.kuilt.core.PeerId(wsPeer.ifBlank { peerId }),

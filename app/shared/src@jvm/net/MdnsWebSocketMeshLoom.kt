@@ -1,0 +1,336 @@
+package io.github.ptitjes.lava.net
+
+import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.url
+import io.ktor.http.HttpMethod
+import io.ktor.server.application.install
+import io.ktor.server.cio.CIO
+import io.ktor.server.cio.CIOApplicationEngine
+import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.routing.routing
+import io.ktor.server.websocket.DefaultWebSocketServerSession
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.CloseReason as KtorCloseReason
+import io.ktor.websocket.Frame
+import io.ktor.websocket.WebSocketSession
+import io.ktor.websocket.close
+import io.ktor.websocket.readBytes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import us.tractat.kuilt.core.CloseReason
+import us.tractat.kuilt.core.DeliveryPolicy
+import us.tractat.kuilt.core.FabricAvailability
+import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.Pattern
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.core.PeerNotConnected
+import us.tractat.kuilt.core.Rendezvous
+import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.core.SeamState
+import us.tractat.kuilt.core.Swatch
+import us.tractat.kuilt.core.TransportCapability
+import us.tractat.kuilt.core.TransportRole
+import us.tractat.kuilt.mdns.MDNSAdvertisement
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Symmetric mDNS + WebSocket mesh [Loom] ply on JVM.
+ *
+ * Implements [weave] for [Rendezvous.New] and [Rendezvous.Existing] by simultaneously
+ * hosting an embedded WebSocket listener and browsing for matching advertisements
+ * (via loopback registry and local mDNS discovery), deduplicating pairwise connections
+ * deterministically by [PeerId] into a single multi-peer mesh [Seam].
+ */
+public class MdnsWebSocketMeshLoom(
+    public val selfPeerId: PeerId = PeerId("mdns-${UUID.randomUUID()}"),
+    private val httpClient: HttpClient = HttpClient {
+        install(io.ktor.client.plugins.websocket.WebSockets)
+    },
+    private val host: String = "127.0.0.1",
+    port: Int = 0,
+    public val wsPath: String = "/ws",
+) : Loom, AutoCloseable {
+
+    private val activeSeams = CopyOnWriteArrayList<MdnsWebSocketMeshSeam>()
+    private val closed = AtomicBoolean(false)
+
+    private val server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> =
+        embeddedServer(CIO, host = host, port = port) {
+            install(WebSockets)
+            routing {
+                webSocket(wsPath) {
+                    handleIncomingClient(this)
+                }
+            }
+        }.start(wait = false)
+
+    public val boundPort: Int = runBlocking {
+        server.engine.resolvedConnectors().first().port
+    }
+
+    override fun capability(): TransportCapability = TransportCapability(
+        roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiLan),
+        availability = if (closed.get()) FabricAvailability.Unavailable("MdnsWebSocketMeshLoom closed") else FabricAvailability.Available,
+    )
+
+    override suspend fun weave(rendezvous: Rendezvous): Seam {
+        check(!closed.get()) { "MdnsWebSocketMeshLoom is closed" }
+        val (sessionName, roomKey) = when (rendezvous) {
+            is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
+            is Rendezvous.Existing -> rendezvous.tag.sessionName to rendezvous.tag.roomKey
+        }
+
+        val seam = MdnsWebSocketMeshSeam(
+            selfId = selfPeerId,
+            sessionName = sessionName,
+            roomKey = roomKey,
+            host = host,
+            boundPort = boundPort,
+            wsPath = wsPath,
+            httpClient = httpClient,
+            onClosed = { activeSeams.remove(it) },
+        )
+        activeSeams.add(seam)
+        seam.startDiscovery()
+        return seam
+    }
+
+    private suspend fun handleIncomingClient(wsSession: DefaultWebSocketServerSession) {
+        val queryParams = wsSession.call.request.queryParameters
+        val clientPeerId = queryParams["peer"]?.takeIf { it.isNotBlank() }?.let(::PeerId)
+            ?: PeerId("anon-${UUID.randomUUID()}")
+        val querySession = queryParams["session"]
+        val queryRoom = queryParams["room"]
+
+        val seam = activeSeams.firstOrNull {
+            !it.isClosed.get() &&
+                (querySession == null || it.sessionName == querySession) &&
+                (queryRoom == null || it.roomKey == queryRoom)
+        } ?: activeSeams.lastOrNull { !it.isClosed.get() }
+
+        if (seam == null) {
+            runCatching {
+                wsSession.close(KtorCloseReason(KtorCloseReason.Codes.TRY_AGAIN_LATER, "No hosted session available"))
+            }
+            return
+        }
+
+        seam.handleIncomingConnection(clientPeerId, wsSession)
+    }
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) {
+            val toClose = activeSeams.toList()
+            activeSeams.clear()
+            runBlocking {
+                for (seam in toClose) {
+                    runCatching { seam.close(CloseReason.Normal) }
+                }
+            }
+            runCatching { server.stop(gracePeriodMillis = 10, timeoutMillis = 100) }
+        }
+    }
+}
+
+internal class MdnsWebSocketMeshSeam(
+    override val selfId: PeerId,
+    val sessionName: String,
+    val roomKey: String?,
+    private val host: String,
+    private val boundPort: Int,
+    private val wsPath: String,
+    private val httpClient: HttpClient,
+    private val onClosed: (MdnsWebSocketMeshSeam) -> Unit,
+) : Seam {
+
+    internal val isClosed = AtomicBoolean(false)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sequenceCounter = AtomicLong(0L)
+
+    private val _peers = MutableStateFlow(setOf(selfId))
+    override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
+
+    private val _state = MutableStateFlow<SeamState>(SeamState.Woven)
+    override val state: StateFlow<SeamState> = _state.asStateFlow()
+
+    private val incomingChannel = Channel<Swatch>(Channel.UNLIMITED)
+    override val incoming: Flow<Swatch> = incomingChannel.receiveAsFlow()
+
+    private data class PeerLink(
+        val wsSession: WebSocketSession,
+        val sendMutex: Mutex = Mutex(),
+        val isOutgoing: Boolean,
+    )
+
+    private val links = ConcurrentHashMap<PeerId, PeerLink>()
+    private val linkMutex = Mutex()
+
+    private val advertisement = MDNSAdvertisement(
+        host = host,
+        port = boundPort,
+        serverPeerId = selfId,
+        sessionName = sessionName,
+        roomKey = roomKey,
+        wsPath = wsPath,
+    )
+
+    fun startDiscovery() {
+        LoopbackDiscoveryRegistry.register(advertisement)
+        scope.launch {
+            LoopbackDiscoveryRegistry.discoveries().collect { ad ->
+                if (isClosed.get()) return@collect
+                if (ad.serverPeerId != selfId &&
+                    ad.sessionName == sessionName &&
+                    ad.roomKey == roomKey
+                ) {
+                    // Deduplicate connection dial direction: smaller PeerId initiates outgoing connection
+                    if (selfId.value < ad.serverPeerId.value && !links.containsKey(ad.serverPeerId)) {
+                        launch {
+                            connectToPeer(ad)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun connectToPeer(ad: MDNSAdvertisement) {
+        if (isClosed.get() || links.containsKey(ad.serverPeerId)) return
+        val url = "ws://${ad.host}:${ad.port}${ad.wsPath}?peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}"
+        var attempts = 0
+        while (!isClosed.get() && !links.containsKey(ad.serverPeerId) && attempts < 10) {
+            attempts++
+            try {
+                val session = httpClient.webSocketSession {
+                    url(url)
+                }
+                pumpSessionFrames(ad.serverPeerId, session, isOutgoing = true)
+                break
+            } catch (_: Throwable) {
+                delay(50)
+            }
+        }
+    }
+
+    suspend fun handleIncomingConnection(peerId: PeerId, wsSession: WebSocketSession) {
+        pumpSessionFrames(peerId, wsSession, isOutgoing = false)
+    }
+
+    private suspend fun pumpSessionFrames(peerId: PeerId, wsSession: WebSocketSession, isOutgoing: Boolean) {
+        if (isClosed.get()) {
+            runCatching { wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed")) }
+            return
+        }
+
+        var shouldCloseSession = false
+        linkMutex.withLock {
+            val existing = links[peerId]
+            if (existing != null) {
+                // If collision: prefer connection initiated by smaller PeerId
+                val preferNew = if (selfId.value < peerId.value) isOutgoing else !isOutgoing
+                if (preferNew) {
+                    links.remove(peerId)
+                    runCatching { existing.wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Replaced")) }
+                    links[peerId] = PeerLink(wsSession, isOutgoing = isOutgoing)
+                } else {
+                    shouldCloseSession = true
+                }
+            } else {
+                links[peerId] = PeerLink(wsSession, isOutgoing = isOutgoing)
+            }
+            _peers.update { setOf(selfId) + links.keys }
+        }
+
+        if (shouldCloseSession) {
+            runCatching { wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Duplicate link")) }
+            return
+        }
+
+        try {
+            for (frame in wsSession.incoming) {
+                if (frame is Frame.Binary) {
+                    val bytes = frame.readBytes()
+                    val swatch = Swatch(
+                        payload = bytes,
+                        sender = peerId,
+                        sequence = sequenceCounter.incrementAndGet(),
+                    )
+                    incomingChannel.trySend(swatch)
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            linkMutex.withLock {
+                val current = links[peerId]
+                if (current?.wsSession === wsSession) {
+                    links.remove(peerId)
+                    _peers.update { setOf(selfId) + links.keys }
+                }
+            }
+        }
+    }
+
+    override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
+        check(!isClosed.get()) { "Seam is closed" }
+        val link = links[peer] ?: throw PeerNotConnected(peer)
+        link.sendMutex.withLock {
+            link.wsSession.send(Frame.Binary(fin = true, data = payload))
+        }
+    }
+
+    override suspend fun broadcast(payload: ByteArray) {
+        check(!isClosed.get()) { "Seam is closed" }
+        for (link in links.values) {
+            scope.launch {
+                runCatching {
+                    link.sendMutex.withLock {
+                        link.wsSession.send(Frame.Binary(fin = true, data = payload))
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun close(reason: CloseReason) {
+        if (isClosed.compareAndSet(false, true)) {
+            _state.value = SeamState.Torn(reason)
+            LoopbackDiscoveryRegistry.unregister(advertisement)
+            incomingChannel.close()
+            scope.cancel()
+            linkMutex.withLock {
+                for (link in links.values) {
+                    runCatching {
+                        link.wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, reason.toString()))
+                    }
+                }
+                links.clear()
+            }
+            _peers.value = setOf(selfId)
+            onClosed(this)
+        }
+    }
+}

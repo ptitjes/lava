@@ -7,15 +7,13 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.TreeProjection
-import io.github.ptitjes.lava.core.net.DynamicCompositeLoom
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.ktor.client.HttpClient
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
-import us.tractat.kuilt.websocket.KtorClientLoom
 
 @SingleIn(AppScope::class)
 @DependencyGraph(AppScope::class)
@@ -37,10 +35,7 @@ public object WasmJsAppGraphs {
         peerId: String,
         httpClient: HttpClient = HttpClient(),
     ): Loom {
-        val plies = listOf(
-            PlyId("ws") to KtorClientLoom(httpClient = httpClient, selfPeerId = PeerId(peerId)),
-        )
-        return DynamicCompositeLoom(plies)
+        return InMemoryMeshLoom(selfPeerId = PeerId(peerId))
     }
 
     public fun create(

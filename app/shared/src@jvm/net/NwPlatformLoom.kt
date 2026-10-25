@@ -3,18 +3,21 @@ package io.github.ptitjes.lava.net
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.nw.nwHost
 import us.tractat.kuilt.nw.nwJoin
+import java.util.UUID
 
 /**
  * JVM [Loom] adapter over Apple's Network.framework (`kuilt-nw`) using JNA and `libkuilt.dylib`.
  * Reports [FabricAvailability.Available] exclusively on macOS-arm64 hosts where the native library is present.
  */
 public class NwPlatformLoom(
+    public val selfPeerId: PeerId = PeerId("nw-${UUID.randomUUID()}"),
     public val serviceType: String = LavaRendezvous.SERVICE_TYPE,
 ) : Loom {
     override suspend fun weave(rendezvous: Rendezvous): Seam {

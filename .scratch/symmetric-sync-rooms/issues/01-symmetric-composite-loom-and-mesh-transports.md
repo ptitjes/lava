@@ -9,9 +9,9 @@ This slice replaces the asymmetric `DynamicCompositeLoom` and `PeerHostServerLoo
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Calling `loom.weave(Rendezvous.New(pattern))` with matching `(sessionName, roomKey)` across 2 or 3 peer instances over `InMemoryMeshLoom` or `MdnsWebSocketMeshLoom` automatically discovers and links the peers into a symmetric mesh `Seam` where `seam.peers` converges on all connected `PeerId`s (`selfId` + remote `PeerId`s) without passing raw IP/port URLs.
-- [ ] Peers weaving with a different `roomKey` or different `sessionName` are isolated and never appear in each other's `seam.peers` or receive each other's frames.
-- [ ] Pairwise connections in `MdnsWebSocketMeshLoom` and `InMemoryMeshLoom` are deduplicated deterministically by `PeerId` so `send(target, bytes)` and `broadcast(bytes)` deliver each frame once per peer, and closing one peer's `Seam` removes its `PeerId` from the remaining peers' `seam.peers` `StateFlow`.
-- [ ] `NwPlatformLoom` passes the local `PeerId` and `pattern.roomKey` into `appleNwLoom` on macOS (when `NwNativeLib` is available) and iOS, and all platform `AppGraph`s expose the unified `CompositeLoom` without `PeerHostServerLoom` or `DynamicCompositeLoom`.
+- [x] Calling `loom.weave(Rendezvous.New(pattern))` with matching `(sessionName, roomKey)` across 2 or 3 peer instances over `InMemoryMeshLoom` or `MdnsWebSocketMeshLoom` automatically discovers and links the peers into a symmetric mesh `Seam` where `seam.peers` converges on all connected `PeerId`s (`selfId` + remote `PeerId`s) without passing raw IP/port URLs.
+- [x] Peers weaving with a different `roomKey` or different `sessionName` are isolated and never appear in each other's `seam.peers` or receive each other's frames.
+- [x] Pairwise connections in `MdnsWebSocketMeshLoom` and `InMemoryMeshLoom` are deduplicated deterministically by `PeerId` so `send(target, bytes)` and `broadcast(bytes)` deliver each frame once per peer, and closing one peer's `Seam` removes its `PeerId` from the remaining peers' `seam.peers` `StateFlow`.
+- [x] `NwPlatformLoom` passes the local `PeerId` and `pattern.roomKey` into `appleNwLoom` on macOS (when `NwNativeLib` is available) and iOS, and all platform `AppGraph`s expose the unified `CompositeLoom` without `PeerHostServerLoom` or `DynamicCompositeLoom`.
