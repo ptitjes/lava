@@ -23,16 +23,16 @@ Lava's headless `core` engine and `app/shared` Compose Multiplatform UI were ini
    - Each platform source set in `app/shared` (`src@jvm`, `src@android`, `src@ios`, `src@wasmJs`) defines a final `@SingleIn(AppScope::class) @DependencyGraph` sub-interface (`JvmAppGraph`, `AndroidAppGraph`, `IosAppGraph`, `WasmJsAppGraph`) providing platform-specific bindings (`Loom`, `DurableStore`, `SqlDriver`, and data directory paths).
    - Leaf application modules (`app/desktopApp`, `app/androidApp`, `app/iosApp`, `app/webApp`) remain thin entry points that instantiate their platform `AppGraph` via `createGraphFactory` and pass it to `App(graph)`.
 
-2. **Platform `Loom` Composition, Dynamic Plies, & `kuilt-nw` Adoption**:
-   - Each platform `AppGraph` provides a `Loom` composed via `CompositeLoom` backed by a `MutableStateFlow<List<Pair<PlyId, Loom>>>`:
-     - **JVM**: Available plies are `PlyId("ws")` (`KtorClientLoom`), `PlyId("mdns")` (`MDNSPeerLinkFactory` backed by embedded Ktor WebSocket server + `JmDNS`), and on macOS hosts (`NwNativeLib.jvmAvailability() is Available`) `PlyId("nw")` backed by `kuilt-nw` (`nwHost`/`nwJoin` over Apple `Network.framework` via `libkuilt.dylib`).
-     - **iOS**: Available plies are `PlyId("ws")` (`KtorClientLoom`) and `PlyId("nw")` (`appleNwLoom` over Apple `Network.framework`), replacing the deprecated `kuilt-multipeer` (`MultipeerConnectivity`) transport.
-     - **Android**: Available plies are `PlyId("ws")` (`KtorClientLoom`) and `PlyId("nearby")` (`NearbyLoom` over GMS Nearby Connections).
+2. **Symmetric Platform `CompositeLoom` & `kuilt-nw` Adoption**:
+   - Each platform `AppGraph` provides a single symmetric `Loom` composed via `CompositeLoom` backed by a `StateFlow<List<Pair<PlyId, Loom>>>` of available mesh-capable plies, where `weave(Rendezvous.New(pattern))` simultaneously advertises and discovers peers matching `(pattern.sessionName, pattern.roomKey)`:
+     - **JVM**: Available plies are `PlyId("mdns")` (a symmetric mDNS + WebSocket mesh `Loom` combining `MDNSMultiAcceptHost` advertising/accepting with `MDNSServiceDiscoverer` + `KtorClientLoom` browsing/dialing, deduplicating pairwise links by `PeerId`) and on macOS hosts (`NwNativeLib.jvmAvailability() is Available`) `PlyId("nw")` backed by `kuilt-nw` (`appleNwLoom` over Apple `Network.framework` via `libkuilt.dylib`).
+     - **iOS**: Available plies are `PlyId("nw")` (`appleNwLoom` over Apple `Network.framework`), replacing the deprecated `kuilt-multipeer` (`MultipeerConnectivity`) transport.
+     - **Android**: Available plies are `PlyId("mdns")` (symmetric mDNS + WebSocket mesh `Loom`) and `PlyId("nearby")` (`NearbyLoom` over GMS Nearby Connections).
      - **WasmJS**: Uses `CompositeLoom` wrapping `PlyId("ws")` (`KtorClientLoom`).
-   - **Dynamic Ply Seeding (`MutableStateFlow`)**: Because `CompositeLoom.weave(rendezvous)` requires all initially active plies in `plies.value` to succeed during `weave()`, the `MutableStateFlow` is seeded prior to `weave(rendezvous)` with only the ply(s) compatible with the target `Rendezvous` (e.g., `mdns` when hosting `Rendezvous.New`, or the specific fabric matching `Rendezvous.Existing(tag)` such as `WebSocketAdvertisement` -> `ws`, `MDNSAdvertisement` -> `mdns`, `NwTag` -> `nw`), and additional plies are attached dynamically via `desired.value = ...` once `weave()` returns.
-   - **Session-Scoped `roomKey` Bearer Secrets**: To satisfy `kuilt-nw`'s mandatory TLS-PSK bearer secret (`Pattern.roomKey` / `Tag.roomKey`) and isolate concurrent LAN sessions:
-     - **Device Pairing (`lava:pair?...`)**: Derives `roomKey` from the ephemeral pairing `rendezvousToken`.
-     - **Shared Root Sync (`lava:root?...` / LAN)**: Derives `roomKey` from the Root's active symmetric Root Content Key (or deterministic root/epoch key digest in `RootAccessPolicy`).
+   - **Session-Scoped `roomKey` Bearer Secrets**: To satisfy `kuilt-nw`'s mandatory TLS-PSK bearer secret (`Pattern.roomKey` / `Tag.roomKey`) and filter `mDNS` discoveries per room:
+     - **Device Pairing (`lava:pairing:<token>`)**: Derives `roomKey` from the ephemeral pairing `rendezvousToken`.
+     - **Personal Sync Room (`lava:user:<userId>`)**: Derives `roomKey` from the user's personal sync secret shared during device delegation.
+     - **Shared Root Sync Room (`lava:root:<rootId>`)**: Derives `roomKey` from the Root's active epoch-bound symmetric `Root Content Key` (`RootAccessPolicy`).
 
 3. **Dual-Tier Local Persistence (`kotlinx-io` + `SQLDelight`)**:
    - **Authoritative Tier (`FileSystemDurableStore`)**: Implemented using `kotlinx-io` (`SystemFileSystem`), storing CRDT snapshots, root manifests, and identity key material under the resolved profile data directory using atomic write-to-temp-and-rename semantics.
@@ -46,6 +46,6 @@ Lava's headless `core` engine and `app/shared` Compose Multiplatform UI were ini
    - On startup, `LavaIdentityRepository` loads the persisted `UserIdentity` (Ed25519 master keypair), `DeviceKeyPair` (Ed25519 signing + X25519 encryption), self-signed `DeviceCertificate`, and stable `peerId` from `DurableStore`, or generates and persists them on first launch.
 
 5. **End-to-End Multi-User & Multi-Device Rendezvous**:
-   - `ContactCardState` and `lava:user?...` URIs include both the user's Ed25519 signing public key (`masterPublicKeyHex`), X25519 encryption public key (`encryptionPublicKeyHex`) for `RootAccessPolicy` key-box wrapping, and an optional `rendezvousHint` (e.g., local WebSocket/mDNS endpoint).
-   - `ActivityItem.KEYRING` mounts `PeerKeyringView` (distinct from `DevicePairingView` on `ActivityItem.SETTINGS`), and `TreeNavigatorView` exposes both `RootAccessPolicyView` ("Share Root" with a **"Copy Root Invite Link"** `lava:root?id=<rootId>&name=<name>&addr=<wsUrl>&peer=<hostPeerId>&key=<roomKey>`) and a **"Join Shared Root"** action.
-   - Peers discover and connect automatically over LAN (`mDNS` / `nw` / `rendezvousHint`) or directly via the `lava:root?...` invite URI, opening a `SeamRoom` and attaching `connectTreeChannel`, `connectDocumentChannel`, and `connectPresenceChannel`.
+   - `ContactCardState` and `lava:user?...` URIs include both the user's Ed25519 signing public key (`masterPublicKeyHex`) and X25519 encryption public key (`encryptionPublicKeyHex`) for `RootAccessPolicy` key-box wrapping.
+   - `ActivityItem.KEYRING` mounts `PeerKeyringView` (distinct from `DevicePairingView` on `ActivityItem.SETTINGS`), and `TreeNavigatorView` exposes both `RootAccessPolicyView` ("Share Root" with a **"Copy Root Invite Link"** `lava:root?id=<rootId>&name=<name>&key=<roomKey>`) and a **"Join Shared Root"** action.
+   - Peers discover and connect automatically over `CompositeLoom` (`mdns` / `nw` / `nearby` / `in-memory`) using only `(sessionName, roomKey)`, converging symmetrically into a `SeamRoom` via `SeamRoomFactory.adopt` and attaching `connectTreeChannel`, `connectDocumentChannel`, and `connectPresenceChannel`.

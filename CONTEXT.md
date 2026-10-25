@@ -65,8 +65,16 @@ An ephemeral, high-utility QR code containing a short-lived rendezvous token and
 _Avoid_: Login barcode, auth code, sync link
 
 **Sync Room**:
-A Kuilt `Room` instance bound to a peer connection cluster, managing admission, liveness, and multiplexed sub-channels for workspace replication and collaboration.
+A Kuilt `SeamRoom` instance bound to either a user's paired personal devices (`lava:user:<userId>`) or a specific Shared Root (`lava:root:<rootId>`), converging symmetrically via deterministic host election (`min(PeerId)`) over a long-lived `CompositeLoom` mesh `Seam` and multiplexing tree, policy, document content, and presence `RoomChannel`s.
 _Avoid_: Sync socket, collaboration session, network hub
+
+**Personal Sync Room**:
+The shared `Sync Room` (`lava:user:<userId>`) woven across all of a user's enrolled devices, multiplexing structural tree synchronization (`lava:root:<rootId>:tree`) and document replication (`lava:doc:<docId>:content` and `:presence`) for all personal Roots.
+_Avoid_: Account room, device hub, cloud sync socket
+
+**Shared Root Sync Room**:
+A dedicated `Sync Room` (`lava:root:<rootId>`) woven symmetrically by all collaborators holding the epoch-bound capability for a specific Shared Root, isolating admission, transport bearer secrets (`roomKey`), and multiplexed root/document channels to that Root.
+_Avoid_: Workspace room, host server room, folder session
 
 **Content Channel**:
 A durable sub-channel within a Sync Room replicating `Fugue` document mutations or `MovableTree` structural changes via `Quilter` with causal stability and Merkle anti-entropy.
@@ -285,17 +293,13 @@ The root Metro compile-time dependency injection graph interface in `app/shared`
 _Avoid_: ServiceLocator, AppContainer, AppModule
 
 **CompositeLoom**:
-A Kuilt `Loom` bonding multiple constituent transport fabrics ("plies" such as `ws`, `mdns`, `nw`, `nearby`) into a single logical `Seam` per platform, using `kuilt-nw` (Apple `Network.framework`) rather than deprecated Multipeer Connectivity on iOS and macOS.
+A symmetric Kuilt `Loom` bonding multiple constituent transport fabrics ("plies" such as `mdns`, `nw`, `nearby`, `in-memory`) into a single logical mesh `Seam` per room pattern (`sessionName` + `roomKey`), where `weave(Rendezvous.New(pattern))` simultaneously advertises and discovers peers across all active platform fabrics.
 _Avoid_: MultiTransport, TransportManager, MultipeerLoom
 
 **FileSystemDurableStore**:
 The `kotlinx-io` (`SystemFileSystem`) implementation of `DurableStore` persisting authoritative CRDT snapshots, root manifests, and identity keys in the user's profile data directory via atomic write-to-temp-and-rename operations.
 _Avoid_: FileCache, DiskDatabase, LocalFileStore
 
-**Peer Host Endpoint**:
-The locally embedded WebSocket server endpoint (`ws://127.0.0.1:<port>/ws` or LAN address) started on an ephemeral port by a desktop peer and optionally advertised via mDNS, allowing collaborating peers to dial directly via `KtorClientLoom` without an external relay server.
-_Avoid_: Central relay, hub server, local proxy
-
 **Root Invite URI**:
-A shareable capability URI (`lava:root?id=<rootId>&name=<name>&addr=<wsUrl>&peer=<hostPeerId>&key=<roomKey>`) encoding a Shared Root's identity, the host's Peer Host Endpoint and PeerId, and the epoch-bound room bearer secret required to join its Sync Room.
+A shareable, transport-agnostic capability URI (`lava:root?id=<rootId>&name=<name>&key=<roomKey>`) encoding a Shared Root's identity and epoch-bound room bearer secret required to discover and weave into its Shared Root Sync Room over `CompositeLoom`.
 _Avoid_: Share URL, join token, invite string

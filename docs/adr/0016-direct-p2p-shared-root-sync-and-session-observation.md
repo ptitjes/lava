@@ -1,6 +1,6 @@
-# Direct Peer-Hosted Shared Root Sync, Reactive Session Observation, and Workbench Tab Synchronization
+# Symmetric CompositeLoom Sync Rooms, Reactive Session Observation, and Workbench Tab Synchronization
 
-Lava's desktop JVM runtime embeds a direct Peer Host Endpoint (`KtorServerLoom` + optional `MDNSPeerLinkFactory` on an ephemeral port) paired with `KtorClientLoom`, delegates live `SeamRoom` hosting and joining to `SyncRepository`, eagerly binds `DocumentReplicator` content channels for all documents in an active `Shared Root` while keeping `PresenceChannel` scoped to open `DocumentSession`s, unifies `LavaDocumentRepository` and `DocumentSession` reactive observation flows, and bidirectionally synchronizes active documents between `WorkbenchScreen` and `EditorGridScreen`.
+Lava's `SyncRepository` and `IdentityRepository` establish symmetric, discovery-driven `SeamRoom` sessions (`Personal Sync Room` `lava:user:<userId>`, `Shared Root Sync Room` `lava:root:<rootId>`, and ephemeral `Device Pairing` `lava:pairing:<token>`) over a unified `CompositeLoom` using optimistic-host-then-defer (`electHost(seam.peers)` + `SeamRoomFactory.adopt`), eagerly bind `DocumentReplicator` content channels for all documents in an active `Shared Root` while keeping `PresenceChannel` scoped to open `DocumentSession`s, unify `LavaDocumentRepository` and `DocumentSession` reactive observation flows, and bidirectionally synchronize active documents between `WorkbenchScreen` and `EditorGridScreen`.
 
 ## Status
 
@@ -8,24 +8,27 @@ Accepted
 
 ## Context
 
-While `ADR-0003`, `ADR-0008`, `ADR-0014`, and `ADR-0015` established the high-level architecture for Kuilt `SeamRoom` channels, `DocumentSession` reference counting, and Metro `AppGraph` composition, five concrete integration gaps remained for end-to-end multi-instance desktop collaboration:
-1. On non-macOS JVM platforms where `NwPlatformLoom` is unavailable, `JvmAppGraphs.createDefaultLoom` only registered a client-only `KtorClientLoom` (`ws` ply) without an embedded WebSocket server (`KtorServerLoom` / `MDNSPeerLinkFactory`), preventing any desktop instance from hosting a `Sync Room` without an external server process.
-2. `RootAccessPolicyScreen` ("Share Root") only formatted a static `lava:root?...` string without weaving a `SeamRoom` or embedding the host's `PeerId`, and `TreeNavigatorPresenter` ("Join Shared Root") only created an empty local `Root` without dialing the remote endpoint via `SyncRepository`.
+While `ADR-0003`, `ADR-0008`, `ADR-0014`, and `ADR-0015` established the high-level architecture for Kuilt `SeamRoom` channels, `DocumentSession` reference counting, and Metro `AppGraph` composition, five concrete architectural and integration gaps remained for end-to-end multi-instance collaboration:
+1. On JVM/Android, `kuilt-mdns` separates advertising/hosting (`MDNSMultiAcceptHost`) from browsing/dialing (`MDNSServiceDiscoverer` + `KtorClientLoom`), whereas `kuilt-nw` (`appleNwLoom`) provides a symmetric mesh on `weave(Rendezvous.New(pattern))`. Previous workarounds leaked sticky `HOST` vs. `JOINER` roles and manual `ws://` IP/port endpoints into `DurableStore`, `Root Invite URI`s, and `DevicePairingPresenter`.
+2. Personal multi-device sync, per-`Shared Root` collaboration, and 180-second `Device Pairing` handshakes needed clean, non-overlapping `Sync Room` boundaries without spawning redundant `SeamRoom`s per opened document or calling `Loom` primitives directly from UI presenters.
 3. `SyncRepository.connectSharedRootRoom` only attached `DocumentReplicator` for documents already open at room-connection time, meaning documents created or opened after the room connected—or opened by a collaborator after the original author switched tabs—never synced their `Fugue` content.
 4. `LavaDocumentRepository.observeDocument` and `observePresence` maintained fallback `MutableStateFlow`s separate from `DocumentSession` that never attached `DocumentSequence.addMutationListener` and never re-bound when a `PresenceChannel` connected after editor mount.
 5. `EditorGridPresenter` ignored updates to `EditorGridScreen(initialRootId, initialDocId)` after initial composition, and tab changes inside `EditorGrid` did not propagate back to `WorkbenchPresenter`.
 
 ## Decisions
 
-1. **Direct Peer-Hosted WebSocket & mDNS Topology on Desktop JVM**:
-   - Each JVM desktop instance starts an embedded Ktor WebSocket server (`KtorServerLoom`, optionally wrapped by `MDNSPeerLinkFactory` when `JmDNS` multicast is available) on an ephemeral local port (`ws://127.0.0.1:<port>/ws`) using the instance's persistent `peerId`.
-   - `LavaRendezvous` encodes the host's `peerId` (`peer=<hostPeerId>`) alongside `id`, `name`, `addr`, and `key` in the `Root Invite URI` (`lava:root?id=<rootId>&name=<name>&addr=<wsUrl>&peer=<hostPeerId>&key=<roomKey>`) so the joining peer's `DynamicCompositeLoom` can construct a `WebSocketAdvertisement` whose `serverPeerId` matches the host's `KtorServerLoom.selfPeerId` without requiring an external `MuxServerLoom` relay hub.
+1. **Symmetric Discovery-to-Mesh `CompositeLoom` (No Sticky Host Roles or Endpoint URLs)**:
+   - Transport discovery and connection multiplexing are encapsulated inside a single `CompositeLoom` per platform (`mdns` + WebSocket mesh on JVM/Android, `appleNwLoom` on macOS/iOS, `nearby` on Android, `in-memory` in tests).
+   - The `mdns` ply (`MdnsWebSocketMeshLoom`) makes `kuilt-mdns` + `kuilt-websocket` symmetric on `weave(Rendezvous.New(pattern))`: it simultaneously advertises `(pattern.sessionName, pattern.roomKey)` via `MDNSMultiAcceptHost` and browses `MDNSServiceDiscoverer` for matching `roomKey` advertisements from other peers, dialing discovered peers via `KtorClientLoom` and deduplicating pairwise links deterministically by `PeerId`.
+   - `Root Invite URI`s (`lava:root?id=<rootId>&name=<name>&key=<roomKey>`) and `Pairing QR`s (`lava:pair?r=<token>&k=<pubKey>&exp=<ttl>`) are purely capability/identity URIs with no sticky `addr=` or `peer=` fields, and `DurableStore` persists only symmetric shared root capabilities `(rootId, roomKey)` without `HOST`/`JOINER` role splits.
 
-2. **`SyncRepository`-Owned Shared Root Room Lifecycle, Multi-Accept Routing, & Durable Metadata**:
-   - `SyncRepository` owns live `SeamRoom` hosting and joining for `Shared Root`s:
-     - `hostSharedRoot(rootId)` idempotently marks the root as shared in `DurableStore`, registers the root for hosting on the local `Peer Host Endpoint`, launches a continuous background `SeamRoomFactory` accept loop (demuxed by session/room key so concurrent `Shared Root`s and `Device Pairing` sessions never steal connections from one another) that attaches `connectSharedRootRoom(rootId, room)` as peers connect or reconnect, and returns the live `Root Invite URI`.
-     - `joinSharedRoot(invite)` creates or opens the local `Root` with `invite.rootId` and `invite.name`, persists the `RootInviteState` and `isShared = true` metadata in `DurableStore`, dials the host via `SeamRoomFactory.join(tag)`, and attaches `connectSharedRootRoom(rootId, room)`.
-     - On startup and when **"Force Anti-Entropy Resync"** is triggered in `Network Diagnostics Drawer`, `SyncRepository` automatically resumes hosting for persisted shared roots and re-dials disconnected joined roots.
+2. **`SyncRepository` Room Scopes, Reusable-Seam `adopt` Convergence, & Epoch Rotation**:
+   - `SyncRepository` manages two persistent `SeamRoom` scopes over `SeamRoomFactory`:
+     - **Personal Sync Room (`lava:user:<userId>`)**: One shared room across all of a user's enrolled devices, multiplexing `"lava:root:<rootId>:tree"` and pinned/open `"lava:doc:<docId>:content"` + `":presence"` channels across all personal roots.
+     - **Shared Root Sync Room (`lava:root:<rootId>`)**: One dedicated room per `Shared Root` using `roomKey` derived from the active epoch's `Root Content Key`, multiplexing `"lava:root:<rootId>:tree"`, `"lava:root:<rootId>:policy"`, `"lava:doc:<docId>:content"`, and session-scoped `"lava:doc:<docId>:presence"`.
+   - **Optimistic-Host-Then-Defer over a Non-Closing `Seam` View**: For each active room pattern, `SyncRepository` weaves a long-lived `CompositeSeam` via `loom.weave(Rendezvous.New(pattern))`, wraps it in a non-closing `Seam` view, and observes `seam.peers`. Whenever `ElectionLobby.electHost(seam.peers)` (`min(PeerId)`) changes, `SyncRepository` adopts (or re-adopts on role change) a `SeamRoom` via `SeamRoomFactory.adopt(seamView, role = if (electedHost == selfId) Host else Joiner)` and binds the room's channels without tearing down underlying transport links.
+   - **Ephemeral Device Pairing via `IdentityRepository` / `SyncRepository`**: The 180-second `lava:pairing:<token>` transport lifecycle lives in `IdentityRepository` / `SyncRepository` over the unified `Loom`, keeping `DevicePairingPresenter` free of direct `Loom`/`Seam` orchestration.
+   - **Key Epoch Rotation (`rotateSharedRootEpoch`)**: When a collaborator is revoked and the `Key Epoch` advances ($e \rightarrow e+1$), `SyncRepository` broadcasts the updated `Root Access Policy` (containing the new epoch's `Encrypted Key Box`es for remaining members) on `"lava:root:<rootId>:policy"` in the current room before tearing down that room and weaving a new `Shared Root Sync Room` with the new epoch's `roomKey`.
 
 3. **Active Shared Root Content Binding vs Session-Scoped Presence**:
    - `LavaEngine` supports multiple active `Room`s per `rootId` and `docId` so multiple collaborators or reconnecting peers can sync concurrently.

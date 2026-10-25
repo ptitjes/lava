@@ -16,19 +16,22 @@ Kuilt (`us.tractat.kuilt:*` v0.7.3) provides peer-symmetric transports (`Loom`, 
 
 ## Decisions
 
-1. **Universal Collaboration Boundary (`Room` / `SeamRoom`)**:
-   - Rather than maintaining separate transport connections or raw `Seam` instances for background sync and live collaboration, Lava establishes a single admitted `Room` per connected peer relationship.
+1. **Scoped Collaboration Boundaries (`Personal Sync Room` & `Shared Root Sync Room`)**:
+   - Rather than maintaining raw `Seam` instances or per-document network rooms, Lava establishes two persistent `SeamRoom` scopes (plus ephemeral 180-second `lava:pairing:<token>` rooms during device enrollment):
+     - **Personal Sync Room (`lava:user:<userId>`)**: A single room shared across all of a user's paired devices (`roomKey` derived from the user's personal sync secret), multiplexing trees and documents across all personal `Root`s.
+     - **Shared Root Sync Room (`lava:root:<rootId>`)**: One dedicated room per `Shared Root` (`roomKey` derived from the root's epoch-bound `Root Content Key`), isolating membership, admission, and transport bearer secrets to that root's collaborators.
    - Admission gating verifies Ed25519 `DeviceCertificate`s during the `AdmitMessage` (`0x61`) handshake. Unadmitted peers are dropped prior to application dispatch.
-   - All distinct application streams multiplex over Kuilt's native 3-byte `RoomChannel` framing (`0x63` prefix + 2-byte deterministic `subId`).
+   - All distinct application streams within a room multiplex over Kuilt's native 3-byte `RoomChannel` framing (`0x63` prefix + 2-byte deterministic `subId`).
 
-2. **Deterministic Late Host Election & Star Relay Forwarding**:
-   - Local-first collaborative sessions follow Kuilt's "Elect Late, Adopt Once" principle. Peers discover each other over mDNS/LAN and establish transport links before evaluating `ElectionLobby.electHost(min(PeerId))` over connected peers. This guarantees instant consensus with zero negotiation rounds.
+2. **Symmetric Mesh `Loom`, Optimistic-Host-Then-Defer, & Star Relay Forwarding**:
+   - Transport discovery and connection establishment are fully encapsulated inside a symmetric `CompositeLoom` where `weave(Rendezvous.New(pattern))` simultaneously advertises and discovers peers matching `(pattern.sessionName, pattern.roomKey)` across active platform plies (`mdns` + WebSocket mesh on JVM/Android, `kuilt-nw` on macOS/iOS, `nearby` on Android, `in-memory` in tests).
+   - Over each room's long-lived `CompositeSeam` (wrapped in a non-closing `Seam` view), `SyncRepository` continuously evaluates `ElectionLobby.electHost(seam.peers)` (`min(PeerId)`): a solo or lowest-`PeerId` peer immediately adopts the `Seam` as `SessionRole.Host` (`SeamRoomFactory.adopt`), and if a peer with a lower `PeerId` joins the mesh, the higher-`PeerId` peer cleanly steps down and re-adopts the same underlying `Seam` as `SessionRole.Joiner` without tearing down transport links or blocking on a 2PC pre-session lobby barrier.
    - For non-direct spoke communication over star or heterogeneous transports, `SeamRoom` automatically routes frames through Star Relay Forwarding (`0x72`). Spoke nodes require no custom routing logic.
 
 3. **Hierarchical Sub-Channel Namespaces**:
    - Channel identifiers follow a deterministic URN naming convention:
      - Root Tree Hierarchy: `"lava:root:<rootId>:tree"`
-     - Root Metadata Catalog: `"lava:root:<rootId>:meta"`
+     - Root Access Policy: `"lava:root:<rootId>:policy"`
      - Document CRDT Content: `"lava:doc:<docId>:content"`
      - Document Ephemeral Presence: `"lava:doc:<docId>:presence"`
    - Sub-channel identifiers map locally to identical 2-byte integer tags via `channelSubId(id)`, preventing frame collisions across concurrent workspaces.
