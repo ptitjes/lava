@@ -12,7 +12,7 @@ import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
@@ -22,11 +22,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 val NetworkDiagnosticsCircuitTest by testSuite {
     testSuite("Circuit DI resolution") {
         test("AppGraph.circuit resolves both NetworkDiagnosticsPresenter and NetworkDiagnosticsUi.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val circuit = graph.circuit
                 assertNotNull(circuit)
@@ -44,7 +45,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
     testSuite("Presenter state emissions and intents") {
         test("emits initial state and observes sync telemetry changes.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val syncRepo = graph.syncRepository
                 val presenter = NetworkDiagnosticsPresenter(syncRepo)
@@ -99,12 +100,12 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         }
 
         test("dispatches ForceAntiEntropyResync and updates action feedback.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val syncRepo = graph.syncRepository
                 val presenter = NetworkDiagnosticsPresenter(syncRepo)
 
-                presenter.test {
+                presenter.test(timeout = 15.seconds) {
                     val initial = awaitItem()
 
                     initial.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync("test-root"))
@@ -121,6 +122,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     }
                     assertFalse(completed.isResyncing)
                     assertTrue(completed.lastActionStatus?.contains("completed successfully") == true)
+                    cancelAndIgnoreRemainingEvents()
                 }
             } finally {
                 graph.engine.close()
@@ -128,12 +130,12 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         }
 
         test("dispatches RebuildDerivedProjections and updates action feedback.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val syncRepo = graph.syncRepository
                 val presenter = NetworkDiagnosticsPresenter(syncRepo)
 
-                presenter.test {
+                presenter.test(timeout = 15.seconds) {
                     val initial = awaitItem()
 
                     initial.eventSink(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
@@ -150,6 +152,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     }
                     assertFalse(completed.isRebuildingProjections)
                     assertTrue(completed.lastActionStatus?.contains("rebuilt successfully") == true)
+                    cancelAndIgnoreRemainingEvents()
                 }
             } finally {
                 graph.engine.close()

@@ -153,9 +153,9 @@ public class DocumentReplicator(
     }
 
     public fun close() {
-        _gcCoordinator.close()
         documentSequence.removePatchListener(patchListener)
-        _quilter.close()
+        _gcCoordinator.close()
         replicatorJob.cancel()
+        _quilter.close()
     }
 }

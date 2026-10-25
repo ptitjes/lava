@@ -128,16 +128,23 @@ public class LavaAccessRepository(
         }
     }
 
+    public var syncRepository: SyncRepository? = null
+
     override suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState? = withContext(dispatcher) {
         mutationMutex.withLock {
             val root = engine.openRoot(rootId) ?: return@withLock null
             val policy = root.accessPolicy ?: return@withLock null
             val targetKeyHex = userIdToKey[userId] ?: policy.memberKeys.firstOrNull { it == userId } ?: policy.memberKeys.firstOrNull() ?: return@withLock null
+            val newContentKey = kotlin.random.Random.nextBytes(32)
+            engine.setRootContentKey(rootId, newContentKey)
             val result = policy.revokeMemberWithRatchet(
                 replicaId = engine.peerId,
                 memberKeyHex = targetKeyHex,
-                newRootContentKey = ByteArray(32),
+                newRootContentKey = newContentKey,
             )
+            val newRoomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, newContentKey, result.newEpoch)
+            syncRepository?.rotateSharedRootEpoch(rootId, newRoomKey)
+
             val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
             updatePolicyFlow(rootId, flow)
             val remainingMembers = policy.members.entries.filter { it.value.revokedAt == null }.map { userKeyToId[it.key] ?: it.key }
@@ -165,17 +172,10 @@ public class LavaAccessRepository(
         val epoch = policy?.activeEpoch ?: 1L
         val contentKey = engine.getOrCreateRootContentKey(rootId)
         val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, epoch)
-        val effectiveEndpoint = if (wsEndpoint == "ws://127.0.0.1:8080" && !engine.localRendezvousEndpoint.isNullOrBlank()) {
-            engine.localRendezvousEndpoint!!
-        } else {
-            wsEndpoint
-        }
         LavaRendezvous.generateRootInviteUri(
             rootId = rootId,
             name = rootName,
-            wsEndpoint = effectiveEndpoint,
             roomKey = roomKey,
-            hostPeerId = engine.peerId,
         )
     }
 

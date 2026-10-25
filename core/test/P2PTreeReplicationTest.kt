@@ -642,10 +642,12 @@ private fun wireFakeRooms(
 }
 
 private suspend fun waitUntil(timeoutMs: Long = 15000, condition: () -> Boolean) {
-    val mark = TimeSource.Monotonic.markNow()
-    while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
+    val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
+    while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
         if (condition()) return
-        delay(25)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            delay(25)
+        }
     }
     assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

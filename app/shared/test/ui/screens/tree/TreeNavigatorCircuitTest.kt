@@ -505,7 +505,7 @@ val TreeNavigatorCircuitTest by testSuite {
                 assertTrue(dialogState.isJoinRootDialogOpen)
 
                 dialogState.eventSink(
-                    SubmitJoinRoot("lava:root?id=shared-vault&name=Shared%20Vault&addr=ws://127.0.0.1:8080&key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                    SubmitJoinRoot("lava:root?id=shared-vault&name=Shared%20Vault&key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
                 )
 
                 var joinedState = awaitItem()

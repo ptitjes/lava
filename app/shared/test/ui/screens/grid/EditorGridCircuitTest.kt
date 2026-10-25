@@ -25,7 +25,7 @@ import io.github.ptitjes.lava.core.workspace.WorkspaceGeometrySerializer
 import io.github.ptitjes.lava.core.workspace.allLeaves
 import io.github.ptitjes.lava.core.workspace.allTabs
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridPresenter
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
@@ -43,7 +43,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Tab opening, preview tab replacement, and pinning") {
         test("opens documents, replaces transient previews, and pins tabs via presenter.test.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
@@ -137,7 +137,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Horizontal and vertical pane splitting and pruning") {
         test("splits editor pane horizontally and vertically, adjusts ratios, and prunes empty leaves.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
@@ -225,7 +225,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Quadrant drag-and-drop docking") {
         test("docks tabs into TOP, BOTTOM, LEFT, RIGHT, and CENTER quadrants.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
@@ -296,7 +296,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Detached window tear-off and re-docking") {
         test("tears off tab into detached window, re-docks it, and closes detached windows.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
@@ -420,7 +420,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Document Session Manager reference counting integration") {
         test("acquires session handles on tab open and releases them when tabs close.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
@@ -493,7 +493,7 @@ val EditorGridCircuitTest by testSuite {
     @OptIn(ExperimentalTestApi::class)
     testSuite("EditorGridUi Composable Rendering") {
         test("renders tab strip with tab items and responds to tab selection.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 var selectedTabId: String? = null
                 val state = EditorGridScreen.State(
@@ -537,7 +537,7 @@ val EditorGridCircuitTest by testSuite {
 
     testSuite("Bidirectional Workbench synchronization and live title updates") {
         test("reacts to changes in initialRootId and initialDocId after geometry restoration, resolves human-readable titles, updates on rename, and emits DocumentEditorScreen on SelectTab, CloseTab, and FocusPane.") {
-            val graph = getPlatformAppGraph()
+            val graph = JvmAppGraphs.createInMemory()
             try {
                 val treeRepo = graph.treeRepository
                 val root = treeRepo.createRoot("Shared Vault", rootId = "root-sync")

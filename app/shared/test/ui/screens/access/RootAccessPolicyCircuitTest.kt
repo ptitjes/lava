@@ -56,7 +56,8 @@ val RootAccessPolicyCircuitTest by testSuite {
                     }
 
                     assertEquals(rootId, initial.rootId)
-                    assertTrue(initial.inviteUri.contains("peer=${graph.engine.peerId}"))
+                    assertTrue(initial.inviteUri.startsWith("lava:root?id=$rootId"))
+                    assertTrue(initial.inviteUri.contains("key="))
                     assertTrue(graph.syncRepository.syncState.value.activeRooms.contains(rootId))
                     assertTrue(initial.isOwner)
                     assertEquals(1L, initial.activeEpoch)

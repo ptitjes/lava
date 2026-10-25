@@ -6,10 +6,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.plus
 import kotlinx.serialization.KSerializer
 import us.tractat.kuilt.crdt.LWWMap
@@ -17,6 +17,7 @@ import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.TreeState
+import us.tractat.kuilt.quilter.CutFrontier
 import us.tractat.kuilt.quilter.MovableTreeGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
@@ -57,20 +58,24 @@ public class TreeReplicator<K, M>(
 
     public val quilter: Quilter<TreeState<K, M>> get() = _quilter
 
-    private val treeStateFlow: StateFlow<MovableTree<K>> = _quilter.state
-        .map { it.tree }
-        .stateIn(replicatorScope, SharingStarted.Eagerly, _quilter.state.value.tree)
+    private val treeStateFlow = MutableStateFlow<MovableTree<K>>(replicatedTree.tree)
+    private var lastCompactedCut: CutFrontier? = null
 
     private val _gcCoordinator: MovableTreeGcCoordinator<K> = MovableTreeGcCoordinator(
-        state = treeStateFlow,
+        state = treeStateFlow.asStateFlow(),
         cutFrontier = _quilter.cutFrontier,
         delivered = _quilter.deliveredLocal,
-        applyCompaction = { patch ->
-            if (replicatorJob.isActive) {
-                try {
-                    _quilter.apply(Patch(TreeState(tree = patch.delta, metadata = LWWMap.empty(), kinds = emptyMap())))
-                } catch (_: IllegalStateException) {
-                    // Ignored if replicator is closing
+        applyCompaction = {
+            val cut = _quilter.cutFrontier.value
+            if (replicatorJob.isActive && cut != lastCompactedCut) {
+                lastCompactedCut = cut
+                val compacted = replicatedTree.compact(
+                    cut.stableCut,
+                    cut.frontierMax,
+                    _quilter.deliveredLocal.value,
+                )
+                if (compacted) {
+                    treeStateFlow.value = replicatedTree.tree
                 }
             }
         },
@@ -80,25 +85,38 @@ public class TreeReplicator<K, M>(
     public val gcCoordinator: MovableTreeGcCoordinator<K> get() = _gcCoordinator
 
     init {
-        // Observe Quilter state updates (applied from remote peers or local compaction) and piece into replicatedTree
+        // Observe Quilter state updates (applied from remote peers) and piece into replicatedTree
         _quilter.state
             .onEach { remoteState ->
                 val changed = replicatedTree.piece(remoteState)
                 if (changed) {
+                    treeStateFlow.value = replicatedTree.tree
                     onTreeUpdated?.invoke()
-                } else if (remoteState != replicatedTree.state) {
-                    _quilter.apply(Patch(replicatedTree.state))
                 }
             }
             .launchIn(replicatorScope)
     }
 
     public suspend fun broadcastMutation() {
-        _quilter.apply(Patch(replicatedTree.state))
+        if (replicatorJob.isActive) {
+            try {
+                treeStateFlow.value = replicatedTree.tree
+                _quilter.apply(Patch(replicatedTree.state))
+            } catch (_: IllegalStateException) {
+                // Ignore if quilter is closing
+            }
+        }
     }
 
     public suspend fun broadcastFullState() {
-        _quilter.apply(Patch(replicatedTree.state))
+        if (replicatorJob.isActive) {
+            try {
+                treeStateFlow.value = replicatedTree.tree
+                _quilter.apply(Patch(replicatedTree.state))
+            } catch (_: IllegalStateException) {
+                // Ignore if quilter is closing
+            }
+        }
     }
 
     public fun close() {

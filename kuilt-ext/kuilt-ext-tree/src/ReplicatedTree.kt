@@ -33,7 +33,6 @@ public class ReplicatedTree<K, M>(
     )
 
     public var state: TreeState<K, M> = initialState
-        private set
 
     public val tree: MovableTree<K> get() = state.tree
     public val metadataMap: LWWMap<String, M> get() = state.metadata

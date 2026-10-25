@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +60,9 @@ public class LavaTreeRepository(
     private val treeFlows = mutableMapOf<String, MutableStateFlow<List<TreeNodeItemState>>>()
 
     init {
+        engine.addCloseListener {
+            scope.cancel()
+        }
         engine.addRootManifestListener {
             refreshRoots()
         }
@@ -86,17 +90,21 @@ public class LavaTreeRepository(
         refreshRoots()
     }
 
+    private val treeListenersRegistered = mutableSetOf<String>()
+
     override fun observeTree(rootId: String): StateFlow<List<TreeNodeItemState>> {
-        return treeFlows.getOrPut(rootId) {
-            val flow = MutableStateFlow<List<TreeNodeItemState>>(emptyList())
+        val flow = treeFlows.getOrPut(rootId) {
+            MutableStateFlow<List<TreeNodeItemState>>(emptyList())
+        }
+        if (treeListenersRegistered.add(rootId)) {
             engine.registerTreeChangeListener(rootId) {
                 updateTreeFlow(rootId, flow)
             }
-            scope.launch(dispatcher) {
-                updateTreeFlow(rootId, flow)
-            }
-            flow
-        }.asStateFlow()
+        }
+        scope.launch(dispatcher) {
+            updateTreeFlow(rootId, flow)
+        }
+        return flow.asStateFlow()
     }
 
     private suspend fun updateTreeFlow(rootId: String, flow: MutableStateFlow<List<TreeNodeItemState>>) = withContext(dispatcher) {

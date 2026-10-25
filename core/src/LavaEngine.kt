@@ -183,7 +183,7 @@ public class LavaEngine(
             },
         )
         repList.add(replicator)
-        root.setReplicator(replicator)
+        root.addReplicator(replicator)
         engineScope.launch {
             replicator.broadcastFullState()
         }
@@ -856,6 +856,14 @@ public class LavaEngine(
     }
 
     /**
+     * Persist an updated 32-byte root content key for [rootId].
+     */
+    public suspend fun setRootContentKey(rootId: String, key: ByteArray) {
+        val storeKey = DurableStoreKeys.rootContentKey(rootId)
+        store.writeAtomically(storeKey, key)
+    }
+
+    /**
      * Get or generate a persistent non-zero 32-byte root content key for [rootId].
      */
     public suspend fun getOrCreateRootContentKey(rootId: String): ByteArray {
@@ -881,6 +889,8 @@ public class LavaEngine(
     }
 
     override fun close() {
+        closeListeners.toList().forEach { runCatching { it() } }
+        closeListeners.clear()
         engineScope.cancel()
         sessionManager.close()
         replicators.values.flatten().forEach { it.close() }
@@ -899,8 +909,6 @@ public class LavaEngine(
         pinnedNodes.clear()
         openedDocIds.clear()
         store.close()
-        closeListeners.toList().forEach { runCatching { it() } }
-        closeListeners.clear()
     }
 
     private fun generateRootId(name: String): String {

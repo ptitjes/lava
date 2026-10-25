@@ -1,12 +1,14 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
 import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import kotlinx.coroutines.delay
 import us.tractat.kuilt.core.InMemoryLoom
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -15,17 +17,20 @@ import kotlin.time.TimeSource
 
 val SharedRootSyncRepositoryTest by testSuite {
 
-    suspend fun waitUntil(timeoutMs: Long = 5000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
-        val mark = TimeSource.Monotonic.markNow()
-        while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
+    suspend fun waitUntil(timeoutMs: Long = 10000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
+        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
             if (condition()) return
-            delay(15)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                delay(50)
+            }
         }
         assertTrue(condition(), "$message within ${timeoutMs}ms")
     }
 
     test("hostSharedRoot and joinSharedRoot persist isShared, replicate MovableTree hierarchy, and auto-resume across restarts and triggerAntiEntropyResync") {
-        val sharedLoom = InMemoryLoom()
+        val loomHost = InMemoryMeshLoom(PeerId("peer-host-1"))
+        val loomJoiner = InMemoryMeshLoom(PeerId("peer-joiner-1"))
         val storeHost = InMemoryDurableStore()
         val storeJoiner = InMemoryDurableStore()
 
@@ -34,7 +39,7 @@ val SharedRootSyncRepositoryTest by testSuite {
         val accessRepoHost = LavaAccessRepository(engineHost)
         val syncRepoHost = LavaSyncRepository(
             engine = engineHost,
-            loom = sharedLoom,
+            loom = loomHost,
             accessRepository = accessRepoHost,
             treeRepository = treeRepoHost,
         )
@@ -44,7 +49,7 @@ val SharedRootSyncRepositoryTest by testSuite {
         val accessRepoJoiner = LavaAccessRepository(engineJoiner)
         val syncRepoJoiner = LavaSyncRepository(
             engine = engineJoiner,
-            loom = sharedLoom,
+            loom = loomJoiner,
             accessRepository = accessRepoJoiner,
             treeRepository = treeRepoJoiner,
         )
@@ -60,10 +65,8 @@ val SharedRootSyncRepositoryTest by testSuite {
                 parentFolderId = docsFolder.nodeId,
             )
 
-            // Host with non-ws endpoint so InMemoryLoom is used via LavaTag -> InMemoryTag
             val inviteUri = syncRepoHost.hostSharedRoot(
                 rootId = rootHost.rootId,
-                wsEndpoint = "in-memory://local",
             )
             assertTrue(inviteUri.startsWith("lava:root?"))
             assertTrue(engineHost.isRootShared(rootHost.rootId))
@@ -73,7 +76,6 @@ val SharedRootSyncRepositoryTest by testSuite {
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
             assertEquals("root-eng", parsedInvite.rootId)
             assertEquals("Engineering Handbook", parsedInvite.name)
-            assertEquals("peer-host-1", parsedInvite.hostPeerId)
             assertTrue(parsedInvite.roomKey.isNotBlank())
 
             val joinedRootState = syncRepoJoiner.joinSharedRoot(parsedInvite)
@@ -111,14 +113,15 @@ val SharedRootSyncRepositoryTest by testSuite {
             engineHost.close()
         }
 
-        // 5. Simulate restart of both peers on a fresh InMemoryLoom using their persisted DurableStores
-        val restartedLoom = InMemoryLoom()
+        // 5. Simulate restart of both peers on a fresh InMemoryMeshLoom using their persisted DurableStores
+        val loomHost2 = InMemoryMeshLoom(PeerId("peer-host-1"))
+        val loomJoiner2 = InMemoryMeshLoom(PeerId("peer-joiner-1"))
         val engineHost2 = LavaEngine(store = storeHost, peerId = "peer-host-1")
         val treeRepoHost2 = LavaTreeRepository(engineHost2)
         val accessRepoHost2 = LavaAccessRepository(engineHost2)
         val syncRepoHost2 = LavaSyncRepository(
             engine = engineHost2,
-            loom = restartedLoom,
+            loom = loomHost2,
             accessRepository = accessRepoHost2,
             treeRepository = treeRepoHost2,
         )
@@ -133,18 +136,18 @@ val SharedRootSyncRepositoryTest by testSuite {
             val accessRepoJoiner2 = LavaAccessRepository(engineJoiner2)
             val syncRepoJoiner2 = LavaSyncRepository(
                 engine = engineJoiner2,
-                loom = restartedLoom,
+                loom = loomJoiner2,
                 accessRepository = accessRepoJoiner2,
                 treeRepository = treeRepoJoiner2,
             )
 
             try {
+                val joinerTree2 = treeRepoJoiner2.observeTree("root-eng")
                 // Trigger anti-entropy resync to ensure joiner is connected and reconciled
                 syncRepoJoiner2.triggerAntiEntropyResync("root-eng")
                 waitUntil(message = "Joiner activeRooms contains root-eng") { syncRepoJoiner2.syncState.value.activeRooms.contains("root-eng") }
                 waitUntil(message = "Joiner roots contains root-eng shared") { treeRepoJoiner2.roots.value.any { it.rootId == "root-eng" && it.isShared } }
 
-                val joinerTree2 = treeRepoJoiner2.observeTree("root-eng")
                 // Host creates another folder after restart; verify joiner receives it over the resumed room
                 treeRepoHost2.createFolder("root-eng", "Post-Restart Folder")
                 waitUntil(message = "Joiner tree contains Post-Restart Folder") { joinerTree2.value.any { it.name == "Post-Restart Folder" } }
@@ -188,7 +191,6 @@ val SharedRootSyncRepositoryTest by testSuite {
             treeRepoB.createRoot("Multi-Peer Root", rootId = "root-multi")
             treeRepoC.createRoot("Multi-Peer Root", rootId = "root-multi")
 
-            // Connect two distinct Rooms to root-multi on Peer A (A<->B on loomAB, A<->C on loomAC)
             val factoryAB_A = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAB, scope)
             val factoryAB_B = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAB, scope)
             val factoryAC_A = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAC, scope)

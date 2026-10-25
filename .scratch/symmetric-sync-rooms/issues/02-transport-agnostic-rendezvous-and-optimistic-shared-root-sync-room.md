@@ -6,10 +6,10 @@ When a user shares a `Root` in `RootAccessPolicyScreen`, Lava generates a transp
 
 **Blocked by:** 01: Symmetric `CompositeLoom` with `InMemoryMeshLoom`, `MdnsWebSocketMeshLoom`, and `NwPlatformLoom`
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] `LavaRendezvous.formatRootInviteUri` and `parseRootInviteUri` use `RootInviteState(rootId, name, roomKey)` formatted as `lava:root?id=<rootId>&name=<urlEncodedName>&key=<roomKey>` without `addr=` or `peer=` parameters (while tolerating legacy `addr=` / `peer=` parameters on parse), and `AppGraph.localRendezvousEndpoint` is removed.
-- [ ] A solo peer sharing or joining a `Shared Root` immediately adopts its `Shared Root Sync Room` (`lava:root:<rootId>`) as `SessionRole.Host` without blocking on a 2PC lobby barrier; when a second peer with a higher `PeerId` weaves in, the existing host admits it immediately without interrupting active channels.
-- [ ] When a peer with a lower `PeerId` weaves into an active `Shared Root Sync Room`, the existing higher-`PeerId` host steps down to `SessionRole.Joiner` and re-adopts over its `NonClosingSeamView` without dropping the underlying transport `Seam`.
-- [ ] In a 3-peer `Shared Root Sync Room` (`Peer A < Peer B < Peer C`), all three peers replicate `MovableTree` mutations, `Fugue` document content (including documents opened late via `DocumentSessionManager`), and `PresenceChannel` frames via `SeamRoom`'s Star Relay Forwarding (`0x72`); when `Peer A` (the original creator and lowest-`PeerId` host) disconnects, `Peer B` and `Peer C` automatically converge with `Peer B` as `SessionRole.Host` and continue syncing with each other.
-- [ ] `RootAccessPolicyPresenter` and `TreeNavigatorPresenter` generate and consume transport-agnostic `Root Invite URI`s, verified via Circuit `Presenter.test`.
+- [x] `LavaRendezvous.formatRootInviteUri` and `parseRootInviteUri` use `RootInviteState(rootId, name, roomKey)` formatted as `lava:root?id=<rootId>&name=<urlEncodedName>&key=<roomKey>` without `addr=` or `peer=` parameters (while tolerating legacy `addr=` / `peer=` parameters on parse), and `AppGraph.localRendezvousEndpoint` is removed.
+- [x] A solo peer sharing or joining a `Shared Root` immediately adopts its `Shared Root Sync Room` (`lava:root:<rootId>`) as `SessionRole.Host` without blocking on a 2PC lobby barrier; when a second peer with a higher `PeerId` weaves in, the existing host admits it immediately without interrupting active channels.
+- [x] When a peer with a lower `PeerId` weaves into an active `Shared Root Sync Room`, the existing higher-`PeerId` host steps down to `SessionRole.Joiner` and re-adopts over its `NonClosingSeamView` without dropping the underlying transport `Seam`.
+- [x] In a 3-peer `Shared Root Sync Room` (`Peer A < Peer B < Peer C`), all three peers replicate `MovableTree` mutations, `Fugue` document content (including documents opened late via `DocumentSessionManager`), and `PresenceChannel` frames via `SeamRoom`'s Star Relay Forwarding (`0x72`); when `Peer A` (the original creator and lowest-`PeerId` host) disconnects, `Peer B` and `Peer C` automatically converge with `Peer B` as `SessionRole.Host` and continue syncing with each other.
+- [x] `RootAccessPolicyPresenter` and `TreeNavigatorPresenter` generate and consume transport-agnostic `Root Invite URI`s, verified via Circuit `Presenter.test`.

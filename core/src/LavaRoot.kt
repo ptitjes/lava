@@ -47,6 +47,12 @@ public class LavaRoot internal constructor(
         }
     }
 
+    internal fun addReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
+        if (rep !in replicators) {
+            replicators.add(rep)
+        }
+    }
+
     internal fun setReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
         if (rep !in replicators) {
             replicators.add(rep)

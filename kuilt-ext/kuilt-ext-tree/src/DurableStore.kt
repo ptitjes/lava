@@ -1,6 +1,8 @@
 package us.tractat.kuilt.ext.tree
 
 import kotlin.jvm.JvmInline
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -46,24 +48,27 @@ public interface DurableStore : AutoCloseable {
 }
 
 public class InMemoryDurableStore : DurableStore {
+    private val mutex = kotlinx.coroutines.sync.Mutex()
     private val data = mutableMapOf<String, ByteArray>()
 
-    override suspend fun read(key: StoreKey): ByteArray? = data[key.path]?.copyOf()
+    override suspend fun read(key: StoreKey): ByteArray? = mutex.withLock {
+        data[key.path]?.copyOf()
+    }
 
-    override suspend fun write(key: StoreKey, bytes: ByteArray) {
+    override suspend fun write(key: StoreKey, bytes: ByteArray): Unit = mutex.withLock {
         data[key.path] = bytes.copyOf()
     }
 
-    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
+    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray): Unit = mutex.withLock {
         data[key.path] = bytes.copyOf()
     }
 
-    override suspend fun delete(key: StoreKey) {
+    override suspend fun delete(key: StoreKey): Unit = mutex.withLock {
         data.remove(key.path)
     }
 
-    override suspend fun list(prefix: String): List<StoreKey> {
-        return data.keys.filter { it.startsWith(prefix) }.sorted().map { StoreKey(it) }
+    override suspend fun list(prefix: String): List<StoreKey> = mutex.withLock {
+        data.keys.filter { it.startsWith(prefix) }.sorted().map { StoreKey(it) }
     }
 
     override fun close() {

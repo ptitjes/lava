@@ -7,6 +7,9 @@ import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.LavaNodeKind
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.net.LavaTag
+import io.github.ptitjes.lava.core.net.NonClosingSeamView
+import io.github.ptitjes.lava.core.net.PairingMessage
 import io.github.ptitjes.lava.core.net.RootInviteState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -16,16 +19,22 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.Pattern
+import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.ext.access.AccessRole
 import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.session.LeaveReason
@@ -75,6 +84,21 @@ public interface SyncRepository {
             hostPeerId = hostPeerId,
         )
     )
+    public suspend fun startPairingHost(
+        payload: PairingPayloadState,
+        onEnrollingDeviceDiscovered: suspend (deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String) -> Unit,
+        onPairingCompleted: suspend () -> Unit,
+    ): AutoCloseable = AutoCloseable {}
+
+    public suspend fun executeJoinPairing(
+        pairingUri: String,
+        deviceName: String,
+    ): Boolean = false
+
+    public suspend fun ensurePersonalSyncRoomActive() {}
+
+    public suspend fun rotateSharedRootEpoch(rootId: String, newRoomKey: String) {}
+
     public suspend fun triggerAntiEntropyResync(rootId: String = ""): Unit = forceResync(rootId)
     public suspend fun connectRoom(roomId: String, room: Room)
     public suspend fun disconnectRoom(roomId: String)
@@ -91,23 +115,12 @@ public interface SyncRepository {
 @Inject
 public class LavaSyncRepository(
     private val engine: LavaEngine,
-    private val loom: Loom,
-    private val accessRepository: AccessRepository,
-    private val treeRepository: TreeRepository,
+    private val loom: Loom = InMemoryLoom(),
+    private val accessRepository: AccessRepository = LavaAccessRepository(engine),
+    private val treeRepository: TreeRepository = LavaTreeRepository(engine),
+    private val identityRepository: IdentityRepository = LavaIdentityRepository(engine),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SyncRepository {
-
-    public constructor(
-        engine: LavaEngine,
-        loom: Loom = InMemoryLoom(),
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(
-        engine = engine,
-        loom = loom,
-        accessRepository = LavaAccessRepository(engine, dispatcher),
-        treeRepository = LavaTreeRepository(engine, dispatcher),
-        dispatcher = dispatcher,
-    )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
@@ -130,11 +143,36 @@ public class LavaSyncRepository(
     private val activeRooms = mutableMapOf<String, Room>()
     private val disconnectedRooms = mutableSetOf<String>()
     private val rosterWatcherJobs = mutableMapOf<String, Job>()
+    private val roomJobs = mutableMapOf<String, Job>()
+    private val activeRoomKeys = mutableMapOf<String, String>()
 
     init {
+        if (accessRepository is LavaAccessRepository) {
+            accessRepository.syncRepository = this
+        }
+        engine.addCloseListener {
+            scope.cancel()
+        }
         scope.launch(dispatcher) {
             restorePersistedSharedRoots()
         }
+    }
+
+    override suspend fun rotateSharedRootEpoch(rootId: String, newRoomKey: String): Unit = withContext(dispatcher) {
+        val root = engine.openRoot(rootId) ?: return@withContext
+        val persistedBytes = engine.store.read(DurableStoreKeys.rootSyncMetadata(rootId))
+        if (persistedBytes != null) {
+            val meta = json.decodeFromString(SharedRootConnectionMetadata.serializer(), persistedBytes.decodeToString())
+            val updated = meta.copy(
+                roomKey = newRoomKey,
+                inviteUri = LavaRendezvous.formatRootInviteUri(rootId, root.name, newRoomKey),
+            )
+            engine.store.writeAtomically(
+                DurableStoreKeys.rootSyncMetadata(rootId),
+                json.encodeToString(SharedRootConnectionMetadata.serializer(), updated).encodeToByteArray(),
+            )
+        }
+        ensureSharedRootRoomActive(rootId, newRoomKey)
     }
 
     public suspend fun restorePersistedSharedRoots(): Unit = withContext(dispatcher) {
@@ -146,36 +184,7 @@ public class LavaSyncRepository(
             }.getOrNull() ?: continue
 
             treeRepository.setRootShared(meta.rootId, true)
-            when (meta.role) {
-                SharedRootRole.HOST -> {
-                    if (!activeRooms.containsKey(meta.rootId)) {
-                        runCatching {
-                            hostSharedRoot(
-                                rootId = meta.rootId,
-                                wsEndpoint = null,
-                                roomKey = meta.roomKey,
-                            )
-                        }
-                    }
-                }
-                SharedRootRole.JOINER -> {
-                    val currentRoom = activeRooms[meta.rootId]
-                    val isAlive = currentRoom != null && meta.rootId !in disconnectedRooms
-                    if (!isAlive) {
-                        runCatching {
-                            joinSharedRoot(
-                                RootInviteState(
-                                    rootId = meta.rootId,
-                                    name = meta.rootName,
-                                    wsEndpoint = meta.wsEndpoint,
-                                    roomKey = meta.roomKey,
-                                    hostPeerId = meta.hostPeerId,
-                                )
-                            )
-                        }
-                    }
-                }
-            }
+            ensureSharedRootRoomActive(meta.rootId, meta.roomKey)
         }
     }
 
@@ -188,9 +197,6 @@ public class LavaSyncRepository(
             val root = engine.openRoot(rootId) ?: engine.createRoot(rootId, rootId)
             treeRepository.setRootShared(rootId, true)
 
-            val effectiveEndpoint = wsEndpoint?.takeIf { it.isNotBlank() }
-                ?: "ws://127.0.0.1:8080/ws"
-
             val persistedBytes = engine.store.read(DurableStoreKeys.rootSyncMetadata(rootId))
             val persistedMeta = persistedBytes?.let {
                 runCatching {
@@ -200,7 +206,7 @@ public class LavaSyncRepository(
 
             val effectiveRoomKey = when {
                 !roomKey.isNullOrBlank() -> roomKey
-                persistedMeta != null && persistedMeta.role == SharedRootRole.HOST && persistedMeta.roomKey.isNotBlank() ->
+                persistedMeta != null && persistedMeta.roomKey.isNotBlank() ->
                     persistedMeta.roomKey
                 else -> {
                     val contentKey = engine.getOrCreateRootContentKey(rootId)
@@ -212,16 +218,14 @@ public class LavaSyncRepository(
             val inviteUri = LavaRendezvous.formatRootInviteUri(
                 rootId = rootId,
                 rootName = root.name,
-                wsEndpoint = effectiveEndpoint,
                 roomKey = effectiveRoomKey,
-                hostPeerId = engine.peerId,
             )
 
             val metadata = SharedRootConnectionMetadata(
                 rootId = rootId,
                 rootName = root.name,
                 role = SharedRootRole.HOST,
-                wsEndpoint = effectiveEndpoint,
+                wsEndpoint = wsEndpoint.orEmpty(),
                 roomKey = effectiveRoomKey,
                 hostPeerId = engine.peerId,
                 inviteUri = inviteUri,
@@ -231,16 +235,7 @@ public class LavaSyncRepository(
                 json.encodeToString(SharedRootConnectionMetadata.serializer(), metadata).encodeToByteArray(),
             )
 
-            if (!activeRooms.containsKey(rootId)) {
-                val pattern = Pattern(
-                    sessionName = "lava:root:$rootId",
-                    maxPeers = 16,
-                    roomKey = effectiveRoomKey,
-                )
-                val roomFactory = SeamRoomFactory.systemClock(loom = loom, scope = scope)
-                val room = roomFactory.host(pattern = pattern, memberName = engine.peerId)
-                connectSharedRootRoomInternal(rootId, room)
-            }
+            ensureSharedRootRoomActive(rootId, effectiveRoomKey)
 
             inviteUri
         }
@@ -259,9 +254,9 @@ public class LavaSyncRepository(
                 rootId = invite.rootId,
                 rootName = rootName,
                 role = SharedRootRole.JOINER,
-                wsEndpoint = invite.wsEndpoint,
+                wsEndpoint = invite.wsEndpoint.orEmpty(),
                 roomKey = invite.roomKey,
-                hostPeerId = invite.hostPeerId,
+                hostPeerId = invite.hostPeerId.orEmpty(),
                 inviteUri = invite.inviteUri,
             )
             engine.store.writeAtomically(
@@ -269,24 +264,7 @@ public class LavaSyncRepository(
                 json.encodeToString(SharedRootConnectionMetadata.serializer(), metadata).encodeToByteArray(),
             )
 
-            // Close any previous room for this rootId before dialing fresh
-            activeRooms.remove(invite.rootId)?.let { prev ->
-                runCatching { prev.leave(LeaveReason.Normal) }
-            }
-
-            val existingRendezvous = LavaRendezvous.createExistingRendezvous(invite)
-            val effectiveTag = if (loom is InMemoryLoom && existingRendezvous.tag !is us.tractat.kuilt.core.InMemoryTag) {
-                val t = existingRendezvous.tag
-                us.tractat.kuilt.core.InMemoryTag(
-                    sessionName = t.sessionName,
-                    roomKey = t.roomKey,
-                )
-            } else {
-                existingRendezvous.tag
-            }
-            val roomFactory = SeamRoomFactory.systemClock(loom = loom, scope = scope)
-            val room = roomFactory.join(tag = effectiveTag, memberName = engine.peerId)
-            connectSharedRootRoomInternal(invite.rootId, room)
+            ensureSharedRootRoomActive(invite.rootId, invite.roomKey)
 
             treeRepository.refreshRoots()
             RootItemState(
@@ -297,6 +275,283 @@ public class LavaSyncRepository(
                 role = AccessRole.Editor,
                 isPinned = engine.isPinned(invite.rootId, invite.rootId),
             )
+        }
+    }
+
+    private fun ensureSharedRootRoomActive(rootId: String, roomKey: String) {
+        val existingJob = roomJobs[rootId]
+        if (existingJob != null && existingJob.isActive && activeRoomKeys[rootId] == roomKey) {
+            return
+        }
+        existingJob?.cancel()
+        activeRoomKeys[rootId] = roomKey
+
+        roomJobs[rootId] = scope.launch(dispatcher) {
+            val pattern = Pattern(
+                sessionName = "lava:root:$rootId",
+                maxPeers = 16,
+                roomKey = roomKey,
+            )
+            val rawSeam = loom.weave(Rendezvous.New(pattern))
+            val seamView = NonClosingSeamView(rawSeam)
+
+            var currentRoom: Room? = null
+            var currentRole: String? = null
+
+            val singleLoom = object : Loom {
+                override fun capability() = rawSeam.capability.value
+                override suspend fun weave(rendezvous: Rendezvous) = seamView
+            }
+            val roomFactory = SeamRoomFactory.systemClock(loom = singleLoom, scope = scope)
+
+            rawSeam.peers.collect { peerSet ->
+                val sortedPeers = peerSet.toList().sortedBy { it.value }
+                val electedHost = sortedPeers.firstOrNull() ?: rawSeam.selfId
+                val targetRole = if (electedHost == rawSeam.selfId) "HOST" else "JOINER"
+
+                if (currentRoom == null || currentRole != targetRole) {
+                    currentRoom?.let { prevRoom ->
+                        activeRooms.remove(rootId)
+                        runCatching { prevRoom.leave(LeaveReason.Normal) }
+                    }
+                    currentRole = targetRole
+
+                    val room = if (targetRole == "HOST") {
+                        roomFactory.host(pattern = pattern, memberName = engine.peerId)
+                    } else {
+                        val tag = LavaTag(
+                            sessionName = pattern.sessionName,
+                            peerKey = electedHost.value,
+                            roomKey = roomKey,
+                        )
+                        roomFactory.join(tag = tag, memberName = engine.peerId)
+                    }
+
+                    currentRoom = room
+                    activeRooms[rootId] = room
+                    connectSharedRootRoomInternal(rootId, room)
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    override suspend fun startPairingHost(
+        payload: PairingPayloadState,
+        onEnrollingDeviceDiscovered: suspend (deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String) -> Unit,
+        onPairingCompleted: suspend () -> Unit,
+    ): AutoCloseable = withContext(dispatcher) {
+        val job = Job()
+        val pairScope = CoroutineScope(scope.coroutineContext + job)
+        pairScope.launch {
+            val pattern = LavaRendezvous.createPairingPattern(
+                sessionName = "lava:pairing:${payload.rendezvousToken}",
+                rendezvousToken = payload.rendezvousToken,
+            )
+            val seam = try {
+                loom.weave(Rendezvous.New(pattern))
+            } catch (_: Throwable) {
+                return@launch
+            }
+            try {
+                seam.incoming.collect { swatch ->
+                    val rawText = swatch.decodeToString()
+                    val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), rawText) }.getOrNull() ?: return@collect
+                    when (msg) {
+                        is PairingMessage.EnrollingHello -> {
+                            val enrollingName = if (msg.deviceName.isNotBlank()) msg.deviceName else "Secondary Device"
+                            onEnrollingDeviceDiscovered(
+                                enrollingName,
+                                msg.deviceSigningPublicKeyHex,
+                                msg.deviceEncryptionPublicKeyHex,
+                            )
+                            val certState = identityRepository.createDeviceCertificate(
+                                deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                                deviceName = enrollingName,
+                            )
+                            identityRepository.enrollDevice(
+                                deviceName = enrollingName,
+                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                                signatureHex = certState.signatureHex,
+                            )
+                            val identity = identityRepository.getOrCreateIdentity()
+                            val personalSecret = identityRepository.getPersonalSyncSecret()
+                            val deviceCert = identityRepository.issueCertificateForDevice(
+                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                            )
+                            val delegationMsg = PairingMessage.AuthorizeDelegation(
+                                userId = identity.userId,
+                                masterPublicKeyHex = identity.masterPublicKeyHex,
+                                deviceCertificate = deviceCert,
+                                deviceName = enrollingName,
+                                personalSyncSecretHex = personalSecret.toHexString(),
+                            )
+                            seam.broadcast(json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray())
+                        }
+                        is PairingMessage.DelegationAck -> {
+                            if (msg.success) {
+                                onPairingCompleted()
+                                ensurePersonalSyncRoomActive()
+                                seam.close(us.tractat.kuilt.core.CloseReason.Normal)
+                                job.cancel()
+                                cancel()
+                            }
+                        }
+                        else -> {}
+                    }
+                }
+            } finally {
+                seam.close(us.tractat.kuilt.core.CloseReason.Normal)
+            }
+        }
+        AutoCloseable { job.cancel() }
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    override suspend fun executeJoinPairing(
+        pairingUri: String,
+        deviceName: String,
+    ): Boolean = withContext(dispatcher) {
+        val payload = LavaRendezvous.parsePairingUri(pairingUri) ?: return@withContext false
+        val token = payload.rendezvousToken
+        val pattern = LavaRendezvous.createPairingPattern(
+            sessionName = "lava:pairing:$token",
+            rendezvousToken = token,
+        )
+        val seam = try {
+            loom.weave(Rendezvous.New(pattern))
+        } catch (_: Throwable) {
+            return@withContext false
+        }
+        var broadcaster: Job? = null
+        var isSuccess = false
+        try {
+            val localDevice = identityRepository.getLocalDeviceKeyPair()
+            val hello = PairingMessage.EnrollingHello(
+                deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
+                deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
+                ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
+                deviceFingerprint = payload.deviceFingerprint,
+                sasCode = payload.sasCode,
+                deviceName = deviceName,
+            )
+            val helloBytes = json.encodeToString(PairingMessage.serializer(), hello).encodeToByteArray()
+
+            broadcaster = launch {
+                while (isActive) {
+                    try {
+                        seam.broadcast(helloBytes)
+                    } catch (_: Exception) {}
+                    delay(50)
+                }
+            }
+
+            withTimeout(30.seconds) {
+                seam.incoming.collect { swatch ->
+                    val text = swatch.decodeToString()
+                    val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), text) }.getOrNull() ?: return@collect
+                    if (msg is PairingMessage.AuthorizeDelegation) {
+                        val imported = identityRepository.importDelegatedIdentity(
+                            masterPublicKeyHex = msg.masterPublicKeyHex,
+                            deviceCertificate = msg.deviceCertificate,
+                            deviceName = deviceName,
+                        )
+                        if (!msg.personalSyncSecretHex.isNullOrBlank()) {
+                            identityRepository.setPersonalSyncSecret(
+                                msg.personalSyncSecretHex.hexToByteArray()
+                            )
+                        }
+                        val ack = PairingMessage.DelegationAck(success = imported)
+                        seam.broadcast(json.encodeToString(PairingMessage.serializer(), ack).encodeToByteArray())
+                        if (imported) {
+                            isSuccess = true
+                            ensurePersonalSyncRoomActive()
+                            cancel()
+                        }
+                    }
+                }
+            }
+            isSuccess
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException && isSuccess) {
+                isSuccess
+            } else {
+                false
+            }
+        } finally {
+            broadcaster?.cancel()
+            seam.close(us.tractat.kuilt.core.CloseReason.Normal)
+        }
+    }
+
+    override suspend fun ensurePersonalSyncRoomActive(): Unit = withContext(dispatcher) {
+        val identity = identityRepository.identityState.value ?: return@withContext
+        val userId = identity.userId
+        val secret = identityRepository.getPersonalSyncSecret()
+        val roomKey = LavaRendezvous.derivePairingRoomKey("personal:$userId:${secret.toHexString()}")
+
+        val existingJob = roomJobs["user:$userId"]
+        if (existingJob != null && existingJob.isActive) return@withContext
+
+        roomJobs["user:$userId"] = scope.launch(dispatcher) {
+            val pattern = Pattern(
+                sessionName = "lava:user:$userId",
+                maxPeers = 16,
+                roomKey = roomKey,
+            )
+            val rawSeam = loom.weave(Rendezvous.New(pattern))
+            val seamView = NonClosingSeamView(rawSeam)
+
+            var currentRoom: Room? = null
+            var currentRole: String? = null
+
+            val singleLoom = object : Loom {
+                override fun capability() = rawSeam.capability.value
+                override suspend fun weave(rendezvous: Rendezvous) = seamView
+            }
+            val roomFactory = SeamRoomFactory.systemClock(loom = singleLoom, scope = scope)
+
+            rawSeam.peers.collect { peerSet ->
+                val sortedPeers = peerSet.toList().sortedBy { it.value }
+                val electedHost = sortedPeers.firstOrNull() ?: rawSeam.selfId
+                val targetRole = if (electedHost == rawSeam.selfId) "HOST" else "JOINER"
+
+                if (currentRoom == null || currentRole != targetRole) {
+                    currentRoom?.let { prevRoom ->
+                        activeRooms.remove("user:$userId")
+                        runCatching { prevRoom.leave(LeaveReason.Normal) }
+                    }
+                    currentRole = targetRole
+
+                    val room = if (targetRole == "HOST") {
+                        roomFactory.host(pattern = pattern, memberName = engine.peerId)
+                    } else {
+                        val tag = LavaTag(
+                            sessionName = pattern.sessionName,
+                            peerKey = electedHost.value,
+                            roomKey = roomKey,
+                        )
+                        roomFactory.join(tag = tag, memberName = engine.peerId)
+                    }
+
+                    currentRoom = room
+                    activeRooms["user:$userId"] = room
+                    connectPersonalSyncRoomInternal(room)
+                }
+            }
+        }
+    }
+
+    private suspend fun connectPersonalSyncRoomInternal(room: Room) {
+        watchRoomRoster("user:${engine.userId}", room)
+        updateSyncStateFromRooms()
+
+        // Attach all personal (non-shared) roots
+        for (root in engine.listRoots().filter { !it.isShared }) {
+            engine.connectTreeChannel(room, root.rootId)
         }
     }
 
@@ -316,6 +571,7 @@ public class LavaSyncRepository(
         updateSyncStateFromRooms()
 
         val root = engine.openRoot(rootId) ?: engine.createRoot(rootId, rootId)
+        engine.disconnectTreeChannel(rootId)
         engine.connectTreeChannel(room, rootId)
 
         // Eagerly attach DocumentReplicator for all DocRefs in the root + pinned/open docs
@@ -402,6 +658,8 @@ public class LavaSyncRepository(
     }
 
     override suspend fun disconnectSharedRootRoom(rootId: String): Unit = withContext(dispatcher) {
+        roomJobs.remove(rootId)?.cancel()
+        activeRoomKeys.remove(rootId)
         engine.disconnectTreeChannel(rootId)
         disconnectRoom(rootId)
     }
@@ -415,15 +673,16 @@ public class LavaSyncRepository(
 
     override suspend fun forceResync(rootId: String): Unit = withContext(dispatcher) {
         restorePersistedSharedRoots()
+        ensurePersonalSyncRoomActive()
         val targetRootIds = if (rootId.isNotBlank()) listOf(rootId) else activeRooms.keys.toList()
         for (rId in targetRootIds) {
-            engine.getTreeReplicators(rId).forEach { it.broadcastMutation() }
+            engine.getTreeReplicators(rId).forEach { it.broadcastFullState() }
             val root = engine.openRoot(rId)
             if (root != null) {
                 for (nodeId in root.tree.allNodes()) {
                     val kind = root.tree.getKind(nodeId)
                     if (kind is LavaNodeKind.DocRef) {
-                        engine.getDocumentReplicators(kind.docId).forEach { it.broadcast() }
+                        engine.getDocumentReplicators(kind.docId).forEach { it.broadcastFullState() }
                     }
                 }
             }
