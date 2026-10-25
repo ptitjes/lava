@@ -51,6 +51,11 @@ import us.tractat.kuilt.core.Swatch
 import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.mdns.MDNSAdvertisement
+import us.tractat.kuilt.mdns.MDNSServiceAdvertiser
+import us.tractat.kuilt.mdns.MDNSServiceDiscoverer
+import us.tractat.kuilt.mdns.MDNSServiceType
+import javax.jmdns.JmDNS
+import kotlinx.coroutines.flow.merge
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -70,13 +75,14 @@ public class MdnsWebSocketMeshLoom(
     private val httpClient: HttpClient = HttpClient {
         install(io.ktor.client.plugins.websocket.WebSockets)
     },
-    private val host: String = "127.0.0.1",
+    private val host: String = "0.0.0.0",
     port: Int = 0,
     public val wsPath: String = "/ws",
 ) : Loom, AutoCloseable {
 
     private val activeSeams = CopyOnWriteArrayList<MdnsWebSocketMeshSeam>()
     private val closed = AtomicBoolean(false)
+    private val jmdns: JmDNS? = runCatching { JmDNS.create() }.getOrNull()
 
     private val server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> =
         embeddedServer(CIO, host = host, port = port) {
@@ -112,6 +118,7 @@ public class MdnsWebSocketMeshLoom(
             boundPort = boundPort,
             wsPath = wsPath,
             httpClient = httpClient,
+            jmdns = jmdns,
             onClosed = { activeSeams.remove(it) },
         )
         activeSeams.add(seam)
@@ -151,6 +158,7 @@ public class MdnsWebSocketMeshLoom(
                     runCatching { seam.close(CloseReason.Normal) }
                 }
             }
+            runCatching { jmdns?.close() }
             runCatching { server.stop(gracePeriodMillis = 10, timeoutMillis = 100) }
         }
     }
@@ -164,12 +172,31 @@ internal class MdnsWebSocketMeshSeam(
     private val boundPort: Int,
     private val wsPath: String,
     private val httpClient: HttpClient,
+    private val jmdns: JmDNS?,
     private val onClosed: (MdnsWebSocketMeshSeam) -> Unit,
 ) : Seam {
 
     internal val isClosed = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sequenceCounter = AtomicLong(0L)
+
+    private val advertiser: MDNSServiceAdvertiser? = jmdns?.let {
+        MDNSServiceAdvertiser(
+            serviceType = MDNSServiceType(LavaRendezvous.SERVICE_TYPE),
+            jmdns = it,
+            displayName = sessionName,
+            port = boundPort,
+            selfId = selfId,
+            wsPath = wsPath,
+            roomKey = roomKey,
+        )
+    }
+    private val discoverer: MDNSServiceDiscoverer? = jmdns?.let {
+        MDNSServiceDiscoverer(
+            serviceType = MDNSServiceType(LavaRendezvous.SERVICE_TYPE),
+            jmdns = it,
+        )
+    }
 
     private val _peers = MutableStateFlow(setOf(selfId))
     override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
@@ -200,8 +227,18 @@ internal class MdnsWebSocketMeshSeam(
 
     fun startDiscovery() {
         LoopbackDiscoveryRegistry.register(advertisement)
+        if (advertiser != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { advertiser.register() }
+            }
+        }
         scope.launch {
-            LoopbackDiscoveryRegistry.discoveries().collect { ad ->
+            val flows = mutableListOf<Flow<MDNSAdvertisement>>()
+            flows.add(LoopbackDiscoveryRegistry.discoveries())
+            if (discoverer != null) {
+                flows.add(discoverer.discoveries())
+            }
+            merge(*flows.toTypedArray()).collect { ad ->
                 if (isClosed.get()) return@collect
                 if (ad.serverPeerId != selfId &&
                     ad.sessionName == sessionName &&
@@ -220,7 +257,8 @@ internal class MdnsWebSocketMeshSeam(
 
     private suspend fun connectToPeer(ad: MDNSAdvertisement) {
         if (isClosed.get() || links.containsKey(ad.serverPeerId)) return
-        val url = "ws://${ad.host}:${ad.port}${ad.wsPath}?peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}"
+        val targetHost = if (ad.host == "0.0.0.0" || ad.host.isBlank()) "127.0.0.1" else ad.host
+        val url = "ws://$targetHost:${ad.port}${ad.wsPath}?peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}"
         var attempts = 0
         while (!isClosed.get() && !links.containsKey(ad.serverPeerId) && attempts < 10) {
             attempts++
@@ -319,6 +357,11 @@ internal class MdnsWebSocketMeshSeam(
         if (isClosed.compareAndSet(false, true)) {
             _state.value = SeamState.Torn(reason)
             LoopbackDiscoveryRegistry.unregister(advertisement)
+            if (advertiser != null) {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { advertiser.unregister() }
+                }
+            }
             incomingChannel.close()
             scope.cancel()
             linkMutex.withLock {

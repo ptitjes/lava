@@ -296,7 +296,7 @@ val PlatformCompositeLoomTest by testSuite {
             assertEquals(restartedAuthorizingIdentity.masterPublicKeyHex, restartedEnrollingIdentity.masterPublicKeyHex)
 
             val authDevices = restartedAuthorizing.identityRepository.enrolledDevices.value
-            assertTrue(authDevices.any { it.isCurrentDevice && it.deviceName == "Authorizing Enrolled Laptop" })
+            assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
 
             val enrollingDevices = restartedEnrolling.identityRepository.enrolledDevices.value
             assertTrue(enrollingDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
@@ -304,6 +304,96 @@ val PlatformCompositeLoomTest by testSuite {
         } finally {
             restartedEnrolling.engine.close()
             restartedAuthorizing.engine.close()
+        }
+    }
+
+    test("Two AppGraph instances perform live multi-instance device pairing handshake over MdnsWebSocketMeshLoom") {
+        val loomEnrolling = MdnsWebSocketMeshLoom(selfPeerId = PeerId("mdns-enrolling-peer"))
+        val loomAuthorizing = MdnsWebSocketMeshLoom(selfPeerId = PeerId("mdns-authorizing-peer"))
+
+        val storeEnrolling = us.tractat.kuilt.ext.tree.InMemoryDurableStore()
+        val storeAuthorizing = us.tractat.kuilt.ext.tree.InMemoryDurableStore()
+
+        val graphEnrolling = JvmAppGraphs.createInMemory(peerId = "mdns-enrolling-peer", loom = loomEnrolling, store = storeEnrolling)
+        val graphAuthorizing = JvmAppGraphs.createInMemory(peerId = "mdns-authorizing-peer", loom = loomAuthorizing, store = storeAuthorizing)
+
+        graphEnrolling.identityRepository.getOrCreateIdentity()
+        graphAuthorizing.identityRepository.getOrCreateIdentity()
+
+        val presenterEnrolling = DevicePairingPresenter(
+            identityRepository = graphEnrolling.identityRepository,
+            syncRepository = graphEnrolling.syncRepository,
+            screen = DevicePairingScreen(
+                initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
+            ),
+        )
+        val presenterAuthorizing = DevicePairingPresenter(
+            identityRepository = graphAuthorizing.identityRepository,
+            syncRepository = graphAuthorizing.syncRepository,
+            screen = DevicePairingScreen(
+                initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+            ),
+        )
+
+        try {
+            presenterEnrolling.test(timeout = 15.seconds) {
+                var stateEnrolling = awaitItem()
+                while (stateEnrolling.pairingPayload == null) {
+                    stateEnrolling = awaitItem()
+                }
+                val payload = requireNotNull(stateEnrolling.pairingPayload)
+
+                presenterAuthorizing.test(timeout = 15.seconds) {
+                    var stateAuthorizing = awaitItem()
+                    while (stateAuthorizing.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                        stateAuthorizing = awaitItem()
+                    }
+
+                    stateAuthorizing.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
+
+                    var authScanned = awaitItem()
+                    while (authScanned.scannedPayload == null || !authScanned.isSasValid) {
+                        authScanned = awaitItem()
+                    }
+                    assertEquals(payload.deviceFingerprint, authScanned.targetDeviceFingerprint)
+
+                    authScanned.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("Mdns Secondary Device"))
+                    var nameState = awaitItem()
+                    while (nameState.deviceNameInput != "Mdns Secondary Device") {
+                        nameState = awaitItem()
+                    }
+
+                    nameState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Mdns Secondary Device"))
+
+                    var authComplete = awaitItem()
+                    while (!authComplete.isPairingSuccessful) {
+                        authComplete = awaitItem()
+                    }
+                    assertTrue(authComplete.isPairingSuccessful)
+
+                    val authDevices = graphAuthorizing.identityRepository.enrolledDevices.value
+                    assertTrue(authDevices.any { it.deviceName == "Mdns Secondary Device" })
+                    cancelAndIgnoreRemainingEvents()
+                }
+
+                while (!stateEnrolling.isPairingSuccessful) {
+                    stateEnrolling = awaitItem()
+                }
+                assertTrue(stateEnrolling.isPairingSuccessful)
+
+                val enrollingIdentity = graphEnrolling.identityRepository.identityState.value
+                val authorizingIdentity = graphAuthorizing.identityRepository.identityState.value
+                assertNotNull(enrollingIdentity)
+                assertNotNull(authorizingIdentity)
+                assertEquals(authorizingIdentity.userId, enrollingIdentity.userId)
+                assertEquals(authorizingIdentity.masterPublicKeyHex, enrollingIdentity.masterPublicKeyHex)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            graphEnrolling.engine.close()
+            graphAuthorizing.engine.close()
+            loomEnrolling.close()
+            loomAuthorizing.close()
         }
     }
 

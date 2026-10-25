@@ -354,45 +354,48 @@ public class LavaSyncRepository(
                 return@launch
             }
             try {
+                val localDevice = identityRepository.getLocalDeviceKeyPair()
+                val hello = PairingMessage.EnrollingHello(
+                    deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
+                    deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
+                    ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
+                    deviceFingerprint = payload.deviceFingerprint,
+                    sasCode = payload.sasCode,
+                    deviceName = "Secondary Device",
+                )
+                val helloBytes = json.encodeToString(PairingMessage.serializer(), hello).encodeToByteArray()
+
+                launch {
+                    seam.peers.collect { peers ->
+                        if (peers.any { it != seam.selfId }) {
+                            try {
+                                seam.broadcast(helloBytes)
+                            } catch (_: Throwable) {}
+                        }
+                    }
+                }
+
                 seam.incoming.collect { swatch ->
                     val rawText = swatch.decodeToString()
                     val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), rawText) }.getOrNull() ?: return@collect
                     when (msg) {
-                        is PairingMessage.EnrollingHello -> {
-                            val enrollingName = if (msg.deviceName.isNotBlank()) msg.deviceName else "Secondary Device"
-                            onEnrollingDeviceDiscovered(
-                                enrollingName,
-                                msg.deviceSigningPublicKeyHex,
-                                msg.deviceEncryptionPublicKeyHex,
+                        is PairingMessage.AuthorizeDelegation -> {
+                            val imported = identityRepository.importDelegatedIdentity(
+                                masterPublicKeyHex = msg.masterPublicKeyHex,
+                                deviceCertificate = msg.deviceCertificate,
+                                deviceName = msg.deviceName,
                             )
-                            val certState = identityRepository.createDeviceCertificate(
-                                deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                                deviceName = enrollingName,
-                            )
-                            identityRepository.enrollDevice(
-                                deviceName = enrollingName,
-                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                                signatureHex = certState.signatureHex,
-                            )
-                            val identity = identityRepository.getOrCreateIdentity()
-                            val personalSecret = identityRepository.getPersonalSyncSecret()
-                            val deviceCert = identityRepository.issueCertificateForDevice(
-                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                            )
-                            val delegationMsg = PairingMessage.AuthorizeDelegation(
-                                userId = identity.userId,
-                                masterPublicKeyHex = identity.masterPublicKeyHex,
-                                deviceCertificate = deviceCert,
-                                deviceName = enrollingName,
-                                personalSyncSecretHex = personalSecret.toHexString(),
-                            )
-                            seam.broadcast(json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray())
-                        }
-                        is PairingMessage.DelegationAck -> {
-                            if (msg.success) {
+                            if (!msg.personalSyncSecretHex.isNullOrBlank()) {
+                                identityRepository.setPersonalSyncSecret(
+                                    msg.personalSyncSecretHex.hexToByteArray()
+                                )
+                            }
+                            val ack = PairingMessage.DelegationAck(success = imported)
+                            val ackBytes = json.encodeToString(PairingMessage.serializer(), ack).encodeToByteArray()
+                            try {
+                                seam.broadcast(ackBytes)
+                            } catch (_: Throwable) {}
+                            if (imported) {
                                 onPairingCompleted()
                                 ensurePersonalSyncRoomActive()
                                 seam.close(us.tractat.kuilt.core.CloseReason.Normal)
@@ -426,51 +429,58 @@ public class LavaSyncRepository(
         } catch (_: Throwable) {
             return@withContext false
         }
-        var broadcaster: Job? = null
         var isSuccess = false
         try {
-            val localDevice = identityRepository.getLocalDeviceKeyPair()
-            val hello = PairingMessage.EnrollingHello(
-                deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
-                deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
-                ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
-                deviceFingerprint = payload.deviceFingerprint,
-                sasCode = payload.sasCode,
-                deviceName = deviceName,
-            )
-            val helloBytes = json.encodeToString(PairingMessage.serializer(), hello).encodeToByteArray()
-
-            broadcaster = launch {
-                while (isActive) {
-                    try {
-                        seam.broadcast(helloBytes)
-                    } catch (_: Exception) {}
-                    delay(50)
-                }
+            suspend fun buildDelegation(signingPubKeyHex: String, encryptionPubKeyHex: String): ByteArray {
+                val certState = identityRepository.createDeviceCertificate(
+                    deviceSigningPubKeyHex = signingPubKeyHex,
+                    deviceEncryptionPubKeyHex = encryptionPubKeyHex,
+                    deviceName = deviceName,
+                )
+                identityRepository.enrollDevice(
+                    deviceName = deviceName,
+                    signingPubKeyHex = signingPubKeyHex,
+                    encryptionPubKeyHex = encryptionPubKeyHex,
+                    signatureHex = certState.signatureHex,
+                )
+                val identity = identityRepository.getOrCreateIdentity()
+                val personalSecret = identityRepository.getPersonalSyncSecret()
+                val deviceCert = identityRepository.issueCertificateForDevice(
+                    signingPubKeyHex = signingPubKeyHex,
+                    encryptionPubKeyHex = encryptionPubKeyHex,
+                )
+                val delegationMsg = PairingMessage.AuthorizeDelegation(
+                    userId = identity.userId,
+                    masterPublicKeyHex = identity.masterPublicKeyHex,
+                    deviceCertificate = deviceCert,
+                    deviceName = deviceName,
+                    personalSyncSecretHex = personalSecret.toHexString(),
+                )
+                return json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray()
             }
 
             withTimeout(30.seconds) {
                 seam.incoming.collect { swatch ->
                     val text = swatch.decodeToString()
                     val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), text) }.getOrNull() ?: return@collect
-                    if (msg is PairingMessage.AuthorizeDelegation) {
-                        val imported = identityRepository.importDelegatedIdentity(
-                            masterPublicKeyHex = msg.masterPublicKeyHex,
-                            deviceCertificate = msg.deviceCertificate,
-                            deviceName = deviceName,
-                        )
-                        if (!msg.personalSyncSecretHex.isNullOrBlank()) {
-                            identityRepository.setPersonalSyncSecret(
-                                msg.personalSyncSecretHex.hexToByteArray()
+                    when (msg) {
+                        is PairingMessage.EnrollingHello -> {
+                            val delegationBytes = buildDelegation(
+                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
                             )
+                            try {
+                                seam.broadcast(delegationBytes)
+                            } catch (_: Throwable) {}
                         }
-                        val ack = PairingMessage.DelegationAck(success = imported)
-                        seam.broadcast(json.encodeToString(PairingMessage.serializer(), ack).encodeToByteArray())
-                        if (imported) {
-                            isSuccess = true
-                            ensurePersonalSyncRoomActive()
-                            cancel()
+                        is PairingMessage.DelegationAck -> {
+                            if (msg.success) {
+                                isSuccess = true
+                                ensurePersonalSyncRoomActive()
+                                cancel()
+                            }
                         }
+                        else -> {}
                     }
                 }
             }
@@ -482,7 +492,6 @@ public class LavaSyncRepository(
                 false
             }
         } finally {
-            broadcaster?.cancel()
             seam.close(us.tractat.kuilt.core.CloseReason.Normal)
         }
     }

@@ -36,6 +36,7 @@ dependencies@jvm:
   - $libs.sqlite.jdbc
   - $compose.uiTooling
   - $libs.kuilt.mdns
+  - $libs.jmdns
   - $libs.kuilt.nw
   - $libs.ktor.server.core
   - $libs.ktor.server.cio
