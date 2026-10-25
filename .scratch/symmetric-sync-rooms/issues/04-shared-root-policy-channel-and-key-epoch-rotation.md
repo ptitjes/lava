@@ -6,8 +6,8 @@ When a workspace owner modifies collaborators or revokes a member from a `Shared
 
 **Blocked by:** 02: Transport-Agnostic `Root Invite URI` & Optimistic-Host-Then-Defer `Shared Root Sync Room`
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] Every `Shared Root Sync Room` attaches a `"lava:root:<rootId>:policy"` `RoomChannel` that replicates `RootAccessPolicy` state (collaborator grants, role updates, and epoch ratchets) across connected peers.
-- [ ] Calling `AccessRepository.revokeAccess(rootId, revokedUserId)` (or `SyncRepository.rotateSharedRootEpoch`) increments `activeEpoch` ($e \rightarrow e+1$), derives a new epoch-bound `roomKey`, broadcasts the updated `RootAccessPolicy` over `"lava:root:<rootId>:policy"` on the current room, and then re-weaves the local `Shared Root Sync Room` under the new `roomKey`.
-- [ ] In a 3-peer `Shared Root Sync Room` (`Owner`, `Remaining Collaborator`, `Revoked Collaborator`), revoking `Revoked Collaborator` causes `Owner` and `Remaining Collaborator` to receive the policy update, transition to the new epoch's `Shared Root Sync Room`, and continue syncing tree and document mutations while `Revoked Collaborator` is excluded from subsequent edits.
+- [x] Every `Shared Root Sync Room` attaches a `"lava:root:<rootId>:policy"` `RoomChannel` that replicates `RootAccessPolicy` state (collaborator grants, role updates, and epoch ratchets) across connected peers.
+- [x] Calling `AccessRepository.revokeAccess(rootId, revokedUserId)` (or `SyncRepository.rotateSharedRootEpoch`) increments `activeEpoch` ($e \rightarrow e+1$), derives a new epoch-bound `roomKey`, broadcasts the updated `RootAccessPolicy` over `"lava:root:<rootId>:policy"` on the current room, and then re-weaves the local `Shared Root Sync Room` under the new `roomKey`.
+- [x] In a 3-peer `Shared Root Sync Room` (`Owner`, `Remaining Collaborator`, `Revoked Collaborator`), revoking `Revoked Collaborator` causes `Owner` and `Remaining Collaborator` to receive the policy update, transition to the new epoch's `Shared Root Sync Room`, and continue syncing tree and document mutations while `Revoked Collaborator` is excluded from subsequent edits.
