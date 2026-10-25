@@ -248,5 +248,30 @@ val PeerKeyringCircuitTest by testSuite {
                 )
             }
         }
+
+        test("renders share contact card dialog and copies contact card URI.") {
+            val events = TestEventSink<PeerKeyringScreen.Event>()
+            val sampleUri = "lava:user?id=user-1&key=01020304"
+            val state = PeerKeyringScreen.State(
+                isShareDialogOpen = true,
+                localFingerprint = "0102-0304-0506-0708",
+                localContactCardUri = sampleUri,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        PeerKeyringUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Your Contact Card").assertExists()
+                onNodeWithText(sampleUri).assertExists()
+                onNodeWithText("Copy Link").performClick()
+                onNodeWithText("Copied!").assertExists()
+            }
+        }
     }
 }

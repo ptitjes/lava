@@ -28,15 +28,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,8 +48,11 @@ import dev.zacsweers.metro.AppScope
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.createClipEntry
+import kotlinx.coroutines.launch
 import us.tractat.kuilt.ext.access.AccessRole
 
+@OptIn(ExperimentalComposeUiApi::class)
 @CircuitInject(RootAccessPolicyScreen::class, AppScope::class)
 @Composable
 public fun RootAccessPolicyUi(
@@ -57,8 +62,8 @@ public fun RootAccessPolicyUi(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = modifier
@@ -141,7 +146,9 @@ public fun RootAccessPolicyUi(
                 Button(
                     onClick = {
                         if (state.inviteUri.isNotBlank()) {
-                            runCatching { clipboardManager.setText(AnnotatedString(state.inviteUri)) }
+                            coroutineScope.launch {
+                                clipboard.setClipEntry(createClipEntry(state.inviteUri))
+                            }
                         }
                         state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri)
                     },

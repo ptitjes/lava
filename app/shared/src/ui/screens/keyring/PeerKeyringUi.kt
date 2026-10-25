@@ -26,11 +26,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -45,6 +49,8 @@ import io.github.ptitjes.lava.ui.screens.workbench.SearchIcon
 import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.createClipEntry
+import kotlinx.coroutines.launch
 
 @CircuitInject(PeerKeyringScreen::class, AppScope::class)
 @Composable
@@ -356,6 +362,7 @@ private fun ContactRowItem(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ShareContactCardDialog(
     uri: String,
@@ -365,6 +372,8 @@ private fun ShareContactCardDialog(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     var isCopied by remember { mutableStateOf(false) }
 
     Box(
@@ -446,7 +455,14 @@ private fun ShareContactCardDialog(
                 Spacer(modifier = Modifier.width(spacing.sm))
 
                 Button(
-                    onClick = { isCopied = true },
+                    onClick = {
+                        if (uri.isNotBlank()) {
+                            coroutineScope.launch {
+                                clipboard.setClipEntry(createClipEntry(uri))
+                            }
+                        }
+                        isCopied = true
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isCopied) Color(0xFF4CAF50) else colors.accentPrimary,
                     ),

@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.ui.screens.pairing
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -540,6 +542,30 @@ val DevicePairingCircuitTest by testSuite {
                 onNodeWithText(sampleUri).assertExists()
                 onNodeWithText("Copy Pairing URI").performClick()
                 onNodeWithText("Copied Pairing URI!").assertExists()
+            }
+        }
+
+        test("renders copy SAS code button and text on SAS tab.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.HOST_ENROLL,
+                selectedTab = DevicePairingScreen.Tab.SAS_CODE,
+                sasCode = "9A2F-4B8C",
+                remainingSeconds = 175,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DevicePairingUi(state = state)
+                    }
+                }
+
+                onAllNodesWithText("9A2F-4B8C").assertCountEquals(2)
+                onNodeWithText("Copy SAS Code").performClick()
+                onNodeWithText("Copied SAS Code!").assertExists()
             }
         }
     }

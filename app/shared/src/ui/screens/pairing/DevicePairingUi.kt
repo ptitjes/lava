@@ -36,8 +36,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -45,7 +47,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -64,6 +67,8 @@ import io.github.ptitjes.lava.ui.screens.workbench.ShieldCheckIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TorchIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.util.createClipEntry
+import kotlinx.coroutines.launch
 
 @CircuitInject(DevicePairingScreen::class, AppScope::class)
 @Composable
@@ -205,6 +210,7 @@ private fun HostEnrollmentPanel(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun PairingQrWithCountdown(
     state: DevicePairingScreen.State,
@@ -212,7 +218,8 @@ private fun PairingQrWithCountdown(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
     val pairingUri = state.pairingPayload?.pairingUri ?: ""
 
@@ -310,7 +317,11 @@ private fun PairingQrWithCountdown(
 
             Button(
                 onClick = {
-                    clipboardManager.setText(AnnotatedString(pairingUri))
+                    if (pairingUri.isNotBlank()) {
+                        coroutineScope.launch {
+                            clipboard.setClipEntry(createClipEntry(pairingUri))
+                        }
+                    }
                     copied = true
                 },
                 colors = ButtonDefaults.buttonColors(
@@ -368,6 +379,7 @@ private fun CircularCountdownRing(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SasCodeFallbackView(
     state: DevicePairingScreen.State,
@@ -375,9 +387,10 @@ private fun SasCodeFallbackView(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val coroutineScope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
-    val pairingUri = state.pairingPayload?.pairingUri ?: ""
+    val sasCode = state.sasCode
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -408,7 +421,7 @@ private fun SasCodeFallbackView(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = state.sasCode.ifBlank { "---- ----" },
+                text = sasCode.ifBlank { "---- ----" },
                 style = typography.titleLarge.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
@@ -429,11 +442,11 @@ private fun SasCodeFallbackView(
             )
         }
 
-        if (pairingUri.isNotEmpty() && !state.isExpired) {
+        if (sasCode.isNotEmpty() && !state.isExpired) {
             Spacer(modifier = Modifier.height(spacing.md))
 
             OutlinedTextField(
-                value = pairingUri,
+                value = sasCode,
                 onValueChange = {},
                 readOnly = true,
                 singleLine = true,
@@ -451,7 +464,9 @@ private fun SasCodeFallbackView(
 
             Button(
                 onClick = {
-                    clipboardManager.setText(AnnotatedString(pairingUri))
+                    coroutineScope.launch {
+                        clipboard.setClipEntry(createClipEntry(sasCode))
+                    }
                     copied = true
                 },
                 colors = ButtonDefaults.buttonColors(
@@ -461,7 +476,7 @@ private fun SasCodeFallbackView(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = if (copied) "Copied Pairing URI!" else "Copy Pairing URI",
+                    text = if (copied) "Copied SAS Code!" else "Copy SAS Code",
                     style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 )
             }
