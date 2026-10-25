@@ -6,9 +6,9 @@ During `Device Pairing`, the primary device generates a transport-agnostic `Pair
 
 **Blocked by:** 02: Transport-Agnostic `Root Invite URI` & Optimistic-Host-Then-Defer `Shared Root Sync Room`
 
-**Status:** ready-for-agent
+**Status:** completed
 
-- [ ] `LavaRendezvous.formatPairingUri` and `parsePairingUri` produce and parse transport-agnostic `lava:pair?r=<token>&k=<pubKey>&exp=<ttl>` URIs without `addr=`, and `DevicePairingPresenter` has zero `Loom`, `Seam`, or `WebSocketAdvertisement` imports, delegating pairing session execution to `IdentityRepository` / `SyncRepository`.
-- [ ] Completing the `EnrollingHello` -> `AuthorizeDelegation` -> `DelegationAck` flow between a primary device and a new device over the unified `Loom` enrolls the new device, shares the personal sync secret, closes the ephemeral `lava:pairing:<token>` session, and activates the `Personal Sync Room` (`lava:user:<userId>`) on both devices.
-- [ ] All personal (non-shared) `Root`s, their `MovableTree` hierarchies, `Fugue` document contents, and active `DocumentSession` `PresenceChannel`s synchronize across the user's paired devices over the single shared `Personal Sync Room` (`lava:user:<userId>`).
-- [ ] Creating a new personal `Root` or a new `DocRef` inside a personal `Root` while the `Personal Sync Room` is active dynamically attaches its `:tree` and `:content` `RoomChannel`s so paired devices receive the new root and document automatically.
+- [x] `LavaRendezvous.formatPairingUri` and `parsePairingUri` produce and parse transport-agnostic `lava:pair?r=<token>&k=<pubKey>&exp=<ttl>` URIs without `addr=`, and `DevicePairingPresenter` has zero `Loom`, `Seam`, or `WebSocketAdvertisement` imports, delegating pairing session execution to `IdentityRepository` / `SyncRepository`.
+- [x] Completing the `EnrollingHello` -> `AuthorizeDelegation` -> `DelegationAck` flow between a primary device and a new device over the unified `Loom` enrolls the new device, shares the personal sync secret, closes the ephemeral `lava:pairing:<token>` session, and activates the `Personal Sync Room` (`lava:user:<userId>`) on both devices.
+- [x] All personal (non-shared) `Root`s, their `MovableTree` hierarchies, `Fugue` document contents, and active `DocumentSession` `PresenceChannel`s synchronize across the user's paired devices over the single shared `Personal Sync Room` (`lava:user:<userId>`).
+- [x] Creating a new personal `Root` or a new `DocRef` inside a personal `Root` while the `Personal Sync Room` is active dynamically attaches its `:tree` and `:content` `RoomChannel`s so paired devices receive the new root and document automatically.

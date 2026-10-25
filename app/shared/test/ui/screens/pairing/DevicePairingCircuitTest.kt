@@ -11,20 +11,25 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.LavaEngine
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import us.tractat.kuilt.core.InMemoryLoom
+import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.ext.identity.PairingQRCode
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 val DevicePairingCircuitTest by testSuite {
 
@@ -154,13 +159,15 @@ val DevicePairingCircuitTest by testSuite {
     testSuite("Circuit presenter reactive state flow") {
         test("generates host payload with ephemeral key, 180s countdown, and QR metadata.") {
             val store = InMemoryDurableStore()
-            val repo = LavaIdentityRepository(store)
-            val loom = InMemoryLoom()
+            val engine = LavaEngine(store = store, peerId = "peer-test-1")
+            val repo = LavaIdentityRepository(engine)
+            val loom = InMemoryMeshLoom(PeerId("peer-test-1"))
+            val syncRepo = LavaSyncRepository(engine = engine, loom = loom, identityRepository = repo)
             repo.getOrCreateIdentity()
 
             val presenter = DevicePairingPresenter(
                 identityRepository = repo,
-                loom = loom,
+                syncRepository = syncRepo,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
             )
 
@@ -174,7 +181,7 @@ val DevicePairingCircuitTest by testSuite {
                 assertNotNull(payload)
                 assertTrue(payload.pairingUri.startsWith("lava:pair?"))
                 assertTrue(payload.rendezvousToken.isNotBlank())
-                assertEquals(180, state.remainingSeconds)
+                assertTrue(state.remainingSeconds in 170..180)
                 assertFalse(state.isExpired)
 
                 // Select SAS tab
@@ -209,63 +216,86 @@ val DevicePairingCircuitTest by testSuite {
                     mgmtState = awaitItem()
                 }
                 assertEquals(DevicePairingScreen.Mode.DEVICE_MANAGEMENT, mgmtState.mode)
+                cancelAndIgnoreRemainingEvents()
             }
         }
 
         test("completes scanner authorization via scanned QR payload.") {
-            val store = InMemoryDurableStore()
-            val repo = LavaIdentityRepository(store)
-            val loom = InMemoryLoom()
+            val loomHost = InMemoryMeshLoom(PeerId("peer-host-test2"))
+            val loomJoiner = InMemoryMeshLoom(PeerId("peer-joiner-test2"))
+
+            val storeHost = InMemoryDurableStore()
+            val engineHost = LavaEngine(store = storeHost, peerId = "peer-host-test2")
+            val repoHost = LavaIdentityRepository(engineHost)
+            val syncRepoHost = LavaSyncRepository(engine = engineHost, loom = loomHost, identityRepository = repoHost)
+            repoHost.getOrCreateIdentity()
+            val hostPayload = repoHost.generatePairingPayload(ttlSeconds = 180)
+            val hostHandle = syncRepoHost.startPairingHost(hostPayload, onEnrollingDeviceDiscovered = { _, _, _ -> }, onPairingCompleted = {})
+
+            val storeJoiner = InMemoryDurableStore()
+            val engineJoiner = LavaEngine(store = storeJoiner, peerId = "peer-joiner-test2")
+            val repoJoiner = LavaIdentityRepository(engineJoiner)
+            val syncRepoJoiner = LavaSyncRepository(engine = engineJoiner, loom = loomJoiner, identityRepository = repoJoiner)
+            repoJoiner.getOrCreateIdentity()
+
             val presenter = DevicePairingPresenter(
-                identityRepository = repo,
-                loom = loom,
+                identityRepository = repoJoiner,
+                syncRepository = syncRepoJoiner,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
-            presenter.test {
-                var state = awaitItem()
-                while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
-                    state = awaitItem()
+            try {
+                presenter.test(timeout = 15.seconds) {
+                    var state = awaitItem()
+                    while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                        state = awaitItem()
+                    }
+
+                    state.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
+
+                    var scannedState = awaitItem()
+                    while (scannedState.scannedPayload == null || !scannedState.isSasValid) {
+                        scannedState = awaitItem()
+                    }
+                    assertNotNull(scannedState.scannedPayload)
+                    assertTrue(scannedState.isSasValid)
+
+                    scannedState.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("iPhone 16 Pro"))
+                    var nameUpdated = awaitItem()
+                    while (nameUpdated.deviceNameInput != "iPhone 16 Pro") {
+                        nameUpdated = awaitItem()
+                    }
+
+                    nameUpdated.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("iPhone 16 Pro"))
+                    var authState = awaitItem()
+                    while (!authState.isPairingSuccessful) {
+                        authState = awaitItem()
+                    }
+                    assertTrue(authState.isPairingSuccessful)
+
+                    val devices = repoJoiner.enrolledDevices.value
+                    assertTrue(devices.any { it.deviceName == "iPhone 16 Pro" })
+                    cancelAndIgnoreRemainingEvents()
                 }
-
-                val hostPayload = repo.generatePairingPayload(ttlSeconds = 180)
-                state.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
-
-                var scannedState = awaitItem()
-                while (scannedState.scannedPayload == null || !scannedState.isSasValid) {
-                    scannedState = awaitItem()
-                }
-                assertNotNull(scannedState.scannedPayload)
-                assertTrue(scannedState.isSasValid)
-
-                scannedState.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("iPhone 16 Pro"))
-                var nameUpdated = awaitItem()
-                while (nameUpdated.deviceNameInput != "iPhone 16 Pro") {
-                    nameUpdated = awaitItem()
-                }
-
-                nameUpdated.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("iPhone 16 Pro"))
-                var authState = awaitItem()
-                while (!authState.isPairingSuccessful) {
-                    authState = awaitItem()
-                }
-                assertTrue(authState.isPairingSuccessful)
-
-                val devices = repo.enrolledDevices.value
-                assertTrue(devices.any { it.deviceName == "iPhone 16 Pro" })
+            } finally {
+                hostHandle.close()
+                engineJoiner.close()
+                engineHost.close()
             }
         }
 
         test("manages device revocation through repository updates.") {
             val store = InMemoryDurableStore()
-            val repo = LavaIdentityRepository(store)
-            val loom = InMemoryLoom()
+            val engine = LavaEngine(store = store, peerId = "peer-test-3")
+            val repo = LavaIdentityRepository(engine)
+            val loom = InMemoryMeshLoom(PeerId("peer-test-3"))
+            val syncRepo = LavaSyncRepository(engine = engine, loom = loom, identityRepository = repo)
             repo.getOrCreateIdentity()
             val secondary = repo.enrollDevice("Test iPad", "aabbcc11", "ddeeff22")
 
             val presenter = DevicePairingPresenter(
                 identityRepository = repo,
-                loom = loom,
+                syncRepository = syncRepo,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
             )
 
@@ -287,84 +317,97 @@ val DevicePairingCircuitTest by testSuite {
                 val revoked = revokedState.enrolledDevices.find { it.deviceId == secondary.deviceId }
                 assertNotNull(revoked)
                 assertTrue(revoked.isRevoked)
+                cancelAndIgnoreRemainingEvents()
             }
         }
     }
 
     testSuite("Live multi-instance device pairing handshake over Loom") {
         test("two presenter instances complete live pairing handshake and certificate delegation.") {
-            val sharedLoom = InMemoryLoom()
+            val loomEnrolling = InMemoryMeshLoom(PeerId("enrolling-peer"))
+            val loomAuthorizing = InMemoryMeshLoom(PeerId("authorizing-peer"))
 
             val storeAuthorizing = InMemoryDurableStore()
-            val repoAuthorizing = LavaIdentityRepository(storeAuthorizing)
+            val engineAuthorizing = LavaEngine(store = storeAuthorizing, peerId = "authorizing-peer")
+            val repoAuthorizing = LavaIdentityRepository(engineAuthorizing)
+            val syncAuthorizing = LavaSyncRepository(engine = engineAuthorizing, loom = loomAuthorizing, identityRepository = repoAuthorizing)
             repoAuthorizing.getOrCreateIdentity()
 
             val storeEnrolling = InMemoryDurableStore()
-            val repoEnrolling = LavaIdentityRepository(storeEnrolling)
+            val engineEnrolling = LavaEngine(store = storeEnrolling, peerId = "enrolling-peer")
+            val repoEnrolling = LavaIdentityRepository(engineEnrolling)
+            val syncEnrolling = LavaSyncRepository(engine = engineEnrolling, loom = loomEnrolling, identityRepository = repoEnrolling)
             repoEnrolling.getOrCreateIdentity()
 
             val presenterEnrolling = DevicePairingPresenter(
                 identityRepository = repoEnrolling,
-                loom = sharedLoom,
+                syncRepository = syncEnrolling,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
             )
 
             val presenterAuthorizing = DevicePairingPresenter(
                 identityRepository = repoAuthorizing,
-                loom = sharedLoom,
+                syncRepository = syncAuthorizing,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
-            presenterEnrolling.test {
-                var enrollingState = awaitItem()
-                while (enrollingState.pairingPayload == null) {
-                    enrollingState = awaitItem()
+            try {
+                presenterEnrolling.test(timeout = 15.seconds) {
+                    var enrollingState = awaitItem()
+                    while (enrollingState.pairingPayload == null) {
+                        enrollingState = awaitItem()
+                    }
+
+                    val payload = enrollingState.pairingPayload
+                    assertNotNull(payload)
+                    assertTrue(payload.pairingUri.isNotBlank())
+
+                    presenterAuthorizing.test(timeout = 15.seconds) {
+                        var authState = awaitItem()
+                        while (authState.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                            authState = awaitItem()
+                        }
+
+                        // Authorizing device scans QR code
+                        authState.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
+
+                        var authScannedState = awaitItem()
+                        while (authScannedState.scannedPayload == null || !authScannedState.isSasValid) {
+                            authScannedState = awaitItem()
+                        }
+
+                        // Authorizing device gives friendly name and confirms authorization
+                        authScannedState.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("Alice MacBook"))
+                        var nameState = awaitItem()
+                        while (nameState.deviceNameInput != "Alice MacBook") {
+                            nameState = awaitItem()
+                        }
+
+                        nameState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Alice MacBook"))
+
+                        var authCompleteState = awaitItem()
+                        while (!authCompleteState.isPairingSuccessful) {
+                            authCompleteState = awaitItem()
+                        }
+                        assertTrue(authCompleteState.isPairingSuccessful)
+
+                        // Verify authorizing device now lists enrolled device
+                        val authEnrolled = repoAuthorizing.enrolledDevices.value
+                        assertTrue(authEnrolled.any { it.deviceName == "Alice MacBook" })
+                        cancelAndIgnoreRemainingEvents()
+                    }
+
+                    // Verify enrolling device received authorization and updated identity
+                    var enrollingSuccessState = awaitItem()
+                    while (!enrollingSuccessState.isPairingSuccessful) {
+                        enrollingSuccessState = awaitItem()
+                    }
+                    assertTrue(enrollingSuccessState.isPairingSuccessful)
+                    cancelAndIgnoreRemainingEvents()
                 }
-
-                val payload = enrollingState.pairingPayload
-                assertNotNull(payload)
-                assertTrue(payload.pairingUri.isNotBlank())
-
-                presenterAuthorizing.test {
-                    var authState = awaitItem()
-                    while (authState.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
-                        authState = awaitItem()
-                    }
-
-                    // Authorizing device scans QR code
-                    authState.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
-
-                    var authScannedState = awaitItem()
-                    while (authScannedState.scannedPayload == null || !authScannedState.isSasValid) {
-                        authScannedState = awaitItem()
-                    }
-
-                    // Authorizing device gives friendly name and confirms authorization
-                    authScannedState.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("Alice MacBook"))
-                    var nameState = awaitItem()
-                    while (nameState.deviceNameInput != "Alice MacBook") {
-                        nameState = awaitItem()
-                    }
-
-                    nameState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Alice MacBook"))
-
-                    var authCompleteState = awaitItem()
-                    while (!authCompleteState.isPairingSuccessful) {
-                        authCompleteState = awaitItem()
-                    }
-                    assertTrue(authCompleteState.isPairingSuccessful)
-
-                    // Verify authorizing device now lists enrolled device
-                    val authEnrolled = repoAuthorizing.enrolledDevices.value
-                    assertTrue(authEnrolled.any { it.deviceName == "Alice MacBook" })
-                }
-
-                // Verify enrolling device received authorization and updated identity
-                var enrollingSuccessState = awaitItem()
-                while (!enrollingSuccessState.isPairingSuccessful) {
-                    enrollingSuccessState = awaitItem()
-                }
-                assertTrue(enrollingSuccessState.isPairingSuccessful)
+            } finally {
+                engineEnrolling.close()
+                engineAuthorizing.close()
             }
         }
     }

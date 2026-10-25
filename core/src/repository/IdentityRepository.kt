@@ -1,10 +1,14 @@
 package io.github.ptitjes.lava.core.repository
 
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.EdDSA
+import dev.whyoleg.cryptography.algorithms.XDH
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.net.LavaRendezvous
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +62,11 @@ public interface IdentityRepository {
     public suspend fun importDelegatedIdentity(masterPublicKeyHex: String, deviceCertificate: DeviceCertificate, deviceName: String = "Secondary Device"): Boolean
     public suspend fun getPeerId(): String
     public suspend fun getDeviceCertificate(): DeviceCertificate?
+    public suspend fun issueDeviceCertificate(): DeviceCertificate
+    public suspend fun issueCertificateForDevice(signingPubKeyHex: String, encryptionPubKeyHex: String): DeviceCertificate
     public suspend fun getLocalDeviceKeyPair(): DeviceKeyPair
+    public suspend fun getPersonalSyncSecret(): ByteArray
+    public suspend fun setPersonalSyncSecret(secret: ByteArray)
 }
 
 @SingleIn(AppScope::class)
@@ -109,6 +117,33 @@ public class LavaIdentityRepository @Inject constructor(
     override suspend fun getDeviceCertificate(): DeviceCertificate? {
         getOrLoadIdentity()
         return localDeviceCertificate
+    }
+
+    override suspend fun issueDeviceCertificate(): DeviceCertificate = withContext(dispatcher) {
+        val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
+        userIdentity.issueDeviceCertificate(
+            deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
+            deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+        )
+    }
+
+    override suspend fun issueCertificateForDevice(
+        signingPubKeyHex: String,
+        encryptionPubKeyHex: String,
+    ): DeviceCertificate = withContext(dispatcher) {
+        val (userIdentity, _) = getOrLoadIdentity()
+        val eddsa = CryptographyProvider.Default.get(EdDSA)
+        val deviceSigningKey = eddsa.publicKeyDecoder(EdDSA.Curve.Ed25519)
+            .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, signingPubKeyHex.hexToByteArray())
+
+        val xdh = CryptographyProvider.Default.get(XDH)
+        val deviceEncryptionKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
+            .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, encryptionPubKeyHex.hexToByteArray())
+
+        userIdentity.issueDeviceCertificate(
+            deviceSigningPublicKey = deviceSigningKey,
+            deviceEncryptionPublicKey = deviceEncryptionKey,
+        )
     }
 
     override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair {
@@ -232,7 +267,7 @@ public class LavaIdentityRepository @Inject constructor(
         if (bytes != null) {
             try {
                 val list = json.decodeFromString(ListSerializer(EnrolledDeviceState.serializer()), bytes.decodeToString())
-                _enrolledDevices.value = list
+                _enrolledDevices.value = list.map { it.copy(isCurrentDevice = it.deviceId == localDeviceId) }
                 return@withContext
             } catch (_: Exception) {
                 // fallback to initial list
@@ -297,12 +332,19 @@ public class LavaIdentityRepository @Inject constructor(
         val sas = ShortAuthenticationCode.from(rawEphemeralPubKey).display
         val fingerprint = rawEphemeralPubKey.toHexString().take(16).chunked(4).joinToString("-").uppercase()
 
+        val uri = LavaRendezvous.formatPairingUri(
+            rendezvousToken = qr.parsed.rendezvous,
+            publicKeyHex = userIdentity.publicKeyBytes.toHexString(),
+            expiresAt = qr.parsed.expiresAtMillis,
+            deviceFingerprint = fingerprint,
+        )
+
         PairingPayloadState(
             rendezvousToken = qr.parsed.rendezvous,
             masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
             sasCode = sas,
             expiresAt = qr.parsed.expiresAtMillis,
-            pairingUri = qr.payload,
+            pairingUri = uri,
             ephemeralPublicKeyHex = qr.parsed.ephemeralPublicKeyBase32,
             deviceFingerprint = fingerprint,
             deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
@@ -469,6 +511,20 @@ public class LavaIdentityRepository @Inject constructor(
         _trustedContacts.value = updated
         val bytes = json.encodeToString(ListSerializer(ContactCardState.serializer()), updated).encodeToByteArray()
         store.writeAtomically(StoreKey("identity/contacts.json"), bytes)
+    }
+
+    override suspend fun getPersonalSyncSecret(): ByteArray = identityMutex.withLock {
+        val key = StoreKey("identity/personal_sync_secret")
+        val existing = store.read(key)
+        if (existing != null && existing.isNotEmpty()) return existing
+        val newSecret = kotlin.random.Random.nextBytes(32)
+        store.writeAtomically(key, newSecret)
+        newSecret
+    }
+
+    override suspend fun setPersonalSyncSecret(secret: ByteArray): Unit = identityMutex.withLock {
+        val key = StoreKey("identity/personal_sync_secret")
+        store.writeAtomically(key, secret)
     }
 
     override fun close() {

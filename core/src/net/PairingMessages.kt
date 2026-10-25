@@ -19,6 +19,7 @@ public sealed interface PairingMessage {
         val ephemeralPublicKeyHex: String,
         val deviceFingerprint: String,
         val sasCode: String,
+        val deviceName: String = "Secondary Device",
     ) : PairingMessage
 
     /**
@@ -31,6 +32,7 @@ public sealed interface PairingMessage {
         val masterPublicKeyHex: String,
         val deviceCertificate: DeviceCertificate,
         val deviceName: String,
+        val personalSyncSecretHex: String? = null,
     ) : PairingMessage
 
     /**
