@@ -60,7 +60,8 @@ public class InMemoryMeshLoom(
         suspend fun register(selfId: PeerId, policy: DeliveryPolicy): InMemoryMeshSeam = mutex.withLock {
             val existing = seams[selfId]
             if (existing != null && !existing.closed) {
-                existing.closeInternal(CloseReason.Normal)
+                existing.closed = true
+                existing.channel.close()
             }
             val newSeam = InMemoryMeshSeam(selfId, this, policy)
             seams[selfId] = newSeam
@@ -106,9 +107,8 @@ public class InMemoryMeshLoom(
     ) : Seam {
         private val mutex = Mutex()
         var closed: Boolean = false
-            private set
         private var seq: Long = 0L
-        private val channel = Channel<Swatch>(Channel.UNLIMITED)
+        val channel = Channel<Swatch>(Channel.UNLIMITED)
         private val _peers = MutableStateFlow(setOf(selfId))
         override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
 

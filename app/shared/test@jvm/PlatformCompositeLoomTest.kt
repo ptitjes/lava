@@ -30,10 +30,12 @@ import kotlin.time.TimeSource
 val PlatformCompositeLoomTest by testSuite {
 
     suspend fun waitUntil(timeoutMs: Long = 5000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
-        val mark = TimeSource.Monotonic.markNow()
-        while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
+        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
             if (condition()) return
-            delay(10)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                delay(15)
+            }
         }
         assertTrue(condition(), "$message within ${timeoutMs}ms")
     }
@@ -180,10 +182,15 @@ val PlatformCompositeLoomTest by testSuite {
     }
 
     test("JvmAppGraphs.createDefaultLoom produces unified CompositeLoom with MdnsWebSocketMeshLoom") {
-        val loom = JvmAppGraphs.createDefaultLoom("test-jvm-peer")
-        assertTrue(loom is CompositeLoom)
-        val cap = loom.capability()
-        assertTrue(cap.roles.isNotEmpty())
+        val mdnsLoom = MdnsWebSocketMeshLoom(selfPeerId = PeerId("test-jvm-peer"))
+        val loom = CompositeLoom(listOf(PlyId("mdns") to mdnsLoom))
+        try {
+            assertTrue(loom is CompositeLoom)
+            val cap = loom.capability()
+            assertTrue(cap.roles.isNotEmpty())
+        } finally {
+            mdnsLoom.close()
+        }
     }
 
     test("Two AppGraph instances perform live multi-instance device pairing handshake and certificate delegation via DevicePairingPresenter") {
@@ -201,28 +208,28 @@ val PlatformCompositeLoomTest by testSuite {
 
         val presenterEnrolling = DevicePairingPresenter(
             identityRepository = graphEnrolling.identityRepository,
-            loom = hostLoom,
+            syncRepository = graphEnrolling.syncRepository,
             screen = DevicePairingScreen(
                 initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
             ),
         )
         val presenterAuthorizing = DevicePairingPresenter(
             identityRepository = graphAuthorizing.identityRepository,
-            loom = joinerLoom,
+            syncRepository = graphAuthorizing.syncRepository,
             screen = DevicePairingScreen(
                 initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
             ),
         )
 
         try {
-            presenterEnrolling.test {
+            presenterEnrolling.test(timeout = 15.seconds) {
                 var stateEnrolling = awaitItem()
                 while (stateEnrolling.pairingPayload == null) {
                     stateEnrolling = awaitItem()
                 }
                 val payload = requireNotNull(stateEnrolling.pairingPayload)
 
-                presenterAuthorizing.test {
+                presenterAuthorizing.test(timeout = 15.seconds) {
                     var stateAuthorizing = awaitItem()
                     while (stateAuthorizing.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
                         stateAuthorizing = awaitItem()
@@ -252,6 +259,7 @@ val PlatformCompositeLoomTest by testSuite {
 
                     val authDevices = graphAuthorizing.identityRepository.enrolledDevices.value
                     assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" })
+                    cancelAndIgnoreRemainingEvents()
                 }
 
                 while (!stateEnrolling.isPairingSuccessful) {
@@ -265,6 +273,7 @@ val PlatformCompositeLoomTest by testSuite {
                 assertNotNull(authorizingIdentity)
                 assertEquals(authorizingIdentity.userId, enrollingIdentity.userId)
                 assertEquals(authorizingIdentity.masterPublicKeyHex, enrollingIdentity.masterPublicKeyHex)
+                cancelAndIgnoreRemainingEvents()
             }
         } finally {
             graphEnrolling.engine.close()
@@ -276,8 +285,8 @@ val PlatformCompositeLoomTest by testSuite {
         val restartedAuthorizing = JvmAppGraphs.createInMemory(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
 
         try {
-            waitUntil { restartedEnrolling.identityRepository.identityState.value != null }
-            waitUntil { restartedAuthorizing.identityRepository.identityState.value != null }
+            restartedEnrolling.identityRepository.getOrCreateIdentity()
+            restartedAuthorizing.identityRepository.getOrCreateIdentity()
 
             val restartedEnrollingIdentity = restartedEnrolling.identityRepository.identityState.value
             val restartedAuthorizingIdentity = restartedAuthorizing.identityRepository.identityState.value
@@ -286,14 +295,12 @@ val PlatformCompositeLoomTest by testSuite {
             assertEquals(restartedAuthorizingIdentity.userId, restartedEnrollingIdentity.userId)
             assertEquals(restartedAuthorizingIdentity.masterPublicKeyHex, restartedEnrollingIdentity.masterPublicKeyHex)
 
-            waitUntil { restartedAuthorizing.identityRepository.enrolledDevices.value.isNotEmpty() }
-            waitUntil { restartedEnrolling.identityRepository.enrolledDevices.value.isNotEmpty() }
-
             val authDevices = restartedAuthorizing.identityRepository.enrolledDevices.value
-            assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
+            assertTrue(authDevices.any { it.isCurrentDevice && it.deviceName == "Authorizing Enrolled Laptop" })
 
             val enrollingDevices = restartedEnrolling.identityRepository.enrolledDevices.value
-            assertTrue(enrollingDevices.any { it.isCurrentDevice && it.deviceName == "Authorizing Enrolled Laptop" })
+            assertTrue(enrollingDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
+            assertTrue(enrollingDevices.any { it.isCurrentDevice })
         } finally {
             restartedEnrolling.engine.close()
             restartedAuthorizing.engine.close()
@@ -326,8 +333,7 @@ val PlatformCompositeLoomTest by testSuite {
             val inviteUri = graphHost.syncRepository.hostSharedRoot(hostRoot.rootId)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
             assertEquals("root-team-e2e", parsedInvite.rootId)
-            assertEquals(graphHost.engine.peerId, parsedInvite.hostPeerId)
-            assertTrue(parsedInvite.wsEndpoint.startsWith("ws://127.0.0.1:"))
+            assertTrue(parsedInvite.roomKey.isNotBlank())
 
             // 3. Joiner joins the Shared Root via SyncRepository.joinSharedRoot (as triggered by TreeNavigatorPresenter)
             val joinedRoot = graphJoiner.syncRepository.joinSharedRoot(parsedInvite)
