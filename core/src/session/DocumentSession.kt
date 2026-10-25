@@ -222,6 +222,7 @@ public class DocumentSession(
         documentSequence.flushActiveGroup()
         documentSequence.save(engine.store, docId)
         engine.indexDocumentText(docId, rootId, _title)
+        engine.getDocumentReplicators(docId).forEach { it.broadcast() }
         updateContentState()
     }
 
@@ -233,6 +234,7 @@ public class DocumentSession(
         documentSequence.flushActiveGroup()
         documentSequence.save(engine.store, docId)
         engine.indexDocumentText(docId, rootId, _title)
+        engine.getDocumentReplicators(docId).forEach { it.broadcast() }
         updateContentState()
     }
 
@@ -242,6 +244,7 @@ public class DocumentSession(
         if (success) {
             documentSequence.save(engine.store, docId)
             engine.indexDocumentText(docId, rootId, _title)
+            engine.getDocumentReplicators(docId).forEach { it.broadcast() }
             updateContentState()
         }
         success
@@ -253,6 +256,7 @@ public class DocumentSession(
         if (success) {
             documentSequence.save(engine.store, docId)
             engine.indexDocumentText(docId, rootId, _title)
+            engine.getDocumentReplicators(docId).forEach { it.broadcast() }
             updateContentState()
         }
         success

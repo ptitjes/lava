@@ -20,8 +20,10 @@ import io.github.ptitjes.lava.core.repository.SearchRepository
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 @AssistedInject
 public class WorkbenchPresenter(
@@ -44,6 +46,7 @@ public class WorkbenchPresenter(
 
     @Composable
     override fun present(): WorkbenchScreen.State {
+        val scope = rememberStableCoroutineScope()
         val history = retain {
             historyManager.apply {
                 if (screen.initialRootId != null && screen.initialDocId != null) {

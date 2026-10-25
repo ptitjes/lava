@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core
 
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +38,7 @@ public class TreeReplicator<K, M>(
     private val kindSerializer: KSerializer<K>,
     private val metadataSerializer: KSerializer<M>,
     scope: CoroutineScope,
-    config: QuilterConfig = QuilterConfig(),
+    config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
     private val onTreeUpdated: (suspend () -> Unit)? = null,
 ) {
     public val channelId: String = "lava:root:$rootId:tree"
@@ -85,6 +86,8 @@ public class TreeReplicator<K, M>(
                 val changed = replicatedTree.piece(remoteState)
                 if (changed) {
                     onTreeUpdated?.invoke()
+                } else if (remoteState != replicatedTree.state) {
+                    _quilter.apply(Patch(replicatedTree.state))
                 }
             }
             .launchIn(replicatorScope)

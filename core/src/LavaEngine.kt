@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.access.RootAccessPolicy
@@ -162,7 +163,7 @@ public class LavaEngine(
             kindSerializer = LavaNodeKind.serializer(),
             metadataSerializer = LavaNodeMetadata.serializer(),
             scope = engineScope,
-            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyIntervalMs = 250L),
+            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyInterval = 250.milliseconds),
             onTreeUpdated = {
                 root.onRemoteStateMerged()
                 for (nodeId in root.tree.allNodes()) {
@@ -183,6 +184,9 @@ public class LavaEngine(
         )
         repList.add(replicator)
         root.setReplicator(replicator)
+        engineScope.launch {
+            replicator.broadcastFullState()
+        }
         return replicator
     }
 
@@ -563,7 +567,7 @@ public class LavaEngine(
             documentSequence = docSeq,
             room = room,
             scope = engineScope,
-            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyIntervalMs = 250L),
+            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyInterval = 250.milliseconds),
             onRemoteMerged = {
                 docSeq.save(store, docId)
                 val rootId = docRootIds[docId] ?: ""
@@ -572,6 +576,9 @@ public class LavaEngine(
             },
         )
         list.add(replicator)
+        engineScope.launch {
+            replicator.broadcast()
+        }
         return replicator
     }
 

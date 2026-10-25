@@ -15,13 +15,13 @@ import kotlin.time.TimeSource
 
 val SharedRootSyncRepositoryTest by testSuite {
 
-    suspend fun waitUntil(timeoutMs: Long = 5000, condition: suspend () -> Boolean) {
+    suspend fun waitUntil(timeoutMs: Long = 5000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
         val mark = TimeSource.Monotonic.markNow()
         while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
             if (condition()) return
             delay(15)
         }
-        assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
+        assertTrue(condition(), "$message within ${timeoutMs}ms")
     }
 
     test("hostSharedRoot and joinSharedRoot persist isShared, replicate MovableTree hierarchy, and auto-resume across restarts and triggerAntiEntropyResync") {
@@ -67,7 +67,7 @@ val SharedRootSyncRepositoryTest by testSuite {
             )
             assertTrue(inviteUri.startsWith("lava:root?"))
             assertTrue(engineHost.isRootShared(rootHost.rootId))
-            waitUntil { treeRepoHost.roots.value.any { it.rootId == rootHost.rootId && it.isShared } }
+            waitUntil(message = "Host roots contains rootHost") { treeRepoHost.roots.value.any { it.rootId == rootHost.rootId && it.isShared } }
 
             // 2. Joiner parses invite URI and calls joinSharedRoot
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
@@ -86,7 +86,7 @@ val SharedRootSyncRepositoryTest by testSuite {
             val hostTreeFlow = treeRepoHost.observeTree("root-eng")
 
             // 3. Verify initial folder and DocRef replicate to Joiner
-            waitUntil {
+            waitUntil(message = "Step 3 Joiner tree contains Architecture and SystemSpec") {
                 val items = joinerTreeFlow.value
                 items.any { it.name == "Architecture" } && items.any { it.name == "SystemSpec.md" }
             }
@@ -96,7 +96,7 @@ val SharedRootSyncRepositoryTest by testSuite {
             treeRepoJoiner.moveNode("root-eng", specDoc.nodeId, newFolder.nodeId)
             treeRepoJoiner.renameNode("root-eng", specDoc.nodeId, "ApprovedSystemSpec.md")
 
-            waitUntil {
+            waitUntil(message = "Step 4 Host observes RFCs and ApprovedSystemSpec") {
                 val hostItems = hostTreeFlow.value
                 val renamedDoc = hostItems.firstOrNull { it.nodeId == specDoc.nodeId }
                 hostItems.any { it.name == "RFCs" } &&
@@ -125,8 +125,8 @@ val SharedRootSyncRepositoryTest by testSuite {
 
         try {
             // Host auto-resumes hosting on initialization
-            waitUntil { syncRepoHost2.syncState.value.activeRooms.contains("root-eng") }
-            waitUntil { treeRepoHost2.roots.value.any { it.rootId == "root-eng" && it.isShared } }
+            waitUntil(message = "Host activeRooms contains root-eng") { syncRepoHost2.syncState.value.activeRooms.contains("root-eng") }
+            waitUntil(message = "Host roots contains root-eng shared") { treeRepoHost2.roots.value.any { it.rootId == "root-eng" && it.isShared } }
 
             val engineJoiner2 = LavaEngine(store = storeJoiner, peerId = "peer-joiner-1")
             val treeRepoJoiner2 = LavaTreeRepository(engineJoiner2)
@@ -141,13 +141,13 @@ val SharedRootSyncRepositoryTest by testSuite {
             try {
                 // Trigger anti-entropy resync to ensure joiner is connected and reconciled
                 syncRepoJoiner2.triggerAntiEntropyResync("root-eng")
-                waitUntil { syncRepoJoiner2.syncState.value.activeRooms.contains("root-eng") }
-                waitUntil { treeRepoJoiner2.roots.value.any { it.rootId == "root-eng" && it.isShared } }
+                waitUntil(message = "Joiner activeRooms contains root-eng") { syncRepoJoiner2.syncState.value.activeRooms.contains("root-eng") }
+                waitUntil(message = "Joiner roots contains root-eng shared") { treeRepoJoiner2.roots.value.any { it.rootId == "root-eng" && it.isShared } }
 
                 val joinerTree2 = treeRepoJoiner2.observeTree("root-eng")
                 // Host creates another folder after restart; verify joiner receives it over the resumed room
                 treeRepoHost2.createFolder("root-eng", "Post-Restart Folder")
-                waitUntil { joinerTree2.value.any { it.name == "Post-Restart Folder" } }
+                waitUntil(message = "Joiner tree contains Post-Restart Folder") { joinerTree2.value.any { it.name == "Post-Restart Folder" } }
             } finally {
                 syncRepoJoiner2.disconnectSharedRootRoom("root-eng")
                 engineJoiner2.close()
@@ -189,14 +189,16 @@ val SharedRootSyncRepositoryTest by testSuite {
             treeRepoC.createRoot("Multi-Peer Root", rootId = "root-multi")
 
             // Connect two distinct Rooms to root-multi on Peer A (A<->B on loomAB, A<->C on loomAC)
-            val factoryAB = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAB, scope)
-            val factoryAC = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAC, scope)
+            val factoryAB_A = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAB, scope)
+            val factoryAB_B = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAB, scope)
+            val factoryAC_A = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAC, scope)
+            val factoryAC_C = us.tractat.kuilt.session.SeamRoomFactory.systemClock(loomAC, scope)
 
-            val roomAB_A = factoryAB.host(us.tractat.kuilt.core.Pattern("lava:root:root-multi", roomKey = "key-multi"))
-            val roomAB_B = factoryAB.join(us.tractat.kuilt.core.InMemoryTag("lava:root:root-multi", roomKey = "key-multi"))
+            val roomAB_A = factoryAB_A.host(us.tractat.kuilt.core.Pattern("lava:root:root-multi", roomKey = "key-multi"), memberName = "peer-a")
+            val roomAB_B = factoryAB_B.join(us.tractat.kuilt.core.InMemoryTag("lava:root:root-multi", roomKey = "key-multi"), memberName = "peer-b")
 
-            val roomAC_A = factoryAC.host(us.tractat.kuilt.core.Pattern("lava:root:root-multi", roomKey = "key-multi"))
-            val roomAC_C = factoryAC.join(us.tractat.kuilt.core.InMemoryTag("lava:root:root-multi", roomKey = "key-multi"))
+            val roomAC_A = factoryAC_A.host(us.tractat.kuilt.core.Pattern("lava:root:root-multi", roomKey = "key-multi"), memberName = "peer-a")
+            val roomAC_C = factoryAC_C.join(us.tractat.kuilt.core.InMemoryTag("lava:root:root-multi", roomKey = "key-multi"), memberName = "peer-c")
 
             engineA.connectTreeChannel(roomAB_A, rootA.rootId)
             engineA.connectTreeChannel(roomAC_A, rootA.rootId)
@@ -218,19 +220,19 @@ val SharedRootSyncRepositoryTest by testSuite {
             assertEquals(2, engineA.getDocumentReplicators("doc-late-1").size)
 
             // Both B and C discover LateNote.md via MovableTree replication and receive its content!
-            waitUntil { treeFlowB.value.any { it.name == "LateNote.md" } }
-            waitUntil { treeFlowC.value.any { it.name == "LateNote.md" } }
+            waitUntil(message = "Tree B contains LateNote.md") { treeFlowB.value.any { it.name == "LateNote.md" } }
+            waitUntil(message = "Tree C contains LateNote.md") { treeFlowC.value.any { it.name == "LateNote.md" } }
 
             val docFlowB = docRepoB.observeDocument("root-multi", "doc-late-1")
             val docFlowC = docRepoC.observeDocument("root-multi", "doc-late-1")
-            waitUntil { docFlowB.value.text == "Written by A before B and C opened tab" }
-            waitUntil { docFlowC.value.text == "Written by A before B and C opened tab" }
+            waitUntil(message = "DocFlow B text == Written by A") { docFlowB.value.text == "Written by A before B and C opened tab" }
+            waitUntil(message = "DocFlow C text == Written by A") { docFlowC.value.text == "Written by A before B and C opened tab" }
 
             // Verify durable persistence on B and C
-            waitUntil {
+            waitUntil(message = "Store B has LateNote") {
                 DocumentSequence.load(storeB, "doc-late-1", "peer-b")?.text() == "Written by A before B and C opened tab"
             }
-            waitUntil {
+            waitUntil(message = "Store C has LateNote") {
                 DocumentSequence.load(storeC, "doc-late-1", "peer-c")?.text() == "Written by A before B and C opened tab"
             }
 

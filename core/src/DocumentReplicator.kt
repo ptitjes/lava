@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core
 
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -35,14 +36,14 @@ public class DocumentReplicator(
     private val documentSequence: DocumentSequence,
     public val room: Room,
     scope: CoroutineScope,
-    config: QuilterConfig = QuilterConfig(),
+    config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
     private val onRemoteMerged: (suspend () -> Unit)? = null,
 ) {
     public constructor(
         documentSequence: DocumentSequence,
         room: Room,
         scope: CoroutineScope,
-        config: QuilterConfig = QuilterConfig(),
+        config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
     ) : this(
         docId = "",
         documentSequence = documentSequence,
@@ -92,6 +93,8 @@ public class DocumentReplicator(
                 val changed = documentSequence.piece(remoteTextCrdt)
                 if (changed) {
                     onRemoteMerged?.invoke()
+                } else if (remoteTextCrdt != documentSequence.state) {
+                    _quilter.apply(Patch(documentSequence.state))
                 }
             }
             .launchIn(replicatorScope)

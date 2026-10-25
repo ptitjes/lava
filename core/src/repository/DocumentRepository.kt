@@ -266,6 +266,7 @@ public class LavaDocumentRepository(
             val title = existingSession?.title ?: engine.getDocumentTitle(rootId, docId)
             docSeq.save(engine.store, docId)
             engine.indexDocumentText(docId, rootId, title)
+            engine.getDocumentReplicators(docId).forEach { it.broadcast() }
             existingSession?.updateContentState()
 
             val flow = getDocumentFlow(docId, rootId, isLoaded = true)
@@ -284,12 +285,43 @@ public class LavaDocumentRepository(
         result
     }
 
-    private fun getDocumentFlow(
+    internal fun getDocumentFlow(
         docId: String,
         rootId: String,
         isLoaded: Boolean
-    ): MutableStateFlow<DocumentState> = documentFlows.getOrPut(docId) {
-        MutableStateFlow(DocumentState(docId = docId, rootId = rootId, title = docId, text = "", isLoaded = isLoaded))
+    ): MutableStateFlow<DocumentState> {
+        val flow = documentFlows.getOrPut(docId) {
+            val openSeq = engine.openDocuments[docId]
+            val initialText = openSeq?.text() ?: ""
+            val initialLamport = openSeq?.lamportClock ?: 0L
+            val initialTitle = engine.peekDocumentTitle(rootId, docId)
+            val created = MutableStateFlow(
+                DocumentState(
+                    docId = docId,
+                    rootId = rootId,
+                    title = initialTitle,
+                    text = initialText,
+                    lamportClock = initialLamport,
+                    isLoaded = isLoaded || initialText.isNotEmpty(),
+                )
+            )
+            if (openSeq != null) {
+                bindSequenceListener(rootId, docId, openSeq)
+            }
+            created
+        }
+        val openSeq = engine.openDocuments[docId]
+        if (openSeq != null) {
+            bindSequenceListener(rootId, docId, openSeq)
+            if (openSeq.text().isNotEmpty() && flow.value.text.isEmpty()) {
+                flow.value = flow.value.copy(
+                    text = openSeq.text(),
+                    lamportClock = openSeq.lamportClock,
+                    isLoaded = true,
+                )
+            }
+        }
+        return flow
     }
 
     override fun observePresence(docId: String): StateFlow<PresenceState> {

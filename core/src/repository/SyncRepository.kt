@@ -282,7 +282,6 @@ public class LavaSyncRepository(
                 val t = existingRendezvous.tag
                 us.tractat.kuilt.core.InMemoryTag(
                     sessionName = t.sessionName,
-                    peerKey = t.peerKey,
                     roomKey = t.roomKey,
                 )
             } else {
@@ -365,7 +364,7 @@ public class LavaSyncRepository(
                         rttMillis = 5L,
                         packetLossRate = 0.0,
                         isConnected = true,
-                        transportType = "WebSocket / P2P",
+                        transportMode = NetworkTransportMode.DirectP2P,
                     )
                 }
                 _peerMetrics.value = updatedMetrics

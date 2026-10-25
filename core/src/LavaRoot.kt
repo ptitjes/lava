@@ -186,7 +186,7 @@ public class LavaRoot internal constructor(
             if (success) {
                 persist()
                 projectNode(nodeId)
-                replicator?.broadcastMutation()
+                replicators.toList().forEach { it.broadcastMutation() }
             }
             return success
         }
@@ -304,7 +304,7 @@ public class LavaRoot internal constructor(
             val success = tree.move(nodeId, ReplicatedTree.ROOT_ID)
             if (success) {
                 persist()
-                replicator?.broadcastMutation()
+                replicators.toList().forEach { it.broadcastMutation() }
             }
             return success
         }
