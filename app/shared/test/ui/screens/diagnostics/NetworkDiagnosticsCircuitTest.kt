@@ -12,11 +12,11 @@ import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
-import io.github.ptitjes.lava.ui.di.JvmAppGraphs
-import io.github.ptitjes.lava.ui.theme.LavaTheme
+import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsUi
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -27,7 +27,7 @@ import kotlin.time.Duration.Companion.seconds
 val NetworkDiagnosticsCircuitTest by testSuite {
     testSuite("Circuit DI resolution") {
         test("AppGraph.circuit resolves both NetworkDiagnosticsPresenter and NetworkDiagnosticsUi.") {
-            val graph = JvmAppGraphs.createInMemory()
+            val graph = getPlatformAppGraph()
             try {
                 val circuit = graph.circuit
                 assertNotNull(circuit)
@@ -45,7 +45,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
     testSuite("Presenter state emissions and intents") {
         test("emits initial state and observes sync telemetry changes.") {
-            val graph = JvmAppGraphs.createInMemory()
+            val graph = getPlatformAppGraph()
             try {
                 val syncRepo = graph.syncRepository
                 val presenter = NetworkDiagnosticsPresenter(syncRepo)
@@ -100,7 +100,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         }
 
         test("dispatches ForceAntiEntropyResync and updates action feedback.") {
-            val graph = JvmAppGraphs.createInMemory()
+            val graph = getPlatformAppGraph()
             try {
                 val syncRepo = graph.syncRepository
                 val presenter = NetworkDiagnosticsPresenter(syncRepo)
@@ -130,7 +130,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         }
 
         test("dispatches RebuildDerivedProjections and updates action feedback.") {
-            val graph = JvmAppGraphs.createInMemory()
+            val graph = getPlatformAppGraph()
             try {
                 val syncRepo = graph.syncRepository
                 val presenter = NetworkDiagnosticsPresenter(syncRepo)

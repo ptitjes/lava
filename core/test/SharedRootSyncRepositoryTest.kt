@@ -11,9 +11,7 @@ import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.TimeSource
 
 val SharedRootSyncRepositoryTest by testSuite {
 
@@ -21,9 +19,7 @@ val SharedRootSyncRepositoryTest by testSuite {
         val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
         while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
             if (condition()) return
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                delay(50)
-            }
+            delay(50)
         }
         assertTrue(condition(), "$message within ${timeoutMs}ms")
     }

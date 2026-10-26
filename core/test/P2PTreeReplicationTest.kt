@@ -10,13 +10,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.cbor.Cbor
-import kotlinx.serialization.json.Json
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.crdt.LWWMap
-import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.TreeState
@@ -30,7 +25,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 @OptIn(ExperimentalSerializationApi::class, ExperimentalAtomicApi::class)
 val P2PTreeReplicationTest by testSuite {
@@ -645,9 +639,7 @@ private suspend fun waitUntil(timeoutMs: Long = 15000, condition: () -> Boolean)
     val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
     while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
         if (condition()) return
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            delay(25)
-        }
+        delay(25)
     }
     assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

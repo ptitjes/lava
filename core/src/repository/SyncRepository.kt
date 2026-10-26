@@ -9,28 +9,22 @@ import io.github.ptitjes.lava.core.LavaNodeKind
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.LavaTag
 import io.github.ptitjes.lava.core.net.NonClosingSeamView
-import io.github.ptitjes.lava.core.net.PairingMessage
 import io.github.ptitjes.lava.core.net.RootInviteState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
 import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.Pattern
@@ -41,6 +35,7 @@ import us.tractat.kuilt.session.LeaveReason
 import us.tractat.kuilt.session.MembershipEvent
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.SeamRoomFactory
+import kotlin.time.Clock
 
 @Serializable
 public enum class SharedRootRole {
@@ -335,166 +330,39 @@ public class LavaSyncRepository(
         }
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
+    public fun createPairingHoster(): DevicePairingHoster =
+        DevicePairingHoster(
+            loom = loom,
+            identityRepository = identityRepository,
+            onEnsurePersonalSyncRoomActive = { ensurePersonalSyncRoomActive() },
+            dispatcher = dispatcher,
+        )
+
+    public fun createPairingJoiner(): DevicePairingJoiner =
+        DevicePairingJoiner(
+            loom = loom,
+            identityRepository = identityRepository,
+            onEnsurePersonalSyncRoomActive = { ensurePersonalSyncRoomActive() },
+            dispatcher = dispatcher,
+        )
+
     override suspend fun startPairingHost(
         payload: PairingPayloadState,
         onEnrollingDeviceDiscovered: suspend (deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String) -> Unit,
         onPairingCompleted: suspend () -> Unit,
-    ): AutoCloseable = withContext(dispatcher) {
-        val job = Job()
-        val pairScope = CoroutineScope(scope.coroutineContext + job)
-        pairScope.launch {
-            val pattern = LavaRendezvous.createPairingPattern(
-                sessionName = "lava:pairing:${payload.rendezvousToken}",
-                rendezvousToken = payload.rendezvousToken,
-            )
-            val seam = try {
-                loom.weave(Rendezvous.New(pattern))
-            } catch (_: Throwable) {
-                return@launch
-            }
-            try {
-                val localDevice = identityRepository.getLocalDeviceKeyPair()
-                val hello = PairingMessage.EnrollingHello(
-                    deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
-                    deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
-                    ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
-                    deviceFingerprint = payload.deviceFingerprint,
-                    sasCode = payload.sasCode,
-                    deviceName = "Secondary Device",
-                )
-                val helloBytes = json.encodeToString(PairingMessage.serializer(), hello).encodeToByteArray()
+    ): AutoCloseable = createPairingHoster().start(
+        payload = payload,
+        onEnrollingDeviceDiscovered = onEnrollingDeviceDiscovered,
+        onPairingCompleted = onPairingCompleted,
+    )
 
-                launch {
-                    seam.peers.collect { peers ->
-                        if (peers.any { it != seam.selfId }) {
-                            try {
-                                seam.broadcast(helloBytes)
-                            } catch (_: Throwable) {}
-                        }
-                    }
-                }
-
-                seam.incoming.collect { swatch ->
-                    val rawText = swatch.decodeToString()
-                    val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), rawText) }.getOrNull() ?: return@collect
-                    when (msg) {
-                        is PairingMessage.AuthorizeDelegation -> {
-                            val imported = identityRepository.importDelegatedIdentity(
-                                masterPublicKeyHex = msg.masterPublicKeyHex,
-                                deviceCertificate = msg.deviceCertificate,
-                                deviceName = msg.deviceName,
-                            )
-                            if (!msg.personalSyncSecretHex.isNullOrBlank()) {
-                                identityRepository.setPersonalSyncSecret(
-                                    msg.personalSyncSecretHex.hexToByteArray()
-                                )
-                            }
-                            val ack = PairingMessage.DelegationAck(success = imported)
-                            val ackBytes = json.encodeToString(PairingMessage.serializer(), ack).encodeToByteArray()
-                            try {
-                                seam.broadcast(ackBytes)
-                            } catch (_: Throwable) {}
-                            if (imported) {
-                                onPairingCompleted()
-                                ensurePersonalSyncRoomActive()
-                                seam.close(us.tractat.kuilt.core.CloseReason.Normal)
-                                job.cancel()
-                                cancel()
-                            }
-                        }
-                        else -> {}
-                    }
-                }
-            } finally {
-                seam.close(us.tractat.kuilt.core.CloseReason.Normal)
-            }
-        }
-        AutoCloseable { job.cancel() }
-    }
-
-    @OptIn(ExperimentalStdlibApi::class)
     override suspend fun executeJoinPairing(
         pairingUri: String,
         deviceName: String,
-    ): Boolean = withContext(dispatcher) {
-        val payload = LavaRendezvous.parsePairingUri(pairingUri) ?: return@withContext false
-        val token = payload.rendezvousToken
-        val pattern = LavaRendezvous.createPairingPattern(
-            sessionName = "lava:pairing:$token",
-            rendezvousToken = token,
-        )
-        val seam = try {
-            loom.weave(Rendezvous.New(pattern))
-        } catch (_: Throwable) {
-            return@withContext false
-        }
-        var isSuccess = false
-        try {
-            suspend fun buildDelegation(signingPubKeyHex: String, encryptionPubKeyHex: String): ByteArray {
-                val certState = identityRepository.createDeviceCertificate(
-                    deviceSigningPubKeyHex = signingPubKeyHex,
-                    deviceEncryptionPubKeyHex = encryptionPubKeyHex,
-                    deviceName = deviceName,
-                )
-                identityRepository.enrollDevice(
-                    deviceName = deviceName,
-                    signingPubKeyHex = signingPubKeyHex,
-                    encryptionPubKeyHex = encryptionPubKeyHex,
-                    signatureHex = certState.signatureHex,
-                )
-                val identity = identityRepository.getOrCreateIdentity()
-                val personalSecret = identityRepository.getPersonalSyncSecret()
-                val deviceCert = identityRepository.issueCertificateForDevice(
-                    signingPubKeyHex = signingPubKeyHex,
-                    encryptionPubKeyHex = encryptionPubKeyHex,
-                )
-                val delegationMsg = PairingMessage.AuthorizeDelegation(
-                    userId = identity.userId,
-                    masterPublicKeyHex = identity.masterPublicKeyHex,
-                    deviceCertificate = deviceCert,
-                    deviceName = deviceName,
-                    personalSyncSecretHex = personalSecret.toHexString(),
-                )
-                return json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray()
-            }
-
-            withTimeout(30.seconds) {
-                seam.incoming.collect { swatch ->
-                    val text = swatch.decodeToString()
-                    val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), text) }.getOrNull() ?: return@collect
-                    when (msg) {
-                        is PairingMessage.EnrollingHello -> {
-                            val delegationBytes = buildDelegation(
-                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                            )
-                            try {
-                                seam.broadcast(delegationBytes)
-                            } catch (_: Throwable) {}
-                        }
-                        is PairingMessage.DelegationAck -> {
-                            if (msg.success) {
-                                isSuccess = true
-                                ensurePersonalSyncRoomActive()
-                                cancel()
-                            }
-                        }
-                        else -> {}
-                    }
-                }
-            }
-            isSuccess
-        } catch (e: Throwable) {
-            if (e is kotlinx.coroutines.CancellationException && isSuccess) {
-                isSuccess
-            } else {
-                false
-            }
-        } finally {
-            seam.close(us.tractat.kuilt.core.CloseReason.Normal)
-        }
-    }
+    ): Boolean = createPairingJoiner().executeJoin(
+        pairingUri = pairingUri,
+        deviceName = deviceName,
+    )
 
     override suspend fun ensurePersonalSyncRoomActive(): Unit = withContext(dispatcher) {
         val identity = identityRepository.identityState.value ?: return@withContext

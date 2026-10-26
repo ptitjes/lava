@@ -13,17 +13,13 @@ import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
-import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.ext.identity.PairingQRCode
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -403,6 +399,11 @@ val DevicePairingCircuitTest by testSuite {
                         enrollingSuccessState = awaitItem()
                     }
                     assertTrue(enrollingSuccessState.isPairingSuccessful)
+
+                    // Verify enrolled devices list is symmetric on enrolling device
+                    val enrollingEnrolled = repoEnrolling.enrolledDevices.value
+                    assertTrue(enrollingEnrolled.any { it.deviceName == "Alice MacBook" && it.isCurrentDevice })
+                    assertTrue(enrollingEnrolled.any { it.deviceName == "Primary Workstation" && !it.isCurrentDevice })
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {

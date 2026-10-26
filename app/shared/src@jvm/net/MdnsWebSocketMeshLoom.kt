@@ -1,25 +1,16 @@
 package io.github.ptitjes.lava.net
 
 import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.websocket.webSocketSession
-import io.ktor.client.request.url
-import io.ktor.http.HttpMethod
-import io.ktor.server.application.install
-import io.ktor.server.cio.CIO
-import io.ktor.server.cio.CIOApplicationEngine
-import io.ktor.server.engine.EmbeddedServer
-import io.ktor.server.engine.embeddedServer
-import io.ktor.server.routing.routing
-import io.ktor.server.websocket.DefaultWebSocketServerSession
+import io.ktor.client.*
+import io.ktor.client.plugins.websocket.*
+import io.ktor.client.request.*
+import io.ktor.server.application.*
+import io.ktor.server.cio.*
+import io.ktor.server.engine.*
+import io.ktor.server.routing.*
+import io.ktor.server.websocket.*
 import io.ktor.server.websocket.WebSockets
-import io.ktor.server.websocket.webSocket
-import io.ktor.websocket.CloseReason as KtorCloseReason
-import io.ktor.websocket.Frame
-import io.ktor.websocket.WebSocketSession
-import io.ktor.websocket.close
-import io.ktor.websocket.readBytes
-import kotlinx.coroutines.CancellationException
+import io.ktor.websocket.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,18 +21,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import us.tractat.kuilt.core.CloseReason
-import us.tractat.kuilt.core.DeliveryPolicy
 import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.Loom
-import us.tractat.kuilt.core.Pattern
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PeerNotConnected
 import us.tractat.kuilt.core.Rendezvous
@@ -54,13 +43,13 @@ import us.tractat.kuilt.mdns.MDNSAdvertisement
 import us.tractat.kuilt.mdns.MDNSServiceAdvertiser
 import us.tractat.kuilt.mdns.MDNSServiceDiscoverer
 import us.tractat.kuilt.mdns.MDNSServiceType
-import javax.jmdns.JmDNS
-import kotlinx.coroutines.flow.merge
-import java.util.UUID
+import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import javax.jmdns.JmDNS
+import io.ktor.websocket.CloseReason as KtorCloseReason
 
 /**
  * Symmetric mDNS + WebSocket mesh [Loom] ply on JVM.
@@ -82,7 +71,7 @@ public class MdnsWebSocketMeshLoom(
 
     private val activeSeams = CopyOnWriteArrayList<MdnsWebSocketMeshSeam>()
     private val closed = AtomicBoolean(false)
-    private val jmdns: JmDNS? = runCatching { JmDNS.create() }.getOrNull()
+    private val jmdns: JmDNS? = createJmDns(selfPeerId)
 
     private val server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> =
         embeddedServer(CIO, host = host, port = port) {
@@ -96,6 +85,29 @@ public class MdnsWebSocketMeshLoom(
 
     public val boundPort: Int = runBlocking {
         server.engine.resolvedConnectors().first().port
+    }
+
+    private companion object {
+        private fun createJmDns(selfPeerId: PeerId): JmDNS? {
+            return runCatching {
+                val interfaces = java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                val preferredAddress = interfaces
+                    .filter { it.isUp && !it.isLoopback && it.supportsMulticast() }
+                    .flatMap { it.inetAddresses.toList() }
+                    .firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress }
+                    ?: interfaces
+                        .filter { it.isUp && it.supportsMulticast() }
+                        .flatMap { it.inetAddresses.toList() }
+                        .firstOrNull { it is java.net.Inet4Address }
+
+                val instanceName = "lava-${selfPeerId.value.take(8)}"
+                if (preferredAddress != null) {
+                    JmDNS.create(preferredAddress, instanceName)
+                } else {
+                    JmDNS.create()
+                }
+            }.getOrNull()
+        }
     }
 
     override fun capability(): TransportCapability = TransportCapability(
@@ -130,13 +142,13 @@ public class MdnsWebSocketMeshLoom(
         val queryParams = wsSession.call.request.queryParameters
         val clientPeerId = queryParams["peer"]?.takeIf { it.isNotBlank() }?.let(::PeerId)
             ?: PeerId("anon-${UUID.randomUUID()}")
-        val querySession = queryParams["session"]
-        val queryRoom = queryParams["room"]
+        val querySession = queryParams["session"]?.takeIf { it.isNotBlank() }
+        val queryRoom = queryParams["room"]?.takeIf { it.isNotBlank() }
 
         val seam = activeSeams.firstOrNull {
             !it.isClosed.get() &&
                 (querySession == null || it.sessionName == querySession) &&
-                (queryRoom == null || it.roomKey == queryRoom)
+                (queryRoom == null || it.roomKey == queryRoom || (it.roomKey.isNullOrEmpty() && queryRoom.isEmpty()))
         } ?: activeSeams.lastOrNull { !it.isClosed.get() }
 
         if (seam == null) {
@@ -189,6 +201,7 @@ internal class MdnsWebSocketMeshSeam(
             selfId = selfId,
             wsPath = wsPath,
             roomKey = roomKey,
+            txtExtensions = mapOf("session" to sessionName),
         )
     }
     private val discoverer: MDNSServiceDiscoverer? = jmdns?.let {
@@ -223,13 +236,16 @@ internal class MdnsWebSocketMeshSeam(
         sessionName = sessionName,
         roomKey = roomKey,
         wsPath = wsPath,
+        txtExtensions = mapOf("session" to sessionName),
     )
 
     fun startDiscovery() {
         LoopbackDiscoveryRegistry.register(advertisement)
         if (advertiser != null) {
             scope.launch(Dispatchers.IO) {
-                runCatching { advertiser.register() }
+                runCatching {
+                    advertiser.register()
+                }
             }
         }
         scope.launch {
@@ -240,10 +256,11 @@ internal class MdnsWebSocketMeshSeam(
             }
             merge(*flows.toTypedArray()).collect { ad ->
                 if (isClosed.get()) return@collect
-                if (ad.serverPeerId != selfId &&
-                    ad.sessionName == sessionName &&
-                    ad.roomKey == roomKey
-                ) {
+                val sessionMatches = ad.sessionName == sessionName ||
+                    ad.sessionName.startsWith("$sessionName (") ||
+                    ad.txtExtensions["session"] == sessionName
+                val roomMatches = (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) || ad.roomKey == roomKey
+                if (ad.serverPeerId != selfId && sessionMatches && roomMatches) {
                     // Deduplicate connection dial direction: smaller PeerId initiates outgoing connection
                     if (selfId.value < ad.serverPeerId.value && !links.containsKey(ad.serverPeerId)) {
                         launch {
@@ -260,7 +277,7 @@ internal class MdnsWebSocketMeshSeam(
         val targetHost = if (ad.host == "0.0.0.0" || ad.host.isBlank()) "127.0.0.1" else ad.host
         val url = "ws://$targetHost:${ad.port}${ad.wsPath}?peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}"
         var attempts = 0
-        while (!isClosed.get() && !links.containsKey(ad.serverPeerId) && attempts < 10) {
+        while (!isClosed.get() && !links.containsKey(ad.serverPeerId) && attempts < 20) {
             attempts++
             try {
                 val session = httpClient.webSocketSession {
@@ -268,8 +285,8 @@ internal class MdnsWebSocketMeshSeam(
                 }
                 pumpSessionFrames(ad.serverPeerId, session, isOutgoing = true)
                 break
-            } catch (_: Throwable) {
-                delay(50)
+            } catch (e: Throwable) {
+                delay(100)
             }
         }
     }

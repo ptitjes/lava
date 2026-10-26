@@ -7,14 +7,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.crdt.Fugue
-import us.tractat.kuilt.crdt.FugueOp
-import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
@@ -22,9 +16,7 @@ import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.SpanId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
-import us.tractat.kuilt.ext.tree.TreeState
 import us.tractat.kuilt.quilter.CutFrontier
-import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
@@ -35,7 +27,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 @OptIn(ExperimentalSerializationApi::class, ExperimentalAtomicApi::class)
 val CausalTombstoneCompactionGcTest by testSuite {
@@ -583,9 +574,7 @@ private suspend fun waitUntil(timeoutMs: Long = 15000, condition: () -> Boolean)
     val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
     while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
         if (condition()) return
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            delay(25)
-        }
+        delay(25)
     }
     assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

@@ -33,6 +33,7 @@ public sealed interface PairingMessage {
         val deviceCertificate: DeviceCertificate,
         val deviceName: String,
         val personalSyncSecretHex: String? = null,
+        val enrolledDevices: List<io.github.ptitjes.lava.core.repository.EnrolledDeviceState> = emptyList(),
     ) : PairingMessage
 
     /**

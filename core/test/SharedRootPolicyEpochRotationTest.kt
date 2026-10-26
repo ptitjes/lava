@@ -1,17 +1,12 @@
 package io.github.ptitjes.lava.core
 
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
-import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.net.LavaTag
-import io.github.ptitjes.lava.core.net.RootInviteState
-import de.infix.testBalloon.framework.core.testSuite
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.ext.access.AccessRole
@@ -27,9 +22,7 @@ val SharedRootPolicyEpochRotationTest by testSuite {
         val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
         while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
             if (condition()) return
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                delay(25)
-            }
+            delay(25)
         }
         assertTrue(condition(), "$message within ${timeoutMs}ms")
     }

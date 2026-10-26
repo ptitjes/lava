@@ -9,7 +9,6 @@ import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingPresenter
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
-import io.ktor.client.HttpClient
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -25,7 +24,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 val PlatformCompositeLoomTest by testSuite {
 
@@ -301,6 +299,7 @@ val PlatformCompositeLoomTest by testSuite {
             val enrollingDevices = restartedEnrolling.identityRepository.enrolledDevices.value
             assertTrue(enrollingDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
             assertTrue(enrollingDevices.any { it.isCurrentDevice })
+            assertTrue(enrollingDevices.any { it.deviceName == "Primary Workstation" && !it.isCurrentDevice })
         } finally {
             restartedEnrolling.engine.close()
             restartedAuthorizing.engine.close()

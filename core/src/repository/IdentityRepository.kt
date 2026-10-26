@@ -59,7 +59,12 @@ public interface IdentityRepository {
     public suspend fun enrollDevice(deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String, signatureHex: String? = null): EnrolledDeviceState
     public suspend fun revokeDevice(deviceId: String): Boolean
     public suspend fun authorizeSecondaryDevice(payload: PairingPayloadState, deviceName: String): DeviceCertificateState
-    public suspend fun importDelegatedIdentity(masterPublicKeyHex: String, deviceCertificate: DeviceCertificate, deviceName: String = "Secondary Device"): Boolean
+    public suspend fun importDelegatedIdentity(
+        masterPublicKeyHex: String,
+        deviceCertificate: DeviceCertificate,
+        deviceName: String = "Secondary Device",
+        enrolledDevices: List<EnrolledDeviceState> = emptyList(),
+    ): Boolean
     public suspend fun getPeerId(): String
     public suspend fun getDeviceCertificate(): DeviceCertificate?
     public suspend fun issueDeviceCertificate(): DeviceCertificate
@@ -436,6 +441,7 @@ public class LavaIdentityRepository @Inject constructor(
         masterPublicKeyHex: String,
         deviceCertificate: DeviceCertificate,
         deviceName: String,
+        enrolledDevices: List<EnrolledDeviceState>,
     ): Boolean = withContext(dispatcher) {
         val masterPubKeyBytes = masterPublicKeyHex.hexToByteArray()
         val isValid = UserIdentity.verifyCertificateSignature(masterPubKeyBytes, deviceCertificate)
@@ -488,8 +494,11 @@ public class LavaIdentityRepository @Inject constructor(
             isCurrentDevice = true,
             signatureHex = deviceCertificate.signature.toHexString(),
         )
-        val existing = _enrolledDevices.value.filter { it.deviceId != localDeviceId }
-        val updated = listOf(currentDevice) + existing
+        val otherDevices = (if (enrolledDevices.isNotEmpty()) enrolledDevices else _enrolledDevices.value)
+            .filter { it.deviceId != localDeviceId }
+            .map { it.copy(isCurrentDevice = false) }
+
+        val updated = listOf(currentDevice) + otherDevices
         _enrolledDevices.value = updated
         saveDevices(updated)
 
