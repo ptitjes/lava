@@ -117,7 +117,7 @@ A secondary, non-authoritative relational or search index (maintained in SQLite 
 _Avoid_: Source of truth, persistent state, master record
 
 **Projection Pipeline**:
-An asynchronous, backpressured event processing pipeline that debounces CRDT mutations and incrementally updates SQLite full-text, graph, and vector indices.
+An asynchronous, backpressured event processing pipeline that subscribes reactively to domain repository change flows, debounces CRDT mutations, and incrementally updates SQLite full-text, graph, and tree watermark indices.
 _Avoid_: Background sync, batch exporter, indexing script
 
 **FTS Index**:
@@ -181,11 +181,11 @@ The independent Kuilt extension module providing a causal watermark-tracked, deb
 _Avoid_: Indexer, sync queue, database writer
 
 **Domain Repository**:
-An architectural boundary in `core` decoupling Circuit Presenters from low-level Kuilt CRDT stores and SQLite projections, exposing read-optimized `StateFlow` streams and non-blocking mutation methods.
-_Avoid_: UseCase, Interactor, Gateway
+A deep domain module in `core` bound directly to infrastructure seams (`DurableStore`, `SqlDriver`, `Loom`) that decouples Circuit Presenters from low-level Kuilt CRDT stores and SQLite projections, exposing read-optimized `StateFlow` streams, reactive domain change flows, and self-contained mutation methods.
+_Avoid_: UseCase, Interactor, Gateway, LavaEngine
 
 **Document Session**:
-A reference-counted, lifecycle-managed runtime container binding an active document CRDT instance, presence channel, and local undo stack.
+A reference-counted, lifecycle-managed runtime container that serves as the sole in-memory owner of an active document CRDT instance, encapsulating atomic persistence, local undo/redo group management, and reactive change emission.
 _Avoid_: Document controller, editor instance, document handle
 
 **Frame-Paced Presence Flow**:
