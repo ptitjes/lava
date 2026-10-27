@@ -64,6 +64,7 @@ public class LavaEngine(
     }
 
     private val globalTreeChangeListeners = mutableListOf<suspend (String) -> Unit>()
+    private val titleListeners = mutableListOf<(docId: String, rootId: String, newTitle: String) -> Unit>()
 
     public fun registerTreeChangeListener(rootId: String, listener: suspend () -> Unit) {
         treeChangeListeners.getOrPut(rootId) { mutableListOf() }.add(listener)
@@ -76,6 +77,18 @@ public class LavaEngine(
     public suspend fun notifyTreeChanged(rootId: String) {
         treeChangeListeners[rootId]?.forEach { it.invoke() }
         globalTreeChangeListeners.toList().forEach { it.invoke(rootId) }
+    }
+
+    public fun addTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit) {
+        titleListeners.add(listener)
+    }
+
+    public fun removeTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit) {
+        titleListeners.remove(listener)
+    }
+
+    public fun notifyTitleChanged(docId: String, rootId: String, newTitle: String) {
+        titleListeners.toList().forEach { it(docId, rootId, newTitle) }
     }
 
     // Active document replicators keyed by docId
@@ -114,12 +127,40 @@ public class LavaEngine(
         ProjectionManager(store = store, driver = driver, userId = userId, peerId = peerId)
     }
 
+    public val treeRepository: io.github.ptitjes.lava.core.repository.TreeRepository by lazy {
+        io.github.ptitjes.lava.core.repository.LavaTreeRepository(this)
+    }
+
+    public val documentRepository: io.github.ptitjes.lava.core.repository.DocumentRepository by lazy {
+        io.github.ptitjes.lava.core.repository.LavaDocumentRepository(this)
+    }
+
+    public val projectionPipeline: io.github.ptitjes.lava.core.repository.ProjectionPipeline? by lazy {
+        projectionDriver?.let { driver ->
+            io.github.ptitjes.lava.core.repository.ProjectionPipeline(
+                store = store,
+                treeRepository = treeRepository,
+                documentRepository = documentRepository,
+                projectionDriver = driver,
+                peerId = peerId,
+                userId = userId,
+                scope = engineScope,
+            )
+        }
+    }
+
     // Centralized reference-counted DocumentSessionManager
     public var sessionManager: DocumentSessionManager = DocumentSessionManager(this, scope = engineScope)
 
     init {
+        io.github.ptitjes.lava.core.repository.LavaTreeRepository.titleListeners.add { docId, rootId, newTitle ->
+            notifyTitleChanged(docId, rootId, newTitle)
+        }
         projectionDriver?.let { driver ->
             TreeProjection.createTables(driver)
+            FTS5SearchProjection.createTables(driver)
+            QuadStoreProjection.createTables(driver)
+            projectionPipeline
         }
     }
 
@@ -253,26 +294,6 @@ public class LavaEngine(
             openRoot.renameRoot(newName)
         }
         return true
-    }
-
-    private val titleListeners = mutableListOf<(docId: String, rootId: String, newTitle: String) -> Unit>()
-
-    init {
-        io.github.ptitjes.lava.core.repository.LavaTreeRepository.titleListeners.add { docId, rootId, newTitle ->
-            notifyTitleChanged(docId, rootId, newTitle)
-        }
-    }
-
-    public fun addTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit) {
-        titleListeners.add(listener)
-    }
-
-    public fun removeTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit) {
-        titleListeners.remove(listener)
-    }
-
-    public fun notifyTitleChanged(docId: String, rootId: String, newTitle: String) {
-        titleListeners.toList().forEach { it(docId, rootId, newTitle) }
     }
 
     /**
@@ -595,6 +616,13 @@ public class LavaEngine(
                 val title = if (rootId.isNotBlank()) getDocumentTitle(rootId, docId) else docId
                 indexDocumentText(docId, rootId, title)
                 indexDocumentQuads(docId)
+                projectionPipeline?.projectDocument(
+                    docId = docId,
+                    rootId = rootId,
+                    title = title,
+                    text = docSeq.text(),
+                    lamport = docSeq.lamportClock,
+                )
                 sessionManager.getSession(docId)?.updateContentState()
             },
         )

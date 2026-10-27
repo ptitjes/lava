@@ -84,6 +84,27 @@ private class TestSearchRepository(
     override suspend fun getForwardConnections(subjectIri: String): List<io.github.ptitjes.lava.core.repository.ForwardConnectionState> = emptyList()
     override suspend fun getTypedRelationships(subjectIri: String): List<io.github.ptitjes.lava.core.repository.TypedRelationshipState> = emptyList()
 
+    override fun observeForwardLinks(subjectIri: String): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
+    override fun observeForwardLinks(subjectIri: String, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
+    override fun observeForwardLinks(subjectIriFlow: Flow<String>, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.ForwardConnectionState>> = flow { emit(emptyList()) }
+
+    override fun observeEntities(query: String): Flow<List<io.github.ptitjes.lava.core.repository.EntityItemState>> = flow { emit(emptyList()) }
+    override fun observeEntities(query: String, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.EntityItemState>> = flow { emit(emptyList()) }
+    override fun observeEntities(queryFlow: Flow<String>, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.EntityItemState>> = flow { emit(emptyList()) }
+    override suspend fun getEntities(query: String): List<io.github.ptitjes.lava.core.repository.EntityItemState> = emptyList()
+
+    override suspend fun queryQuads(
+        subject: String?,
+        predicate: String?,
+        objectIri: String?,
+        graph: String?,
+        docId: String?,
+    ): List<io.github.ptitjes.lava.core.Quad> = emptyList()
+
+    override suspend fun resolveFragment(docId: String, fragment: String): io.github.ptitjes.lava.core.FragmentResolution? = null
+    override suspend fun rebuildProjections() {}
+    override fun flush() {}
+
     override fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkGroupState>> = flow { emit(emptyList()) }
     override fun observeOutgoingReferences(docId: String, content: String): Flow<List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState>> = flow { emit(emptyList()) }
     override fun observeSemanticAssertionGroups(docId: String, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState>> = flow { emit(emptyList()) }

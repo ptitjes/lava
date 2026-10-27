@@ -329,22 +329,26 @@ val DevicePairingTest by testSuite {
 
             // 2. Perform pairing so Device 2 becomes enrolled with Device 1
             val payload = identityRepo2.generatePairingPayload(ttlSeconds = 180)
-            val hosterHandle = syncRepo2.createPairingHoster().start(
+            val hoster = syncRepo2.createPairingHoster()
+            var hosterCompleted = false
+            val hosterHandle = hoster.start(
                 payload = payload,
+                onPairingCompleted = { hosterCompleted = true },
             )
             val joined = syncRepo1.createPairingJoiner().executeJoin(
                 pairingUri = payload.pairingUri,
                 deviceName = "Device 2",
             )
             assertTrue(joined)
-            hosterHandle.close()
 
             // Verify both devices have the same userId
             waitUntil {
+                hosterCompleted &&
                 identityRepo1.identityState.value != null &&
                 identityRepo2.identityState.value != null &&
                 identityRepo1.identityState.value?.userId == identityRepo2.identityState.value?.userId
             }
+            hosterHandle.close()
         } finally {
             engine1.close()
             engine2.close()

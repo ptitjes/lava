@@ -442,15 +442,26 @@ public class DocumentSession(
         if (newTitle != null) {
             _title = newTitle
         }
+        val text = documentSequence.text()
         _contentState.value = DocumentState(
             docId = docId,
             rootId = rootId,
             title = _title,
-            text = documentSequence.text(),
+            text = text,
             lamportClock = documentSequence.lamportClock,
             isLoaded = true,
             canUndo = documentSequence.undoManager.canUndo(),
             canRedo = documentSequence.undoManager.canRedo(),
+        )
+        onDocumentEvent?.invoke(
+            DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = rootId,
+                title = _title,
+                markdownText = text,
+                causalWatermark = documentSequence.lamportClock.toInt(),
+                isLocal = false,
+            )
         )
     }
 

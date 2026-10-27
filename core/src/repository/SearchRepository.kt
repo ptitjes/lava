@@ -4,6 +4,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.FragmentResolution
+import io.github.ptitjes.lava.core.FragmentResolver
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.MDLDParser
 import io.github.ptitjes.lava.core.MDLDSerializer
@@ -28,6 +30,12 @@ public interface SearchRepository {
     public fun observeForwardConnections(subjectIri: String): Flow<List<ForwardConnectionState>>
     public fun observeForwardConnections(subjectIri: String, debounceMs: Long): Flow<List<ForwardConnectionState>>
     public fun observeForwardConnections(subjectIriFlow: Flow<String>, debounceMs: Long = 150L): Flow<List<ForwardConnectionState>>
+    public fun observeForwardLinks(subjectIri: String): Flow<List<ForwardConnectionState>>
+    public fun observeForwardLinks(subjectIri: String, debounceMs: Long): Flow<List<ForwardConnectionState>>
+    public fun observeForwardLinks(subjectIriFlow: Flow<String>, debounceMs: Long = 150L): Flow<List<ForwardConnectionState>>
+    public fun observeEntities(query: String = ""): Flow<List<EntityItemState>>
+    public fun observeEntities(query: String, debounceMs: Long): Flow<List<EntityItemState>>
+    public fun observeEntities(queryFlow: Flow<String>, debounceMs: Long = 150L): Flow<List<EntityItemState>>
     public fun observeTypedRelationships(subjectIri: String): Flow<List<TypedRelationshipState>>
     public fun observeTypedRelationships(subjectIri: String, debounceMs: Long): Flow<List<TypedRelationshipState>>
     public fun observeTypedRelationships(subjectIriFlow: Flow<String>, debounceMs: Long = 150L): Flow<List<TypedRelationshipState>>
@@ -38,6 +46,17 @@ public interface SearchRepository {
     public suspend fun getBacklinks(objectIri: String): List<BacklinkItemState>
     public suspend fun getForwardConnections(subjectIri: String): List<ForwardConnectionState>
     public suspend fun getTypedRelationships(subjectIri: String): List<TypedRelationshipState>
+    public suspend fun getEntities(query: String = ""): List<EntityItemState>
+    public suspend fun queryQuads(
+        subject: String? = null,
+        predicate: String? = null,
+        objectIri: String? = null,
+        graph: String? = null,
+        docId: String? = null,
+    ): List<Quad>
+    public suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution?
+    public suspend fun rebuildProjections()
+    public fun flush()
 
     public fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String> = emptyList()): Flow<List<BacklinkGroupState>>
     public fun observeOutgoingReferences(docId: String, content: String): Flow<List<OutgoingReferenceState>>
@@ -54,13 +73,36 @@ public interface SearchRepository {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-@Inject
-public class LavaSearchRepository(
-    private val engine: LavaEngine,
+public class LavaSearchRepository @Inject constructor(
+    public val projectionPipeline: ProjectionPipeline,
+    public val treeRepository: TreeRepository,
+    public val documentRepository: DocumentRepository,
+    public val peerId: String = "peer-default",
+    public val engine: LavaEngine? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SearchRepository {
 
+    public constructor(
+        engine: LavaEngine,
+        projectionPipeline: ProjectionPipeline? = engine.projectionPipeline,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        projectionPipeline = projectionPipeline ?: io.github.ptitjes.lava.core.repository.ProjectionPipeline(
+            store = engine.store,
+            treeRepository = engine.treeRepository,
+            documentRepository = engine.documentRepository,
+            projectionDriver = null,
+            peerId = engine.peerId,
+        ),
+        treeRepository = engine.treeRepository,
+        documentRepository = engine.documentRepository,
+        peerId = engine.peerId,
+        engine = engine,
+        dispatcher = dispatcher,
+    )
+
     private val documentMetadata = mutableMapOf<String, SearchDocumentMetadata>()
+    private val parser = MDLDParser()
 
     public companion object {
         private const val RECENCY_TAU_MILLIS: Double = 7.0 * 24.0 * 3600.0 * 1000.0 // 7 days in ms
@@ -123,6 +165,32 @@ public class LavaSearchRepository(
         }.flowOn(dispatcher)
     }
 
+    override fun observeForwardLinks(subjectIri: String): Flow<List<ForwardConnectionState>> =
+        observeForwardConnections(subjectIri)
+
+    override fun observeForwardLinks(subjectIri: String, debounceMs: Long): Flow<List<ForwardConnectionState>> =
+        observeForwardConnections(subjectIri, debounceMs)
+
+    override fun observeForwardLinks(
+        subjectIriFlow: Flow<String>,
+        debounceMs: Long,
+    ): Flow<List<ForwardConnectionState>> = observeForwardConnections(subjectIriFlow, debounceMs)
+
+    override fun observeEntities(query: String): Flow<List<EntityItemState>> = observeEntities(query, 0L)
+
+    override fun observeEntities(query: String, debounceMs: Long): Flow<List<EntityItemState>> = flow {
+        if (debounceMs > 0L) {
+            delay(debounceMs)
+        }
+        emit(getEntities(query))
+    }.flowOn(dispatcher)
+
+    override fun observeEntities(queryFlow: Flow<String>, debounceMs: Long): Flow<List<EntityItemState>> {
+        return queryFlow.debounceQuery(debounceMs) { query ->
+            getEntities(query)
+        }.flowOn(dispatcher)
+    }
+
     override fun observeTypedRelationships(subjectIri: String): Flow<List<TypedRelationshipState>> =
         observeTypedRelationships(subjectIri, 0L)
 
@@ -142,14 +210,42 @@ public class LavaSearchRepository(
         }.flowOn(dispatcher)
     }
 
+    override fun flush() {
+        projectionPipeline.flush()
+    }
+
     override suspend fun search(query: String): List<SearchResultItemState> = searchComposite(query)
 
     override suspend fun searchComposite(query: String, now: Long): List<SearchResultItemState> = withContext(dispatcher) {
+        projectionPipeline.flush()
         val trimmed = query.trim()
+
+        val allMetadata = mutableMapOf<String, SearchDocumentMetadata>()
+        allMetadata.putAll(documentMetadata)
+
+        treeRepository.roots.value.forEach { root ->
+            val treeNodes = treeRepository.observeTree(root.rootId).value
+            for (node in treeNodes) {
+                val (docId, docTypeId) = when (node) {
+                    is TreeNodeItemState.DocRef -> Pair(node.docId, node.docTypeId)
+                    is TreeNodeItemState.DocAlias -> Pair(node.docId, node.docTypeId)
+                    is TreeNodeItemState.Folder -> Pair(null, null)
+                }
+                if (docId != null && !allMetadata.containsKey(docId)) {
+                    allMetadata[docId] = SearchDocumentMetadata(
+                        docId = docId,
+                        rootId = root.rootId,
+                        title = node.name,
+                        path = node.name,
+                        docTypeId = docTypeId ?: "lava:type:markdown-ld",
+                    )
+                }
+            }
+        }
 
         // Empty query: Return recent documents sorted by recency and pinned status
         if (trimmed.isEmpty()) {
-            return@withContext documentMetadata.values
+            return@withContext allMetadata.values
                 .map { meta ->
                     val deltaT = kotlin.math.max(0L, now - meta.lastModified)
                     val recencyScore = 200.0 * kotlin.math.exp(-deltaT.toDouble() / RECENCY_TAU_MILLIS)
@@ -173,7 +269,7 @@ public class LavaSearchRepository(
         // Path alias filter mode (@)
         if (trimmed.startsWith("@")) {
             val aliasQuery = trimmed.removePrefix("@").trim()
-            return@withContext documentMetadata.values
+            return@withContext allMetadata.values
                 .filter { meta ->
                     aliasQuery.isEmpty() ||
                         meta.path.contains(aliasQuery, ignoreCase = true) ||
@@ -204,15 +300,17 @@ public class LavaSearchRepository(
         }
 
         // Standard multi-criteria composite search
-        val ftsResults = engine.searchDocuments(trimmed)
+        val ftsResults = projectionPipeline.ftsProjection?.search(trimmed)
+            ?: engine?.searchDocuments(trimmed)
+            ?: emptyList()
         val ftsMap = ftsResults.associateBy { it.docId }
 
-        val candidateDocIds = (documentMetadata.keys + ftsMap.keys).toSet()
+        val candidateDocIds = (allMetadata.keys + ftsMap.keys).toSet()
         val results = mutableListOf<SearchResultItemState>()
 
         for (docId in candidateDocIds) {
             val fts = ftsMap[docId]
-            val meta = documentMetadata[docId] ?: SearchDocumentMetadata(
+            val meta = allMetadata[docId] ?: SearchDocumentMetadata(
                 docId = docId,
                 rootId = fts?.rootId ?: "",
                 title = docId,
@@ -277,7 +375,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getBacklinks(objectIri: String): List<BacklinkItemState> = withContext(dispatcher) {
-        val quads = engine.backlinks(objectIri)
+        val quads = projectionPipeline.quadStore?.backlinks(objectIri) ?: engine?.backlinks(objectIri) ?: emptyList()
         quads.map {
             BacklinkItemState(
                 sourceDocId = it.graph,
@@ -289,7 +387,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getForwardConnections(subjectIri: String): List<ForwardConnectionState> = withContext(dispatcher) {
-        val quads = engine.forwardConnections(subjectIri)
+        val quads = projectionPipeline.quadStore?.forwardConnections(subjectIri) ?: engine?.forwardConnections(subjectIri) ?: emptyList()
         quads.map {
             ForwardConnectionState(
                 targetIri = it.obj,
@@ -300,7 +398,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getTypedRelationships(subjectIri: String): List<TypedRelationshipState> = withContext(dispatcher) {
-        val quads = engine.typedRelationships(subjectIri)
+        val quads = projectionPipeline.quadStore?.typedRelationships(subjectIri) ?: engine?.typedRelationships(subjectIri) ?: emptyList()
         quads.map {
             TypedRelationshipState(
                 subjectIri = it.subject,
@@ -308,6 +406,68 @@ public class LavaSearchRepository(
                 typeLabel = it.obj,
             )
         }
+    }
+
+    override suspend fun getEntities(query: String): List<EntityItemState> = withContext(dispatcher) {
+        val quads = projectionPipeline.quadStore?.allQuads() ?: engine?.allQuads() ?: emptyList()
+        val typeQuads = quads.filter { it.predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" }
+        val labelQuads = quads.filter { it.predicate == "http://www.w3.org/2000/01/rdf-schema#label" }.associateBy { it.subject }
+        val commentQuads = quads.filter { it.predicate == "http://www.w3.org/2000/01/rdf-schema#comment" }.associateBy { it.subject }
+
+        val subjects = (quads.map { it.subject } + quads.map { it.obj }.filter { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("lava:") }).distinct()
+        val entities = mutableListOf<EntityItemState>()
+
+        for (subject in subjects) {
+            val label = labelQuads[subject]?.obj ?: formatIriLabel(subject)
+            val type = typeQuads.firstOrNull { it.subject == subject }?.obj
+            val comment = commentQuads[subject]?.obj
+            val docId = quads.firstOrNull { it.subject == subject }?.graph?.ifEmpty { null }
+
+            if (query.isEmpty() ||
+                subject.contains(query, ignoreCase = true) ||
+                label.contains(query, ignoreCase = true) ||
+                (type != null && type.contains(query, ignoreCase = true))
+            ) {
+                entities.add(
+                    EntityItemState(
+                        iri = subject,
+                        label = label,
+                        type = type,
+                        comment = comment,
+                        docId = docId,
+                    )
+                )
+            }
+        }
+
+        entities.sortedBy { it.label }
+    }
+
+    override suspend fun queryQuads(
+        subject: String?,
+        predicate: String?,
+        objectIri: String?,
+        graph: String?,
+        docId: String?,
+    ): List<Quad> = withContext(dispatcher) {
+        projectionPipeline.queryQuads(
+            subject = subject,
+            predicate = predicate,
+            `object` = objectIri,
+            graph = graph,
+            docId = docId,
+        )
+    }
+
+    override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? {
+        val text = getDocText(docId)
+        if (text.isEmpty()) return null
+        val richText = parser.parse(peerId, text)
+        return FragmentResolver.resolve(richText, fragment)
+    }
+
+    override suspend fun rebuildProjections(): Unit = withContext(dispatcher) {
+        projectionPipeline.rebuildAll()
     }
 
     override fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String>): Flow<List<BacklinkGroupState>> = flow {
@@ -333,7 +493,8 @@ public class LavaSearchRepository(
         val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
         val allBacklinkQuads = mutableListOf<Quad>()
         for (target in targetIris) {
-            allBacklinkQuads.addAll(engine.backlinks(target))
+            val q = projectionPipeline.quadStore?.backlinks(target) ?: engine?.backlinks(target) ?: emptyList()
+            allBacklinkQuads.addAll(q)
         }
 
         val items = mutableListOf<BacklinkItemState>()
@@ -356,9 +517,8 @@ public class LavaSearchRepository(
         val linkPattern = Regex("""\[(.*?)\]\((lava:doc:)?(${Regex.escape(docId)})\)""")
         for (meta in documentMetadata.values) {
             if (meta.docId == docId) continue
-            val docSeq = engine.openDocuments[meta.docId]
-            val text = docSeq?.text()
-            if (text != null) {
+            val text = getDocText(meta.docId, meta.rootId)
+            if (text.isNotEmpty()) {
                 val lines = text.lines()
                 lines.forEachIndexed { lineIdx, line ->
                     if (linkPattern.containsMatchIn(line)) {
@@ -449,7 +609,7 @@ public class LavaSearchRepository(
 
         val targetIris = setOf(docId, "lava:doc:$docId")
         for (target in targetIris) {
-            val forwardQuads = engine.forwardConnections(target)
+            val forwardQuads = projectionPipeline.quadStore?.forwardConnections(target) ?: engine?.forwardConnections(target) ?: emptyList()
             for (quad in forwardQuads) {
                 val key = "${quad.obj}|${OutgoingReferenceKind.ENTITY}|${quad.predicate}"
                 if (seen.add(key)) {
@@ -473,13 +633,13 @@ public class LavaSearchRepository(
         entityIris: List<String>,
     ): List<SemanticAssertionGroupState> = withContext(dispatcher) {
         val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
-        val docQuads = engine.quadsForDocument(docId)
-        val extractedQuads: List<Quad> = if (docQuads.isEmpty() && engine.allQuads().isEmpty()) {
-            val docSeq = engine.openDocuments[docId]
-            if (docSeq != null) {
-                val parser = MDLDParser()
+        val docQuads = projectionPipeline.quadStore?.quadsForDocument(docId) ?: engine?.quadsForDocument(docId) ?: emptyList()
+        val allStoredQuads = projectionPipeline.quadStore?.allQuads() ?: engine?.allQuads() ?: emptyList()
+        val extractedQuads: List<Quad> = if (docQuads.isEmpty() && allStoredQuads.isEmpty()) {
+            val text = getDocText(docId)
+            if (text.isNotEmpty()) {
                 val serializer = MDLDSerializer()
-                val richText = parser.parse(engine.peerId, docSeq.text())
+                val richText = parser.parse(peerId, text)
                 serializer.extractQuads(richText, docId)
             } else {
                 emptyList()
@@ -487,7 +647,7 @@ public class LavaSearchRepository(
         } else {
             emptyList()
         }
-        val allQuads: List<Quad> = (docQuads + extractedQuads + engine.allQuads().filter { it.graph == docId || it.subject in targetIris || it.obj in targetIris }).distinct()
+        val allQuads: List<Quad> = (docQuads + extractedQuads + allStoredQuads.filter { it.graph == docId || it.subject in targetIris || it.obj in targetIris }).distinct()
 
         val grouped = allQuads.groupBy { it.predicate }
         grouped.map { (predicate, quads) ->
@@ -523,8 +683,7 @@ public class LavaSearchRepository(
 
         for (meta in documentMetadata.values) {
             if (meta.docId == activeDocId) continue
-            val docSeq = engine.openDocuments[meta.docId]
-            val text = docSeq?.text() ?: ""
+            val text = getDocText(meta.docId, meta.rootId)
             if (text.isEmpty()) continue
 
             val lines = text.lines()
@@ -576,13 +735,8 @@ public class LavaSearchRepository(
         docRepo: DocumentRepository?,
     ): Boolean = withContext(dispatcher) {
         val replacement = "[$mentionText](lava:doc:$targetDocId)"
-        if (docRepo != null) {
-            docRepo.replaceRange(rootId, sourceDocId, offset, length, replacement)
-            return@withContext true
-        }
-        val docSeq = engine.openDocument(sourceDocId, rootId)
-        docSeq.replaceRange(offset, length, replacement)
-        engine.indexDocumentText(sourceDocId, rootId, sourceDocId)
+        val repo = docRepo ?: documentRepository
+        repo.replaceRange(rootId, sourceDocId, offset, length, replacement)
         true
     }
 
@@ -598,14 +752,17 @@ public class LavaSearchRepository(
     ): Boolean = withContext(dispatcher) {
         val predicatePart = if (predicate != null) " {+$predicate}" else ""
         val replacement = "{=$entityIri$predicatePart}$mentionText{/}"
-        if (docRepo != null) {
-            docRepo.replaceRange(rootId, sourceDocId, offset, length, replacement)
-            return@withContext true
-        }
-        val docSeq = engine.openDocument(sourceDocId, rootId)
-        docSeq.replaceRange(offset, length, replacement)
-        engine.indexDocumentText(sourceDocId, rootId, sourceDocId)
+        val repo = docRepo ?: documentRepository
+        repo.replaceRange(rootId, sourceDocId, offset, length, replacement)
         true
+    }
+
+    private suspend fun getDocText(docId: String, rootId: String = ""): String {
+        val fromRepo = documentRepository.readDocumentText(docId, rootId)
+        if (fromRepo.isNotEmpty()) return fromRepo
+        val fromEngine = engine?.openDocuments?.get(docId)?.text()
+        if (!fromEngine.isNullOrEmpty()) return fromEngine
+        return ""
     }
 
     private fun formatPredicateLabel(predicate: String): String {

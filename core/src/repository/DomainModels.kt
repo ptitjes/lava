@@ -269,6 +269,15 @@ public data class TypedRelationshipState(
     val typeLabel: String? = null,
 )
 
+@Serializable
+public data class EntityItemState(
+    val iri: String,
+    val label: String,
+    val type: String? = null,
+    val comment: String? = null,
+    val docId: String? = null,
+)
+
 public enum class NetworkTransportMode {
     DirectP2P,
     Relay,

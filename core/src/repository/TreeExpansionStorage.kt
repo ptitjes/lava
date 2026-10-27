@@ -44,7 +44,7 @@ public class SqliteTreeExpansionStorage(
         val result = mutableSetOf<String>()
         val sql = "SELECT node_id FROM tree_expansion_states WHERE root_id = '${esc(rootId)}' AND is_expanded = 1"
         driver.executeQuery(
-            identifier = 0,
+            identifier = null,
             sql = sql,
             mapper = { cur ->
                 while (cur.next().value) {
@@ -63,7 +63,7 @@ public class SqliteTreeExpansionStorage(
     override suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>): Unit = withContext(dispatcher) {
         val now = Clock.System.now().toEpochMilliseconds()
         driver.execute(
-            identifier = 0,
+            identifier = null,
             sql = "DELETE FROM tree_expansion_states WHERE root_id = '${esc(rootId)}'",
             parameters = 0,
         )
@@ -72,7 +72,7 @@ public class SqliteTreeExpansionStorage(
                 INSERT INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at)
                 VALUES ('${esc(rootId)}', '${esc(nodeId)}', 1, $now)
             """.trimIndent()
-            driver.execute(identifier = 0, sql = sql, parameters = 0)
+            driver.execute(identifier = null, sql = sql, parameters = 0)
         }
     }
 
@@ -86,6 +86,6 @@ public class SqliteTreeExpansionStorage(
                 is_expanded = excluded.is_expanded,
                 updated_at = excluded.updated_at
         """.trimIndent()
-        driver.execute(identifier = 0, sql = sql, parameters = 0)
+        driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 }

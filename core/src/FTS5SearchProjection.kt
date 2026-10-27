@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +35,7 @@ public class FTS5SearchProjection(
         """
 
         public fun createTables(driver: SqlDriver) {
-            driver.execute(identifier = 0, sql = CREATE_FTS_DOCUMENTS, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_FTS_DOCUMENTS, parameters = 0)
         }
     }
 
@@ -54,7 +55,7 @@ public class FTS5SearchProjection(
 
     init {
         // Enable FTS5 extension for in-memory databases
-        driver.execute(identifier = 0, sql = CREATE_FTS_DOCUMENTS, parameters = 0)
+        driver.execute(identifier = null, sql = CREATE_FTS_DOCUMENTS, parameters = 0)
     }
 
     /**
@@ -69,13 +70,44 @@ public class FTS5SearchProjection(
      * @param content the full text content for search indexing
      */
     public fun queueUpdate(docId: String, rootId: String, title: String, content: String) {
-        pendingUpdates[docId] = PendingDocUpdate(docId, rootId, title, content)
+        lavaSynchronized(pendingUpdates) {
+            pendingUpdates[docId] = PendingDocUpdate(docId, rootId, title, content)
+        }
 
         // Cancel any pending debounce and schedule a new one (trailing-edge)
         debounceJob?.cancel()
         debounceJob = scope.launch {
             delay(debounceMs)
             flushPending()
+        }
+    }
+
+    /**
+     * Queue a document title update for debounced projection into the FTS5 index.
+     */
+    public fun queueTitleUpdate(docId: String, title: String) {
+        val existing = lavaSynchronized(pendingUpdates) { pendingUpdates[docId] }
+        if (existing != null) {
+            lavaSynchronized(pendingUpdates) {
+                pendingUpdates[docId] = existing.copy(title = title)
+            }
+        } else {
+            var existingContent = ""
+            var existingRootId = ""
+            val sql = "SELECT root_id, content FROM fts_documents WHERE doc_id = '${esc(docId)}'"
+            driver.executeQuery(
+                identifier = null,
+                sql = sql,
+                mapper = { cursor ->
+                    if (cursor.next().value) {
+                        existingRootId = cursor.getString(0) ?: ""
+                        existingContent = cursor.getString(1) ?: ""
+                    }
+                    app.cash.sqldelight.db.QueryResult.Value(Unit)
+                },
+                parameters = 0,
+            )
+            queueUpdate(docId, existingRootId, title, existingContent)
         }
     }
 
@@ -89,33 +121,41 @@ public class FTS5SearchProjection(
     }
 
     private fun flushPending() {
-        val updates = pendingUpdates.toMap()
+        val updates = lavaSynchronized(pendingUpdates) {
+            val copy = pendingUpdates.toMap()
+            pendingUpdates.clear()
+            copy
+        }
         if (updates.isEmpty()) return
 
         for ((docId, update) in updates) {
-            val sql = """
-                INSERT OR REPLACE INTO fts_documents (doc_id, root_id, title, content)
+            val delSql = "DELETE FROM fts_documents WHERE doc_id = '${esc(update.docId)}'"
+            val insSql = """
+                INSERT INTO fts_documents (doc_id, root_id, title, content)
                 VALUES ('${esc(update.docId)}', '${esc(update.rootId)}', '${esc(update.title)}', '${esc(update.content)}')
             """.trimIndent()
             try {
-                driver.execute(identifier = 0, sql = sql, parameters = 0)
+                driver.execute(identifier = null, sql = delSql, parameters = 0)
+                driver.execute(identifier = null, sql = insSql, parameters = 0)
             } catch (_: Exception) {
             }
         }
-
-        pendingUpdates.clear()
     }
 
     /**
      * Immediately insert or update a document in the FTS5 index without debouncing.
      */
     public fun upsertDocument(docId: String, rootId: String, title: String, content: String) {
-        pendingUpdates.remove(docId)
-        val sql = """
-            INSERT OR REPLACE INTO fts_documents (doc_id, root_id, title, content)
+        lavaSynchronized(pendingUpdates) {
+            pendingUpdates.remove(docId)
+        }
+        val delSql = "DELETE FROM fts_documents WHERE doc_id = '${esc(docId)}'"
+        val insSql = """
+            INSERT INTO fts_documents (doc_id, root_id, title, content)
             VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(title)}', '${esc(content)}')
         """.trimIndent()
-        driver.execute(identifier = 0, sql = sql, parameters = 0)
+        driver.execute(identifier = null, sql = delSql, parameters = 0)
+        driver.execute(identifier = null, sql = insSql, parameters = 0)
     }
 
     /**
@@ -124,7 +164,7 @@ public class FTS5SearchProjection(
     public fun removeDocument(docId: String) {
         pendingUpdates.remove(docId)
         val sql = "DELETE FROM fts_documents WHERE doc_id = '${esc(docId)}'"
-        driver.execute(identifier = 0, sql = sql, parameters = 0)
+        driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
     /**
@@ -147,10 +187,10 @@ public class FTS5SearchProjection(
         """.trimIndent()
 
         driver.executeQuery(
-            identifier = 0,
+            identifier = null,
             sql = sql,
             mapper = { cursor ->
-                while (cursor.next() == app.cash.sqldelight.db.QueryResult.Value(true)) {
+                while (cursor.next().value) {
                     val docId = cursor.getString(0) ?: continue
                     val rootId = cursor.getString(1)
                     val rank = cursor.getDouble(2) ?: 0.0
@@ -171,7 +211,7 @@ public class FTS5SearchProjection(
      * Clears the existing index and repopulates it.
      */
     public fun rebuildFromDocuments(documents: List<DocumentContent>) {
-        driver.execute(identifier = 0, sql = "DELETE FROM fts_documents", parameters = 0)
+        driver.execute(identifier = null, sql = "DELETE FROM fts_documents", parameters = 0)
         if (documents.isEmpty()) return
 
         for (doc in documents) {
@@ -179,7 +219,7 @@ public class FTS5SearchProjection(
                 INSERT INTO fts_documents (doc_id, root_id, title, content)
                 VALUES ('${esc(doc.docId)}', '${esc(doc.rootId)}', '${esc(doc.title)}', '${esc(doc.content)}')
             """.trimIndent()
-            driver.execute(identifier = 0, sql = sql, parameters = 0)
+            driver.execute(identifier = null, sql = sql, parameters = 0)
         }
     }
 

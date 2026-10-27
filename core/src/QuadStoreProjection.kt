@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,10 +57,10 @@ public class QuadStoreProjection(
          * Create the ld_quads table and all required indices.
          */
         public fun createTables(driver: SqlDriver) {
-            driver.execute(identifier = 0, sql = CREATE_LD_QUADS, parameters = 0)
-            driver.execute(identifier = 0, sql = CREATE_IDX_SPO, parameters = 0)
-            driver.execute(identifier = 0, sql = CREATE_IDX_OPS, parameters = 0)
-            driver.execute(identifier = 0, sql = CREATE_IDX_PSO, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_LD_QUADS, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_IDX_SPO, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_IDX_OPS, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_IDX_PSO, parameters = 0)
         }
     }
 
@@ -71,10 +72,10 @@ public class QuadStoreProjection(
     private var debounceJob: Job? = null
 
     init {
-        driver.execute(identifier = 0, sql = CREATE_LD_QUADS, parameters = 0)
-        driver.execute(identifier = 0, sql = CREATE_IDX_SPO, parameters = 0)
-        driver.execute(identifier = 0, sql = CREATE_IDX_OPS, parameters = 0)
-        driver.execute(identifier = 0, sql = CREATE_IDX_PSO, parameters = 0)
+        driver.execute(identifier = null, sql = CREATE_LD_QUADS, parameters = 0)
+        driver.execute(identifier = null, sql = CREATE_IDX_SPO, parameters = 0)
+        driver.execute(identifier = null, sql = CREATE_IDX_OPS, parameters = 0)
+        driver.execute(identifier = null, sql = CREATE_IDX_PSO, parameters = 0)
     }
 
     /**
@@ -89,14 +90,16 @@ public class QuadStoreProjection(
      * @param quads the list of RDF quads extracted from the document's entity spans
      */
     public fun queueQuads(docId: String, quads: List<Quad>) {
-        if (quads.isEmpty()) {
-            // Empty quad list means the document has no active entity spans
-            // Clear existing quads for this document to prevent phantom assertions
-            pendingDocDeletions.add(docId)
-            pendingQuads.remove(docId)
-        } else {
-            pendingQuads[docId] = quads
-            pendingDocDeletions.remove(docId)
+        lavaSynchronized(pendingQuads) {
+            if (quads.isEmpty()) {
+                // Empty quad list means the document has no active entity spans
+                // Clear existing quads for this document to prevent phantom assertions
+                pendingDocDeletions.add(docId)
+                pendingQuads.remove(docId)
+            } else {
+                pendingQuads[docId] = quads
+                pendingDocDeletions.remove(docId)
+            }
         }
 
         // Cancel any pending debounce and schedule a new one (trailing-edge)
@@ -121,10 +124,13 @@ public class QuadStoreProjection(
     }
 
     private fun flushPending() {
-        val deletions = pendingDocDeletions.toSet()
-        val updates = pendingQuads.toMap()
-        pendingQuads.clear()
-        pendingDocDeletions.clear()
+        val (deletions, updates) = lavaSynchronized(pendingQuads) {
+            val d = pendingDocDeletions.toSet()
+            val u = pendingQuads.toMap()
+            pendingQuads.clear()
+            pendingDocDeletions.clear()
+            Pair(d, u)
+        }
 
         if (deletions.isEmpty() && updates.isEmpty()) return
 
@@ -132,14 +138,14 @@ public class QuadStoreProjection(
             // Delete quads for documents with no active entity spans
             for (docId in deletions) {
                 val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
-                driver.execute(identifier = 0, sql = sql, parameters = 0)
+                driver.execute(identifier = null, sql = sql, parameters = 0)
             }
 
             // Upsert quads for documents with active entity spans
             for ((docId, quads) in updates) {
                 // First, delete existing quads for this document to replace with latest
                 val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
-                driver.execute(identifier = 0, sql = deleteSql, parameters = 0)
+                driver.execute(identifier = null, sql = deleteSql, parameters = 0)
 
                 // Then insert the new quads
                 for (quad in quads) {
@@ -147,7 +153,7 @@ public class QuadStoreProjection(
                         INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
                         VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
                     """.trimIndent()
-                    driver.execute(identifier = 0, sql = sql, parameters = 0)
+                    driver.execute(identifier = null, sql = sql, parameters = 0)
                 }
             }
         } catch (_: Exception) {
@@ -161,13 +167,13 @@ public class QuadStoreProjection(
         pendingQuads.remove(docId)
         pendingDocDeletions.remove(docId)
         val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
-        driver.execute(identifier = 0, sql = deleteSql, parameters = 0)
+        driver.execute(identifier = null, sql = deleteSql, parameters = 0)
         for (quad in quads) {
             val sql = """
                 INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
                 VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
             """.trimIndent()
-            driver.execute(identifier = 0, sql = sql, parameters = 0)
+            driver.execute(identifier = null, sql = sql, parameters = 0)
         }
     }
 
@@ -178,7 +184,7 @@ public class QuadStoreProjection(
         pendingQuads.remove(docId)
         pendingDocDeletions.add(docId)
         val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
-        driver.execute(identifier = 0, sql = sql, parameters = 0)
+        driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
     // -- Graph Query Methods --
@@ -276,7 +282,7 @@ public class QuadStoreProjection(
      * Clears the existing store and repopulates it.
      */
     public fun rebuildFromDocuments(documents: List<DocumentQuads>) {
-        driver.execute(identifier = 0, sql = "DELETE FROM ld_quads", parameters = 0)
+        driver.execute(identifier = null, sql = "DELETE FROM ld_quads", parameters = 0)
         if (documents.isEmpty()) return
 
         for (doc in documents) {
@@ -285,7 +291,7 @@ public class QuadStoreProjection(
                     INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
                     VALUES ('${esc(doc.docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
                 """.trimIndent()
-                driver.execute(identifier = 0, sql = sql, parameters = 0)
+                driver.execute(identifier = null, sql = sql, parameters = 0)
             }
         }
     }
@@ -293,10 +299,10 @@ public class QuadStoreProjection(
     private fun queryQuads(sql: String): List<Quad> {
         val results = mutableListOf<Quad>()
         driver.executeQuery(
-            identifier = 0,
+            identifier = null,
             sql = sql,
             mapper = { cursor ->
-                while (cursor.next() == app.cash.sqldelight.db.QueryResult.Value(true)) {
+                while (cursor.next().value) {
                     val docId = cursor.getString(0) ?: continue
                     val subject = cursor.getString(1) ?: continue
                     val predicate = cursor.getString(2) ?: continue

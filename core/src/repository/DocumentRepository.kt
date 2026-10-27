@@ -40,7 +40,7 @@ public sealed interface DocumentChangeEvent {
         val title: String,
         val markdownText: String,
         val causalWatermark: Int,
-        val isLocal: Boolean,
+        val isLocal: Boolean = true,
     ) : DocumentChangeEvent
 
     public data class TitleChanged(
@@ -233,15 +233,25 @@ public class LavaDocumentRepository(
                     ?: docId
                 existingSession?.updateContentState(title)
                 val flow = getDocumentFlow(docId, rootId, isLoaded = true)
+                val text = docSeq.text()
                 flow.value = DocumentState(
                     docId = docId,
                     rootId = rootId,
                     title = title,
-                    text = docSeq.text(),
+                    text = text,
                     lamportClock = docSeq.lamportClock,
                     isLoaded = true,
                     canUndo = docSeq.undoManager.canUndo(),
                     canRedo = docSeq.undoManager.canRedo(),
+                )
+                _documentEvents.tryEmit(
+                    DocumentChangeEvent.ContentChanged(
+                        docId = docId,
+                        rootId = rootId,
+                        title = title,
+                        markdownText = text,
+                        causalWatermark = docSeq.lamportClock.toInt(),
+                    )
                 )
             }
         }

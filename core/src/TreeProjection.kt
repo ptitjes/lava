@@ -67,10 +67,10 @@ public class TreeProjection(
         """
 
         public fun createTables(driver: SqlDriver) {
-            driver.execute(identifier = 0, sql = CREATE_TREE_NODES, parameters = 0)
-            driver.execute(identifier = 0, sql = CREATE_DOCUMENTS, parameters = 0)
-            driver.execute(identifier = 0, sql = CREATE_PROJECTION_WATERMARKS, parameters = 0)
-            driver.execute(identifier = 0, sql = CREATE_TREE_EXPANSION_STATES, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_TREE_NODES, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_DOCUMENTS, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_PROJECTION_WATERMARKS, parameters = 0)
+            driver.execute(identifier = null, sql = CREATE_TREE_EXPANSION_STATES, parameters = 0)
             FTS5SearchProjection.createTables(driver)
             QuadStoreProjection.createTables(driver)
         }
@@ -87,7 +87,7 @@ public class TreeProjection(
         val sql = "SELECT watermark_lamport FROM projection_watermarks WHERE entity_id = '${esc(nodeId)}'"
         var storedLamport: Long? = null
         driver.executeQuery(
-            identifier = 0,
+            identifier = null,
             sql = sql,
             mapper = { cur ->
                 if (cur.next() == app.cash.sqldelight.db.QueryResult.Value(true)) {
@@ -119,7 +119,7 @@ public class TreeProjection(
                 watermark_hash = excluded.watermark_hash,
                 projected_at = excluded.projected_at
         """.trimIndent()
-        driver.execute(identifier = 0, sql = sql, parameters = 0)
+        driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
     public fun upsertNode(
@@ -143,7 +143,7 @@ public class TreeProjection(
             sortOrder = sortOrder,
             updatedAt = updatedAt,
         )
-        driver.execute(identifier = 0, sql = sql, parameters = 0)
+        driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
     public fun upsertDocument(
@@ -173,7 +173,7 @@ public class TreeProjection(
                 version_lamport = excluded.version_lamport,
                 updated_at = excluded.updated_at
         """.trimIndent()
-        driver.execute(identifier = 0, sql = sql, parameters = 0)
+        driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
     /**
@@ -182,7 +182,7 @@ public class TreeProjection(
      */
     public fun rebuildFromTree(tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>) {
         driver.execute(
-            identifier = 0,
+            identifier = null,
             sql = "DELETE FROM tree_nodes WHERE root_id = '${esc(rootId)}'",
             parameters = 0,
         )

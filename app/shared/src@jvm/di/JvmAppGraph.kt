@@ -89,6 +89,9 @@ public object JvmAppGraphs {
             loom = activeLoom,
         )
 
+        // Eagerly initialize search repository to connect reactive projection pipeline
+        graph.searchRepository
+
         if (createdDefaultLoom is AutoCloseable) {
             graph.engine.addCloseListener { createdDefaultLoom.close() }
         }
@@ -114,6 +117,7 @@ public object JvmAppGraphs {
             peerId = peerId,
             loom = loom,
         )
+        graph.searchRepository
         runBlocking {
             graph.engine.projectionManager?.catchUp()
         }

@@ -75,29 +75,39 @@ public class DocumentSequence(
     private val patchListeners = mutableListOf<(Patch<TextCrdt>) -> Unit>()
 
     public fun addMutationListener(listener: (FugueOp<Char>) -> Unit) {
-        mutationListeners.add(listener)
+        io.github.ptitjes.lava.core.util.lavaSynchronized(mutationListeners) {
+            mutationListeners.add(listener)
+        }
     }
 
     public fun removeMutationListener(listener: (FugueOp<Char>) -> Unit) {
-        mutationListeners.remove(listener)
+        io.github.ptitjes.lava.core.util.lavaSynchronized(mutationListeners) {
+            mutationListeners.remove(listener)
+        }
     }
 
     public fun addPatchListener(listener: (Patch<TextCrdt>) -> Unit) {
-        patchListeners.add(listener)
+        io.github.ptitjes.lava.core.util.lavaSynchronized(patchListeners) {
+            patchListeners.add(listener)
+        }
     }
 
     public fun removePatchListener(listener: (Patch<TextCrdt>) -> Unit) {
-        patchListeners.remove(listener)
+        io.github.ptitjes.lava.core.util.lavaSynchronized(patchListeners) {
+            patchListeners.remove(listener)
+        }
     }
 
     private fun notifyMutation(op: FugueOp<Char>) {
-        for (listener in mutationListeners.toList()) {
+        val listeners = io.github.ptitjes.lava.core.util.lavaSynchronized(mutationListeners) { mutationListeners.toList() }
+        for (listener in listeners) {
             listener(op)
         }
     }
 
     private fun notifyPatch(patch: Patch<TextCrdt>) {
-        for (listener in patchListeners.toList()) {
+        val listeners = io.github.ptitjes.lava.core.util.lavaSynchronized(patchListeners) { patchListeners.toList() }
+        for (listener in listeners) {
             listener(patch)
         }
     }
