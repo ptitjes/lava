@@ -258,8 +258,8 @@ public class LavaSyncRepository(
                 persistedMeta != null && persistedMeta.roomKey.isNotBlank() ->
                     persistedMeta.roomKey
                 else -> {
-                    val contentKey = engine.getOrCreateRootContentKey(rootId)
-                    val epoch = root.accessPolicy?.activeEpoch ?: 1L
+                    val contentKey = accessRepository.getOrCreateRootContentKey(rootId)
+                    val epoch = accessRepository.observePolicy(rootId).value.epoch.let { if (it == 0L) 1L else it }
                     LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, epoch)
                 }
             }

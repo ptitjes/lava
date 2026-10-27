@@ -90,12 +90,11 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             assertEquals(1L, ratchet.previousEpoch)
             assertEquals(identBob.userId, ratchet.revokedUserId)
 
-            val policyAfter = engineOwner.openRoot("root-apollo")?.accessPolicy
-            assertNotNull(policyAfter)
-            assertEquals(2L, policyAfter.activeEpoch)
+            val policyAfter = accessOwner.observePolicy("root-apollo").value
+            assertEquals(2L, policyAfter.epoch)
 
             // Alice rotates epoch to 2 using the ratcheted key
-            val contentKeyEpoch2 = engineOwner.getOrCreateRootContentKey("root-apollo")
+            val contentKeyEpoch2 = accessOwner.getOrCreateRootContentKey("root-apollo")
             val roomKeyEpoch2 = LavaRendezvous.deriveSharedRootRoomKey("root-apollo", contentKeyEpoch2, 2L)
             syncAlice.rotateSharedRootEpoch("root-apollo", roomKeyEpoch2)
 

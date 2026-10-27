@@ -110,8 +110,14 @@ val CrashSimulationPersistenceTest by testSuite {
             val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
 
             // Initialize root and access policy
-            var engine = LavaEngine(store = store, peerId = "peer-a")
-            val root = engine.createRoot("Secure Root", "root-secure")
+            val accessRepo = io.github.ptitjes.lava.core.repository.LavaAccessRepository(
+                store = store,
+                treeRepository = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-a"),
+                identityRepository = io.github.ptitjes.lava.core.repository.LavaIdentityRepository(store = store),
+                peerId = "peer-a",
+            )
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-a")
+            treeRepo.createRoot("Secure Root", "root-secure")
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -125,21 +131,22 @@ val CrashSimulationPersistenceTest by testSuite {
                 role = AccessRole.Editor,
                 rootContentKey = contentKey,
             )
-            root.setAccessPolicy(policy)
+            accessRepo.setAccessPolicy("root-secure", policy)
 
             // Verify stored policy key exists
             val policyBytes = store.read(DurableStoreKeys.rootPolicy("root-secure"))
             assertNotNull(policyBytes)
 
-            // Close engine and reload from store
-            engine.close()
+            // Reload from store
+            val reloadedAccessRepo = io.github.ptitjes.lava.core.repository.LavaAccessRepository(
+                store = store,
+                treeRepository = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-a"),
+                identityRepository = io.github.ptitjes.lava.core.repository.LavaIdentityRepository(store = store),
+                peerId = "peer-a",
+            )
+            val loadedPolicy = reloadedAccessRepo.getAccessPolicy("root-secure")
+            assertNotNull(loadedPolicy)
 
-            engine = LavaEngine(store = store, peerId = "peer-a")
-            val reloadedRoot = engine.openRoot("root-secure")
-            assertNotNull(reloadedRoot)
-            assertNotNull(reloadedRoot.accessPolicy)
-
-            val loadedPolicy = reloadedRoot.accessPolicy!!
             assertEquals("root-secure", loadedPolicy.rootId)
             assertTrue(loadedPolicy.isMember(editorPubKey.toHexString()))
             assertEquals(AccessRole.Editor, loadedPolicy.getRole(editorPubKey.toHexString()))
@@ -149,7 +156,6 @@ val CrashSimulationPersistenceTest by testSuite {
             val decryptedKey = loadedPolicy.decryptKeyBox(loadedKeyBox, editorKeyPair.privateKey)
             assertNotNull(decryptedKey)
             assertTrue(decryptedKey.contentEquals(contentKey))
-            engine.close()
         }
     }
 
@@ -167,6 +173,7 @@ val CrashSimulationPersistenceTest by testSuite {
 
             var engine = LavaEngine(store = store, peerId = "peer-a")
             val root = engine.createRoot("Compaction Project", "root-compact")
+            val accessRepo = io.github.ptitjes.lava.core.repository.LavaAccessRepository(engine = engine)
 
             // 1. Setup policy with a revoked member
             val policy = RootAccessPolicy.create(
@@ -186,7 +193,7 @@ val CrashSimulationPersistenceTest by testSuite {
                 memberKeyHex = memberPubKey.toHexString(),
                 newRootContentKey = RootAccessPolicy.generateRootContentKey(),
             )
-            root.setAccessPolicy(policy)
+            accessRepo.setAccessPolicy("root-compact", policy)
 
             // 2. Setup document with multiple edits and deletions
             val doc = engine.openDocument("doc-c", "root-compact")
@@ -211,12 +218,15 @@ val CrashSimulationPersistenceTest by testSuite {
             val cut = VersionVector(mapOf(ReplicaId("peer-a") to 100L))
             val rootCompacted = engine.compactRoot("root-compact", cut, cut, cut)
             val docCompacted = engine.compactDocument("doc-c", cut, cut, cut)
+            accessRepo.compactPolicy("root-compact", 100L)
 
             assertTrue(rootCompacted)
             assertTrue(docCompacted)
 
             // Verify policy pruned revoked member
-            assertFalse(root.accessPolicy!!.isMember(memberPubKey.toHexString()))
+            val policyAfter = accessRepo.getAccessPolicy("root-compact")
+            assertNotNull(policyAfter)
+            assertFalse(policyAfter.isMember(memberPubKey.toHexString()))
 
             // 5. Restart engine and verify state restoration
             engine.close()
@@ -233,7 +243,8 @@ val CrashSimulationPersistenceTest by testSuite {
             val reloadedDoc = engine.openDocument("doc-c", "root-compact")
             assertEquals("Hello Universe!", reloadedDoc.text())
 
-            val reloadedPolicy = reloadedRoot.accessPolicy
+            val reloadedAccessRepo = io.github.ptitjes.lava.core.repository.LavaAccessRepository(engine = engine)
+            val reloadedPolicy = reloadedAccessRepo.getAccessPolicy("root-compact")
             assertNotNull(reloadedPolicy)
             assertFalse(reloadedPolicy.isMember(memberPubKey.toHexString()))
             engine.close()

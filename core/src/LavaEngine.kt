@@ -731,16 +731,6 @@ public class LavaEngine(
             tree.save(store, "roots/$rootId")
         }
 
-        val policyBytes = store.read(DurableStoreKeys.rootPolicy(rootId))
-            ?: store.read(StoreKey("roots/$rootId/policy.crdt"))
-        val accessPolicy = policyBytes?.let {
-            try {
-                RootAccessPolicy.deserialize(it)
-            } catch (_: Exception) {
-                null
-            }
-        }
-
         val projection = projectionDriver?.let { driver ->
             // Ensure all projection tables are created
             TreeProjection.createTables(driver)
@@ -756,7 +746,6 @@ public class LavaEngine(
             store = store,
         )
         root.projection = projection
-        accessPolicy?.let { root.setAccessPolicy(it) }
         openRoots[rootId] = root
         return root
     }
@@ -781,16 +770,6 @@ public class LavaEngine(
             metadataSerializer = LavaNodeMetadata.serializer(),
         )
 
-        val policyBytes = store.read(DurableStoreKeys.rootPolicy(rootId))
-            ?: store.read(StoreKey("roots/$rootId/policy.crdt"))
-        val accessPolicy = policyBytes?.let {
-            try {
-                RootAccessPolicy.deserialize(it)
-            } catch (_: Exception) {
-                null
-            }
-        }
-
         val projection = projectionDriver?.let { driver ->
             val proj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
             // Rebuild projection from authoritative CRDT state on open
@@ -805,7 +784,6 @@ public class LavaEngine(
             store = store,
         )
         root.projection = projection
-        accessPolicy?.let { root.setAccessPolicy(it) }
         openRoots[rootId] = root
         return root
     }

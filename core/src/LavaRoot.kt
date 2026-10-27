@@ -40,9 +40,6 @@ internal class LavaRoot internal constructor(
 
     public val name: String get() = manifest.name
 
-    public var accessPolicy: RootAccessPolicy? = null
-        private set
-
     internal var projection: TreeProjection? = null
 
     internal var onDocRefCreated: (suspend (String) -> Unit)? = null
@@ -51,14 +48,6 @@ internal class LavaRoot internal constructor(
 
     internal val mutationMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
-
-    public suspend fun setAccessPolicy(policy: RootAccessPolicy) {
-        mutationMutex.withLock {
-            accessPolicy = policy
-            store.writeAtomically(DurableStoreKeys.rootPolicy(rootId), RootAccessPolicy.serialize(policy))
-            persist()
-        }
-    }
 
     internal fun addReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
         lavaSynchronized(replicators) {
@@ -483,15 +472,10 @@ internal class LavaRoot internal constructor(
     ): Boolean {
         mutationMutex.withLock {
             val treeCompacted = tree.compact(stableCut, frontierMax, delivered)
-            val maxLamport = stableCut.entries.values.maxOrNull() ?: 0L
-            val policyCompacted = accessPolicy?.compact(maxLamport) ?: false
-            if (policyCompacted && accessPolicy != null) {
-                store.writeAtomically(DurableStoreKeys.rootPolicy(rootId), RootAccessPolicy.serialize(accessPolicy!!))
-            }
-            if (treeCompacted || policyCompacted) {
+            if (treeCompacted) {
                 persist()
             }
-            return treeCompacted || policyCompacted
+            return treeCompacted
         }
     }
 }
