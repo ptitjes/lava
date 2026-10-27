@@ -237,5 +237,41 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
                 deleteRecursively(tempDir2)
             }
         }
+
+        test("persists updated device name to disk and falls back to Lava Device when blank") {
+            val tempDir = createTestTempDirectory("lava_devname_test_")
+            try {
+                val store = FileSystemDurableStore(tempDir, SystemFileSystem)
+                val repo1 = LavaIdentityRepository(store)
+
+                repo1.getOrCreateIdentity()
+                val initialName = repo1.getCurrentDeviceName()
+                assertEquals("Primary Workstation", initialName)
+
+                // Update device name to custom value
+                repo1.updateCurrentDeviceName("Alice Dev Station")
+                assertEquals("Alice Dev Station", repo1.getCurrentDeviceName())
+                assertEquals("Alice Dev Station", repo1.enrolledDevices.value.first { it.isCurrentDevice }.deviceName)
+
+                // Update device name to blank string -> should fallback to "Lava Device"
+                repo1.updateCurrentDeviceName("   ")
+                assertEquals("Lava Device", repo1.getCurrentDeviceName())
+                assertEquals("Lava Device", repo1.enrolledDevices.value.first { it.isCurrentDevice }.deviceName)
+
+                // Update to another valid name and simulate restart
+                repo1.updateCurrentDeviceName("Alice Linux Laptop")
+                repo1.close()
+
+                val repo2 = LavaIdentityRepository(store)
+                repo2.getOrCreateIdentity()
+                assertEquals("Alice Linux Laptop", repo2.getCurrentDeviceName())
+                assertEquals("Alice Linux Laptop", repo2.enrolledDevices.value.first { it.isCurrentDevice }.deviceName)
+
+                repo2.close()
+                store.close()
+            } finally {
+                deleteRecursively(tempDir)
+            }
+        }
     }
 }

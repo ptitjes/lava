@@ -5,11 +5,20 @@ Define the `DevicePairingSession` lifecycle contract and refactor `DevicePairing
 
 **Blocked by:** 01: Local Device Name Persistence & Top Header Card
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Define `DevicePairingState` sealed hierarchy and `DevicePairingSession : AutoCloseable` interface.
-- [ ] Refactor `DevicePairingHoster` to provide `startHosting(payload): DevicePairingSession`.
-- [ ] Populate `EnrollingHello.deviceName` using `identityRepository.getCurrentDeviceName()`.
-- [ ] Replace duplicate announcement loops with a unified `seam.peers` reactive collector and 1s keepalive.
-- [ ] Implement 3x `DelegationAck` broadcasts with 100ms intervals and a 300ms post-ACK drain delay prior to closing the seam.
-- [ ] Implement structured coroutine cancellation and `awaitCompletion()` in the hoster session.
+- [x] Define `DevicePairingState` sealed hierarchy and `DevicePairingSession : AutoCloseable` interface.
+- [x] Refactor `DevicePairingHoster` to provide `startHosting(payload): DevicePairingSession`.
+- [x] Populate `EnrollingHello.deviceName` using `identityRepository.getCurrentDeviceName()`.
+- [x] Replace duplicate announcement loops with a unified `seam.peers` reactive collector and 1s keepalive.
+- [x] Implement 3x `DelegationAck` broadcasts with 100ms intervals and a 300ms post-ACK drain delay prior to closing the seam.
+- [x] Implement structured coroutine cancellation and `awaitCompletion()` in the hoster session.
+
+## Resolution
+- Created `core/src/repository/DevicePairingSession.kt` defining `DevicePairingState` and `DevicePairingSession`.
+- Refactored `DevicePairingHoster` to implement `DevicePairingSession` and provide `startHosting(payload)`.
+- Enrolled local device name from `identityRepository.getCurrentDeviceName()` in `EnrollingHello.deviceName`.
+- Unified peer announcement collector on `seam.peers` with 1-second keepalive.
+- Implemented 3x 100ms interval `DelegationAck` broadcasts and 300ms graceful drain delay before closing seam.
+- Implemented structured coroutine cancellation and `awaitCompletion(timeout)` on host session.
+- Verified in `DevicePairingTest.kt`.

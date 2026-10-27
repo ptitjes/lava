@@ -85,10 +85,34 @@ public interface SyncRepository {
         onPairingCompleted: suspend () -> Unit,
     ): AutoCloseable = AutoCloseable {}
 
+    public suspend fun startPairingHostSession(
+        payload: PairingPayloadState,
+    ): DevicePairingSession = object : DevicePairingSession {
+        override val state: StateFlow<DevicePairingState> = MutableStateFlow(DevicePairingState.Idle)
+        override suspend fun awaitCompletion(timeout: kotlin.time.Duration): Result<Unit> = Result.success(Unit)
+        override fun close() {}
+    }
+
     public suspend fun executeJoinPairing(
         pairingUri: String,
         deviceName: String,
     ): Boolean = false
+
+    public suspend fun createPairingJoinerSession(
+        payload: PairingPayloadState,
+    ): DevicePairingSession = object : DevicePairingSession {
+        override val state: StateFlow<DevicePairingState> = MutableStateFlow(DevicePairingState.Idle)
+        override suspend fun awaitCompletion(timeout: kotlin.time.Duration): Result<Unit> = Result.success(Unit)
+        override fun close() {}
+    }
+
+    public suspend fun createPairingJoinerSession(
+        pairingUri: String,
+    ): DevicePairingSession = object : DevicePairingSession {
+        override val state: StateFlow<DevicePairingState> = MutableStateFlow(DevicePairingState.Idle)
+        override suspend fun awaitCompletion(timeout: kotlin.time.Duration): Result<Unit> = Result.success(Unit)
+        override fun close() {}
+    }
 
     public suspend fun ensurePersonalSyncRoomActive() {}
 
@@ -382,6 +406,10 @@ public class LavaSyncRepository(
         onPairingCompleted = onPairingCompleted,
     )
 
+    override suspend fun startPairingHostSession(
+        payload: PairingPayloadState,
+    ): DevicePairingSession = createPairingHoster().startHosting(payload)
+
     override suspend fun executeJoinPairing(
         pairingUri: String,
         deviceName: String,
@@ -389,6 +417,14 @@ public class LavaSyncRepository(
         pairingUri = pairingUri,
         deviceName = deviceName,
     )
+
+    override suspend fun createPairingJoinerSession(
+        payload: PairingPayloadState,
+    ): DevicePairingSession = createPairingJoiner().startJoining(payload)
+
+    override suspend fun createPairingJoinerSession(
+        pairingUri: String,
+    ): DevicePairingSession = createPairingJoiner().startJoining(pairingUri)
 
     override suspend fun ensurePersonalSyncRoomActive(): Unit = withContext(dispatcher) {
         val identity = identityRepository.identityState.value ?: return@withContext

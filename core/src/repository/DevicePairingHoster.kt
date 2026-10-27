@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.PairingMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,16 +12,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 public class DevicePairingHoster(
     private val loom: Loom,
@@ -28,7 +33,7 @@ public class DevicePairingHoster(
     private val onEnsurePersonalSyncRoomActive: (suspend () -> Unit)? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
-) : AutoCloseable {
+) : DevicePairingSession {
 
     public sealed interface State {
         public data object Idle : State
@@ -45,24 +50,20 @@ public class DevicePairingHoster(
         public data object Cancelled : State
     }
 
-    private val _state = MutableStateFlow<State>(State.Idle)
-    public val state: StateFlow<State> = _state.asStateFlow()
+    private val _sessionState = MutableStateFlow<DevicePairingState>(DevicePairingState.Idle)
+    override val state: StateFlow<DevicePairingState> = _sessionState.asStateFlow()
 
     private var hostingJob: Job? = null
     private var activeSeam: Seam? = null
 
     @OptIn(ExperimentalStdlibApi::class)
-    public suspend fun start(
-        payload: PairingPayloadState,
-        onEnrollingDeviceDiscovered: (suspend (deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String) -> Unit)? = null,
-        onPairingCompleted: (suspend () -> Unit)? = null,
-    ): AutoCloseable = withContext(dispatcher) {
+    public fun startHosting(payload: PairingPayloadState): DevicePairingSession {
         close()
-        _state.value = State.Advertising(payload)
+        _sessionState.value = DevicePairingState.Advertising(payload)
 
         val job = Job()
         hostingJob = job
-        val hostScope = CoroutineScope(coroutineContext + SupervisorJob(job))
+        val hostScope = CoroutineScope(dispatcher + SupervisorJob(job))
 
         hostScope.launch {
             val pattern = LavaRendezvous.createPairingPattern(
@@ -74,68 +75,63 @@ public class DevicePairingHoster(
                     activeSeam = it
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _state.value = State.Failed(e.message ?: "Failed to weave pairing seam")
+                if (e is CancellationException) throw e
+                _sessionState.value = DevicePairingState.Failed(e.message ?: "Failed to weave pairing seam")
                 return@launch
             }
 
             try {
                 val localDevice = identityRepository.getLocalDeviceKeyPair()
+                val currentDeviceName = identityRepository.getCurrentDeviceName()
                 val hello = PairingMessage.EnrollingHello(
                     deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
                     deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
                     ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
                     deviceFingerprint = payload.deviceFingerprint,
                     sasCode = payload.sasCode,
-                    deviceName = "Secondary Device",
+                    deviceName = currentDeviceName,
                 )
                 val helloBytes = json.encodeToString(PairingMessage.serializer(), hello).encodeToByteArray()
 
-                launch {
-                    while (isActive) {
-                        if (seam.peers.value.any { it != seam.selfId }) {
-                            try {
-                                seam.broadcast(helloBytes)
-                            } catch (e: Exception) {
-                            }
-                        }
-                        delay(500.milliseconds)
-                    }
-                }
+                var announcementJob: Job? = null
+                var keepaliveJob: Job? = null
 
-                launch {
+                // Unified announcement: broadcast on peer changes and with 1s keepalive
+                announcementJob = launch {
                     seam.peers.collect { peers ->
                         if (peers.any { it != seam.selfId }) {
                             try {
                                 seam.broadcast(helloBytes)
-                            } catch (e: Exception) {
+                            } catch (_: Exception) {
                             }
                         }
                     }
                 }
 
-                seam.incoming.takeWhile { _state.value !is State.Completed && _state.value !is State.Failed }.collect { swatch ->
+                keepaliveJob = launch {
+                    while (isActive) {
+                        delay(1.seconds)
+                        if (seam.peers.value.any { it != seam.selfId }) {
+                            try {
+                                seam.broadcast(helloBytes)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                }
+
+                seam.incoming.takeWhile {
+                    _sessionState.value !is DevicePairingState.Completed &&
+                        _sessionState.value !is DevicePairingState.Failed &&
+                        _sessionState.value !is DevicePairingState.Cancelled
+                }.collect { swatch ->
                     val rawText = swatch.decodeToString()
                     val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), rawText) }.getOrNull()
-                    if (msg == null) {
-                        return@collect
-                    }
+                        ?: return@collect
+
                     when (msg) {
-                        is PairingMessage.EnrollingHello -> {
-                            _state.value = State.DeviceDiscovered(
-                                payload = payload,
-                                deviceName = msg.deviceName,
-                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                            )
-                            onEnrollingDeviceDiscovered?.invoke(
-                                msg.deviceName,
-                                msg.deviceSigningPublicKeyHex,
-                                msg.deviceEncryptionPublicKeyHex,
-                            )
-                        }
                         is PairingMessage.AuthorizeDelegation -> {
-                            _state.value = State.Authorizing(payload)
+                            _sessionState.value = DevicePairingState.Delegating(payload.rendezvousToken)
                             val imported = identityRepository.importDelegatedIdentity(
                                 masterPublicKeyHex = msg.masterPublicKeyHex,
                                 deviceCertificate = msg.deviceCertificate,
@@ -147,49 +143,91 @@ public class DevicePairingHoster(
                                     msg.personalSyncSecretHex.hexToByteArray()
                                 )
                             }
+                            if (imported) {
+                                onEnsurePersonalSyncRoomActive?.invoke()
+                                _sessionState.value = DevicePairingState.Completed
+                            } else {
+                                _sessionState.value = DevicePairingState.Failed("Failed to import delegated identity")
+                            }
+
                             val ack = PairingMessage.DelegationAck(success = imported)
                             val ackBytes = json.encodeToString(PairingMessage.serializer(), ack).encodeToByteArray()
+
+                            // Broadcast 3x ACK at 100ms intervals
                             repeat(3) {
                                 try {
                                     seam.broadcast(ackBytes)
-                                } catch (e: Exception) {
+                                } catch (_: Exception) {
                                 }
-                                delay(50)
+                                delay(100.milliseconds)
                             }
-                            if (imported) {
-                                onPairingCompleted?.invoke()
-                                onEnsurePersonalSyncRoomActive?.invoke()
-                                _state.value = State.Completed
-                            } else {
-                                _state.value = State.Failed("Failed to import delegated identity")
-                            }
+
+                            // Graceful seam drain delay prior to closing seam
+                            delay(300.milliseconds)
+
+                            announcementJob.cancel()
+                            keepaliveJob.cancel()
                         }
                         else -> {
                         }
                     }
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) {
-                    if (_state.value !is State.Completed) {
-                        _state.value = State.Cancelled
+                if (e is CancellationException) {
+                    if (_sessionState.value !is DevicePairingState.Completed) {
+                        _sessionState.value = DevicePairingState.Cancelled
                     }
                     throw e
                 }
-                _state.value = State.Failed(e.message ?: "Pairing host error")
+                _sessionState.value = DevicePairingState.Failed(e.message ?: "Pairing host error")
             } finally {
                 seam.close(CloseReason.Normal)
                 activeSeam = null
             }
         }
 
+        return this
+    }
+
+    public suspend fun start(
+        payload: PairingPayloadState,
+        onEnrollingDeviceDiscovered: (suspend (deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String) -> Unit)? = null,
+        onPairingCompleted: (suspend () -> Unit)? = null,
+    ): AutoCloseable = withContext(dispatcher) {
+        startHosting(payload)
+        val completionScope = CoroutineScope(dispatcher)
+        val completionJob = completionScope.launch {
+            state.first { it is DevicePairingState.Completed }
+            onPairingCompleted?.invoke()
+        }
         AutoCloseable {
+            completionJob.cancel()
             close()
         }
     }
 
+    override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = withContext(dispatcher) {
+        runCatching {
+            withTimeout(timeout) {
+                val terminal = state.first {
+                    it is DevicePairingState.Completed || it is DevicePairingState.Failed || it is DevicePairingState.Cancelled
+                }
+                when (terminal) {
+                    is DevicePairingState.Completed -> Unit
+                    is DevicePairingState.Failed -> throw IllegalStateException(terminal.message)
+                    is DevicePairingState.Cancelled -> throw CancellationException("Pairing host session cancelled")
+                    else -> Unit
+                }
+            }
+        }
+    }
+
     override fun close() {
-        if (_state.value !is State.Completed && _state.value !is State.Failed && _state.value !is State.Idle) {
-            _state.value = State.Cancelled
+        if (_sessionState.value !is DevicePairingState.Completed &&
+            _sessionState.value !is DevicePairingState.Failed &&
+            _sessionState.value !is DevicePairingState.Idle
+        ) {
+            _sessionState.value = DevicePairingState.Cancelled
         }
         hostingJob?.cancel()
         hostingJob = null

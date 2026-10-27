@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.DevicePairingHoster
 import io.github.ptitjes.lava.core.repository.DevicePairingJoiner
+import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import kotlinx.coroutines.delay
 import us.tractat.kuilt.core.PeerId
@@ -13,6 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 val DevicePairingTest by testSuite {
@@ -58,8 +60,8 @@ val DevicePairingTest by testSuite {
             onEnsurePersonalSyncRoomActive = { joinerPersonalSyncRoomTriggered = true },
         )
 
-        assertEquals(DevicePairingHoster.State.Idle, hoster.state.value)
-        assertEquals(DevicePairingJoiner.State.Idle, joiner.state.value)
+        assertEquals(DevicePairingState.Idle, hoster.state.value)
+        assertEquals(DevicePairingState.Idle, joiner.state.value)
 
         try {
             // 1. Host generates pairing payload and starts hosting
@@ -69,7 +71,7 @@ val DevicePairingTest by testSuite {
                 onPairingCompleted = { hostPairingCompletedCallback = true },
             )
 
-            assertIs<DevicePairingHoster.State.Advertising>(hoster.state.value)
+            assertIs<DevicePairingState.Advertising>(hoster.state.value)
 
             // 2. Joiner executes join with the pairing URI
             val joinResult = joiner.executeJoin(
@@ -82,10 +84,10 @@ val DevicePairingTest by testSuite {
 
             // 3. Verify state machines reached Completed
             waitUntil(message = "Hoster state reaches Completed") {
-                hoster.state.value is DevicePairingHoster.State.Completed && hostPairingCompletedCallback
+                hoster.state.value is DevicePairingState.Completed && hostPairingCompletedCallback
             }
-            assertEquals(DevicePairingHoster.State.Completed, hoster.state.value)
-            assertEquals(DevicePairingJoiner.State.Completed, joiner.state.value)
+            assertEquals(DevicePairingState.Completed, hoster.state.value)
+            assertEquals(DevicePairingState.Completed, joiner.state.value)
             assertTrue(hostPairingCompletedCallback)
             assertTrue(hostPersonalSyncRoomTriggered)
             assertTrue(joinerPersonalSyncRoomTriggered)
@@ -132,7 +134,7 @@ val DevicePairingTest by testSuite {
             val result = joiner.executeJoin("invalid:uri:format", "Test Device")
             assertFalse(result)
             val state = joiner.state.value
-            assertIs<DevicePairingJoiner.State.Failed>(state)
+            assertIs<DevicePairingState.Failed>(state)
             assertEquals("Invalid pairing URI format", state.message)
         } finally {
             joiner.close()
@@ -154,10 +156,132 @@ val DevicePairingTest by testSuite {
         try {
             val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
             hoster.start(payload = payload)
-            assertIs<DevicePairingHoster.State.Advertising>(hoster.state.value)
+            assertIs<DevicePairingState.Advertising>(hoster.state.value)
 
             hoster.close()
-            assertEquals(DevicePairingHoster.State.Cancelled, hoster.state.value)
+            assertEquals(DevicePairingState.Cancelled, hoster.state.value)
+        } finally {
+            hoster.close()
+            engine.close()
+        }
+    }
+
+    test("Deep DevicePairingSession advertises local name and completes with SAS confirmation") {
+        val storeHost = InMemoryDurableStore()
+        val engineHost = LavaEngine(store = storeHost, peerId = "peer-deep-host")
+        val identityRepoHost = LavaIdentityRepository(engineHost)
+        val loomHost = InMemoryMeshLoom(PeerId("peer-deep-host"))
+
+        val storeJoiner = InMemoryDurableStore()
+        val engineJoiner = LavaEngine(store = storeJoiner, peerId = "peer-deep-joiner")
+        val identityRepoJoiner = LavaIdentityRepository(engineJoiner)
+        val loomJoiner = InMemoryMeshLoom(PeerId("peer-deep-joiner"))
+
+        // Set custom name on enrolling host
+        identityRepoHost.getOrCreateIdentity()
+        identityRepoHost.updateCurrentDeviceName("Alice iPad Pro")
+
+        // Set primary identity on joiner
+        identityRepoJoiner.getOrCreateIdentity()
+        identityRepoJoiner.setPersonalSyncSecret(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
+
+        val hoster = DevicePairingHoster(loom = loomHost, identityRepository = identityRepoHost)
+        val joiner = DevicePairingJoiner(loom = loomJoiner, identityRepository = identityRepoJoiner)
+
+        try {
+            val hostPayload = identityRepoHost.generatePairingPayload(ttlSeconds = 180)
+            val hostSession = hoster.startHosting(hostPayload)
+            val joinSession = joiner.startJoining(hostPayload)
+
+            // Joiner should reach WaitingForConfirmation with advertised name
+            waitUntil(message = "Joiner reaches WaitingForConfirmation") {
+                joinSession.state.value is DevicePairingState.WaitingForConfirmation
+            }
+            val confirmState = joinSession.state.value as DevicePairingState.WaitingForConfirmation
+            assertEquals("Alice iPad Pro", confirmState.deviceName)
+            assertEquals(hostPayload.sasCode, confirmState.sasCode)
+            assertEquals(hostPayload.deviceFingerprint, confirmState.deviceFingerprint)
+
+            // Primary user confirms delegation
+            joinSession.confirmDelegation()
+
+            // Both sessions await completion
+            val hostResult = hostSession.awaitCompletion(10.seconds)
+            val joinResult = joinSession.awaitCompletion(10.seconds)
+
+            assertTrue(hostResult.isSuccess, "hostResult failed with: ${hostResult.exceptionOrNull()?.message}")
+            assertTrue(joinResult.isSuccess, "joinResult failed with: ${joinResult.exceptionOrNull()?.message}")
+            assertEquals(DevicePairingState.Completed, hostSession.state.value)
+            assertEquals(DevicePairingState.Completed, joinSession.state.value)
+
+            // Device enrolled under advertised name on primary
+            val primaryDevices = identityRepoJoiner.enrolledDevices.value
+            assertTrue(primaryDevices.any { it.deviceName == "Alice iPad Pro" })
+        } finally {
+            hoster.close()
+            joiner.close()
+            engineHost.close()
+            engineJoiner.close()
+        }
+    }
+
+    test("DevicePairingJoiner session cancellation transitions to Cancelled and releases seam") {
+        val store = InMemoryDurableStore()
+        val engine = LavaEngine(store = store, peerId = "peer-joiner-cancel")
+        val identityRepo = LavaIdentityRepository(engine)
+        val loom = InMemoryMeshLoom(PeerId("peer-joiner-cancel"))
+
+        val joiner = DevicePairingJoiner(loom = loom, identityRepository = identityRepo)
+
+        try {
+            val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
+            val session = joiner.startJoining(payload)
+            assertEquals(DevicePairingState.Connecting(payload.rendezvousToken), session.state.value)
+
+            session.close()
+            assertEquals(DevicePairingState.Cancelled, session.state.value)
+        } finally {
+            joiner.close()
+            engine.close()
+        }
+    }
+
+    test("Pairing payload verification succeeds with matching SAS code and fails with mismatched SAS code") {
+        val store = InMemoryDurableStore()
+        val engine = LavaEngine(store = store, peerId = "peer-sas-test")
+        val identityRepo = LavaIdentityRepository(engine)
+
+        try {
+            identityRepo.getOrCreateIdentity()
+            val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
+
+            // Correct SAS verification
+            val isValid = identityRepo.verifySasCode(payload.sasCode, payload)
+            assertTrue(isValid, "Correct SAS code should verify as true")
+
+            // Incorrect SAS verification
+            val isInvalid = identityRepo.verifySasCode("0000-0000", payload)
+            assertFalse(isInvalid, "Mismatched SAS code should verify as false")
+        } finally {
+            engine.close()
+        }
+    }
+
+    test("DevicePairingSession awaitCompletion times out when rendezvous is unacknowledged") {
+        val store = InMemoryDurableStore()
+        val engine = LavaEngine(store = store, peerId = "peer-timeout-test")
+        val identityRepo = LavaIdentityRepository(engine)
+        val loom = InMemoryMeshLoom(PeerId("peer-timeout-test"))
+
+        val hoster = DevicePairingHoster(loom = loom, identityRepository = identityRepo)
+
+        try {
+            val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
+            val session = hoster.startHosting(payload)
+
+            // Await completion with short timeout without any joiner connecting
+            val result = session.awaitCompletion(200.milliseconds)
+            assertTrue(result.isFailure, "Session awaitCompletion should timeout and fail")
         } finally {
             hoster.close()
             engine.close()

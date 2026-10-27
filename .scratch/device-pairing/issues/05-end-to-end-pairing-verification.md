@@ -5,9 +5,15 @@ Author comprehensive integration tests verifying the entire hoster-joiner pairin
 
 **Blocked by:** 04: DevicePairingPresenter Integration & Streamlined UI State Binding
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Author test cases in `DevicePairingTest` for full end-to-end pairing with advertised device names.
-- [ ] Verify that the primary device reliably receives `DelegationAck` and transitions to `Completed` before seam closure.
-- [ ] Verify cancellation on hoster and joiner cleans up resources deterministically.
-- [ ] Verify invalid SAS code rejections and timeout handling.
+- [x] Author test cases in `DevicePairingTest` for full end-to-end pairing with advertised device names.
+- [x] Verify that the primary device reliably receives `DelegationAck` and transitions to `Completed` before seam closure.
+- [x] Verify cancellation on hoster and joiner cleans up resources deterministically.
+- [x] Verify invalid SAS code rejections and timeout handling.
+
+## Resolution
+- Authored test cases in `DevicePairingTest.kt` verifying full end-to-end pairing using autonomously advertised device names.
+- Verified that the primary device transitions to `WaitingForConfirmation`, confirms delegation, receives `DelegationAck`, and reaches `Completed` before seam closure.
+- Verified joiner and hoster session cancellation transitioning to `DevicePairingState.Cancelled` and releasing seam resources.
+- Verified SAS code verification parity and `awaitCompletion` timeout failure handling.

@@ -29,13 +29,14 @@ public data class DevicePairingScreen(
     }
 
     public sealed interface Event : CircuitUiEvent {
+        public data class UpdateCurrentDeviceName(val name: String) : Event
         public data class SetMode(val mode: Mode) : Event
         public data class SelectTab(val tab: Tab) : Event
         public data class StartHostEnrollment(val ttlSeconds: Long = 180) : Event
         public data class ScanQrPayload(val uri: String) : Event
         public data class UpdateSasInput(val code: String) : Event
         public data class SetDeviceNameInput(val name: String) : Event
-        public data class ConfirmAuthorization(val deviceName: String) : Event
+        public data class ConfirmAuthorization(val deviceName: String = "") : Event
         public data class RevokeDevice(val deviceId: String) : Event
         public data object ToggleTorch : Event
         public data class TickTimer(val remainingSeconds: Int) : Event
@@ -44,6 +45,7 @@ public data class DevicePairingScreen(
     }
 
     public data class State(
+        val currentDeviceName: String = "Lava Device",
         val localUser: UserIdentityState? = null,
         val mode: Mode = Mode.HOST_ENROLL,
         val selectedTab: Tab = Tab.QR_CODE,
@@ -57,6 +59,7 @@ public data class DevicePairingScreen(
         val isSasValid: Boolean = false,
         val scannedPayload: PairingPayloadState? = null,
         val targetDeviceFingerprint: String? = null,
+        val targetDeviceName: String? = null,
         val deviceNameInput: String = "New Secondary Device",
         val isTorchEnabled: Boolean = false,
         val isAuthorizing: Boolean = false,

@@ -14,12 +14,13 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.repository.DevicePairingSession
+import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -54,6 +55,7 @@ public class DevicePairingPresenter(
         var isSasValid by retain { mutableStateOf(false) }
         var scannedPayload by retain { mutableStateOf<PairingPayloadState?>(null) }
         var targetDeviceFingerprint by retain { mutableStateOf<String?>(null) }
+        var targetDeviceName by retain { mutableStateOf<String?>(null) }
         var deviceNameInput by retain { mutableStateOf("New Secondary Device") }
         var isTorchEnabled by retain { mutableStateOf(false) }
         var isAuthorizing by retain { mutableStateOf(false) }
@@ -61,11 +63,14 @@ public class DevicePairingPresenter(
         var errorMessage by retain { mutableStateOf<String?>(null) }
 
         var timerJob by retain { mutableStateOf<Job?>(null) }
-        var hostHandle by retain { mutableStateOf<AutoCloseable?>(null) }
-        var joinerJob by retain { mutableStateOf<Job?>(null) }
+        var hostSession by retain { mutableStateOf<DevicePairingSession?>(null) }
+        var hostSessionCollectorJob by retain { mutableStateOf<Job?>(null) }
+        var joinerSession by retain { mutableStateOf<DevicePairingSession?>(null) }
+        var joinerSessionCollectorJob by retain { mutableStateOf<Job?>(null) }
 
         val localUser by identityRepository.identityState.collectAsRetainedState(null)
         val enrolledDevices by identityRepository.enrolledDevices.collectAsRetainedState(emptyList())
+        val currentDeviceName = enrolledDevices.firstOrNull { it.isCurrentDevice }?.deviceName ?: "Lava Device"
 
         fun startCountdown(ttlSeconds: Int) {
             timerJob?.cancel()
@@ -80,19 +85,27 @@ public class DevicePairingPresenter(
         }
 
         fun startHostListener(payload: PairingPayloadState) {
-            hostHandle?.close()
+            hostSessionCollectorJob?.cancel()
+            hostSession?.close()
             scope.launch {
-                val handle = syncRepository.startPairingHost(
-                    payload = payload,
-                    onEnrollingDeviceDiscovered = { deviceName, signingPubKeyHex, _ ->
-                        targetDeviceFingerprint = signingPubKeyHex
-                    },
-                    onPairingCompleted = {
-                        timerJob?.cancel()
-                        isPairingSuccessful = true
-                    },
-                )
-                hostHandle = handle
+                val session = syncRepository.startPairingHostSession(payload)
+                hostSession = session
+                hostSessionCollectorJob = scope.launch {
+                    session.state.collect { sessionState: DevicePairingState ->
+                        when (sessionState) {
+                            is DevicePairingState.Completed -> {
+                                timerJob?.cancel()
+                                isPairingSuccessful = true
+                                errorMessage = null
+                            }
+                            is DevicePairingState.Failed -> {
+                                errorMessage = sessionState.message
+                            }
+                            else -> {
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -107,19 +120,39 @@ public class DevicePairingPresenter(
             }
         }
 
-        fun executeAuthorization(qrUri: String) {
-            joinerJob?.cancel()
-            joinerJob = scope.launch {
-                isAuthorizing = true
-                val success = syncRepository.executeJoinPairing(
-                    pairingUri = qrUri,
-                    deviceName = deviceNameInput,
-                )
-                if (success) {
-                    timerJob?.cancel()
-                    isPairingSuccessful = true
+        fun startJoinerSession(payload: PairingPayloadState) {
+            joinerSessionCollectorJob?.cancel()
+            joinerSession?.close()
+            scope.launch {
+                val session = syncRepository.createPairingJoinerSession(payload)
+                joinerSession = session
+                joinerSessionCollectorJob = scope.launch {
+                    session.state.collect { sessionState: DevicePairingState ->
+                        when (sessionState) {
+                            is DevicePairingState.WaitingForConfirmation -> {
+                                targetDeviceFingerprint = sessionState.deviceFingerprint
+                                targetDeviceName = sessionState.deviceName
+                                deviceNameInput = sessionState.deviceName
+                                isSasValid = true
+                            }
+                            is DevicePairingState.Delegating -> {
+                                isAuthorizing = true
+                            }
+                            is DevicePairingState.Completed -> {
+                                timerJob?.cancel()
+                                isAuthorizing = false
+                                isPairingSuccessful = true
+                                errorMessage = null
+                            }
+                            is DevicePairingState.Failed -> {
+                                isAuthorizing = false
+                                errorMessage = sessionState.message
+                            }
+                            else -> {
+                            }
+                        }
+                    }
                 }
-                isAuthorizing = false
             }
         }
 
@@ -132,8 +165,10 @@ public class DevicePairingPresenter(
         DisposableEffect(Unit) {
             onDispose {
                 timerJob?.cancel()
-                hostHandle?.close()
-                joinerJob?.cancel()
+                hostSessionCollectorJob?.cancel()
+                hostSession?.close()
+                joinerSessionCollectorJob?.cancel()
+                joinerSession?.close()
             }
         }
 
@@ -141,6 +176,7 @@ public class DevicePairingPresenter(
         val isExpired = remainingSeconds <= 0
 
         return DevicePairingScreen.State(
+            currentDeviceName = currentDeviceName,
             localUser = localUser,
             mode = mode,
             selectedTab = selectedTab,
@@ -154,6 +190,7 @@ public class DevicePairingPresenter(
             isSasValid = isSasValid,
             scannedPayload = scannedPayload,
             targetDeviceFingerprint = targetDeviceFingerprint ?: scannedPayload?.deviceFingerprint,
+            targetDeviceName = targetDeviceName,
             deviceNameInput = deviceNameInput,
             isTorchEnabled = isTorchEnabled,
             isAuthorizing = isAuthorizing,
@@ -162,6 +199,11 @@ public class DevicePairingPresenter(
             errorMessage = errorMessage,
             eventSink = { event ->
                 when (event) {
+                    is DevicePairingScreen.Event.UpdateCurrentDeviceName -> {
+                        scope.launch {
+                            identityRepository.updateCurrentDeviceName(event.name)
+                        }
+                    }
                     is DevicePairingScreen.Event.SetMode -> {
                         mode = event.mode
                         errorMessage = null
@@ -185,6 +227,7 @@ public class DevicePairingPresenter(
                             scannedPayload = payload
                             isSasValid = true
                             targetDeviceFingerprint = payload.deviceFingerprint
+                            startJoinerSession(payload)
                         } else {
                             errorMessage = "Invalid pairing QR code format"
                         }
@@ -202,10 +245,19 @@ public class DevicePairingPresenter(
                         deviceNameInput = event.name
                     }
                     is DevicePairingScreen.Event.ConfirmAuthorization -> {
-                        val payload = scannedPayload
-                        if (payload != null) {
-                            deviceNameInput = event.deviceName
-                            executeAuthorization(payload.pairingUri)
+                        val session = joinerSession
+                        if (session != null) {
+                            scope.launch {
+                                session.confirmDelegation(event.deviceName.takeIf { it.isNotBlank() })
+                            }
+                        } else {
+                            val payload = scannedPayload
+                            if (payload != null) {
+                                startJoinerSession(payload)
+                                scope.launch {
+                                    joinerSession?.confirmDelegation(event.deviceName.takeIf { it.isNotBlank() })
+                                }
+                            }
                         }
                     }
                     is DevicePairingScreen.Event.RevokeDevice -> {
@@ -221,10 +273,11 @@ public class DevicePairingPresenter(
                     }
                     is DevicePairingScreen.Event.CancelPairing -> {
                         timerJob?.cancel()
-                        hostHandle?.close()
-                        joinerJob?.cancel()
-                        errorMessage = null
-                        isPairingSuccessful = false
+                        hostSessionCollectorJob?.cancel()
+                        hostSession?.close()
+                        joinerSessionCollectorJob?.cancel()
+                        joinerSession?.close()
+                        mode = DevicePairingScreen.Mode.HOST_ENROLL
                     }
                     is DevicePairingScreen.Event.RefreshPairingPayload -> {
                         generateHostPayload()

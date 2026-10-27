@@ -86,6 +86,13 @@ public fun DevicePairingUi(
             .padding(spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        CurrentDeviceNameHeaderCard(
+            deviceName = state.currentDeviceName,
+            onUpdateDeviceName = { state.eventSink(DevicePairingScreen.Event.UpdateCurrentDeviceName(it)) },
+        )
+
+        Spacer(modifier = Modifier.height(spacing.md))
+
         // Mode Header Navigation
         PairingModeHeader(state = state)
 
@@ -101,6 +108,89 @@ public fun DevicePairingUi(
             DevicePairingScreen.Mode.DEVICE_MANAGEMENT -> {
                 DeviceManagementPanel(state = state)
             }
+        }
+    }
+}
+
+@Composable
+public fun CurrentDeviceNameHeaderCard(
+    deviceName: String,
+    onUpdateDeviceName: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    var isEditing by remember { mutableStateOf(false) }
+    var textInput by remember(deviceName) { mutableStateOf(deviceName) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.surfaceContainer)
+            .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
+            .padding(spacing.md),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DeviceLaptopIcon(tint = colors.accentPrimary, size = 20.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = "This Device Name",
+                        style = typography.labelSmall.copy(color = colors.textSecondary),
+                    )
+                    if (!isEditing) {
+                        Text(
+                            text = deviceName.ifBlank { "Lava Device" },
+                            style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    if (isEditing) {
+                        onUpdateDeviceName(textInput)
+                        isEditing = false
+                    } else {
+                        textInput = deviceName
+                        isEditing = true
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isEditing) colors.accentPrimary else colors.surfaceElevated,
+                ),
+            ) {
+                Text(
+                    text = if (isEditing) "Save" else "Edit Name",
+                    style = typography.bodySmall.copy(
+                        color = if (isEditing) Color.White else colors.textPrimary,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                )
+            }
+        }
+
+        if (isEditing) {
+            Spacer(modifier = Modifier.height(spacing.sm))
+            OutlinedTextField(
+                value = textInput,
+                onValueChange = { textInput = it },
+                placeholder = { Text("Lava Device", style = typography.bodySmall) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.borderDefault,
+                ),
+            )
         }
     }
 }
@@ -732,23 +822,34 @@ private fun AuthorizationConfirmationSection(
 
         Spacer(modifier = Modifier.height(spacing.xs))
 
-        OutlinedTextField(
-            value = state.deviceNameInput,
-            onValueChange = { state.eventSink(DevicePairingScreen.Event.SetDeviceNameInput(it)) },
-            label = { Text("Device Friendly Name", style = typography.bodySmall) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.accentPrimary,
-                unfocusedBorderColor = colors.borderDefault,
-            ),
-        )
+        val advertisedName = state.targetDeviceName ?: state.deviceNameInput.ifBlank { "Secondary Device" }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceElevated)
+                .padding(horizontal = spacing.md, vertical = spacing.sm),
+        ) {
+            DeviceLaptopIcon(tint = colors.accentPrimary, size = 16.dp)
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = "Enrolling Device",
+                    style = typography.labelSmall.copy(color = colors.textSecondary),
+                )
+                Text(
+                    text = advertisedName,
+                    style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(spacing.md))
 
         Button(
-            onClick = { state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(state.deviceNameInput)) },
-            enabled = !state.isAuthorizing && state.deviceNameInput.isNotBlank(),
+            onClick = { state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName)) },
+            enabled = !state.isAuthorizing,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF388E3C)),
             modifier = Modifier.fillMaxWidth(),
         ) {

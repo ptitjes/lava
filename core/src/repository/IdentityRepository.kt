@@ -56,6 +56,8 @@ public interface IdentityRepository {
     public suspend fun addTrustedContact(contact: ContactCardState)
     public suspend fun removeTrustedContact(userId: String)
     public val enrolledDevices: StateFlow<List<EnrolledDeviceState>>
+    public suspend fun getCurrentDeviceName(): String = "Lava Device"
+    public suspend fun updateCurrentDeviceName(name: String) {}
     public suspend fun enrollDevice(deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String, signatureHex: String? = null): EnrolledDeviceState
     public suspend fun revokeDevice(deviceId: String): Boolean
     public suspend fun authorizeSecondaryDevice(payload: PairingPayloadState, deviceName: String): DeviceCertificateState
@@ -272,8 +274,25 @@ public class LavaIdentityRepository @Inject constructor(
         if (bytes != null) {
             try {
                 val list = json.decodeFromString(ListSerializer(EnrolledDeviceState.serializer()), bytes.decodeToString())
-                _enrolledDevices.value = list.map { it.copy(isCurrentDevice = it.deviceId == localDeviceId) }
-                return@withContext
+                val mapped = list.map { it.copy(isCurrentDevice = it.deviceId == localDeviceId) }
+                if (mapped.any { it.isCurrentDevice }) {
+                    _enrolledDevices.value = mapped
+                    return@withContext
+                } else {
+                    val initialDevice = EnrolledDeviceState(
+                        deviceId = localDeviceId,
+                        deviceName = "Primary Workstation",
+                        deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
+                        deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                        enrolledAt = Clock.System.now().toEpochMilliseconds(),
+                        isRevoked = false,
+                        isCurrentDevice = true,
+                    )
+                    val updated = listOf(initialDevice) + mapped
+                    _enrolledDevices.value = updated
+                    saveDevices(updated)
+                    return@withContext
+                }
             } catch (_: Exception) {
                 // fallback to initial list
             }
@@ -296,6 +315,26 @@ public class LavaIdentityRepository @Inject constructor(
     private suspend fun saveDevices(devices: List<EnrolledDeviceState>) {
         val bytes = json.encodeToString(ListSerializer(EnrolledDeviceState.serializer()), devices).encodeToByteArray()
         store.writeAtomically(StoreKey("identity/devices.json"), bytes)
+    }
+
+    override suspend fun getCurrentDeviceName(): String = withContext(dispatcher) {
+        ensureDevicesLoaded()
+        _enrolledDevices.value.firstOrNull { it.isCurrentDevice }?.deviceName?.ifBlank { "Lava Device" } ?: "Lava Device"
+    }
+
+    override suspend fun updateCurrentDeviceName(name: String): Unit = withContext(dispatcher) {
+        ensureDevicesLoaded()
+        val cleanName = name.trim().ifBlank { "Lava Device" }
+        val current = _enrolledDevices.value
+        val updated = current.map { device ->
+            if (device.isCurrentDevice) {
+                device.copy(deviceName = cleanName)
+            } else {
+                device
+            }
+        }
+        _enrolledDevices.value = updated
+        saveDevices(updated)
     }
 
     override suspend fun getOrCreateIdentity(): UserIdentityState = withContext(dispatcher) {

@@ -2,13 +2,19 @@ package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.PairingMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -25,7 +31,7 @@ public class DevicePairingJoiner(
     private val onEnsurePersonalSyncRoomActive: (suspend () -> Unit)? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
-) : AutoCloseable {
+) : DevicePairingSession {
 
     public sealed interface State {
         public data object Idle : State
@@ -46,21 +52,155 @@ public class DevicePairingJoiner(
         public data object Cancelled : State
     }
 
-    private val _state = MutableStateFlow<State>(State.Idle)
-    public val state: StateFlow<State> = _state.asStateFlow()
+    private val _sessionState = MutableStateFlow<DevicePairingState>(DevicePairingState.Idle)
+    override val state: StateFlow<DevicePairingState> = _sessionState.asStateFlow()
 
     private var joiningJob: Job? = null
     private var activeSeam: Seam? = null
+    private var pendingConfirmationDeferred: CompletableDeferred<String?>? = null
+
+    @OptIn(ExperimentalStdlibApi::class)
+    public fun startJoining(pairingUri: String): DevicePairingSession {
+        val payload = LavaRendezvous.parsePairingUri(pairingUri)
+        if (payload == null) {
+            _sessionState.value = DevicePairingState.Failed("Invalid pairing URI format")
+            return this
+        }
+        return startJoining(payload)
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    public fun startJoining(payload: PairingPayloadState): DevicePairingSession {
+        close()
+        val token = payload.rendezvousToken
+        _sessionState.value = DevicePairingState.Connecting(token)
+
+        val job = Job()
+        joiningJob = job
+        val confirmationDeferred = CompletableDeferred<String?>()
+        pendingConfirmationDeferred = confirmationDeferred
+
+        val joinScope = CoroutineScope(dispatcher + SupervisorJob(job))
+
+        joinScope.launch {
+            val pattern = LavaRendezvous.createPairingPattern(
+                sessionName = "lava:pairing:$token",
+                rendezvousToken = token,
+            )
+            val seam = try {
+                loom.weave(Rendezvous.New(pattern)).also {
+                    activeSeam = it
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _sessionState.value = DevicePairingState.Failed(e.message ?: "Failed to weave pairing seam")
+                return@launch
+            }
+
+            _sessionState.value = DevicePairingState.WaitingForEnrollingDevice(token)
+
+            try {
+                seam.incoming.takeWhile {
+                    _sessionState.value !is DevicePairingState.Completed &&
+                        _sessionState.value !is DevicePairingState.Failed &&
+                        _sessionState.value !is DevicePairingState.Cancelled
+                }.collect { swatch ->
+                    val text = swatch.decodeToString()
+                    val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), text) }.getOrNull()
+                        ?: return@collect
+
+                    when (msg) {
+                        is PairingMessage.EnrollingHello -> {
+                            val targetDeviceName = msg.deviceName.ifBlank { "Secondary Device" }
+                            _sessionState.value = DevicePairingState.WaitingForConfirmation(
+                                rendezvousToken = token,
+                                sasCode = msg.sasCode,
+                                deviceFingerprint = msg.deviceFingerprint,
+                                deviceName = targetDeviceName,
+                                deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                            )
+
+                            // Wait for user or test confirmation
+                            val customName = confirmationDeferred.await()
+                            val finalDeviceName = customName?.takeIf { it.isNotBlank() } ?: targetDeviceName
+
+                            _sessionState.value = DevicePairingState.Delegating(token)
+
+                            val certState = identityRepository.createDeviceCertificate(
+                                deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                                deviceName = finalDeviceName,
+                            )
+                            identityRepository.enrollDevice(
+                                deviceName = finalDeviceName,
+                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                                signatureHex = certState.signatureHex,
+                            )
+                            val identity = identityRepository.getOrCreateIdentity()
+                            val personalSecret = identityRepository.getPersonalSyncSecret()
+                            val deviceCert = identityRepository.issueCertificateForDevice(
+                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                            )
+                            val delegationMsg = PairingMessage.AuthorizeDelegation(
+                                userId = identity.userId,
+                                masterPublicKeyHex = identity.masterPublicKeyHex,
+                                deviceCertificate = deviceCert,
+                                deviceName = finalDeviceName,
+                                personalSyncSecretHex = personalSecret.toHexString(),
+                                enrolledDevices = identityRepository.enrolledDevices.value,
+                            )
+                            val delegationBytes = json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray()
+
+                            try {
+                                seam.broadcast(delegationBytes)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        is PairingMessage.DelegationAck -> {
+                            if (msg.success) {
+                                onEnsurePersonalSyncRoomActive?.invoke()
+                                _sessionState.value = DevicePairingState.Completed
+                            } else {
+                                _sessionState.value = DevicePairingState.Failed("Delegation rejected by enrolling device: ${msg.message}")
+                            }
+                        }
+                        else -> {
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) {
+                    if (_sessionState.value !is DevicePairingState.Completed) {
+                        _sessionState.value = DevicePairingState.Cancelled
+                    }
+                    throw e
+                }
+                _sessionState.value = DevicePairingState.Failed(e.message ?: "Pairing join error")
+            } finally {
+                seam.close(CloseReason.Normal)
+                activeSeam = null
+            }
+        }
+
+        return this
+    }
+
+    override suspend fun confirmDelegation(customDeviceName: String?) {
+        pendingConfirmationDeferred?.complete(customDeviceName)
+    }
 
     @OptIn(ExperimentalStdlibApi::class)
     public suspend fun executeJoin(
         pairingUri: String,
-        deviceName: String,
+        deviceName: String = "",
         timeout: Duration = 30.seconds,
     ): Boolean = withContext(dispatcher) {
         val payload = LavaRendezvous.parsePairingUri(pairingUri)
         if (payload == null) {
-            _state.value = State.Failed("Invalid pairing URI format")
+            _sessionState.value = DevicePairingState.Failed("Invalid pairing URI format")
             return@withContext false
         }
         executeJoin(payload, deviceName, timeout)
@@ -69,128 +209,46 @@ public class DevicePairingJoiner(
     @OptIn(ExperimentalStdlibApi::class)
     public suspend fun executeJoin(
         payload: PairingPayloadState,
-        deviceName: String,
+        deviceName: String = "",
         timeout: Duration = 30.seconds,
     ): Boolean = withContext(dispatcher) {
-        close()
-        val token = payload.rendezvousToken
-        _state.value = State.Connecting(token)
+        startJoining(payload)
 
-        val pattern = LavaRendezvous.createPairingPattern(
-            sessionName = "lava:pairing:$token",
-            rendezvousToken = token,
-        )
-        val seam = try {
-            loom.weave(Rendezvous.New(pattern)).also {
-                activeSeam = it
-            }
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            _state.value = State.Failed(e.message ?: "Failed to weave pairing seam")
-            return@withContext false
+        val confirmationJob = launch {
+            state.first { it is DevicePairingState.WaitingForConfirmation }
+            confirmDelegation(deviceName.takeIf { it.isNotBlank() })
         }
 
-        var isSuccess = false
-        _state.value = State.WaitingForEnrollingDevice(token)
+        val result = awaitCompletion(timeout)
+        confirmationJob.cancel()
+        result.isSuccess
+    }
 
-        try {
-            suspend fun buildDelegation(signingPubKeyHex: String, encryptionPubKeyHex: String): ByteArray {
-                val certState = identityRepository.createDeviceCertificate(
-                    deviceSigningPubKeyHex = signingPubKeyHex,
-                    deviceEncryptionPubKeyHex = encryptionPubKeyHex,
-                    deviceName = deviceName,
-                )
-                identityRepository.enrollDevice(
-                    deviceName = deviceName,
-                    signingPubKeyHex = signingPubKeyHex,
-                    encryptionPubKeyHex = encryptionPubKeyHex,
-                    signatureHex = certState.signatureHex,
-                )
-                val identity = identityRepository.getOrCreateIdentity()
-                val personalSecret = identityRepository.getPersonalSyncSecret()
-                val deviceCert = identityRepository.issueCertificateForDevice(
-                    signingPubKeyHex = signingPubKeyHex,
-                    encryptionPubKeyHex = encryptionPubKeyHex,
-                )
-                val delegationMsg = PairingMessage.AuthorizeDelegation(
-                    userId = identity.userId,
-                    masterPublicKeyHex = identity.masterPublicKeyHex,
-                    deviceCertificate = deviceCert,
-                    deviceName = deviceName,
-                    personalSyncSecretHex = personalSecret.toHexString(),
-                    enrolledDevices = identityRepository.enrolledDevices.value,
-                )
-                return json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray()
-            }
-
+    override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = withContext(dispatcher) {
+        runCatching {
             withTimeout(timeout) {
-                seam.incoming.takeWhile { !isSuccess && _state.value !is State.Failed }.collect { swatch ->
-                    val text = swatch.decodeToString()
-                    val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), text) }.getOrNull()
-                    if (msg == null) {
-                        return@collect
-                    }
-                    when (msg) {
-                        is PairingMessage.EnrollingHello -> {
-                            _state.value = State.EnrollingDeviceDiscovered(
-                                rendezvousToken = token,
-                                deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                                deviceFingerprint = msg.deviceFingerprint,
-                                sasCode = msg.sasCode,
-                                deviceName = msg.deviceName,
-                            )
-                            _state.value = State.Authorizing(token)
-                            val delegationBytes = buildDelegation(
-                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                            )
-                            _state.value = State.WaitingForAck(token)
-                            try {
-                                seam.broadcast(delegationBytes)
-                            } catch (e: Exception) {
-                            }
-                        }
-                        is PairingMessage.DelegationAck -> {
-                            if (msg.success) {
-                                isSuccess = true
-                                onEnsurePersonalSyncRoomActive?.invoke()
-                                _state.value = State.Completed
-                            } else {
-                                _state.value = State.Failed("Delegation rejected by enrolling device: ${msg.message}")
-                            }
-                        }
-                        else -> {
-                        }
-                    }
+                val terminal = state.first {
+                    it is DevicePairingState.Completed || it is DevicePairingState.Failed || it is DevicePairingState.Cancelled
+                }
+                when (terminal) {
+                    is DevicePairingState.Completed -> Unit
+                    is DevicePairingState.Failed -> throw IllegalStateException(terminal.message)
+                    is DevicePairingState.Cancelled -> throw CancellationException("Pairing joiner session cancelled")
+                    else -> Unit
                 }
             }
-            isSuccess
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException && isSuccess) {
-                isSuccess
-            } else if (e is kotlinx.coroutines.TimeoutCancellationException) {
-                _state.value = State.Failed("Pairing timed out after $timeout")
-                false
-            } else if (e is kotlinx.coroutines.CancellationException) {
-                if (_state.value !is State.Completed) {
-                    _state.value = State.Cancelled
-                }
-                false
-            } else {
-                _state.value = State.Failed(e.message ?: "Pairing join error")
-                false
-            }
-        } finally {
-            seam.close(CloseReason.Normal)
-            activeSeam = null
         }
     }
 
     override fun close() {
-        if (_state.value !is State.Completed && _state.value !is State.Failed && _state.value !is State.Idle) {
-            _state.value = State.Cancelled
+        if (_sessionState.value !is DevicePairingState.Completed &&
+            _sessionState.value !is DevicePairingState.Failed &&
+            _sessionState.value !is DevicePairingState.Idle
+        ) {
+            _sessionState.value = DevicePairingState.Cancelled
         }
+        pendingConfirmationDeferred?.cancel()
+        pendingConfirmationDeferred = null
         joiningJob?.cancel()
         joiningJob = null
         activeSeam = null

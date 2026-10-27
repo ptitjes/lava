@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
@@ -411,6 +412,88 @@ val DevicePairingCircuitTest by testSuite {
                 engineAuthorizing.close()
             }
         }
+
+        test("two presenter instances complete zero-prompt pairing using autonomously advertised device name.") {
+            val loomEnrolling = InMemoryMeshLoom(PeerId("enrolling-peer-zp"))
+            val loomAuthorizing = InMemoryMeshLoom(PeerId("authorizing-peer-zp"))
+
+            val storeAuthorizing = InMemoryDurableStore()
+            val engineAuthorizing = LavaEngine(store = storeAuthorizing, peerId = "authorizing-peer-zp")
+            val repoAuthorizing = LavaIdentityRepository(engineAuthorizing)
+            val syncAuthorizing = LavaSyncRepository(engine = engineAuthorizing, loom = loomAuthorizing, identityRepository = repoAuthorizing)
+            repoAuthorizing.getOrCreateIdentity()
+
+            val storeEnrolling = InMemoryDurableStore()
+            val engineEnrolling = LavaEngine(store = storeEnrolling, peerId = "enrolling-peer-zp")
+            val repoEnrolling = LavaIdentityRepository(engineEnrolling)
+            val syncEnrolling = LavaSyncRepository(engine = engineEnrolling, loom = loomEnrolling, identityRepository = repoEnrolling)
+            repoEnrolling.getOrCreateIdentity()
+            repoEnrolling.updateCurrentDeviceName("Alice iPad Mini")
+
+            val presenterEnrolling = DevicePairingPresenter(
+                identityRepository = repoEnrolling,
+                syncRepository = syncEnrolling,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
+            )
+
+            val presenterAuthorizing = DevicePairingPresenter(
+                identityRepository = repoAuthorizing,
+                syncRepository = syncAuthorizing,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+            )
+
+            try {
+                presenterEnrolling.test(timeout = 15.seconds) {
+                    var enrollingState = awaitItem()
+                    while (enrollingState.pairingPayload == null) {
+                        enrollingState = awaitItem()
+                    }
+                    val payload = enrollingState.pairingPayload
+                    assertNotNull(payload)
+
+                    presenterAuthorizing.test(timeout = 15.seconds) {
+                        var authState = awaitItem()
+                        while (authState.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                            authState = awaitItem()
+                        }
+
+                        // Scan QR code
+                        authState.eventSink(DevicePairingScreen.Event.ScanQrPayload(payload.pairingUri))
+
+                        // Wait for advertised device name to be captured
+                        var authScannedState = awaitItem()
+                        while (authScannedState.targetDeviceName != "Alice iPad Mini") {
+                            authScannedState = awaitItem()
+                        }
+                        assertEquals("Alice iPad Mini", authScannedState.targetDeviceName)
+
+                        // Zero-prompt authorization: confirm directly without typing device name
+                        authScannedState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization())
+
+                        var authCompleteState = awaitItem()
+                        while (!authCompleteState.isPairingSuccessful) {
+                            authCompleteState = awaitItem()
+                        }
+                        assertTrue(authCompleteState.isPairingSuccessful)
+
+                        // Verify device enrolled under advertised name on primary
+                        val authEnrolled = repoAuthorizing.enrolledDevices.value
+                        assertTrue(authEnrolled.any { it.deviceName == "Alice iPad Mini" })
+                        cancelAndIgnoreRemainingEvents()
+                    }
+
+                    var enrollingSuccessState = awaitItem()
+                    while (!enrollingSuccessState.isPairingSuccessful) {
+                        enrollingSuccessState = awaitItem()
+                    }
+                    assertTrue(enrollingSuccessState.isPairingSuccessful)
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                engineEnrolling.close()
+                engineAuthorizing.close()
+            }
+        }
     }
 
     testSuite("Stateless UI event sink") {
@@ -610,6 +693,72 @@ val DevicePairingCircuitTest by testSuite {
                 onAllNodesWithText("9A2F-4B8C").assertCountEquals(2)
                 onNodeWithText("Copy SAS Code").performClick()
                 onNodeWithText("Copied SAS Code!").assertExists()
+            }
+        }
+
+        test("renders and edits local device name in top header card.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val state = DevicePairingScreen.State(
+                currentDeviceName = "My Primary Machine",
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DevicePairingUi(state = state)
+                    }
+                }
+
+                onNodeWithText("This Device Name").assertExists()
+                onNodeWithText("My Primary Machine").assertExists()
+
+                // Click Edit Name
+                onNodeWithText("Edit Name").performClick()
+
+                // Change text input and save
+                onNodeWithText("My Primary Machine").performTextReplacement("My Primary Machine Updated")
+                onNodeWithText("Save").performClick()
+
+                events.assertEvent(DevicePairingScreen.Event.UpdateCurrentDeviceName("My Primary Machine Updated"))
+            }
+        }
+
+        test("renders read-only advertised name badge and confirms authorization in scanner panel.") {
+            val events = TestEventSink<DevicePairingScreen.Event>()
+            val samplePayload = PairingPayloadState(
+                rendezvousToken = "token-123",
+                masterPublicKeyHex = "aabbcc",
+                sasCode = "1234-5678",
+                expiresAt = 1000L,
+                pairingUri = "lava:pair?k=1&r=2&t=3",
+                ephemeralPublicKeyHex = "key",
+                deviceFingerprint = "fingerprint-xyz",
+            )
+            val state = DevicePairingScreen.State(
+                mode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
+                scannedPayload = samplePayload,
+                targetDeviceName = "Bob Pixel Tablet",
+                targetDeviceFingerprint = "fingerprint-xyz",
+                isSasValid = true,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        DevicePairingUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Enrolling Device").assertExists()
+                onNodeWithText("Bob Pixel Tablet").assertExists()
+                onNodeWithText("Target Fingerprint: fingerprint-xyz").assertExists()
+
+                onNodeWithText("Authorize & Issue Certificate").performClick()
+                events.assertEvent(DevicePairingScreen.Event.ConfirmAuthorization("Bob Pixel Tablet"))
             }
         }
     }
