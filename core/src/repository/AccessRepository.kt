@@ -59,12 +59,12 @@ public class LavaAccessRepository(
         val root = engine.openRoot(rootId) ?: return@withContext
         val policy = root.accessPolicy
         if (policy != null) {
-            val members = policy.members.entries.map { (key, value) ->
+            val members = policy.members.entries.map { entry ->
                 MemberPolicyState(
-                    userId = userKeyToId[key] ?: key,
-                    role = value.role,
-                    addedAt = value.addedAt,
-                    isRevoked = value.revokedAt != null,
+                    userId = userKeyToId[entry.key] ?: entry.key,
+                    role = entry.value.role,
+                    addedAt = entry.value.addedAt,
+                    isRevoked = entry.value.revokedAt != null,
                 )
             }
             flow.value = RootAccessPolicyState(

@@ -38,7 +38,7 @@ val RootAccessPolicyCircuitTest by testSuite {
                 val screen = RootAccessPolicyScreen(rootId)
 
                 // Bootstrap root in engine and access policy with local identity as owner
-                graph.engine.createRoot(rootId, rootId = rootId)
+                graph.treeRepository.createRoot(rootId, rootId = rootId)
                 val localIdentity = identityRepo.getOrCreateIdentity()
                 accessRepo.grantAccess(rootId, localIdentity.userId, AccessRole.Owner)
 

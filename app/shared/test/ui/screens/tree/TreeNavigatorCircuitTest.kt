@@ -20,6 +20,9 @@ import io.github.ptitjes.lava.ui.screens.tree.validateTreeDrop
 import io.github.ptitjes.lava.core.repository.InMemoryTreeExpansionStorage
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.CanonicalUrlResolution
+import io.github.ptitjes.lava.core.PathAliasResolution
+import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
@@ -45,6 +48,7 @@ private class FakeTreeRepository(
 ) : TreeRepository {
     private val _roots = MutableStateFlow(initialRoots)
     override val roots: StateFlow<List<RootItemState>> = _roots.asStateFlow()
+    override val treeEvents: kotlinx.coroutines.flow.Flow<TreeChangeEvent> = kotlinx.coroutines.flow.emptyFlow()
 
     override val expansionStorage = InMemoryTreeExpansionStorage()
 
@@ -68,6 +72,21 @@ private class FakeTreeRepository(
         _roots.value = _roots.value + created
         return created
     }
+
+    override suspend fun renameRoot(rootId: String, newName: String): Boolean {
+        _roots.value = _roots.value.map { if (it.rootId == rootId) it.copy(name = newName) else it }
+        return true
+    }
+
+    override suspend fun docIdsForRoot(rootId: String): Set<String> = emptySet()
+    override suspend fun getEagerDocIds(rootId: String): Set<String> = emptySet()
+    override suspend fun findDocTitle(docId: String): String? = null
+    override suspend fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? = null
+    override suspend fun resolvePathAlias(pathSegments: List<String>): PathAliasResolution? = null
+    override suspend fun resolvePathAlias(url: String): PathAliasResolution? = null
+    override suspend fun encodeTreeState(rootId: String): ByteArray? = null
+    override suspend fun mergeRemoteTreeState(rootId: String, remoteBytes: ByteArray): Boolean = false
+    override suspend fun compactRoot(rootId: String, maxOpsThreshold: Int): Boolean = false
 
     override suspend fun createFolder(
         rootId: String,

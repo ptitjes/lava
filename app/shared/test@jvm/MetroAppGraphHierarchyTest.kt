@@ -47,7 +47,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotNull(graph1.circuit)
 
             // Modify state in graph1
-            graph1.engine.createRoot("AlphaRoot", rootId = "root-alpha")
+            graph1.treeRepository.createRoot("AlphaRoot", rootId = "root-alpha")
             val doc = graph1.engine.openDocument("AlphaDoc.md", "root-alpha")
             doc.appendText("Content from Graph Alpha")
             doc.save(graph1.engine.store, "AlphaDoc.md")
@@ -57,7 +57,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertTrue(roots2.none { it.rootId == "root-alpha" }, "Graph 2 should not see roots created in Graph 1")
 
             // Create root in graph2
-            graph2.engine.createRoot("BetaRoot", rootId = "root-beta")
+            graph2.treeRepository.createRoot("BetaRoot", rootId = "root-beta")
             val roots1 = graph1.engine.listRoots()
             assertTrue(roots1.none { it.rootId == "root-beta" }, "Graph 1 should not see roots created in Graph 2")
         } finally {
@@ -75,7 +75,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             originalPeerId = initialGraph.engine.peerId
             assertTrue(originalPeerId.isNotBlank())
 
-            initialGraph.engine.createRoot("PersistentWorkspace", rootId = "root-p1")
+            initialGraph.treeRepository.createRoot("PersistentWorkspace", rootId = "root-p1")
             val doc = initialGraph.engine.openDocument("Note.md", "root-p1")
             doc.appendText("Persistent Note Content")
             doc.save(initialGraph.engine.store, "Note.md")

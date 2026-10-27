@@ -518,7 +518,8 @@ val DocumentEditorCircuitTest by testSuite {
                 val rootA = treeRepoA.createRoot("SharedRoot", rootId = "root-shared")
                 treeRepoA.createDocRef(rootId = rootA.rootId, docId = "doc-live", name = "LiveDoc.md")
 
-                engineB.createRoot("SharedRoot", rootId = "root-shared")
+                val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engineB)
+                treeRepoB.createRoot("SharedRoot", rootId = "root-shared")
                 val docSeqB = engineB.openDocument("doc-live", "root-shared")
 
                 val screen = DocumentEditorScreen(rootId = "root-shared", docId = "doc-live")

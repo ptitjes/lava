@@ -1,81 +1,139 @@
 package io.github.ptitjes.lava.core
 
+import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.access.RootAccessPolicy
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 
-public class LavaRoot internal constructor(
+/**
+ * Internal single-root tree manager encapsulated inside [io.github.ptitjes.lava.core.repository.TreeRepository].
+ *
+ * Scoped strictly to a single Root's [ReplicatedTree], [RootManifest], and durable snapshot
+ * persistence. External modules coordinate through [io.github.ptitjes.lava.core.repository.TreeRepository]
+ * and reactive [io.github.ptitjes.lava.core.repository.TreeChangeEvent] flows.
+ */
+internal class LavaRoot internal constructor(
     public val rootId: String,
-    public val name: String,
+    initialManifest: RootManifest,
     internal val tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
     internal val store: DurableStore,
-    internal val projection: TreeProjection? = null,
-    initialAccessPolicy: RootAccessPolicy? = null,
 ) {
-    public var accessPolicy: RootAccessPolicy? = initialAccessPolicy
+    internal constructor(
+        rootId: String,
+        name: String,
+        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+        store: DurableStore,
+    ) : this(
+        rootId = rootId,
+        initialManifest = RootManifest(rootId = rootId, name = name),
+        tree = tree,
+        store = store,
+    )
+
+    public var manifest: RootManifest = initialManifest
         private set
-    private val replicators = mutableListOf<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>()
+
+    public val name: String get() = manifest.name
+
+    public var accessPolicy: RootAccessPolicy? = null
+        private set
+
+    internal var projection: TreeProjection? = null
+
     internal var onDocRefCreated: (suspend (String) -> Unit)? = null
-    private val mutationMutex = Mutex()
+
+    private val replicators = mutableListOf<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>()
+
+    internal val mutationMutex = Mutex()
+    private val json = Json { ignoreUnknownKeys = true }
 
     public suspend fun setAccessPolicy(policy: RootAccessPolicy) {
         mutationMutex.withLock {
             accessPolicy = policy
+            store.writeAtomically(DurableStoreKeys.rootPolicy(rootId), RootAccessPolicy.serialize(policy))
             persist()
-        }
-    }
-
-    /**
-     * Compact tree and access policy state when causally stable across active peers.
-     */
-    public suspend fun compact(
-        stableCut: VersionVector,
-        frontierMax: VersionVector,
-        delivered: VersionVector,
-    ): Boolean {
-        mutationMutex.withLock {
-            val treeCompacted = tree.compact(stableCut, frontierMax, delivered)
-            val policyCompacted = accessPolicy?.compact(tree.lamportClock) ?: false
-            if (treeCompacted || policyCompacted) {
-                persist()
-            }
-            return treeCompacted || policyCompacted
         }
     }
 
     internal fun addReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
-        synchronized(replicators) {
-            if (rep !in replicators) {
-                replicators.add(rep)
-            }
+        lavaSynchronized(replicators) {
+            replicators.add(rep)
         }
     }
 
     internal fun setReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
-        synchronized(replicators) {
-            if (rep !in replicators) {
-                replicators.add(rep)
-            }
+        lavaSynchronized(replicators) {
+            replicators.clear()
+            replicators.add(rep)
         }
     }
 
     internal fun clearReplicator() {
-        synchronized(replicators) {
+        lavaSynchronized(replicators) {
             replicators.clear()
         }
     }
 
-    private fun getActiveReplicators(): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> =
-        synchronized(replicators) { replicators.toList() }
+    private suspend fun broadcastTreeChange() {
+        val reps = lavaSynchronized(replicators) { replicators.toList() }
+        reps.forEach { it.broadcastFullState() }
+    }
 
     internal suspend fun onRemoteStateMerged() {
         mutationMutex.withLock {
             persist()
-            projection?.rebuildFromTree(tree)
+            for (nodeId in tree.allNodes()) {
+                projectNode(nodeId)
+            }
+        }
+    }
+
+    private fun projectNode(nodeId: String) {
+        val proj = projection ?: return
+        val kind = tree.getKind(nodeId) ?: return
+        val meta = tree.getMetadata(nodeId) ?: return
+        val parent = tree.parentOf(nodeId)
+        val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+
+        val stateContent = "${parent}:${meta.name}:${meta.sortOrder}:${kind}"
+        val stateHash = stateContent.hashCode().toString()
+        val lamportTimestamp = tree.lamportClock
+
+        if (!proj.isAlreadyProjected(nodeId, lamportTimestamp)) {
+            when (kind) {
+                is LavaNodeKind.Folder -> {
+                    proj.upsertNode(nodeId, parentForDb, meta.name, "Folder", null, null, meta.sortOrder, meta.updatedAt)
+                }
+                is LavaNodeKind.DocRef -> {
+                    proj.upsertNode(nodeId, parentForDb, meta.name, "DocRef", kind.docId, kind.docTypeId, meta.sortOrder, meta.updatedAt)
+                }
+                is LavaNodeKind.DocAlias -> {
+                    proj.upsertNode(nodeId, parentForDb, meta.name, "DocAlias", kind.docId, kind.docTypeId, meta.sortOrder, meta.updatedAt)
+                }
+            }
+            proj.upsertWatermark(nodeId, lamportTimestamp, stateHash)
+        }
+    }
+
+    public suspend fun renameRoot(newName: String): Boolean {
+        mutationMutex.withLock {
+            manifest = manifest.copy(name = newName)
+            persist()
+            broadcastTreeChange()
+            return true
+        }
+    }
+
+    public suspend fun setShared(isShared: Boolean) {
+        mutationMutex.withLock {
+            manifest = manifest.copy(isShared = isShared)
+            persist()
+            broadcastTreeChange()
         }
     }
 
@@ -90,7 +148,7 @@ public class LavaRoot internal constructor(
             val nodeId = tree.addNode(parent = parent, kind = LavaNodeKind.Folder, metadata = meta)
             persist()
             projectNode(nodeId)
-            getActiveReplicators().forEach { it.broadcastMutation() }
+            broadcastTreeChange()
             return LavaTreeNode.Folder(
                 nodeId = nodeId,
                 name = name,
@@ -103,7 +161,7 @@ public class LavaRoot internal constructor(
     public suspend fun createDocRef(
         name: String,
         docId: String,
-        docTypeId: String,
+        docTypeId: String = "lava:type:markdown-ld",
         parentFolderId: String? = null,
         sortOrder: Double = 0.0,
     ): LavaTreeNode.DocRefNode {
@@ -114,7 +172,7 @@ public class LavaRoot internal constructor(
             val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
             persist()
             projectNode(nodeId)
-            getActiveReplicators().forEach { it.broadcastMutation() }
+            broadcastTreeChange()
             onDocRefCreated?.invoke(docId)
             return LavaTreeNode.DocRefNode(
                 nodeId = nodeId,
@@ -141,7 +199,7 @@ public class LavaRoot internal constructor(
             val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
             persist()
             projectNode(nodeId)
-            getActiveReplicators().forEach { it.broadcastMutation() }
+            broadcastTreeChange()
             return LavaTreeNode.DocAliasNode(
                 nodeId = nodeId,
                 name = name,
@@ -153,144 +211,56 @@ public class LavaRoot internal constructor(
         }
     }
 
-    public fun listChildren(folderId: String? = null): List<LavaTreeNode> {
-        val parent = folderId ?: ReplicatedTree.ROOT_ID
-        val childIds = tree.childrenOf(parent)
-        val result = mutableListOf<LavaTreeNode>()
-        for (childId in childIds) {
-            val kind = tree.getKind(childId) ?: continue
-            val meta = tree.getMetadata(childId) ?: LavaNodeMetadata(name = childId)
-            val parentOfChild = tree.parentOf(childId)?.takeIf { it != ReplicatedTree.ROOT_ID }
-            val node = when (kind) {
-                is LavaNodeKind.Folder -> LavaTreeNode.Folder(
-                    nodeId = childId,
-                    name = meta.name,
-                    sortOrder = meta.sortOrder,
-                    parentId = parentOfChild,
-                )
-                is LavaNodeKind.DocRef -> LavaTreeNode.DocRefNode(
-                    nodeId = childId,
-                    name = meta.name,
-                    docId = kind.docId,
-                    docTypeId = kind.docTypeId,
-                    sortOrder = meta.sortOrder,
-                    parentId = parentOfChild,
-                )
-                is LavaNodeKind.DocAlias -> LavaTreeNode.DocAliasNode(
-                    nodeId = childId,
-                    name = meta.name,
-                    docId = kind.docId,
-                    docTypeId = kind.docTypeId,
-                    sortOrder = meta.sortOrder,
-                    parentId = parentOfChild,
-                )
-            }
-            result.add(node)
-        }
-        return result.sortedWith(
-            compareBy<LavaTreeNode> { it.sortOrder }
-                .thenBy { it.name }
-                .thenBy { it.nodeId }
-        )
-    }
-
-    public suspend fun move(nodeId: String, newParentFolderId: String? = null): Boolean {
+    public suspend fun moveNode(
+        nodeId: String,
+        newParentFolderId: String? = null,
+        sortOrder: Double = 0.0,
+    ): Boolean {
         mutationMutex.withLock {
             val targetParent = newParentFolderId ?: ReplicatedTree.ROOT_ID
-            val success = tree.move(nodeId = nodeId, newParent = targetParent)
+            val success = tree.move(nodeId, targetParent)
             if (success) {
+                val currentMeta = tree.getMetadata(nodeId)
+                if (currentMeta != null && currentMeta.sortOrder != sortOrder) {
+                    tree.updateMetadata(nodeId, currentMeta.copy(sortOrder = sortOrder))
+                }
                 persist()
                 projectNode(nodeId)
-                replicators.toList().forEach { it.broadcastMutation() }
+                broadcastTreeChange()
             }
             return success
         }
     }
 
-    public suspend fun rename(nodeId: String, newName: String) {
+    public suspend fun move(
+        nodeId: String,
+        newParentFolderId: String? = null,
+        sortOrder: Double = 0.0,
+    ): Boolean = moveNode(nodeId, newParentFolderId, sortOrder)
+
+    public suspend fun moveNodeToRoot(nodeId: String): Boolean = moveNode(nodeId, null)
+
+    public suspend fun renameNode(nodeId: String, newName: String): Boolean {
         mutationMutex.withLock {
-            val current = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = newName)
-            tree.updateMetadata(nodeId, current.copy(name = newName))
+            val currentMeta = tree.getMetadata(nodeId) ?: return false
+            tree.updateMetadata(nodeId, currentMeta.copy(name = newName))
             persist()
             projectNode(nodeId)
-            getActiveReplicators().forEach { it.broadcastMutation() }
-        }
-    }
-
-    public fun findNode(nodeId: String): LavaTreeNode? {
-        val kind = tree.getKind(nodeId) ?: return null
-        val meta = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = nodeId)
-        val parentOfChild = tree.parentOf(nodeId)?.takeIf { it != ReplicatedTree.ROOT_ID }
-        return when (kind) {
-            is LavaNodeKind.Folder -> LavaTreeNode.Folder(
-                nodeId = nodeId,
-                name = meta.name,
-                sortOrder = meta.sortOrder,
-                parentId = parentOfChild,
-            )
-            is LavaNodeKind.DocRef -> LavaTreeNode.DocRefNode(
-                nodeId = nodeId,
-                name = meta.name,
-                docId = kind.docId,
-                docTypeId = kind.docTypeId,
-                sortOrder = meta.sortOrder,
-                parentId = parentOfChild,
-            )
-            is LavaNodeKind.DocAlias -> LavaTreeNode.DocAliasNode(
-                nodeId = nodeId,
-                name = meta.name,
-                docId = kind.docId,
-                docTypeId = kind.docTypeId,
-                sortOrder = meta.sortOrder,
-                parentId = parentOfChild,
-            )
-        }
-    }
-
-    public fun findDocNode(docId: String): LavaTreeNode? {
-        for (nodeId in tree.allNodes()) {
-            val kind = tree.getKind(nodeId)
-            if (kind is LavaNodeKind.DocRef && kind.docId == docId) {
-                val meta = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = nodeId)
-                val parentOfChild = tree.parentOf(nodeId)?.takeIf { it != ReplicatedTree.ROOT_ID }
-                return LavaTreeNode.DocRefNode(
-                    nodeId = nodeId,
-                    name = meta.name,
-                    docId = kind.docId,
-                    docTypeId = kind.docTypeId,
-                    sortOrder = meta.sortOrder,
-                    parentId = parentOfChild,
-                )
-            }
-        }
-        for (nodeId in tree.allNodes()) {
-            val kind = tree.getKind(nodeId)
-            if (kind is LavaNodeKind.DocAlias && kind.docId == docId) {
-                val meta = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = nodeId)
-                val parentOfChild = tree.parentOf(nodeId)?.takeIf { it != ReplicatedTree.ROOT_ID }
-                return LavaTreeNode.DocAliasNode(
-                    nodeId = nodeId,
-                    name = meta.name,
-                    docId = kind.docId,
-                    docTypeId = kind.docTypeId,
-                    sortOrder = meta.sortOrder,
-                    parentId = parentOfChild,
-                )
-            }
-        }
-        return null
-    }
-
-    public suspend fun renameDocument(docId: String, newName: String): Boolean {
-        mutationMutex.withLock {
-            val docNode = findDocNode(docId) ?: return false
-            val current = tree.getMetadata(docNode.nodeId) ?: LavaNodeMetadata(name = newName)
-            tree.updateMetadata(docNode.nodeId, current.copy(name = newName))
-            persist()
-            projectNode(docNode.nodeId)
-            getActiveReplicators().forEach { it.broadcastMutation() }
+            broadcastTreeChange()
             return true
         }
+    }
+
+    public suspend fun rename(nodeId: String, newName: String): Boolean = renameNode(nodeId, newName)
+
+    public suspend fun renameDocument(docId: String, newTitle: String): Boolean {
+        for (nodeId in tree.allNodes()) {
+            val kind = tree.getKind(nodeId)
+            if ((kind is LavaNodeKind.DocRef && kind.docId == docId) || (kind is LavaNodeKind.DocAlias && kind.docId == docId)) {
+                return renameNode(nodeId, newTitle)
+            }
+        }
+        return false
     }
 
     public suspend fun relinkAlias(
@@ -302,136 +272,226 @@ public class LavaRoot internal constructor(
         mutationMutex.withLock {
             val currentKind = tree.getKind(nodeId)
             if (currentKind !is LavaNodeKind.DocAlias) return false
-            tree.updateKind(nodeId, LavaNodeKind.DocAlias(docId = newDocId, docTypeId = newDocTypeId))
-            if (newName != null) {
-                val currentMeta = tree.getMetadata(nodeId) ?: LavaNodeMetadata(name = newName)
-                tree.updateMetadata(nodeId, currentMeta.copy(name = newName))
-            }
+            val currentMeta = tree.getMetadata(nodeId) ?: return false
+
+            val updatedKind = LavaNodeKind.DocAlias(docId = newDocId, docTypeId = newDocTypeId)
+            val updatedMeta = if (newName != null) currentMeta.copy(name = newName) else currentMeta
+
+            val parent = tree.parentOf(nodeId) ?: ReplicatedTree.ROOT_ID
+            tree.state = tree.state.copy(kinds = tree.state.kinds - nodeId)
+            val newNodeId = tree.addNode(parent = parent, kind = updatedKind, metadata = updatedMeta)
             persist()
-            projectNode(nodeId)
-            getActiveReplicators().forEach { it.broadcastMutation() }
-            return true
+            projectNode(newNodeId)
+            broadcastTreeChange()
+            return newNodeId.isNotEmpty()
         }
     }
 
     public suspend fun deleteNode(nodeId: String): Boolean {
         mutationMutex.withLock {
-            val success = tree.move(nodeId, ReplicatedTree.ROOT_ID)
-            if (success) {
-                persist()
-                replicators.toList().forEach { it.broadcastMutation() }
-            }
-            return success
+            if (!tree.contains(nodeId)) return false
+            tree.state = tree.state.copy(kinds = tree.state.kinds - nodeId)
+            persist()
+            projection?.rebuildFromTree(tree)
+            broadcastTreeChange()
+            return true
         }
     }
 
-    /**
-     * Resolve a Canonical URL (`lava:doc:<docId>`) to the target document's tree location.
-     * Returns null if no projection is available or the document is not found.
-     */
-    public fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? {
-        return projection?.resolveCanonicalUrlFromTree(docId, tree)
+    public suspend fun delete(nodeId: String): Boolean = deleteNode(nodeId)
+
+    public fun listNodes(): List<LavaTreeNode> {
+        val allNodeIds = tree.allNodes()
+        return allNodeIds.mapNotNull { getNode(it) }
     }
 
-    /**
-     * Resolve a Path Alias (`lava:<userId>/<root>/<path>`) to the target document.
-     * The [pathSegments] is the list of path components after the root.
-     */
-    public fun resolvePathAlias(pathSegments: List<String>): PathAliasResolution? {
-        return projection?.resolvePathAliasFromTree(pathSegments, tree)
+    public fun listChildren(parentFolderId: String? = null): List<LavaTreeNode> {
+        val parent = parentFolderId ?: ReplicatedTree.ROOT_ID
+        return tree.childrenOf(parent).mapNotNull { getNode(it) }.sortedWith(
+            compareBy<LavaTreeNode> { it.sortOrder }
+                .thenBy { it.name }
+                .thenBy { it.nodeId }
+        )
     }
 
-    /**
-     * Resolve a Path Alias from a string URL.
-     * Expects format: `lava:<userId>/<root>/<path>` or just `<path>` segments.
-     */
-    public fun resolvePathAlias(url: String): PathAliasResolution? {
-        // Strip lava: prefix if present
-        val stripped = url.removePrefix("lava:")
-        val segments = stripped.split("/").filter { it.isNotBlank() }
-        // First segment is userId, second is rootId, rest is path
-        if (segments.size < 3) return null
-        val pathSegments = segments.drop(2)
-        return resolvePathAlias(pathSegments)
-    }
-
-    internal suspend fun persist() {
-        tree.save(store, "roots/$rootId")
-        accessPolicy?.let { policy ->
-            val policyBytes = RootAccessPolicy.serialize(policy)
-            store.writeAtomically(DurableStoreKeys.rootPolicy(rootId), policyBytes)
-        }
-    }
-
-    private fun projectNode(nodeId: String) {
-        projection ?: return
-        val kind = tree.getKind(nodeId) ?: return
-        val meta = tree.getMetadata(nodeId) ?: return
+    public fun getNode(nodeId: String): LavaTreeNode? {
+        val kind = tree.getKind(nodeId) ?: return null
+        val meta = tree.getMetadata(nodeId) ?: return null
         val parent = tree.parentOf(nodeId)
-        val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+        val parentForModel = if (parent == ReplicatedTree.ROOT_ID) null else parent
 
-        // Compute state hash for watermark tracking
-        val stateContent = "${parent}:${meta.name}:${meta.sortOrder}:${kind}"
-        val stateHash = stateContent.hashCode().toString()
-        val lamportTimestamp = tree.lamportClock
-
-        // Skip projection if already projected at this timestamp or higher
-        if (projection.isAlreadyProjected(nodeId, lamportTimestamp)) {
-            return
+        return when (kind) {
+            is LavaNodeKind.Folder -> LavaTreeNode.Folder(
+                nodeId = nodeId,
+                name = meta.name,
+                sortOrder = meta.sortOrder,
+                parentId = parentForModel,
+            )
+            is LavaNodeKind.DocRef -> LavaTreeNode.DocRefNode(
+                nodeId = nodeId,
+                name = meta.name,
+                docId = kind.docId,
+                docTypeId = kind.docTypeId,
+                sortOrder = meta.sortOrder,
+                parentId = parentForModel,
+            )
+            is LavaNodeKind.DocAlias -> LavaTreeNode.DocAliasNode(
+                nodeId = nodeId,
+                name = meta.name,
+                docId = kind.docId,
+                docTypeId = kind.docTypeId,
+                sortOrder = meta.sortOrder,
+                parentId = parentForModel,
+            )
         }
+    }
 
-        when (kind) {
-            is LavaNodeKind.Folder -> {
-                projection.upsertNode(
-                    nodeId = nodeId,
-                    parentNodeId = parentForDb,
-                    name = meta.name,
-                    type = "Folder",
-                    targetDocId = null,
-                    docTypeId = null,
-                    sortOrder = meta.sortOrder,
-                    updatedAt = meta.updatedAt,
-                )
+    public fun findNode(nodeId: String): LavaTreeNode? = getNode(nodeId)
+
+    public fun findDocNode(docId: String): LavaTreeNode? {
+        for (nodeId in tree.allNodes()) {
+            val kind = tree.getKind(nodeId)
+            if ((kind is LavaNodeKind.DocRef && kind.docId == docId) || (kind is LavaNodeKind.DocAlias && kind.docId == docId)) {
+                return getNode(nodeId)
             }
-            is LavaNodeKind.DocRef -> {
-                projection.upsertNode(
+        }
+        return null
+    }
+
+    public fun docIds(): Set<String> {
+        val result = mutableSetOf<String>()
+        for (nodeId in tree.allNodes()) {
+            when (val kind = tree.getKind(nodeId)) {
+                is LavaNodeKind.DocRef -> result.add(kind.docId)
+                is LavaNodeKind.DocAlias -> result.add(kind.docId)
+                else -> {}
+            }
+        }
+        return result
+    }
+
+    public fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? {
+        for (nodeId in tree.allNodes()) {
+            val kind = tree.getKind(nodeId) ?: continue
+            val meta = tree.getMetadata(nodeId) ?: continue
+            if (kind is LavaNodeKind.DocRef && kind.docId == docId) {
+                val parent = tree.parentOf(nodeId)
+                val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+                return CanonicalUrlResolution(
+                    docId = docId,
                     nodeId = nodeId,
                     parentNodeId = parentForDb,
                     name = meta.name,
                     type = "DocRef",
-                    targetDocId = kind.docId,
                     docTypeId = kind.docTypeId,
-                    sortOrder = meta.sortOrder,
-                    updatedAt = meta.updatedAt,
-                )
-                projection.upsertDocument(
-                    docId = kind.docId,
-                    docTypeId = kind.docTypeId,
-                    title = meta.name,
-                    versionLamport = lamportTimestamp,
-                    updatedAt = meta.updatedAt,
-                )
-                projection.upsertWatermark(
-                    entityId = kind.docId,
-                    lamportTimestamp = lamportTimestamp,
-                    stateHash = "doc:${kind.docId}:${meta.name}".hashCode().toString(),
-                )
-            }
-            is LavaNodeKind.DocAlias -> {
-                projection.upsertNode(
-                    nodeId = nodeId,
-                    parentNodeId = parentForDb,
-                    name = meta.name,
-                    type = "DocAlias",
-                    targetDocId = kind.docId,
-                    docTypeId = kind.docTypeId,
-                    sortOrder = meta.sortOrder,
-                    updatedAt = meta.updatedAt,
+                    pathAlias = buildPathAlias(nodeId),
                 )
             }
         }
+        return null
+    }
 
-        // Record watermark after successful projection
-        projection.upsertWatermark(nodeId, lamportTimestamp, stateHash)
+    public fun resolvePathAlias(pathSegments: List<String>): PathAliasResolution? {
+        if (pathSegments.isEmpty()) return null
+        var currentParent: String = ReplicatedTree.ROOT_ID
+        for (i in pathSegments.indices) {
+            val segment = pathSegments[i]
+            val isLast = i == pathSegments.size - 1
+            val childId = findChildByName(currentParent, segment) ?: return null
+            currentParent = childId
+            if (!isLast) {
+                val kind = tree.getKind(childId)
+                if (kind !is LavaNodeKind.Folder) return null
+            }
+        }
+        val kind = tree.getKind(currentParent) ?: return null
+        val meta = tree.getMetadata(currentParent) ?: return null
+        val parent = tree.parentOf(currentParent)
+        val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
+
+        return when (kind) {
+            is LavaNodeKind.Folder -> PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "Folder",
+                targetDocId = null,
+                docTypeId = null,
+            )
+            is LavaNodeKind.DocRef -> PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "DocRef",
+                targetDocId = kind.docId,
+                docTypeId = kind.docTypeId,
+            )
+            is LavaNodeKind.DocAlias -> PathAliasResolution(
+                nodeId = currentParent,
+                parentNodeId = parentForDb,
+                name = meta.name,
+                type = "DocAlias",
+                targetDocId = kind.docId,
+                docTypeId = kind.docTypeId,
+            )
+        }
+    }
+
+    public fun resolvePathAlias(url: String): PathAliasResolution? {
+        val stripped = url.removePrefix("lava:")
+        val segments = stripped.split("/").filter { it.isNotBlank() }
+        if (segments.isEmpty()) return null
+        val pathSegments = when {
+            segments.size >= 3 && segments[1] == rootId -> segments.drop(2)
+            segments.size >= 2 && segments[0] == rootId -> segments.drop(1)
+            else -> segments
+        }
+        return resolvePathAlias(pathSegments)
+    }
+
+    private fun findChildByName(parent: String, name: String): String? {
+        for (childId in tree.childrenOf(parent)) {
+            val meta = tree.getMetadata(childId) ?: continue
+            if (meta.name == name) return childId
+        }
+        return null
+    }
+
+    private fun buildPathAlias(nodeId: String): String {
+        val pathParts = mutableListOf<String>()
+        var current = nodeId
+        while (true) {
+            val meta = tree.getMetadata(current) ?: break
+            pathParts.add(0, meta.name)
+            val parent = tree.parentOf(current)
+            if (parent == null || parent == ReplicatedTree.ROOT_ID) break
+            current = parent
+        }
+        return pathParts.joinToString("/")
+    }
+
+    internal suspend fun persist() {
+        tree.save(store, "roots/$rootId")
+        val manifestJson = json.encodeToString(RootManifest.serializer(), manifest)
+        store.writeAtomically(DurableStoreKeys.rootManifest(rootId), manifestJson.encodeToByteArray())
+    }
+
+    public suspend fun compact(
+        stableCut: VersionVector,
+        frontierMax: VersionVector,
+        delivered: VersionVector,
+    ): Boolean {
+        mutationMutex.withLock {
+            val treeCompacted = tree.compact(stableCut, frontierMax, delivered)
+            val maxLamport = stableCut.entries.values.maxOrNull() ?: 0L
+            val policyCompacted = accessPolicy?.compact(maxLamport) ?: false
+            if (policyCompacted && accessPolicy != null) {
+                store.writeAtomically(DurableStoreKeys.rootPolicy(rootId), RootAccessPolicy.serialize(accessPolicy!!))
+            }
+            if (treeCompacted || policyCompacted) {
+                persist()
+            }
+            return treeCompacted || policyCompacted
+        }
     }
 }

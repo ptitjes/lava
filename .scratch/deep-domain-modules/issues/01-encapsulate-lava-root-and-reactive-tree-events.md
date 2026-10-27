@@ -23,12 +23,12 @@ public sealed interface TreeChangeEvent {
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `TreeRepository` loads and persists **Root** manifests (`root:<rootId>:manifest`), `MovableTree` CRDT snapshots (`root:<rootId>:tree`), and **Pinned Node** designations directly against the **Durable Store** without delegating to an external engine cache.
-- [ ] `LavaRoot` is `internal` to the tree domain module, stripped of SQLite projection, replication channel lists, and access policy fields, and never appears on any public repository signature.
-- [ ] `TreeRepository.renameRoot(rootId, newName)` mutates the **Root**'s manifest in place without replacing the in-memory `LavaRoot` instance, preserving active observers and emitting `TreeChangeEvent.RootRenamed`.
-- [ ] Creating, renaming, moving, relinking, or deleting a **Tree Node** (`Folder`, **DocRef**, or **DocAlias**), as well as toggling a **Pinned Node**, atomically persists to the **Durable Store**, updates `TreeRepository.roots` / `observeTree(rootId)`, and emits the corresponding `TreeChangeEvent` on `TreeRepository.treeEvents`.
-- [ ] `TreeRepository` exposes `docIdsForRoot`, `getEagerDocIds`, `findDocTitle`, `resolveCanonicalUrl`, and `resolvePathAlias` so callers resolve **DocId**s, **Canonical URL**s, and **Path Alias**es without inspecting raw `ReplicatedTree` state.
-- [ ] `TreeRepository` exposes `encodeTreeState(rootId)`, `mergeRemoteTreeState(rootId, remoteBytes)` (emitting `TreeChangeEvent.NodeMutated(..., isLocal = false)` for merged nodes), and `compactRoot(rootId, maxOpsThreshold)` for replication and causal garbage collection.
-- [ ] Multiplatform tests verify in-place **Root** rename identity preservation, reactive `treeEvents` emission across local and remote tree merges, **Pinned Node** eager document resolution, and URL/path resolution with `./kotlin test` passing.
+- [x] `TreeRepository` loads and persists **Root** manifests (`root:<rootId>:manifest`), `MovableTree` CRDT snapshots (`root:<rootId>:tree`), and **Pinned Node** designations directly against the **Durable Store** without delegating to an external engine cache.
+- [x] `LavaRoot` is `internal` to the tree domain module, stripped of SQLite projection, replication channel lists, and access policy fields, and never appears on any public repository signature.
+- [x] `TreeRepository.renameRoot(rootId, newName)` mutates the **Root**'s manifest in place without replacing the in-memory `LavaRoot` instance, preserving active observers and emitting `TreeChangeEvent.RootRenamed`.
+- [x] Creating, renaming, moving, relinking, or deleting a **Tree Node** (`Folder`, **DocRef**, or **DocAlias**), as well as toggling a **Pinned Node**, atomically persists to the **Durable Store**, updates `TreeRepository.roots` / `observeTree(rootId)`, and emits the corresponding `TreeChangeEvent` on `TreeRepository.treeEvents`.
+- [x] `TreeRepository` exposes `docIdsForRoot`, `getEagerDocIds`, `findDocTitle`, `resolveCanonicalUrl`, and `resolvePathAlias` so callers resolve **DocId**s, **Canonical URL**s, and **Path Alias**es without inspecting raw `ReplicatedTree` state.
+- [x] `TreeRepository` exposes `encodeTreeState(rootId)`, `mergeRemoteTreeState(rootId, remoteBytes)` (emitting `TreeChangeEvent.NodeMutated(..., isLocal = false)` for merged nodes), and `compactRoot(rootId, maxOpsThreshold)` for replication and causal garbage collection.
+- [x] Multiplatform tests verify in-place **Root** rename identity preservation, reactive `treeEvents` emission across local and remote tree merges, **Pinned Node** eager document resolution, and URL/path resolution with `./kotlin test` passing.

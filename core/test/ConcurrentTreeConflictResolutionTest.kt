@@ -441,7 +441,7 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             assertNotNull(initialWatermark)
 
             // Re-project the same node (simulating a redundant projection call)
-            projectNodeForTest(root, folder.nodeId)
+            projectNodeForTest(driver, root, folder.nodeId)
 
             val afterWatermark = driver.readWatermark(folder.nodeId)
             assertNotNull(afterWatermark)
@@ -576,8 +576,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
 // -----------------------------------------------------------------------
 // Helper: re-project a node for watermark idempotency testing
 // -----------------------------------------------------------------------
-private fun projectNodeForTest(root: LavaRoot, nodeId: String) {
-    val proj = root.projection ?: return
+private fun projectNodeForTest(driver: SqlDriver, root: LavaRoot, nodeId: String) {
+    val proj = TreeProjection(driver, root.rootId, "user-test")
     val kind = root.tree.getKind(nodeId) ?: return
     val meta = root.tree.getMetadata(nodeId) ?: return
     val parent = root.tree.parentOf(nodeId)
