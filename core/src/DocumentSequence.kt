@@ -288,6 +288,20 @@ public class DocumentSequence(
     public fun merge(remoteSequence: DocumentSequence): Boolean =
         piece(remoteSequence.state)
 
+    public fun merge(remoteBytes: ByteArray): Boolean {
+        return try {
+            val remoteState = TextCrdt.decode(remoteBytes)
+            piece(remoteState)
+        } catch (_: Exception) {
+            try {
+                val remoteFugue = decode(remoteBytes)
+                merge(remoteFugue)
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
     public fun mergeDeletions(otherDeletions: ReversibleDeletions<FugueId>): Boolean {
         while (true) {
             val current = _state.load()
@@ -399,6 +413,12 @@ public class DocumentSequence(
      */
     public fun compact(cut: CutFrontier, delivered: VersionVector): Boolean =
         compact(cut.stableCut, cut.frontierMax, delivered)
+
+    public fun compact(maxOpsThreshold: Int = 100): Boolean {
+        val current = _state.load()
+        val floor = current.causalFloor()
+        return compact(floor, floor, floor)
+    }
 
     /**
      * Persist the current sequence state to [store].

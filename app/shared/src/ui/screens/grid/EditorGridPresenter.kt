@@ -67,7 +67,7 @@ public class EditorGridPresenter(
     ) : this(
         sessionManager = sessionManager,
         storage = storage,
-        treeRepository = LavaTreeRepository(sessionManager.engine),
+        treeRepository = sessionManager.treeRepository,
         screen = screen,
         navigator = navigator,
     )
@@ -89,7 +89,9 @@ public class EditorGridPresenter(
         val roots by treeRepository.roots.collectAsRetainedState(initial = emptyList())
 
         val initialTab = if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
-            val initialTitle = sessionManager.engine.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
+            val initialTitle = sessionManager.getSession(screen.initialDocId)?.title
+                ?: sessionManager.engine?.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
+                ?: screen.initialDocId
             EditorTab(
                 id = "tab-init",
                 rootId = screen.initialRootId,
@@ -152,8 +154,8 @@ public class EditorGridPresenter(
             }
             val sessionTitle = sessionManager.getSession(docId)?.title
             if (!sessionTitle.isNullOrBlank() && sessionTitle != docId) return sessionTitle
-            val engineTitle = sessionManager.engine.peekDocumentTitle(rootId, docId)
-            if (engineTitle.isNotBlank() && engineTitle != docId) return engineTitle
+            val engineTitle = sessionManager.engine?.peekDocumentTitle(rootId, docId)
+            if (!engineTitle.isNullOrBlank() && engineTitle != docId) return engineTitle
             return fallback
         }
 
@@ -223,7 +225,7 @@ public class EditorGridPresenter(
                 val resolvedTitle = resolveTitleFromTree(
                     targetRootId,
                     targetDocId,
-                    sessionManager.engine.getDocumentTitle(targetRootId, targetDocId),
+                    targetDocId,
                 )
                 val updatedPane = baseRootPane.updateTabTitle(targetRootId, targetDocId, resolvedTitle)
                 val updatedLeaf = updatedPane.findLeaf(currentLeaf.id) ?: updatedPane.allLeaves().firstOrNull()
@@ -245,7 +247,7 @@ public class EditorGridPresenter(
             val resolvedTitle = resolveTitleFromTree(
                 targetRootId,
                 targetDocId,
-                sessionManager.engine.getDocumentTitle(targetRootId, targetDocId),
+                targetDocId,
             )
 
             if (leafWithDoc != null) {
@@ -309,7 +311,7 @@ public class EditorGridPresenter(
                 val resolved = resolveTitleFromTree(
                     initialTab.rootId,
                     initialTab.docId,
-                    sessionManager.engine.getDocumentTitle(initialTab.rootId, initialTab.docId),
+                    initialTab.docId,
                 )
                 if (resolved != initialTab.title) {
                     rootPane = rootPane.updateTabTitle(initialTab.rootId, initialTab.docId, resolved)
@@ -405,9 +407,14 @@ public class EditorGridPresenter(
                     )
                 }
             }
-            sessionManager.engine.addTitleListener(listener)
-            onDispose {
-                sessionManager.engine.removeTitleListener(listener)
+            val eng = sessionManager.engine
+            if (eng != null) {
+                eng.addTitleListener(listener)
+                onDispose {
+                    eng.removeTitleListener(listener)
+                }
+            } else {
+                onDispose {}
             }
         }
 

@@ -8,22 +8,53 @@ import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.editor.EditorSpan
+import io.github.ptitjes.lava.core.session.DocumentSession
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import us.tractat.kuilt.ext.tree.DurableStore
+import us.tractat.kuilt.ext.tree.DurableStoreKeys
+
+public sealed interface DocumentChangeEvent {
+    public val docId: String
+    public val rootId: String?
+
+    public data class ContentChanged(
+        override val docId: String,
+        override val rootId: String?,
+        val title: String,
+        val markdownText: String,
+        val causalWatermark: Int,
+        val isLocal: Boolean,
+    ) : DocumentChangeEvent
+
+    public data class TitleChanged(
+        override val docId: String,
+        override val rootId: String?,
+        val newTitle: String,
+        val markdownText: String,
+    ) : DocumentChangeEvent
+}
 
 public interface DocumentRepository {
+    public val activeSessions: StateFlow<Map<String, DocumentSession>> get() = MutableStateFlow(emptyMap())
+    public val documentEvents: Flow<DocumentChangeEvent> get() = emptyFlow()
+
     public fun observeDocument(rootId: String, docId: String): StateFlow<DocumentState>
     public suspend fun insertText(rootId: String, docId: String, offset: Int, text: String)
     public suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int)
@@ -45,6 +76,19 @@ public interface DocumentRepository {
     )
 
     public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle
+    public suspend fun releaseSession(docId: String) {}
+
+    public suspend fun applyChange(
+        docId: String,
+        rootId: String? = null,
+        mutation: (DocumentSequence) -> Unit,
+    ): Boolean = false
+
+    public suspend fun readDocumentText(docId: String, rootId: String? = null): String = ""
+    public suspend fun encodeDocumentState(docId: String): ByteArray? = null
+    public suspend fun mergeRemoteDocumentState(docId: String, rootId: String? = null, remoteBytes: ByteArray): Boolean = false
+    public suspend fun compactDocument(docId: String, maxOpsThreshold: Int = 100): Boolean = false
+
     public fun getDocumentSpans(docId: String): List<EditorSpan> = emptyList()
     public fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {}
     public fun setFormatting(rootId: String, docId: String, span: EditorSpan) {
@@ -58,27 +102,109 @@ public interface DocumentRepository {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-@Inject
 public class LavaDocumentRepository(
-    private val engine: LavaEngine,
-    public val sessionManager: DocumentSessionManager = engine.sessionManager,
+    public val store: DurableStore,
+    public val treeRepository: TreeRepository,
+    public val peerId: String = "peer-default",
+    public var engine: LavaEngine? = null,
+    public val sessionManager: DocumentSessionManager = engine?.sessionManager ?: DocumentSessionManager(
+        store = store,
+        treeRepository = treeRepository,
+        peerId = peerId,
+        engine = engine,
+    ),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : DocumentRepository {
+
+    @Inject
+    public constructor(
+        engine: LavaEngine,
+        treeRepository: TreeRepository,
+        sessionManager: DocumentSessionManager,
+    ) : this(
+        store = engine.store,
+        treeRepository = treeRepository,
+        peerId = engine.peerId,
+        engine = engine,
+        sessionManager = sessionManager,
+    )
+
+    public constructor(
+        engine: LavaEngine,
+        sessionManager: DocumentSessionManager = engine.sessionManager,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        store = engine.store,
+        treeRepository = LavaTreeRepository(engine),
+        peerId = engine.peerId,
+        engine = engine,
+        sessionManager = sessionManager,
+        dispatcher = dispatcher,
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val documentFlows = mutableMapOf<String, MutableStateFlow<DocumentState>>()
     private val presenceFlows = mutableMapOf<String, MutableStateFlow<PresenceState>>()
     private val documentSpans = mutableMapOf<String, List<EditorSpan>>()
-    private val boundSequences = mutableSetOf<DocumentSequence>()
     private val boundSessionFlows = mutableSetOf<String>()
     private val localCarets = mutableMapOf<String, Triple<Int, Int?, Int?>>()
 
+    private val _documentEvents = MutableSharedFlow<DocumentChangeEvent>(
+        extraBufferCapacity = 256,
+        onBufferOverflow = BufferOverflow.SUSPEND,
+    )
+    override val documentEvents: Flow<DocumentChangeEvent> = _documentEvents.asSharedFlow()
+    override val activeSessions: StateFlow<Map<String, DocumentSession>> = sessionManager.activeSessions
+
     init {
-        engine.addTitleListener { docId, _, newTitle ->
-            val flow = documentFlows[docId]
-            if (flow != null) {
-                flow.value = flow.value.copy(title = newTitle)
+        val eng = engine
+        if (eng != null) {
+            eng.sessionManager = sessionManager
+        }
+        sessionManager.onDocumentEvent = { event ->
+            _documentEvents.tryEmit(event)
+        }
+        scope.launch(dispatcher) {
+            treeRepository.treeEvents.collect { event ->
+                when (event) {
+                    is TreeChangeEvent.NodeMutated -> {
+                        val dId = event.docId
+                        val title = event.title
+                        if (dId != null && title != null) {
+                            handleTitleChanged(dId, event.rootId, title)
+                        }
+                    }
+                    is TreeChangeEvent.DocRefCreated -> {
+                        handleTitleChanged(event.docId, event.rootId, event.title)
+                    }
+                    else -> {}
+                }
             }
+        }
+        engine?.addTitleListener { docId, rootId, newTitle ->
+            handleTitleChanged(docId, rootId, newTitle)
+        }
+    }
+
+    private fun handleTitleChanged(docId: String, rootId: String, newTitle: String) {
+        val session = sessionManager.getSession(docId)
+        session?.updateContentState(newTitle)
+        val flow = documentFlows[docId]
+        if (flow != null) {
+            flow.value = flow.value.copy(title = newTitle)
+        }
+        scope.launch(dispatcher) {
+            val text = session?.documentSequence?.text()
+                ?: DocumentSequence.load(store, docId, peerId)?.text()
+                ?: ""
+            _documentEvents.emit(
+                DocumentChangeEvent.TitleChanged(
+                    docId = docId,
+                    rootId = rootId,
+                    newTitle = newTitle,
+                    markdownText = text,
+                )
+            )
         }
     }
 
@@ -94,12 +220,47 @@ public class LavaDocumentRepository(
         }
     }
 
+    private val boundSequences = mutableSetOf<DocumentSequence>()
+
+    private fun bindSequenceListener(rootId: String, docId: String, docSeq: DocumentSequence) {
+        if (boundSequences.add(docSeq)) {
+            docSeq.addMutationListener {
+                val existingSession = sessionManager.getSession(docId)
+                val title = existingSession?.title
+                    ?: documentFlows[docId]?.value?.title?.takeIf { it.isNotBlank() && it != docId }
+                    ?: (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.name
+                    ?: engine?.peekDocumentTitle(rootId, docId)
+                    ?: docId
+                existingSession?.updateContentState(title)
+                val flow = getDocumentFlow(docId, rootId, isLoaded = true)
+                flow.value = DocumentState(
+                    docId = docId,
+                    rootId = rootId,
+                    title = title,
+                    text = docSeq.text(),
+                    lamportClock = docSeq.lamportClock,
+                    isLoaded = true,
+                    canUndo = docSeq.undoManager.canUndo(),
+                    canRedo = docSeq.undoManager.canRedo(),
+                )
+            }
+        }
+    }
+
     override suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle {
         val handle = sessionManager.acquireSession(rootId, docId)
-        val docSeq = handle.session.documentSequence
-        bindSequenceListener(rootId, docId, docSeq)
+        bindSequenceListener(rootId, docId, handle.session.documentSequence)
         bindSessionState(docId, handle.session.contentState)
         return handle
+    }
+
+    override suspend fun releaseSession(docId: String): Unit = withContext(dispatcher) {
+        val session = sessionManager.getSession(docId)
+        if (session != null) {
+            session.documentSequence.flushActiveGroup()
+            session.documentSequence.save(store, docId)
+            sessionManager.releaseAndEvict(docId)
+        }
     }
 
     private fun bindSessionState(docId: String, sessionStateFlow: StateFlow<DocumentState>) {
@@ -113,30 +274,6 @@ public class LavaDocumentRepository(
         }
     }
 
-    private fun bindSequenceListener(rootId: String, docId: String, docSeq: DocumentSequence) {
-        if (boundSequences.add(docSeq)) {
-            docSeq.addMutationListener {
-                val effectiveRootId = engine.docRootIds[docId] ?: rootId
-                val existingSession = sessionManager.getSession(docId)
-                val title = existingSession?.title
-                    ?: documentFlows[docId]?.value?.title?.takeIf { it.isNotBlank() && it != docId }
-                    ?: engine.peekDocumentTitle(effectiveRootId, docId)
-                existingSession?.updateContentState()
-                val flow = getDocumentFlow(docId, effectiveRootId, isLoaded = true)
-                flow.value = DocumentState(
-                    docId = docId,
-                    rootId = effectiveRootId,
-                    title = title,
-                    text = docSeq.text(),
-                    lamportClock = docSeq.lamportClock,
-                    isLoaded = true,
-                    canUndo = docSeq.undoManager.canUndo(),
-                    canRedo = docSeq.undoManager.canRedo(),
-                )
-            }
-        }
-    }
-
     override fun observeDocument(rootId: String, docId: String): StateFlow<DocumentState> {
         val documentFlow = getDocumentFlow(docId, rootId, false)
 
@@ -145,73 +282,156 @@ public class LavaDocumentRepository(
             bindSequenceListener(rootId, docId, existingSession.documentSequence)
             bindSessionState(docId, existingSession.contentState)
             documentFlow.value = existingSession.contentState.value
-        } else {
-            val openSeq = engine.openDocuments[docId]
-            if (openSeq != null) {
-                bindSequenceListener(rootId, docId, openSeq)
-                val title = engine.peekDocumentTitle(rootId, docId)
-                documentFlow.value = DocumentState(
-                    docId = docId,
-                    rootId = rootId,
-                    title = title,
-                    text = openSeq.text(),
-                    lamportClock = openSeq.lamportClock,
-                    isLoaded = true,
-                    canUndo = openSeq.undoManager.canUndo(),
-                    canRedo = openSeq.undoManager.canRedo(),
-                )
-            }
         }
 
+        val eng = engine
         scope.launch(dispatcher) {
-            val docSeq = engine.openDocument(docId, rootId)
+            val docSeq = existingSession?.documentSequence
+                ?: eng?.openDocuments?.get(docId)
+                ?: (if (eng != null) eng.openDocument(docId, rootId) else null)
+                ?: DocumentSequence.load(store, docId, peerId)
+                ?: DocumentSequence(replicaId = peerId)
+
             bindSequenceListener(rootId, docId, docSeq)
-            val title = engine.getDocumentTitle(rootId, docId)
+            val currentTitle = sessionManager.getSession(docId)?.title
+                ?: documentFlows[docId]?.value?.title?.takeIf { it.isNotBlank() && it != docId }
+                ?: treeRepository.findDocTitle(docId)
+                ?: engine?.peekDocumentTitle(rootId, docId)
+                ?: docId
             val text = docSeq.text()
             documentFlow.value = DocumentState(
                 docId = docId,
                 rootId = rootId,
-                title = title,
+                title = currentTitle,
                 text = text,
                 lamportClock = docSeq.lamportClock,
                 isLoaded = true,
                 canUndo = docSeq.undoManager.canUndo(),
                 canRedo = docSeq.undoManager.canRedo(),
             )
-            sessionManager.getSession(docId)?.updateContentState(title)
+            existingSession?.updateContentState(currentTitle)
         }
 
         return documentFlow.asStateFlow()
     }
 
-    override suspend fun insertText(rootId: String, docId: String, offset: Int, text: String): Unit =
-        applyChange(rootId, docId) { docSeq ->
-            for (i in text.indices) {
-                docSeq.insertAt(offset + i, text[i])
+    override suspend fun insertText(rootId: String, docId: String, offset: Int, text: String): Unit = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.insertText(offset, text)
+            updateDocumentFlow(docId, rootId, existingSession.contentState.value)
+        } else {
+            applyChange(docId = docId, rootId = rootId) { docSeq ->
+                for (i in text.indices) {
+                    docSeq.insertAt(offset + i, text[i])
+                }
             }
         }
+    }
 
-    override suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int): Unit =
-        applyChange(rootId, docId) { docSeq ->
-            repeat(length) {
-                docSeq.removeAt(offset)
+    override suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int): Unit = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.deleteText(offset, length)
+            updateDocumentFlow(docId, rootId, existingSession.contentState.value)
+        } else {
+            applyChange(docId = docId, rootId = rootId) { docSeq ->
+                repeat(length) {
+                    docSeq.removeAt(offset)
+                }
             }
         }
+    }
 
-    override suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String): Unit =
-        applyChange(rootId, docId) { docSeq ->
-            docSeq.replaceRange(offset, length, replacement)
+    override suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String): Unit = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.replaceRange(offset, length, replacement)
+            updateDocumentFlow(docId, rootId, existingSession.contentState.value)
+        } else {
+            applyChange(docId = docId, rootId = rootId) { docSeq ->
+                docSeq.replaceRange(offset, length, replacement)
+            }
         }
+    }
 
-    override suspend fun undo(rootId: String, docId: String): Boolean =
-        applyChange(rootId, docId, flush = false) { docSeq ->
-            docSeq.undo()
+    override suspend fun undo(rootId: String, docId: String): Boolean = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            val res = existingSession.undo()
+            updateDocumentFlow(docId, rootId, existingSession.contentState.value)
+            res
+        } else {
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: return@withContext false
+            val success = docSeq.undo()
+            if (success) {
+                docSeq.save(store, docId)
+                val title = treeRepository.findDocTitle(docId) ?: docId
+                val text = docSeq.text()
+                _documentEvents.emit(
+                    DocumentChangeEvent.ContentChanged(
+                        docId = docId,
+                        rootId = rootId,
+                        title = title,
+                        markdownText = text,
+                        causalWatermark = docSeq.lamportClock.toInt(),
+                        isLocal = true,
+                    )
+                )
+                val flow = getDocumentFlow(docId, rootId, isLoaded = true)
+                flow.value = DocumentState(
+                    docId = docId,
+                    rootId = rootId,
+                    title = title,
+                    text = text,
+                    lamportClock = docSeq.lamportClock,
+                    isLoaded = true,
+                    canUndo = docSeq.undoManager.canUndo(),
+                    canRedo = docSeq.undoManager.canRedo(),
+                )
+            }
+            success
         }
+    }
 
-    override suspend fun redo(rootId: String, docId: String): Boolean =
-        applyChange(rootId, docId, flush = false) { docSeq ->
-            docSeq.redo()
+    override suspend fun redo(rootId: String, docId: String): Boolean = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            val res = existingSession.redo()
+            updateDocumentFlow(docId, rootId, existingSession.contentState.value)
+            res
+        } else {
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: return@withContext false
+            val success = docSeq.redo()
+            if (success) {
+                docSeq.save(store, docId)
+                val title = treeRepository.findDocTitle(docId) ?: docId
+                val text = docSeq.text()
+                _documentEvents.emit(
+                    DocumentChangeEvent.ContentChanged(
+                        docId = docId,
+                        rootId = rootId,
+                        title = title,
+                        markdownText = text,
+                        causalWatermark = docSeq.lamportClock.toInt(),
+                        isLocal = true,
+                    )
+                )
+                val flow = getDocumentFlow(docId, rootId, isLoaded = true)
+                flow.value = DocumentState(
+                    docId = docId,
+                    rootId = rootId,
+                    title = title,
+                    text = text,
+                    lamportClock = docSeq.lamportClock,
+                    isLoaded = true,
+                    canUndo = docSeq.undoManager.canUndo(),
+                    canRedo = docSeq.undoManager.canRedo(),
+                )
+            }
+            success
         }
+    }
 
     override suspend fun renameDocument(rootId: String, docId: String, newName: String): Boolean = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)
@@ -219,70 +439,178 @@ public class LavaDocumentRepository(
             existingSession.rename(newName)
             true
         } else {
-            val root = engine.openRoot(rootId)
-            val renamed = root?.renameDocument(docId, newName) ?: false
+            val root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
+                ?: engine?.openRoot(rootId)
+            val renamed = root?.renameDocument(docId, newName) ?: treeRepository.renameNode(rootId, docId, newName)
             if (renamed) {
-                engine.indexDocumentText(docId, rootId, newName)
-                engine.notifyTitleChanged(docId, rootId, newName)
+                engine?.indexDocumentText(docId, rootId, newName)
+                engine?.notifyTitleChanged(docId, rootId, newName)
             }
             renamed
         }
-        val flow = documentFlows[docId]
-        if (flow != null) {
-            flow.value = flow.value.copy(title = newName)
+        if (success) {
+            handleTitleChanged(docId, rootId, newName)
         }
         success
     }
 
     override suspend fun saveDocument(rootId: String, docId: String): Unit = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)
-        val docSeq = if (existingSession != null && !existingSession.isDisposed) {
-            existingSession.documentSequence
-        } else {
-            engine.openDocument(docId, rootId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.save()
         }
-        docSeq.save(engine.store, docId)
     }
 
-    private suspend fun <T> applyChange(
-        rootId: String,
+    override suspend fun applyChange(
         docId: String,
-        flush: Boolean = true,
-        block: (DocumentSequence) -> T,
-    ): T = withContext(dispatcher) {
+        rootId: String?,
+        mutation: (DocumentSequence) -> Unit,
+    ): Boolean = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)
-        val docSeq = if (existingSession != null && !existingSession.isDisposed) {
-            existingSession.documentSequence
+        if (existingSession != null && !existingSession.isDisposed) {
+            mutation(existingSession.documentSequence)
+            existingSession.documentSequence.flushActiveGroup()
+            existingSession.documentSequence.save(store, docId)
+            engine?.indexDocumentText(docId, existingSession.rootId, existingSession.title)
+            engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            existingSession.updateContentState()
+            _documentEvents.emit(
+                DocumentChangeEvent.ContentChanged(
+                    docId = docId,
+                    rootId = rootId ?: existingSession.rootId,
+                    title = existingSession.title,
+                    markdownText = existingSession.documentSequence.text(),
+                    causalWatermark = existingSession.documentSequence.lamportClock.toInt(),
+                    isLocal = true,
+                )
+            )
+            updateDocumentFlow(docId, rootId ?: existingSession.rootId, existingSession.contentState.value)
+            true
         } else {
-            engine.openDocument(docId, rootId)
-        }
-        bindSequenceListener(rootId, docId, docSeq)
-
-        val result = block(docSeq)
-        if (result != false) {
-            if (flush) {
-                docSeq.flushActiveGroup()
-            }
-            val title = existingSession?.title ?: engine.getDocumentTitle(rootId, docId)
-            docSeq.save(engine.store, docId)
-            engine.indexDocumentText(docId, rootId, title)
-            engine.getDocumentReplicators(docId).forEach { it.broadcast() }
-            existingSession?.updateContentState()
-
-            val flow = getDocumentFlow(docId, rootId, isLoaded = true)
-
+            val docSeq = engine?.openDocuments?.get(docId)
+                ?: DocumentSequence.load(store, docId, peerId)
+                ?: DocumentSequence(replicaId = peerId)
+            engine?.openDocuments?.put(docId, docSeq)
+            mutation(docSeq)
+            docSeq.flushActiveGroup()
+            docSeq.save(store, docId)
+            val effectiveRootId = rootId ?: ""
+            val title = treeRepository.findDocTitle(docId) ?: docId
+            engine?.indexDocumentText(docId, effectiveRootId, title)
+            engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            val text = docSeq.text()
+            _documentEvents.emit(
+                DocumentChangeEvent.ContentChanged(
+                    docId = docId,
+                    rootId = effectiveRootId,
+                    title = title,
+                    markdownText = text,
+                    causalWatermark = docSeq.lamportClock.toInt(),
+                    isLocal = true,
+                )
+            )
+            val flow = getDocumentFlow(docId, effectiveRootId, isLoaded = true)
             flow.value = DocumentState(
                 docId = docId,
-                rootId = rootId,
+                rootId = effectiveRootId,
                 title = title,
-                text = docSeq.text(),
+                text = text,
                 lamportClock = docSeq.lamportClock,
                 isLoaded = true,
                 canUndo = docSeq.undoManager.canUndo(),
                 canRedo = docSeq.undoManager.canRedo(),
             )
+            true
         }
-        result
+    }
+
+    override suspend fun readDocumentText(docId: String, rootId: String?): String = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.documentSequence.text()
+        } else {
+            val docSeq = DocumentSequence.load(store, docId, peerId)
+            docSeq?.text() ?: store.read(DurableStoreKeys.docText(docId))?.decodeToString() ?: ""
+        }
+    }
+
+    override suspend fun encodeDocumentState(docId: String): ByteArray? = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.documentSequence.encode()
+        } else {
+            val docSeq = DocumentSequence.load(store, docId, peerId)
+            docSeq?.encode() ?: store.read(DurableStoreKeys.docContent(docId))
+        }
+    }
+
+    override suspend fun mergeRemoteDocumentState(
+        docId: String,
+        rootId: String?,
+        remoteBytes: ByteArray,
+    ): Boolean = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            val res = existingSession.mergeRemoteState(remoteBytes)
+            updateDocumentFlow(docId, rootId ?: existingSession.rootId, existingSession.contentState.value)
+            res
+        } else {
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: DocumentSequence(replicaId = peerId)
+            val success = docSeq.merge(remoteBytes)
+            if (success) {
+                docSeq.save(store, docId)
+                val effectiveRootId = rootId ?: ""
+                val title = treeRepository.findDocTitle(docId) ?: docId
+                val text = docSeq.text()
+                _documentEvents.emit(
+                    DocumentChangeEvent.ContentChanged(
+                        docId = docId,
+                        rootId = effectiveRootId,
+                        title = title,
+                        markdownText = text,
+                        causalWatermark = docSeq.lamportClock.toInt(),
+                        isLocal = false,
+                    )
+                )
+                val flow = getDocumentFlow(docId, effectiveRootId, isLoaded = true)
+                flow.value = DocumentState(
+                    docId = docId,
+                    rootId = effectiveRootId,
+                    title = title,
+                    text = text,
+                    lamportClock = docSeq.lamportClock,
+                    isLoaded = true,
+                    canUndo = docSeq.undoManager.canUndo(),
+                    canRedo = docSeq.undoManager.canRedo(),
+                )
+            }
+            success
+        }
+    }
+
+    override suspend fun compactDocument(docId: String, maxOpsThreshold: Int): Boolean = withContext(dispatcher) {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            val compacted = existingSession.documentSequence.compact(maxOpsThreshold)
+            if (compacted) {
+                existingSession.documentSequence.save(store, docId)
+                existingSession.updateContentState()
+                updateDocumentFlow(docId, existingSession.rootId, existingSession.contentState.value)
+            }
+            compacted
+        } else {
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: return@withContext false
+            val compacted = docSeq.compact(maxOpsThreshold)
+            if (compacted) {
+                docSeq.save(store, docId)
+            }
+            compacted
+        }
+    }
+
+    private fun updateDocumentFlow(docId: String, rootId: String, state: DocumentState) {
+        val flow = getDocumentFlow(docId, rootId, isLoaded = state.isLoaded)
+        flow.value = state
     }
 
     internal fun getDocumentFlow(
@@ -291,11 +619,11 @@ public class LavaDocumentRepository(
         isLoaded: Boolean
     ): MutableStateFlow<DocumentState> {
         val flow = documentFlows.getOrPut(docId) {
-            val openSeq = engine.openDocuments[docId]
-            val initialText = openSeq?.text() ?: ""
-            val initialLamport = openSeq?.lamportClock ?: 0L
-            val initialTitle = engine.peekDocumentTitle(rootId, docId)
-            val created = MutableStateFlow(
+            val existing = sessionManager.getSession(docId)
+            val initialText = existing?.documentSequence?.text() ?: ""
+            val initialLamport = existing?.documentSequence?.lamportClock ?: 0L
+            val initialTitle = existing?.title ?: docId
+            MutableStateFlow(
                 DocumentState(
                     docId = docId,
                     rootId = rootId,
@@ -305,18 +633,14 @@ public class LavaDocumentRepository(
                     isLoaded = isLoaded || initialText.isNotEmpty(),
                 )
             )
-            if (openSeq != null) {
-                bindSequenceListener(rootId, docId, openSeq)
-            }
-            created
         }
-        val openSeq = engine.openDocuments[docId]
-        if (openSeq != null) {
-            bindSequenceListener(rootId, docId, openSeq)
-            if (openSeq.text().isNotEmpty() && flow.value.text.isEmpty()) {
+        val existing = sessionManager.getSession(docId)
+        if (existing != null && !existing.isDisposed) {
+            val text = existing.documentSequence.text()
+            if (text.isNotEmpty() && flow.value.text.isEmpty()) {
                 flow.value = flow.value.copy(
-                    text = openSeq.text(),
-                    lamportClock = openSeq.lamportClock,
+                    text = text,
+                    lamportClock = existing.documentSequence.lamportClock,
                     isLoaded = true,
                 )
             }
@@ -326,55 +650,58 @@ public class LavaDocumentRepository(
 
     override fun observePresence(docId: String): StateFlow<PresenceState> {
         return presenceFlows.getOrPut(docId) {
-            val initial = PresenceState(docId = docId, localPeerId = engine.peerId)
+            val initial = PresenceState(docId = docId, localPeerId = peerId)
             val flow = MutableStateFlow(initial)
-            scope.launch(dispatcher) {
-                engine.observePresenceChannels(docId).collectLatest { channels ->
-                    val savedCaret = localCarets[docId]
-                    if (savedCaret != null) {
-                        for (ch in channels) {
-                            ch.setCursor(savedCaret.first)
-                            if (savedCaret.second != null && savedCaret.third != null) {
-                                ch.setSelection(savedCaret.second!!, savedCaret.third!!)
+            val eng = engine
+            if (eng != null) {
+                scope.launch(dispatcher) {
+                    eng.observePresenceChannels(docId).collectLatest { channels ->
+                        val savedCaret = localCarets[docId]
+                        if (savedCaret != null) {
+                            for (ch in channels) {
+                                ch.setCursor(savedCaret.first)
+                                if (savedCaret.second != null && savedCaret.third != null) {
+                                    ch.setSelection(savedCaret.second!!, savedCaret.third!!)
+                                }
                             }
                         }
-                    }
-                    if (channels.isEmpty()) {
-                        flow.value = PresenceState(
-                            docId = docId,
-                            localPeerId = engine.peerId,
-                            remoteCarets = emptyList(),
-                        )
-                    } else {
-                        combine(channels.map { it.presence }) { presenceMaps ->
-                            val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
-                            for (map in presenceMaps) {
-                                for ((peer, p) in map) {
-                                    if (peer != engine.peerId) {
-                                        val prev = merged[peer]
-                                        if (prev == null || p.updatedAt >= prev.updatedAt) {
-                                            merged[peer] = p
+                        if (channels.isEmpty()) {
+                            flow.value = PresenceState(
+                                docId = docId,
+                                localPeerId = peerId,
+                                remoteCarets = emptyList(),
+                            )
+                        } else {
+                            combine(channels.map { it.presence }) { presenceMaps ->
+                                val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
+                                for (map in presenceMaps) {
+                                    for ((peer, p) in map) {
+                                        if (peer != peerId) {
+                                            val prev = merged[peer]
+                                            if (prev == null || p.updatedAt >= prev.updatedAt) {
+                                                merged[peer] = p
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            merged.values.map {
-                                PresenceCaret(
-                                    peerId = it.peerId,
-                                    displayName = it.peerId,
-                                    offset = it.cursor.index,
-                                    selectionStart = it.selection?.start,
-                                    selectionEnd = it.selection?.end,
-                                    colorIndex = it.peerId.hashCode().mod(12),
-                                    lastActiveTimestamp = it.updatedAt,
+                                merged.values.map {
+                                    PresenceCaret(
+                                        peerId = it.peerId,
+                                        displayName = it.peerId,
+                                        offset = it.cursor.index,
+                                        selectionStart = it.selection?.start,
+                                        selectionEnd = it.selection?.end,
+                                        colorIndex = it.peerId.hashCode().mod(12),
+                                        lastActiveTimestamp = it.updatedAt,
+                                    )
+                                }
+                            }.collect { remote ->
+                                flow.value = PresenceState(
+                                    docId = docId,
+                                    localPeerId = peerId,
+                                    remoteCarets = remote,
                                 )
                             }
-                        }.collect { remote ->
-                            flow.value = PresenceState(
-                                docId = docId,
-                                localPeerId = engine.peerId,
-                                remoteCarets = remote,
-                            )
                         }
                     }
                 }
@@ -400,7 +727,7 @@ public class LavaDocumentRepository(
             return@withContext
         }
 
-        val channels = engine.getPresenceChannels(docId)
+        val channels = engine?.getPresenceChannels(docId).orEmpty()
         for (channel in channels) {
             channel.setCursor(offset)
             if (selectionStart != null && selectionEnd != null) {

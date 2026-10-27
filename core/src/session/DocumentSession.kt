@@ -5,9 +5,12 @@ import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.PresenceChannel
 import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
+import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
+import io.github.ptitjes.lava.core.repository.TreeRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.session.Room
 
 /**
@@ -65,10 +69,37 @@ public class DocumentSession(
     public val docId: String,
     initialTitle: String = docId,
     public val documentSequence: DocumentSequence,
-    private val engine: LavaEngine,
+    public val store: DurableStore,
+    public val treeRepository: TreeRepository,
+    public val peerId: String = "peer-default",
     private val manager: DocumentSessionManager,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
 ) {
+    public var engine: LavaEngine? = null
+
+    public constructor(
+        rootId: String,
+        docId: String,
+        initialTitle: String = docId,
+        documentSequence: DocumentSequence,
+        engine: LavaEngine,
+        manager: DocumentSessionManager,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        rootId = rootId,
+        docId = docId,
+        initialTitle = initialTitle,
+        documentSequence = documentSequence,
+        store = engine.store,
+        treeRepository = LavaTreeRepository(engine),
+        peerId = engine.peerId,
+        manager = manager,
+        dispatcher = dispatcher,
+    ) {
+        this.engine = engine
+    }
+
     private var _title: String = initialTitle
     public val title: String get() = _title
 
@@ -101,7 +132,7 @@ public class DocumentSession(
     private val _presenceState = MutableStateFlow(
         PresenceState(
             docId = docId,
-            localPeerId = engine.peerId,
+            localPeerId = peerId,
         )
     )
     public val presenceState: StateFlow<PresenceState> = _presenceState.asStateFlow()
@@ -120,7 +151,7 @@ public class DocumentSession(
         documentSequence.addMutationListener {
             updateContentState()
         }
-        engine.addTitleListener { changedDocId, _, newTitle ->
+        engine?.addTitleListener { changedDocId, _, newTitle ->
             if (changedDocId == docId) {
                 updateContentState(newTitle)
             }
@@ -129,13 +160,14 @@ public class DocumentSession(
     }
 
     private fun observeEnginePresenceChannels() {
+        val eng = engine ?: return
         presenceJob?.cancel()
         presenceJob = sessionScope.launch {
-            engine.observePresenceChannels(docId).collectLatest { channels ->
+            eng.observePresenceChannels(docId).collectLatest { channels ->
                 if (channels.isEmpty()) {
                     _presenceState.value = PresenceState(
                         docId = docId,
-                        localPeerId = engine.peerId,
+                        localPeerId = eng.peerId,
                         remoteCarets = emptyList(),
                     )
                 } else {
@@ -143,7 +175,7 @@ public class DocumentSession(
                         val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
                         for (map in presenceMaps) {
                             for ((peer, p) in map) {
-                                if (peer != engine.peerId) {
+                                if (peer != eng.peerId) {
                                     val prev = merged[peer]
                                     if (prev == null || p.updatedAt >= prev.updatedAt) {
                                         merged[peer] = p
@@ -165,7 +197,7 @@ public class DocumentSession(
                     }.collect { remote ->
                         _presenceState.value = PresenceState(
                             docId = docId,
-                            localPeerId = engine.peerId,
+                            localPeerId = eng.peerId,
                             remoteCarets = remote,
                         )
                     }
@@ -202,6 +234,10 @@ public class DocumentSession(
             _refCount.value -= 1
         }
         if (_refCount.value == 0 && !isDisposed) {
+            sessionScope.launch(dispatcher) {
+                documentSequence.flushActiveGroup()
+                documentSequence.save(store, docId)
+            }
             _status.value = DocumentSessionStatus.EVICTING
             manager.onSessionReleased(this)
         }
@@ -220,10 +256,20 @@ public class DocumentSession(
             documentSequence.insertAt(offset + i, text[i])
         }
         documentSequence.flushActiveGroup()
-        documentSequence.save(engine.store, docId)
-        engine.indexDocumentText(docId, rootId, _title)
-        engine.getDocumentReplicators(docId).forEach { it.broadcast() }
+        documentSequence.save(store, docId)
+        engine?.indexDocumentText(docId, rootId, _title)
+        engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
+        onDocumentEvent?.invoke(
+            DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = rootId,
+                title = _title,
+                markdownText = documentSequence.text(),
+                causalWatermark = documentSequence.lamportClock.toInt(),
+                isLocal = true,
+            )
+        )
     }
 
     public suspend fun deleteText(offset: Int, length: Int): Unit = withContext(dispatcher) {
@@ -232,20 +278,60 @@ public class DocumentSession(
             documentSequence.removeAt(offset)
         }
         documentSequence.flushActiveGroup()
-        documentSequence.save(engine.store, docId)
-        engine.indexDocumentText(docId, rootId, _title)
-        engine.getDocumentReplicators(docId).forEach { it.broadcast() }
+        documentSequence.save(store, docId)
+        engine?.indexDocumentText(docId, rootId, _title)
+        engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
+        onDocumentEvent?.invoke(
+            DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = rootId,
+                title = _title,
+                markdownText = documentSequence.text(),
+                causalWatermark = documentSequence.lamportClock.toInt(),
+                isLocal = true,
+            )
+        )
+    }
+
+    public suspend fun replaceRange(offset: Int, length: Int, replacement: String): Unit = withContext(dispatcher) {
+        check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+        documentSequence.replaceRange(offset, length, replacement)
+        documentSequence.flushActiveGroup()
+        documentSequence.save(store, docId)
+        engine?.indexDocumentText(docId, rootId, _title)
+        engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+        updateContentState()
+        onDocumentEvent?.invoke(
+            DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = rootId,
+                title = _title,
+                markdownText = documentSequence.text(),
+                causalWatermark = documentSequence.lamportClock.toInt(),
+                isLocal = true,
+            )
+        )
     }
 
     public suspend fun undo(): Boolean = withContext(dispatcher) {
         check(!isDisposed) { "Cannot undo disposed DocumentSession($docId)" }
         val success = documentSequence.undo()
         if (success) {
-            documentSequence.save(engine.store, docId)
-            engine.indexDocumentText(docId, rootId, _title)
-            engine.getDocumentReplicators(docId).forEach { it.broadcast() }
+            documentSequence.save(store, docId)
+            engine?.indexDocumentText(docId, rootId, _title)
+            engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
+            onDocumentEvent?.invoke(
+                DocumentChangeEvent.ContentChanged(
+                    docId = docId,
+                    rootId = rootId,
+                    title = _title,
+                    markdownText = documentSequence.text(),
+                    causalWatermark = documentSequence.lamportClock.toInt(),
+                    isLocal = true,
+                )
+            )
         }
         success
     }
@@ -254,10 +340,42 @@ public class DocumentSession(
         check(!isDisposed) { "Cannot redo disposed DocumentSession($docId)" }
         val success = documentSequence.redo()
         if (success) {
-            documentSequence.save(engine.store, docId)
-            engine.indexDocumentText(docId, rootId, _title)
-            engine.getDocumentReplicators(docId).forEach { it.broadcast() }
+            documentSequence.save(store, docId)
+            engine?.indexDocumentText(docId, rootId, _title)
+            engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
+            onDocumentEvent?.invoke(
+                DocumentChangeEvent.ContentChanged(
+                    docId = docId,
+                    rootId = rootId,
+                    title = _title,
+                    markdownText = documentSequence.text(),
+                    causalWatermark = documentSequence.lamportClock.toInt(),
+                    isLocal = true,
+                )
+            )
+        }
+        success
+    }
+
+    public suspend fun mergeRemoteState(remoteBytes: ByteArray): Boolean = withContext(dispatcher) {
+        check(!isDisposed) { "Cannot merge into disposed DocumentSession($docId)" }
+        val success = documentSequence.merge(remoteBytes)
+        if (success) {
+            documentSequence.save(store, docId)
+            engine?.indexDocumentText(docId, rootId, _title)
+            engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            updateContentState()
+            onDocumentEvent?.invoke(
+                DocumentChangeEvent.ContentChanged(
+                    docId = docId,
+                    rootId = rootId,
+                    title = _title,
+                    markdownText = documentSequence.text(),
+                    causalWatermark = documentSequence.lamportClock.toInt(),
+                    isLocal = false,
+                )
+            )
         }
         success
     }
@@ -265,20 +383,19 @@ public class DocumentSession(
     public suspend fun rename(newName: String): Unit = withContext(dispatcher) {
         check(!isDisposed) { "Cannot rename disposed DocumentSession($docId)" }
         _title = newName
-        val root = engine.openRoot(rootId)
-        root?.renameDocument(docId, newName)
-        engine.indexDocumentText(docId, rootId, newName)
-        engine.notifyTitleChanged(docId, rootId, newName)
+        treeRepository.renameNode(rootId, docId, newName)
+        engine?.indexDocumentText(docId, rootId, newName)
+        engine?.notifyTitleChanged(docId, rootId, newName)
         updateContentState()
     }
 
     public suspend fun save(): Unit = withContext(dispatcher) {
-        documentSequence.save(engine.store, docId)
+        documentSequence.save(store, docId)
     }
 
     public fun connectReplicator(room: Room): DocumentReplicator {
         replicator?.let { return it }
-        val rep = engine.connectDocumentChannel(room, docId)
+        val rep = engine?.connectDocumentChannel(room, docId)
             ?: DocumentReplicator(docId = docId, documentSequence = documentSequence, room = room, scope = sessionScope)
         replicator = rep
         return rep
@@ -287,13 +404,13 @@ public class DocumentSession(
     public fun disconnectReplicator() {
         replicator?.close()
         replicator = null
-        engine.disconnectDocumentChannel(docId)
+        engine?.disconnectDocumentChannel(docId)
     }
 
     public fun connectPresence(room: Room): PresenceChannel {
         presenceChannel?.let { return it }
-        val channel = engine.connectPresenceChannel(room, docId)
-            ?: PresenceChannel(docId = docId, localPeerId = engine.peerId, room = room, scope = sessionScope)
+        val channel = engine?.connectPresenceChannel(room, docId)
+            ?: PresenceChannel(docId = docId, localPeerId = peerId, room = room, scope = sessionScope)
         presenceChannel = channel
         return channel
     }
@@ -301,7 +418,7 @@ public class DocumentSession(
     public fun disconnectPresence() {
         presenceChannel?.close()
         presenceChannel = null
-        engine.disconnectPresenceChannel(docId)
+        engine?.disconnectPresenceChannel(docId)
     }
 
     public suspend fun updateLocalCaret(
@@ -309,7 +426,8 @@ public class DocumentSession(
         selectionStart: Int? = null,
         selectionEnd: Int? = null,
     ): Unit = withContext(dispatcher) {
-        val channels = (engine.getPresenceChannels(docId) + listOfNotNull(presenceChannel)).distinct()
+        val eng = engine
+        val channels = ((eng?.getPresenceChannels(docId).orEmpty()) + listOfNotNull(presenceChannel)).distinct()
         for (channel in channels) {
             channel.setCursor(offset)
             if (selectionStart != null && selectionEnd != null) {
@@ -340,7 +458,8 @@ public class DocumentSession(
         if (_status.value == DocumentSessionStatus.DISPOSED) return@withContext
         _status.value = DocumentSessionStatus.DISPOSED
         save()
-        if (engine.getActiveRootRooms(rootId).isEmpty() && docId !in engine.getEagerDocIds(rootId)) {
+        val eng = engine
+        if (eng != null && eng.getActiveRootRooms(rootId).isEmpty() && docId !in eng.getEagerDocIds(rootId)) {
             disconnectReplicator()
         } else {
             replicator = null

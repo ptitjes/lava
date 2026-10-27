@@ -45,17 +45,29 @@ public interface AccessRepository {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-@Inject
 public class LavaAccessRepository(
     public val store: DurableStore,
     public val treeRepository: TreeRepository,
     public val identityRepository: IdentityRepository,
     public val peerId: String = "peer-default",
     public val userId: String = peerId,
+    public var engine: LavaEngine? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AccessRepository {
 
-    public var engine: LavaEngine? = null
+    @Inject
+    public constructor(
+        engine: LavaEngine,
+        treeRepository: TreeRepository,
+        identityRepository: IdentityRepository,
+    ) : this(
+        store = engine.store,
+        treeRepository = treeRepository,
+        identityRepository = identityRepository,
+        peerId = engine.peerId,
+        userId = engine.userId,
+        engine = engine,
+    )
 
     public constructor(
         engine: LavaEngine,
@@ -66,10 +78,9 @@ public class LavaAccessRepository(
         identityRepository = LavaIdentityRepository(engine),
         peerId = engine.peerId,
         userId = engine.userId,
+        engine = engine,
         dispatcher = dispatcher,
-    ) {
-        this.engine = engine
-    }
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutationMutex = Mutex()
@@ -108,6 +119,7 @@ public class LavaAccessRepository(
     override fun observePolicy(rootId: String): StateFlow<RootAccessPolicyState> {
         return policyFlows.getOrPut(rootId) {
             val cachedPolicy = loadedPolicies[rootId]
+            val localUserId = identityRepository.identityState.value?.userId ?: this.userId
             val initialMembers = if (cachedPolicy != null) {
                 cachedPolicy.members.entries.map { entry ->
                     MemberPolicyState(
@@ -120,7 +132,7 @@ public class LavaAccessRepository(
             } else {
                 listOf(
                     MemberPolicyState(
-                        userId = this.userId,
+                        userId = localUserId,
                         role = AccessRole.Owner,
                         addedAt = 0L,
                         isRevoked = false,
@@ -252,9 +264,14 @@ public class LavaAccessRepository(
 
     override suspend fun grantAccess(rootId: String, userId: String, role: AccessRole): Unit = withContext(dispatcher) {
         mutationMutex.withLock {
+            val localUserId = identityRepository.identityState.value?.userId ?: this@LavaAccessRepository.userId
             var policy = loadPolicy(rootId)
             if (policy == null) {
-                val ownerKey = DeviceKeyPair.generate().encryptionPublicKeyBytes
+                val ownerKeyPair = DeviceKeyPair.generate()
+                val ownerKey = ownerKeyPair.encryptionPublicKeyBytes
+                val ownerKeyHex = ownerKey.toHexString()
+                userKeyToId[ownerKeyHex] = localUserId
+                userIdToKey[localUserId] = ownerKeyHex
                 policy = RootAccessPolicy.create(
                     replicaId = peerId,
                     rootId = rootId,
@@ -262,27 +279,38 @@ public class LavaAccessRepository(
                 )
             }
 
-            val existingKeyHex = userIdToKey[userId]
-            if (existingKeyHex != null && policy.members.entries.containsKey(existingKeyHex)) {
-                policy.updateMemberRole(
-                    replicaId = peerId,
-                    memberKeyHex = existingKeyHex,
-                    newRole = role,
-                )
+            if (userId == localUserId || userId == this@LavaAccessRepository.userId) {
+                val keyHex = userIdToKey[localUserId] ?: userIdToKey[this@LavaAccessRepository.userId]
+                if (keyHex != null && role != AccessRole.Owner) {
+                    policy.updateMemberRole(
+                        replicaId = peerId,
+                        memberKeyHex = keyHex,
+                        newRole = role,
+                    )
+                }
             } else {
-                val deviceKeyPair = DeviceKeyPair.generate()
-                val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
-                val keyHex = dummyMemberKey.toHexString()
-                userKeyToId[keyHex] = userId
-                userIdToKey[userId] = keyHex
+                val existingKeyHex = userIdToKey[userId]
+                if (existingKeyHex != null && policy.members.entries.containsKey(existingKeyHex)) {
+                    policy.updateMemberRole(
+                        replicaId = peerId,
+                        memberKeyHex = existingKeyHex,
+                        newRole = role,
+                    )
+                } else {
+                    val deviceKeyPair = DeviceKeyPair.generate()
+                    val dummyMemberKey = deviceKeyPair.encryptionPublicKeyBytes
+                    val keyHex = dummyMemberKey.toHexString()
+                    userKeyToId[keyHex] = userId
+                    userIdToKey[userId] = keyHex
 
-                val contentKey = getOrCreateRootContentKeyInternal(rootId)
-                policy.addMember(
-                    replicaId = peerId,
-                    memberEncryptionPublicKey = dummyMemberKey,
-                    role = role,
-                    rootContentKey = contentKey,
-                )
+                    val contentKey = getOrCreateRootContentKeyInternal(rootId)
+                    policy.addMember(
+                        replicaId = peerId,
+                        memberEncryptionPublicKey = dummyMemberKey,
+                        role = role,
+                        rootContentKey = contentKey,
+                    )
+                }
             }
 
             savePolicy(rootId, policy)

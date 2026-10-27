@@ -3,7 +3,11 @@ package io.github.ptitjes.lava.core.session
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.LavaEngine
+import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
+import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.github.ptitjes.lava.core.repository.TreeRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,9 +15,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import us.tractat.kuilt.ext.tree.DurableStore
 
 /**
  * Centralized reference-counted lifecycle manager for [DocumentSession] instances.
@@ -27,13 +35,42 @@ import kotlinx.coroutines.sync.withLock
  * rapid tab switching.
  */
 @SingleIn(AppScope::class)
-@Inject
 public class DocumentSessionManager(
-    public val engine: LavaEngine,
+    public val store: DurableStore,
+    public val treeRepository: TreeRepository,
+    public val peerId: String = "peer-default",
     public var evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
+    public var engine: LavaEngine? = null,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AutoCloseable {
+
+    @Inject
+    public constructor(
+        engine: LavaEngine,
+        treeRepository: TreeRepository,
+    ) : this(
+        store = engine.store,
+        treeRepository = treeRepository,
+        peerId = engine.peerId,
+        evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
+        engine = engine,
+    )
+
+    public constructor(
+        engine: LavaEngine,
+        evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        store = engine.store,
+        treeRepository = LavaTreeRepository(engine),
+        peerId = engine.peerId,
+        evictionTimeoutMs = evictionTimeoutMs,
+        engine = engine,
+        scope = scope,
+        dispatcher = dispatcher,
+    )
 
     public companion object {
         /**
@@ -43,19 +80,28 @@ public class DocumentSessionManager(
         public const val DEFAULT_EVICTION_TIMEOUT_MS: Long = 30_000L
     }
 
+    public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null
+
     private val managerJob = SupervisorJob()
     private val managerScope = CoroutineScope(managerJob + dispatcher)
 
     private val mutex = Mutex()
-    private val sessions = mutableMapOf<String, DocumentSession>()
+    internal val sessions = mutableMapOf<String, DocumentSession>()
     private val evictionJobs = mutableMapOf<String, Job>()
+
+    private val _activeSessions = MutableStateFlow<Map<String, DocumentSession>>(emptyMap())
+    public val activeSessions: StateFlow<Map<String, DocumentSession>> = _activeSessions.asStateFlow()
+
+    private fun updateActiveSessions() {
+        _activeSessions.value = sessions.filterValues { !it.isDisposed }.toMap()
+    }
 
     /**
      * Acquire a reference-counted [DocumentSessionHandle] for the specified document.
      *
      * If an active session already exists (or is in its graceful eviction grace period),
      * the existing session is reused and any pending eviction timer is aborted.
-     * Otherwise, a new [DocumentSession] is initialized and opened via [LavaEngine].
+     * Otherwise, a new [DocumentSession] is initialized and opened.
      *
      * @param rootId the Root owning the document
      * @param docId the immutable document identifier
@@ -68,29 +114,50 @@ public class DocumentSessionManager(
         var session = sessions[docId]
         if (session != null && !session.isDisposed) {
             session.markActive()
-            for (room in engine.getActiveRootRooms(rootId)) {
-                engine.connectDocumentChannel(room, docId)
-                engine.connectPresenceChannel(room, docId)
+            updateActiveSessions()
+            val eng = engine
+            if (eng != null) {
+                for (room in eng.getActiveRootRooms(rootId)) {
+                    eng.connectDocumentChannel(room, docId)
+                    eng.connectPresenceChannel(room, docId)
+                }
             }
             return session.acquire()
         }
 
-        // Open or load CRDT document sequence from engine
-        val docSeq = engine.openDocument(docId, rootId)
-        val title = engine.getDocumentTitle(rootId, docId)
+        // Load CRDT document sequence from durable store
+        val docSeq = engine?.openDocuments?.get(docId)
+            ?: DocumentSequence.load(store, docId, peerId)
+            ?: DocumentSequence(replicaId = peerId)
+        engine?.openDocuments?.put(docId, docSeq)
+        val title = treeRepository.findDocTitle(docId) ?: docId
         session = DocumentSession(
             rootId = rootId,
             docId = docId,
             initialTitle = title,
             documentSequence = docSeq,
-            engine = engine,
+            store = store,
+            treeRepository = treeRepository,
+            peerId = peerId,
             manager = this,
             dispatcher = dispatcher,
+            onDocumentEvent = onDocumentEvent,
         )
+        session.engine = engine
         sessions[docId] = session
-        for (room in engine.getActiveRootRooms(rootId)) {
-            engine.connectDocumentChannel(room, docId)
-            engine.connectPresenceChannel(room, docId)
+        updateActiveSessions()
+
+        val eng = engine
+        if (eng != null) {
+            for (room in eng.getActiveRootRooms(rootId)) {
+                val rep = eng.connectDocumentChannel(room, docId)
+                eng.connectPresenceChannel(room, docId)
+                if (docSeq.length() > 0) {
+                    managerScope.launch(dispatcher) {
+                        rep?.broadcast()
+                    }
+                }
+            }
         }
         return session.acquire()
     }
@@ -102,7 +169,7 @@ public class DocumentSessionManager(
      * @return the active [DocumentSession], or null if none exists
      */
     public fun getSession(docId: String): DocumentSession? {
-        return sessions[docId]
+        return sessions[docId]?.takeIf { !it.isDisposed }
     }
 
     /**
@@ -143,6 +210,7 @@ public class DocumentSessionManager(
         evictionJobs.remove(docId)?.cancel()
         val session = sessions.remove(docId) ?: return
         session.dispose()
+        updateActiveSessions()
     }
 
     /**
@@ -156,10 +224,21 @@ public class DocumentSessionManager(
         for (session in activeList) {
             session.dispose()
         }
+        updateActiveSessions()
+    }
+
+    public suspend fun releaseAndEvict(docId: String): Unit = mutex.withLock {
+        evictionJobs.remove(docId)?.cancel()
+        val session = sessions.remove(docId)
+        if (session != null) {
+            session.dispose()
+        }
+        updateActiveSessions()
     }
 
     internal fun onSessionAcquired(session: DocumentSession) {
         evictionJobs.remove(session.docId)?.cancel()
+        updateActiveSessions()
     }
 
     internal fun onSessionReleased(session: DocumentSession) {
@@ -170,6 +249,7 @@ public class DocumentSessionManager(
                     if (session.refCount.value == 0) {
                         session.dispose()
                         sessions.remove(docId)
+                        updateActiveSessions()
                     }
                 }
             }
@@ -185,6 +265,7 @@ public class DocumentSessionManager(
                     session.dispose()
                     sessions.remove(docId)
                     evictionJobs.remove(docId)
+                    updateActiveSessions()
                 }
             }
         }
@@ -199,5 +280,6 @@ public class DocumentSessionManager(
             managerScope.launch { it.dispose() }
         }
         sessions.clear()
+        updateActiveSessions()
     }
 }

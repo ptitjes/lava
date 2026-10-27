@@ -74,6 +74,21 @@ val P2PDocumentReplicationTest by testSuite {
                 assertEquals("Hello", seqB.text())
 
                 // Verify that roomA broadcasted QuiltMessage.Delta frames
+                waitUntil {
+                    val count = roomA.broadcasts.mapNotNull { bytes ->
+                        try {
+                            val decoded = Cbor.decodeFromByteArray(
+                                QuiltMessage.serializer(DocumentSequence.serializer()),
+                                bytes
+                            )
+                            @Suppress("UNCHECKED_CAST")
+                            decoded as? QuiltMessage.Delta<us.tractat.kuilt.ext.richtext.TextCrdt>
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }.size
+                    count >= 5
+                }
                 val deltas = roomA.broadcasts.mapNotNull { bytes ->
                     try {
                         val decoded = Cbor.decodeFromByteArray(

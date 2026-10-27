@@ -160,7 +160,7 @@ public class LavaTreeRepository(
     private val _roots = MutableStateFlow<List<RootItemState>>(emptyList())
     override val roots: StateFlow<List<RootItemState>> = _roots.asStateFlow()
 
-    private val _treeEvents = MutableSharedFlow<TreeChangeEvent>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.SUSPEND)
+    private val _treeEvents = MutableSharedFlow<TreeChangeEvent>(replay = 16, extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val treeEvents: Flow<TreeChangeEvent> = _treeEvents.asSharedFlow()
 
     private val treeFlows = mutableMapOf<String, MutableStateFlow<List<TreeNodeItemState>>>()

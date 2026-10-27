@@ -44,7 +44,7 @@ public class RootAccessPolicyPresenter(
     ) : this(
         accessRepository = accessRepository,
         identityRepository = identityRepository,
-        syncRepository = (accessRepository as? LavaAccessRepository)?.let { LavaSyncRepository(it.engine) }
+        syncRepository = (accessRepository as? LavaAccessRepository)?.engine?.let { LavaSyncRepository(it) }
             ?: io.github.ptitjes.lava.core.repository.NoOpSyncRepository,
         screen = screen,
         navigator = navigator,

@@ -115,7 +115,7 @@ public class LavaEngine(
     }
 
     // Centralized reference-counted DocumentSessionManager
-    public val sessionManager: DocumentSessionManager = DocumentSessionManager(this, scope = engineScope)
+    public var sessionManager: DocumentSessionManager = DocumentSessionManager(this, scope = engineScope)
 
     init {
         projectionDriver?.let { driver ->
@@ -576,7 +576,9 @@ public class LavaEngine(
      * @return the [DocumentReplicator] for the specified document, or null if the document is not open
      */
     public fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator? {
-        val docSeq = openDocuments[docId] ?: return null
+        val docSeq = openDocuments[docId]
+            ?: sessionManager.getSession(docId)?.documentSequence
+            ?: return null
         val list = docReplicators.getOrPut(docId) { mutableListOf() }
         val existingForRoom = lavaSynchronized(list) { list.firstOrNull { it.room === room } }
         if (existingForRoom != null) return existingForRoom
@@ -589,9 +591,11 @@ public class LavaEngine(
             config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyInterval = 250.milliseconds),
             onRemoteMerged = {
                 docSeq.save(store, docId)
-                val rootId = docRootIds[docId] ?: ""
+                val rootId = docRootIds[docId] ?: sessionManager.getSession(docId)?.rootId ?: ""
                 val title = if (rootId.isNotBlank()) getDocumentTitle(rootId, docId) else docId
                 indexDocumentText(docId, rootId, title)
+                indexDocumentQuads(docId)
+                sessionManager.getSession(docId)?.updateContentState()
             },
         )
         lavaSynchronized(list) {

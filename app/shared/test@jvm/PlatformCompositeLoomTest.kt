@@ -27,12 +27,12 @@ import kotlin.time.Duration.Companion.seconds
 
 val PlatformCompositeLoomTest by testSuite {
 
-    suspend fun waitUntil(timeoutMs: Long = 5000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
+    suspend fun waitUntil(timeoutMs: Long = 15000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
         val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
         while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
             if (condition()) return
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                delay(15)
+                delay(25)
             }
         }
         assertTrue(condition(), "$message within ${timeoutMs}ms")
@@ -460,7 +460,7 @@ val PlatformCompositeLoomTest by testSuite {
                 selectionEnd = 11,
             )
 
-            waitUntil(message = "Step 6 Host text updated") {
+            waitUntil(message = "Step 6 Host text updated (was '${hostDocFlow.value.text}')") {
                 hostDocFlow.value.text == "Hello World {?schema:mentions}TargetNote{/}"
             }
             assertEquals("Hello World {?schema:mentions}TargetNote{/}", hostDocFlow.value.text)

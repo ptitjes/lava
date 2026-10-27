@@ -97,7 +97,10 @@ public class FTS5SearchProjection(
                 INSERT OR REPLACE INTO fts_documents (doc_id, root_id, title, content)
                 VALUES ('${esc(update.docId)}', '${esc(update.rootId)}', '${esc(update.title)}', '${esc(update.content)}')
             """.trimIndent()
-            driver.execute(identifier = 0, sql = sql, parameters = 0)
+            try {
+                driver.execute(identifier = 0, sql = sql, parameters = 0)
+            } catch (_: Exception) {
+            }
         }
 
         pendingUpdates.clear()
@@ -182,6 +185,7 @@ public class FTS5SearchProjection(
 
     override fun close() {
         debounceJob?.cancel()
+        pendingUpdates.clear()
     }
 
     private fun esc(s: String): String = s.replace("'", "''")

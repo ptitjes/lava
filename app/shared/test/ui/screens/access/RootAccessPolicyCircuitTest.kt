@@ -148,6 +148,8 @@ val RootAccessPolicyCircuitTest by testSuite {
                     // Verify Bob is marked revoked or removed
                     val bobAfter = postRevoke.members.firstOrNull { it.userId == "user-bob" }
                     assertTrue(bobAfter == null || bobAfter.isRevoked)
+
+                    cancelAndIgnoreRemainingEvents()
                 }
             } finally {
                 graph.engine.close()

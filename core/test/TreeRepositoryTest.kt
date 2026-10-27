@@ -21,6 +21,15 @@ import kotlin.test.assertTrue
 
 val TreeRepositoryTest by testSuite {
 
+    suspend fun waitUntil(timeoutMs: Long = 5000, condition: suspend () -> Boolean) {
+        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
+            if (condition()) return
+            kotlinx.coroutines.delay(20)
+        }
+        assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
+    }
+
     testSuite("Direct DurableStore persistence and loading") {
         test("loads and persists root manifests, MovableTree CRDT snapshots, and pinned nodes.") {
             val store = InMemoryDurableStore()
@@ -80,7 +89,9 @@ val TreeRepositoryTest by testSuite {
 
             val success = repo.renameRoot("root-rename-1", "Renamed Name")
             assertTrue(success)
-            kotlinx.coroutines.delay(50)
+            waitUntil {
+                events.filterIsInstance<TreeChangeEvent.RootRenamed>().isNotEmpty()
+            }
 
             val internalRootAfter = repo.getInternalRootForTesting("root-rename-1")
             assertSame(internalRootBefore, internalRootAfter, "LavaRoot instance identity must be preserved on rename")
@@ -128,7 +139,11 @@ val TreeRepositoryTest by testSuite {
             repo.relinkAlias("root-events", alias.nodeId, "doc-2", newName = "Relinked Alias")
             repo.setPinned("root-events", docRef.nodeId, true)
             repo.deleteNode("root-events", alias.nodeId)
-            kotlinx.coroutines.delay(50)
+            waitUntil {
+                events.filterIsInstance<TreeChangeEvent.DocRefCreated>().isNotEmpty() &&
+                    events.filterIsInstance<TreeChangeEvent.PinChanged>().isNotEmpty() &&
+                    events.filterIsInstance<TreeChangeEvent.NodeMutated>().isNotEmpty()
+            }
 
             // Verify DocRefCreated
             val docRefCreated = events.filterIsInstance<TreeChangeEvent.DocRefCreated>().firstOrNull()
@@ -231,13 +246,15 @@ val TreeRepositoryTest by testSuite {
 
             val merged = repoB.mergeRemoteTreeState("root-sync", remoteBytes)
             assertTrue(merged)
-            kotlinx.coroutines.delay(50)
 
             val nodesB = repoB.observeTree("root-sync").value
             assertEquals(2, nodesB.size)
             assertTrue(nodesB.any { it.name == "Specs" })
             assertTrue(nodesB.any { it.name == "Spec v1" })
 
+            waitUntil {
+                eventsB.filterIsInstance<TreeChangeEvent.NodeMutated>().any { !it.isLocal }
+            }
             val remoteMutatedEvents = eventsB.filterIsInstance<TreeChangeEvent.NodeMutated>()
             assertTrue(remoteMutatedEvents.isNotEmpty())
             assertTrue(remoteMutatedEvents.any { !it.isLocal })
