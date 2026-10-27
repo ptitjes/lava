@@ -151,6 +151,32 @@ public class LavaSyncRepository(
         scope.launch(dispatcher) {
             restorePersistedSharedRoots()
         }
+        scope.launch(dispatcher) {
+            identityRepository.identityState.collect { identity ->
+                if (identity != null) {
+                    ensurePersonalSyncRoomActive()
+                }
+            }
+        }
+        engine.addRootManifestListener {
+            val identity = identityRepository.identityState.value
+            if (identity != null) {
+                val personalRoom = activeRooms["user:${identity.userId}"]
+                if (personalRoom != null) {
+                    for (rootManifest in engine.listRoots().filter { !it.isShared }) {
+                        val root = engine.openRoot(rootManifest.rootId) ?: continue
+                        engine.connectTreeChannel(personalRoom, rootManifest.rootId)
+                        for (nodeId in root.tree.allNodes()) {
+                            val kind = root.tree.getKind(nodeId)
+                            if (kind is LavaNodeKind.DocRef) {
+                                engine.openDocument(kind.docId, rootManifest.rootId)
+                                engine.connectDocumentChannel(personalRoom, kind.docId)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override suspend fun rotateSharedRootEpoch(rootId: String, newRoomKey: String): Unit = withContext(dispatcher) {
@@ -416,19 +442,37 @@ public class LavaSyncRepository(
 
                     currentRoom = room
                     activeRooms["user:$userId"] = room
-                    connectPersonalSyncRoomInternal(room)
+                    connectPersonalSyncRoomInternal("user:$userId", room)
                 }
             }
         }
     }
 
-    private suspend fun connectPersonalSyncRoomInternal(room: Room) {
-        watchRoomRoster("user:${engine.userId}", room)
+    private suspend fun connectPersonalSyncRoomInternal(roomId: String, room: Room) {
+        watchRoomRoster(roomId, room)
         updateSyncStateFromRooms()
 
         // Attach all personal (non-shared) roots
-        for (root in engine.listRoots().filter { !it.isShared }) {
-            engine.connectTreeChannel(room, root.rootId)
+        for (rootManifest in engine.listRoots().filter { !it.isShared }) {
+            val root = engine.openRoot(rootManifest.rootId) ?: engine.createRoot(rootManifest.rootId, rootManifest.rootId)
+            engine.disconnectTreeChannel(rootManifest.rootId)
+            engine.connectTreeChannel(room, rootManifest.rootId)
+
+            val docIds = mutableSetOf<String>()
+            docIds.addAll(engine.getEagerDocIds(rootManifest.rootId))
+            for (nodeId in root.tree.allNodes()) {
+                val kind = root.tree.getKind(nodeId)
+                if (kind is LavaNodeKind.DocRef) {
+                    docIds.add(kind.docId)
+                }
+            }
+            for (docId in docIds) {
+                engine.openDocument(docId, rootManifest.rootId)
+                engine.connectDocumentChannel(room, docId)
+                if (engine.sessionManager.getSession(docId) != null || docId in engine.getEagerDocIds(rootManifest.rootId)) {
+                    engine.connectPresenceChannel(room, docId)
+                }
+            }
         }
     }
 
@@ -502,13 +546,19 @@ public class LavaSyncRepository(
 
                 if (newPeers.isNotEmpty()) {
                     // Broadcast local tree and document states to newly admitted collaborator(s)
-                    engine.getTreeReplicators(roomId).forEach { it.broadcastMutation() }
-                    val root = engine.openRoot(roomId)
-                    if (root != null) {
+                    val targetRoots = if (roomId.startsWith("user:")) {
+                        engine.listRoots().filter { !it.isShared }.mapNotNull {
+                            engine.openRoot(it.rootId) ?: engine.createRoot(it.rootId, it.rootId)
+                        }
+                    } else {
+                        listOfNotNull(engine.openRoot(roomId))
+                    }
+                    for (root in targetRoots) {
+                        engine.getTreeReplicators(root.rootId).forEach { it.broadcastFullState() }
                         for (nodeId in root.tree.allNodes()) {
                             val kind = root.tree.getKind(nodeId)
                             if (kind is LavaNodeKind.DocRef) {
-                                engine.openDocument(kind.docId, roomId)
+                                engine.openDocument(kind.docId, root.rootId)
                                 engine.connectDocumentChannel(room, kind.docId)?.broadcast()
                             }
                         }
@@ -551,7 +601,11 @@ public class LavaSyncRepository(
     override suspend fun forceResync(rootId: String): Unit = withContext(dispatcher) {
         restorePersistedSharedRoots()
         ensurePersonalSyncRoomActive()
-        val targetRootIds = if (rootId.isNotBlank()) listOf(rootId) else activeRooms.keys.toList()
+        val targetRootIds = if (rootId.isNotBlank()) {
+            listOf(rootId)
+        } else {
+            engine.listRoots().map { it.rootId }
+        }
         for (rId in targetRootIds) {
             engine.getTreeReplicators(rId).forEach { it.broadcastFullState() }
             val root = engine.openRoot(rId)
