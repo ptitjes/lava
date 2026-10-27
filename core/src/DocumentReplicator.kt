@@ -93,8 +93,6 @@ public class DocumentReplicator(
                 val changed = documentSequence.piece(remoteTextCrdt)
                 if (changed) {
                     onRemoteMerged?.invoke()
-                } else if (remoteTextCrdt != documentSequence.state) {
-                    _quilter.apply(Patch(documentSequence.state))
                 }
             }
             .launchIn(replicatorScope)

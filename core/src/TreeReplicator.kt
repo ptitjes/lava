@@ -92,6 +92,12 @@ public class TreeReplicator<K, M>(
                 if (changed) {
                     treeStateFlow.value = replicatedTree.tree
                     onTreeUpdated?.invoke()
+                } else if (replicatedTree.state.allNodes().size > remoteState.allNodes().size) {
+                    try {
+                        _quilter.apply(Patch(replicatedTree.state))
+                    } catch (_: IllegalStateException) {
+                        // Ignore if quilter is closing
+                    }
                 }
             }
             .launchIn(replicatorScope)

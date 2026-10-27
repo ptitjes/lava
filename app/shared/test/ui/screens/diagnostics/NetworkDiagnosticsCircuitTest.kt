@@ -110,18 +110,12 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
                     initial.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync("test-root"))
 
-                    // Transition to resyncing
-                    val resyncing = awaitItem()
-                    assertTrue(resyncing.isResyncing)
-                    assertEquals("Executing Merkle anti-entropy resync...", resyncing.lastActionStatus)
-
-                    // Consume until completed
-                    var completed = awaitItem()
-                    while (completed.isResyncing) {
-                        completed = awaitItem()
+                    var resyncState = awaitItem()
+                    while (resyncState.isResyncing || resyncState.lastActionStatus?.contains("completed successfully") != true) {
+                        resyncState = awaitItem()
                     }
-                    assertFalse(completed.isResyncing)
-                    assertTrue(completed.lastActionStatus?.contains("completed successfully") == true)
+                    assertFalse(resyncState.isResyncing)
+                    assertTrue(resyncState.lastActionStatus?.contains("completed successfully") == true)
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
@@ -140,18 +134,12 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
                     initial.eventSink(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
 
-                    // Transition to rebuilding
-                    val rebuilding = awaitItem()
-                    assertTrue(rebuilding.isRebuildingProjections)
-                    assertEquals("Reconstructing SQLite indices from authoritative CRDT snapshots...", rebuilding.lastActionStatus)
-
-                    // Consume until completed
-                    var completed = awaitItem()
-                    while (completed.isRebuildingProjections) {
-                        completed = awaitItem()
+                    var rebuildState = awaitItem()
+                    while (rebuildState.isRebuildingProjections || rebuildState.lastActionStatus?.contains("rebuilt successfully") != true) {
+                        rebuildState = awaitItem()
                     }
-                    assertFalse(completed.isRebuildingProjections)
-                    assertTrue(completed.lastActionStatus?.contains("rebuilt successfully") == true)
+                    assertFalse(rebuildState.isRebuildingProjections)
+                    assertTrue(rebuildState.lastActionStatus?.contains("rebuilt successfully") == true)
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {

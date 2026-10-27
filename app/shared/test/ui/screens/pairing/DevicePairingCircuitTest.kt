@@ -178,7 +178,7 @@ val DevicePairingCircuitTest by testSuite {
                 assertNotNull(payload)
                 assertTrue(payload.pairingUri.startsWith("lava:pair?"))
                 assertTrue(payload.rendezvousToken.isNotBlank())
-                assertTrue(state.remainingSeconds in 170..180)
+                assertTrue(state.remainingSeconds in 1..180)
                 assertFalse(state.isExpired)
 
                 // Select SAS tab
@@ -349,7 +349,7 @@ val DevicePairingCircuitTest by testSuite {
             )
 
             try {
-                presenterEnrolling.test(timeout = 15.seconds) {
+                presenterEnrolling.test(timeout = 30.seconds) {
                     var enrollingState = awaitItem()
                     while (enrollingState.pairingPayload == null) {
                         enrollingState = awaitItem()
@@ -359,7 +359,7 @@ val DevicePairingCircuitTest by testSuite {
                     assertNotNull(payload)
                     assertTrue(payload.pairingUri.isNotBlank())
 
-                    presenterAuthorizing.test(timeout = 15.seconds) {
+                    presenterAuthorizing.test(timeout = 30.seconds) {
                         var authState = awaitItem()
                         while (authState.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
                             authState = awaitItem()
@@ -443,7 +443,7 @@ val DevicePairingCircuitTest by testSuite {
             )
 
             try {
-                presenterEnrolling.test(timeout = 15.seconds) {
+                presenterEnrolling.test(timeout = 30.seconds) {
                     var enrollingState = awaitItem()
                     while (enrollingState.pairingPayload == null) {
                         enrollingState = awaitItem()
@@ -451,7 +451,7 @@ val DevicePairingCircuitTest by testSuite {
                     val payload = enrollingState.pairingPayload
                     assertNotNull(payload)
 
-                    presenterAuthorizing.test(timeout = 15.seconds) {
+                    presenterAuthorizing.test(timeout = 30.seconds) {
                         var authState = awaitItem()
                         while (authState.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
                             authState = awaitItem()

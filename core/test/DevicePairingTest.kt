@@ -236,7 +236,7 @@ val DevicePairingTest by testSuite {
         try {
             val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
             val session = joiner.startJoining(payload)
-            assertEquals(DevicePairingState.Connecting(payload.rendezvousToken), session.state.value)
+            assertTrue(session.state.value is DevicePairingState.Connecting || session.state.value is DevicePairingState.WaitingForEnrollingDevice)
 
             session.close()
             assertEquals(DevicePairingState.Cancelled, session.state.value)

@@ -48,20 +48,29 @@ public class LavaRoot internal constructor(
     }
 
     internal fun addReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
-        if (rep !in replicators) {
-            replicators.add(rep)
+        synchronized(replicators) {
+            if (rep !in replicators) {
+                replicators.add(rep)
+            }
         }
     }
 
     internal fun setReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
-        if (rep !in replicators) {
-            replicators.add(rep)
+        synchronized(replicators) {
+            if (rep !in replicators) {
+                replicators.add(rep)
+            }
         }
     }
 
     internal fun clearReplicator() {
-        replicators.clear()
+        synchronized(replicators) {
+            replicators.clear()
+        }
     }
+
+    private fun getActiveReplicators(): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> =
+        synchronized(replicators) { replicators.toList() }
 
     internal suspend fun onRemoteStateMerged() {
         mutationMutex.withLock {
@@ -81,7 +90,7 @@ public class LavaRoot internal constructor(
             val nodeId = tree.addNode(parent = parent, kind = LavaNodeKind.Folder, metadata = meta)
             persist()
             projectNode(nodeId)
-            replicators.toList().forEach { it.broadcastMutation() }
+            getActiveReplicators().forEach { it.broadcastMutation() }
             return LavaTreeNode.Folder(
                 nodeId = nodeId,
                 name = name,
@@ -105,7 +114,7 @@ public class LavaRoot internal constructor(
             val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
             persist()
             projectNode(nodeId)
-            replicators.toList().forEach { it.broadcastMutation() }
+            getActiveReplicators().forEach { it.broadcastMutation() }
             onDocRefCreated?.invoke(docId)
             return LavaTreeNode.DocRefNode(
                 nodeId = nodeId,
@@ -132,7 +141,7 @@ public class LavaRoot internal constructor(
             val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
             persist()
             projectNode(nodeId)
-            replicators.toList().forEach { it.broadcastMutation() }
+            getActiveReplicators().forEach { it.broadcastMutation() }
             return LavaTreeNode.DocAliasNode(
                 nodeId = nodeId,
                 name = name,
@@ -204,7 +213,7 @@ public class LavaRoot internal constructor(
             tree.updateMetadata(nodeId, current.copy(name = newName))
             persist()
             projectNode(nodeId)
-            replicators.toList().forEach { it.broadcastMutation() }
+            getActiveReplicators().forEach { it.broadcastMutation() }
         }
     }
 
@@ -279,7 +288,7 @@ public class LavaRoot internal constructor(
             tree.updateMetadata(docNode.nodeId, current.copy(name = newName))
             persist()
             projectNode(docNode.nodeId)
-            replicators.toList().forEach { it.broadcastMutation() }
+            getActiveReplicators().forEach { it.broadcastMutation() }
             return true
         }
     }
@@ -300,7 +309,7 @@ public class LavaRoot internal constructor(
             }
             persist()
             projectNode(nodeId)
-            replicators.toList().forEach { it.broadcastMutation() }
+            getActiveReplicators().forEach { it.broadcastMutation() }
             return true
         }
     }

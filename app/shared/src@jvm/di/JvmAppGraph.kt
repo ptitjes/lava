@@ -121,8 +121,4 @@ public object JvmAppGraphs {
     }
 }
 
-public actual fun getPlatformAppGraph(): AppGraph = JvmAppGraphs.create(
-    dataDir = ProfileDirectoryResolver.resolve(
-        userHome = System.getProperty("user.home"),
-    )
-)
+public actual fun getPlatformAppGraph(): AppGraph = JvmAppGraphs.createInMemory()

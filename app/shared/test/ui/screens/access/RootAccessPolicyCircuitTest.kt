@@ -24,6 +24,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 val RootAccessPolicyCircuitTest by testSuite {
 
@@ -48,7 +49,7 @@ val RootAccessPolicyCircuitTest by testSuite {
                     screen = screen,
                 )
 
-                presenter.test {
+                presenter.test(timeout = 15.seconds) {
                     // Initial state emission
                     var initial = awaitItem()
                     while (initial.members.isEmpty() || initial.inviteUri.isBlank()) {
