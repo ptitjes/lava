@@ -39,13 +39,14 @@ ready-for-agent  ──►  claimed  ──►  verifying  ──►  resolved
 ### 3. Implement & Iterate
 
 1. Consult [`crdt-engineering.md`](crdt-engineering.md) for module boundaries and CRDT invariants.
-2. Consult [`ui-components.md`](ui-components.md) when authoring or modifying UI components, Circuit screens/presenters, theme tokens, or UI tests.
-3. Search candidate libraries or inspect external APIs and sources following [`libraries.md`](libraries.md).
-4. Maintain a tight feedback loop by running targeted tests:
+2. Consult [`coroutines.md`](coroutines.md) when injecting `CoroutineScope` / `CoroutineDispatcher`, writing `suspend` I/O or repository mutations, handling `CancellationException`, exposing `Flow` state, or closing scoped resources.
+3. Consult [`ui-components.md`](ui-components.md) when authoring or modifying UI components, Circuit screens/presenters, theme tokens, or UI tests.
+4. Search candidate libraries or inspect external APIs and sources following [`libraries.md`](libraries.md).
+5. Maintain a tight feedback loop by running targeted tests:
    ```bash
    ./kotlin test -m <module>
    ```
-5. Commit progress atomically per completed acceptance criterion following [`git.md`](git.md).
+6. Commit progress atomically per completed acceptance criterion following [`git.md`](git.md).
 
 ### 4. Verify
 
