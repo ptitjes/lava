@@ -1,7 +1,12 @@
 package us.tractat.kuilt.ext.tree
 
 import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
@@ -13,7 +18,7 @@ import kotlin.test.assertTrue
 
 @Serializable
 enum class TestNodeKind {
-    FOLDER, LEAF
+    FOLDER, LEAF, ALIAS
 }
 
 @Serializable
@@ -110,10 +115,8 @@ val ReplicatedTreeTest by testSuite {
             assertTrue(tree.move(grandChild, ReplicatedTree.ROOT_ID))
             assertEquals(ReplicatedTree.ROOT_ID, tree.parentOf(grandChild))
         }
-    }
 
-    testSuite("Metadata updates") {
-        test("updates metadata without altering tree topology.") {
+        test("updates metadata and reflects changes in query.") {
             val tree = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
                 replicaId = "peer1",
                 kindSerializer = TestNodeKind.serializer(),
@@ -127,6 +130,7 @@ val ReplicatedTreeTest by testSuite {
             )
 
             tree.updateMetadata(node, TestNodeMetadata("New Name", 2.5))
+
             val meta = tree.getMetadata(node)
             assertNotNull(meta)
             assertEquals("New Name", meta.name)
@@ -135,8 +139,8 @@ val ReplicatedTreeTest by testSuite {
         }
     }
 
-    testSuite("Persistence") {
-        test("saves and restores hierarchy and metadata across sessions.") {
+    testSuite("Tree persistence") {
+        test("saves and reloads tree state from durable store.") {
             val store = InMemoryDurableStore()
             val originalTree = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
                 replicaId = "peer1",
@@ -251,6 +255,191 @@ val ReplicatedTreeTest by testSuite {
             assertTrue(left.contains(nodeA))
             assertTrue(left.contains(nodeB))
             assertTrue(left.contains(nodeC))
+        }
+    }
+
+    testSuite("Delta-Mutator Law in TreeState") {
+        test("enforces priorState.piece(patch.delta) == state for all pure mutators.") {
+            val replica = ReplicaId("peer-delta")
+            var state = TreeState.empty<TestNodeKind, TestNodeMetadata>()
+            var clock = 0L
+
+            // 1. addNode
+            clock++
+            val addResult1 = state.addNode(replica, clock, TreeState.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("RootFolder"))
+            assertEquals(addResult1.state, state.piece(addResult1.patch.delta))
+            state = addResult1.state
+            val folderId = addResult1.value
+
+            clock++
+            val addResult2 = state.addNode(replica, clock, folderId, TestNodeKind.LEAF, TestNodeMetadata("Leaf1"))
+            assertEquals(addResult2.state, state.piece(addResult2.patch.delta))
+            state = addResult2.state
+            val leafId = addResult2.value
+
+            // 2. updateMetadata
+            clock++
+            val metaResult = state.updateMetadata(replica, clock, leafId, TestNodeMetadata("RenamedLeaf", 10.0))
+            assertEquals(metaResult.state, state.piece(metaResult.patch.delta))
+            state = metaResult.state
+            assertEquals("RenamedLeaf", state.getMetadata(leafId)?.name)
+
+            // 3. updateKind
+            clock++
+            val kindResult = state.updateKind(replica, clock, leafId, TestNodeKind.ALIAS)
+            assertEquals(kindResult.state, state.piece(kindResult.patch.delta))
+            state = kindResult.state
+            assertEquals(TestNodeKind.ALIAS, state.getKind(leafId))
+
+            // 4. move
+            clock++
+            val addResult3 = state.addNode(replica, clock, TreeState.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("TargetFolder"))
+            state = addResult3.state
+            val targetFolderId = addResult3.value
+
+            clock++
+            val moveResult = state.move(replica, clock, leafId, targetFolderId)
+            assertTrue(moveResult.value)
+            assertEquals(moveResult.state, state.piece(moveResult.patch.delta))
+            state = moveResult.state
+            assertEquals(targetFolderId, state.parentOf(leafId))
+
+            // 5. deleteNode
+            clock++
+            val deleteResult = state.deleteNode(replica, clock, leafId)
+            assertTrue(deleteResult.value)
+            assertEquals(deleteResult.state, state.piece(deleteResult.patch.delta))
+            state = deleteResult.state
+            assertFalse(state.contains(leafId))
+            assertEquals(TreeState.TRASH_ID, state.parentOf(leafId))
+        }
+    }
+
+    testSuite("Tombstone deletion and monotonic convergence") {
+        test("deleted nodes stay in trash and do not resurrect when merged with concurrent peer edits.") {
+            val treeA = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer-a",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer(),
+            )
+            val treeB = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer-b",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer(),
+            )
+
+            val folder = treeA.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("Docs"))
+            val leaf = treeA.addNode(folder, TestNodeKind.LEAF, TestNodeMetadata("Note.md"))
+            treeB.piece(treeA)
+
+            assertTrue(treeB.contains(leaf))
+
+            // Peer A deletes leaf (moves to TRASH_ID)
+            assertTrue(treeA.deleteNode(leaf))
+            assertFalse(treeA.contains(leaf))
+            assertEquals(ReplicatedTree.TRASH_ID, treeA.parentOf(leaf))
+            assertFalse(treeA.childrenOf(folder).contains(leaf))
+            assertFalse(treeA.allNodes().contains(leaf))
+
+            // Peer B concurrently edits metadata of leaf
+            treeB.updateMetadata(leaf, TestNodeMetadata("Note Edited by B.md"))
+
+            // Sync A -> B
+            treeB.piece(treeA)
+
+            // Leaf must remain deleted on B because TRASH reparenting wins over unchanged parent
+            assertFalse(treeB.contains(leaf))
+            assertEquals(ReplicatedTree.TRASH_ID, treeB.parentOf(leaf))
+            assertFalse(treeB.childrenOf(folder).contains(leaf))
+
+            // Sync B -> A
+            treeA.piece(treeB)
+            assertEquals(treeA.state, treeB.state)
+        }
+
+        test("LWWMap kinds converge monotonically under concurrent updates.") {
+            val treeA = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer-a",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer(),
+            )
+            val treeB = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer-b",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer(),
+            )
+
+            val doc = treeA.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.LEAF, TestNodeMetadata("Doc"))
+            treeB.piece(treeA)
+
+            // Peer A updates to ALIAS at clock 2
+            treeA.updateKind(doc, TestNodeKind.ALIAS)
+
+            // Sync A -> B
+            treeB.piece(treeA)
+            assertEquals(TestNodeKind.ALIAS, treeB.getKind(doc))
+        }
+    }
+
+    testSuite("Reactive triple on ReplicatedTree") {
+        test("emits stateFlow, patches (local only), and mutations (local and remote).") {
+            val treeA = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer-a",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer(),
+            )
+            val treeB = ReplicatedTree<TestNodeKind, TestNodeMetadata>(
+                replicaId = "peer-b",
+                kindSerializer = TestNodeKind.serializer(),
+                metadataSerializer = TestNodeMetadata.serializer(),
+            )
+
+            val aPatches = mutableListOf<Patch<TreeState<TestNodeKind, TestNodeMetadata>>>()
+            val aMutations = mutableListOf<TreeState<TestNodeKind, TestNodeMetadata>>()
+            val bPatches = mutableListOf<Patch<TreeState<TestNodeKind, TestNodeMetadata>>>()
+            val bMutations = mutableListOf<TreeState<TestNodeKind, TestNodeMetadata>>()
+
+            val job = Job()
+            val scope = CoroutineScope(Dispatchers.Unconfined + job)
+            scope.launch { treeA.patches.collect { aPatches.add(it) } }
+            scope.launch { treeA.mutations.collect { aMutations.add(it) } }
+            scope.launch { treeB.patches.collect { bPatches.add(it) } }
+            scope.launch { treeB.mutations.collect { bMutations.add(it) } }
+
+            try {
+                // Local edit on A: addNode
+                val nodeA = treeA.addNode(ReplicatedTree.ROOT_ID, TestNodeKind.FOLDER, TestNodeMetadata("Folder A"))
+
+                assertEquals(1, aPatches.size)
+                assertEquals(1, aMutations.size)
+                assertEquals(treeA.state, treeA.stateFlow.value)
+                assertEquals(treeA.state, aMutations.last())
+
+                // Remote merge into B via applyPatch
+                val patchFromA = aPatches.first()
+                val applied = treeB.applyPatch(patchFromA)
+                assertTrue(applied)
+
+                // B should NOT emit to patches (patches is local-only)
+                assertEquals(0, bPatches.size)
+                // But B MUST emit to mutations and stateFlow
+                assertEquals(1, bMutations.size)
+                assertEquals(treeA.state, treeB.stateFlow.value)
+                assertEquals(treeB.state, bMutations.last())
+
+                // Local edit on A: updateMetadata
+                treeA.updateMetadata(nodeA, TestNodeMetadata("Renamed A"))
+                assertEquals(2, aPatches.size)
+                assertEquals(2, aMutations.size)
+
+                // Merge whole tree into B via piece
+                treeB.piece(treeA)
+                assertEquals(0, bPatches.size)
+                assertEquals(2, bMutations.size)
+                assertEquals(treeA.state, treeB.stateFlow.value)
+            } finally {
+                job.cancel()
+            }
         }
     }
 

@@ -1,11 +1,18 @@
 package us.tractat.kuilt.ext.tree
 
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.MovableTree
+import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
@@ -22,7 +29,7 @@ public class ReplicatedTree<K, M>(
         metadataSerializer: KSerializer<M>,
         initialTree: MovableTree<K>,
         initialMetadata: LWWMap<String, M> = LWWMap.empty(),
-        initialKinds: Map<String, K> = emptyMap(),
+        initialKinds: LWWMap<String, K> = LWWMap.empty(),
         initialLamportClock: Long = 0L,
     ) : this(
         replicaId = replicaId,
@@ -32,13 +39,41 @@ public class ReplicatedTree<K, M>(
         initialLamportClock = initialLamportClock,
     )
 
-    public var state: TreeState<K, M> = initialState
+    private val _stateFlow = MutableStateFlow(initialState)
+    public val stateFlow: StateFlow<TreeState<K, M>> = _stateFlow.asStateFlow()
+
+    public var state: TreeState<K, M>
+        get() = _stateFlow.value
+        set(value) {
+            val changed = _stateFlow.value != value
+            _stateFlow.value = value
+            if (changed) {
+                _mutations.tryEmit(value)
+            }
+        }
+
+    private val _patches = MutableSharedFlow<Patch<TreeState<K, M>>>(
+        replay = 0,
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    public val patches: SharedFlow<Patch<TreeState<K, M>>> = _patches.asSharedFlow()
+
+    private val _mutations = MutableSharedFlow<TreeState<K, M>>(
+        replay = 0,
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    public val mutations: SharedFlow<TreeState<K, M>> = _mutations.asSharedFlow()
 
     public val tree: MovableTree<K> get() = state.tree
     public val metadataMap: LWWMap<String, M> get() = state.metadata
+    public val kindsMap: LWWMap<String, K> get() = state.kinds
 
     public var lamportClock: Long = initialLamportClock
         private set
+
+    private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
 
     public fun addNode(
         parent: String = ROOT_ID,
@@ -46,44 +81,52 @@ public class ReplicatedTree<K, M>(
         metadata: M,
     ): String {
         lamportClock++
-        val result = state.tree.addNode(ReplicaId(replicaId), lamportClock, parent, kind)
-        val nodeId = result.nodeId
-
-        val patch = state.metadata.set(ReplicaId(replicaId), lamportClock, nodeId, metadata)
-        val newMeta = state.metadata.piece(patch.delta)
-
-        state = TreeState(
-            tree = result.tree,
-            metadata = newMeta,
-            kinds = state.kinds + (nodeId to kind),
-        )
-        return nodeId
+        val result = state.addNode(kuiltReplicaId, lamportClock, parent, kind, metadata)
+        _stateFlow.value = result.state
+        _patches.tryEmit(result.patch)
+        _mutations.tryEmit(result.state)
+        return result.value
     }
 
     public fun move(
         nodeId: String,
         newParent: String,
     ): Boolean {
-        if (nodeId == ROOT_ID) return false
-        if (nodeId == newParent) return false
-        if (!state.tree.contains(nodeId)) return false
-        if (newParent != ROOT_ID && !state.tree.contains(newParent)) return false
-        if (state.tree.isAncestor(ancestor = nodeId, descendant = newParent)) return false
-
         lamportClock++
-        val (newTree, _) = state.tree.move(ReplicaId(replicaId), lamportClock, nodeId, newParent)
-        state = state.copy(tree = newTree)
-        return true
+        val result = state.move(kuiltReplicaId, lamportClock, nodeId, newParent)
+        if (result.value) {
+            _stateFlow.value = result.state
+            _patches.tryEmit(result.patch)
+            _mutations.tryEmit(result.state)
+        }
+        return result.value
     }
 
     public fun updateMetadata(nodeId: String, metadata: M) {
         lamportClock++
-        val patch = state.metadata.set(ReplicaId(replicaId), lamportClock, nodeId, metadata)
-        state = state.copy(metadata = state.metadata.piece(patch.delta))
+        val result = state.updateMetadata(kuiltReplicaId, lamportClock, nodeId, metadata)
+        _stateFlow.value = result.state
+        _patches.tryEmit(result.patch)
+        _mutations.tryEmit(result.state)
     }
 
     public fun updateKind(nodeId: String, kind: K) {
-        state = state.copy(kinds = state.kinds + (nodeId to kind))
+        lamportClock++
+        val result = state.updateKind(kuiltReplicaId, lamportClock, nodeId, kind)
+        _stateFlow.value = result.state
+        _patches.tryEmit(result.patch)
+        _mutations.tryEmit(result.state)
+    }
+
+    public fun deleteNode(nodeId: String): Boolean {
+        lamportClock++
+        val result = state.deleteNode(kuiltReplicaId, lamportClock, nodeId)
+        if (result.value) {
+            _stateFlow.value = result.state
+            _patches.tryEmit(result.patch)
+            _mutations.tryEmit(result.state)
+        }
+        return result.value
     }
 
     public fun getMetadata(nodeId: String): M? = state.getMetadata(nodeId)
@@ -99,6 +142,13 @@ public class ReplicatedTree<K, M>(
     public fun allNodes(): Set<String> = state.allNodes()
 
     /**
+     * Merge remote delta patch into this instance using semilattice composition.
+     */
+    public fun applyPatch(patch: Patch<TreeState<K, M>>): Boolean {
+        return piece(patch.delta)
+    }
+
+    /**
      * Merge remote [TreeState] into this instance using semilattice composition.
      *
      * @param other the remote composite tree state
@@ -107,7 +157,10 @@ public class ReplicatedTree<K, M>(
     public fun piece(other: TreeState<K, M>): Boolean {
         val merged = state.piece(other)
         val changed = merged != state
-        state = merged
+        if (changed) {
+            _stateFlow.value = merged
+            _mutations.tryEmit(merged)
+        }
         return changed
     }
 
@@ -124,27 +177,9 @@ public class ReplicatedTree<K, M>(
     }
 
     /**
-     * Merge remote CRDT state into this instance.
-     * Replaced by idiomatic [.piece].
-     *
-     * @param remoteTree the remote peer's MovableTree state
-     * @param remoteMetadata the remote peer's LWWMap metadata
-     * @param remoteKinds the kinds map from the remote peer
-     * @return true if any changes were applied during the merge
+     * Return the kinds map for backwards compatibility.
      */
-    @Deprecated("Use piece(other) instead", ReplaceWith("piece(TreeState(remoteTree, remoteMetadata, remoteKinds))"))
-    public fun merge(
-        remoteTree: MovableTree<K>,
-        remoteMetadata: LWWMap<String, M>,
-        remoteKinds: Map<String, K>,
-    ): Boolean {
-        return piece(TreeState(remoteTree, remoteMetadata, remoteKinds))
-    }
-
-    /**
-     * Return the kinds map for merging purposes.
-     */
-    public fun getKinds(): Map<String, K> = state.kinds
+    public fun getKinds(): Map<String, K> = state.kinds.entries
 
     /**
      * Compact the underlying [MovableTree] move log when operations are causally stable
@@ -164,7 +199,12 @@ public class ReplicatedTree<K, M>(
     ): Boolean {
         val result = state.tree.compact(stableCut, frontierMax, delivered) ?: return false
         val (compactedTree, _) = result
-        state = state.copy(tree = compactedTree)
+        val newState = state.copy(tree = compactedTree)
+        val changed = newState != state
+        if (changed) {
+            _stateFlow.value = newState
+            _mutations.tryEmit(newState)
+        }
         return true
     }
 
@@ -175,7 +215,7 @@ public class ReplicatedTree<K, M>(
         val metaJson = json.encodeToString(LWWMap.serializer(String.serializer(), metadataSerializer), state.metadata)
         store.writeAtomically(StoreKey("$keyPrefix/node-meta.crdt"), metaJson.encodeToByteArray())
 
-        val kindsJson = json.encodeToString(MapSerializer(String.serializer(), kindSerializer), state.kinds)
+        val kindsJson = json.encodeToString(LWWMap.serializer(String.serializer(), kindSerializer), state.kinds)
         store.writeAtomically(StoreKey("$keyPrefix/kinds.json"), kindsJson.encodeToByteArray())
 
         store.writeAtomically(StoreKey("$keyPrefix/clock.meta"), lamportClock.toString().encodeToByteArray())
@@ -183,6 +223,7 @@ public class ReplicatedTree<K, M>(
 
     public companion object {
         public const val ROOT_ID: String = MovableTree.ROOT_ID
+        public const val TRASH_ID: String = "\$trash"
 
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -201,9 +242,13 @@ public class ReplicatedTree<K, M>(
             val loadedTree = json.decodeFromString(MovableTree.serializer(kindSerializer), treeBytes.decodeToString())
             val loadedMeta = json.decodeFromString(LWWMap.serializer(String.serializer(), metadataSerializer), metaBytes.decodeToString())
             val loadedKinds = if (kindsBytes != null) {
-                json.decodeFromString(MapSerializer(String.serializer(), kindSerializer), kindsBytes.decodeToString())
+                try {
+                    json.decodeFromString(LWWMap.serializer(String.serializer(), kindSerializer), kindsBytes.decodeToString())
+                } catch (_: Exception) {
+                    LWWMap.empty()
+                }
             } else {
-                emptyMap()
+                LWWMap.empty()
             }
             val loadedClock = clockBytes?.decodeToString()?.toLongOrNull() ?: 0L
 

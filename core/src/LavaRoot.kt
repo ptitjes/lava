@@ -287,22 +287,22 @@ internal class LavaRoot internal constructor(
             val currentMeta = tree.getMetadata(nodeId) ?: return false
 
             val updatedKind = LavaNodeKind.DocAlias(docId = newDocId, docTypeId = newDocTypeId)
-            val updatedMeta = if (newName != null) currentMeta.copy(name = newName) else currentMeta
-
-            val parent = tree.parentOf(nodeId) ?: ReplicatedTree.ROOT_ID
-            tree.state = tree.state.copy(kinds = tree.state.kinds - nodeId)
-            val newNodeId = tree.addNode(parent = parent, kind = updatedKind, metadata = updatedMeta)
+            tree.updateKind(nodeId, updatedKind)
+            if (newName != null) {
+                tree.updateMetadata(nodeId, currentMeta.copy(name = newName))
+            }
             persist()
-            projectNode(newNodeId)
+            projectNode(nodeId)
             broadcastTreeChange()
-            return newNodeId.isNotEmpty()
+            return true
         }
     }
 
     public suspend fun deleteNode(nodeId: String): Boolean {
         mutationMutex.withLock {
             if (!tree.contains(nodeId)) return false
-            tree.state = tree.state.copy(kinds = tree.state.kinds - nodeId)
+            val deleted = tree.deleteNode(nodeId)
+            if (!deleted) return false
             persist()
             projection?.rebuildFromTree(tree)
             broadcastTreeChange()
