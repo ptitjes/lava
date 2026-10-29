@@ -253,6 +253,11 @@ public class DocumentSession(
         _status.value = DocumentSessionStatus.ACTIVE
     }
 
+    private fun emitDocumentEvent(event: DocumentChangeEvent) {
+        val listener = onDocumentEvent ?: manager.onDocumentEvent
+        listener?.invoke(event)
+    }
+
     public suspend fun insertText(offset: Int, text: String): Unit = withContext(dispatcher) {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         for (i in text.indices) {
@@ -262,7 +267,7 @@ public class DocumentSession(
         documentSequence.save(store, docId)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
-        onDocumentEvent?.invoke(
+        emitDocumentEvent(
             DocumentChangeEvent.ContentChanged(
                 docId = docId,
                 rootId = rootId,
@@ -283,7 +288,7 @@ public class DocumentSession(
         documentSequence.save(store, docId)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
-        onDocumentEvent?.invoke(
+        emitDocumentEvent(
             DocumentChangeEvent.ContentChanged(
                 docId = docId,
                 rootId = rootId,
@@ -302,7 +307,7 @@ public class DocumentSession(
         documentSequence.save(store, docId)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
-        onDocumentEvent?.invoke(
+        emitDocumentEvent(
             DocumentChangeEvent.ContentChanged(
                 docId = docId,
                 rootId = rootId,
@@ -321,7 +326,7 @@ public class DocumentSession(
             documentSequence.save(store, docId)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
-            onDocumentEvent?.invoke(
+            emitDocumentEvent(
                 DocumentChangeEvent.ContentChanged(
                     docId = docId,
                     rootId = rootId,
@@ -342,7 +347,7 @@ public class DocumentSession(
             documentSequence.save(store, docId)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
-            onDocumentEvent?.invoke(
+            emitDocumentEvent(
                 DocumentChangeEvent.ContentChanged(
                     docId = docId,
                     rootId = rootId,
@@ -363,7 +368,7 @@ public class DocumentSession(
             documentSequence.save(store, docId)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
-            onDocumentEvent?.invoke(
+            emitDocumentEvent(
                 DocumentChangeEvent.ContentChanged(
                     docId = docId,
                     rootId = rootId,

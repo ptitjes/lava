@@ -13,7 +13,9 @@ import io.github.ptitjes.lava.core.LavaTreeNode
 import io.github.ptitjes.lava.core.PathAliasResolution
 import io.github.ptitjes.lava.core.RootManifest
 import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.lavaSynchronized
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +134,7 @@ public class LavaTreeRepository(
     public val userId: String = peerId,
     public val projectionDriver: SqlDriver? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) : TreeRepository {
 
     @Inject
@@ -146,6 +149,7 @@ public class LavaTreeRepository(
         userId = peerId,
         projectionDriver = projectionDriver,
         dispatcher = dispatcher,
+        sqliteDispatcher = defaultSqliteDispatcher,
     )
 
     public fun peekDocumentTitle(rootId: String, docId: String): String {
@@ -165,12 +169,16 @@ public class LavaTreeRepository(
 
     internal val openRoots: MutableMap<String, LavaRoot> = mutableMapOf()
 
-    override val expansionStorage: TreeExpansionStorage = projectionDriver?.let {
-        TreeProjection.createTables(it)
-        SqliteTreeExpansionStorage(it, dispatcher)
-    } ?: InMemoryTreeExpansionStorage()
-
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    override val expansionStorage: TreeExpansionStorage = projectionDriver?.let { driver ->
+        scope.launch(sqliteDispatcher) {
+            runSuspendCatching {
+                TreeProjection.createTablesOnDispatcher(driver)
+            }
+        }
+        SqliteTreeExpansionStorage(driver, sqliteDispatcher)
+    } ?: InMemoryTreeExpansionStorage()
     private val rootsMutex = Mutex()
     private val pinnedNodes = mutableSetOf<Pair<String, String>>()
     private val json = Json { ignoreUnknownKeys = true }
@@ -280,7 +288,7 @@ public class LavaTreeRepository(
             store = store,
         )
         projectionDriver?.let { driver ->
-            root.projection = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            root.projection = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
         }
         openRoots[rootId] = root
         _treeEvents.tryEmit(TreeChangeEvent.RootOpened(rootId, manifest, root.listNodes()))
@@ -458,7 +466,7 @@ public class LavaTreeRepository(
             store = store,
         )
         projectionDriver?.let { driver ->
-            root.projection = TreeProjection(driver = driver, rootId = effectiveRootId, userId = userId)
+            root.projection = TreeProjection(driver = driver, rootId = effectiveRootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
         }
         root.persist()
         rootsMutex.withLock {

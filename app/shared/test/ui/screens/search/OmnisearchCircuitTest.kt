@@ -103,7 +103,7 @@ private class TestSearchRepository(
 
     override suspend fun resolveFragment(docId: String, fragment: String): io.github.ptitjes.lava.core.FragmentResolution? = null
     override suspend fun rebuildProjections() {}
-    override fun flush() {}
+    override suspend fun flush() {}
 
     override fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkGroupState>> = flow { emit(emptyList()) }
     override fun observeOutgoingReferences(docId: String, content: String): Flow<List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState>> = flow { emit(emptyList()) }

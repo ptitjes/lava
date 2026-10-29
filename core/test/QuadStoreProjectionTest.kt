@@ -5,6 +5,9 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
@@ -458,6 +461,44 @@ val QuadStoreProjectionTest by testSuite {
             val backlinks = quadStore.backlinks("http://example.org/Object-5-7")
             assertEquals(1, backlinks.size)
 
+            quadStore.close()
+        }
+
+        test("confines concurrent queueQuads, flush, and graph queries to single-thread sqliteDispatcher without races.") {
+            val driver = InMemoryQuadDriver()
+            val quadStore = QuadStoreProjection(driver, debounceMs = 5L)
+
+            coroutineScope {
+                val writers = (1..15).map { docIdx ->
+                    launch(Dispatchers.Default) {
+                        val quads = (1..5).map { i ->
+                            Quad(
+                                subject = "http://example.org/ConcSubject-$docIdx-$i",
+                                predicate = "http://schema.org/mentions",
+                                obj = "http://example.org/ConcTarget",
+                                graph = "doc-conc-$docIdx",
+                            )
+                        }
+                        quadStore.queueQuads("doc-conc-$docIdx", quads)
+                    }
+                }
+                val readers = (1..5).map {
+                    launch(Dispatchers.Default) {
+                        repeat(5) {
+                            quadStore.backlinks("http://example.org/ConcTarget")
+                            quadStore.allQuads()
+                        }
+                    }
+                }
+                writers.forEach { it.join() }
+                readers.forEach { it.join() }
+            }
+
+            quadStore.flush()
+            val all = quadStore.allQuads()
+            assertEquals(75, all.size)
+            val backlinks = quadStore.backlinks("http://example.org/ConcTarget")
+            assertEquals(75, backlinks.size)
             quadStore.close()
         }
     }

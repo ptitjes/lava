@@ -232,16 +232,18 @@ public class LavaSyncRepository(
         }
 
         scope.launch(dispatcher) {
-            restorePersistedSharedRoots()
+            runSuspendCatching { restorePersistedSharedRoots() }
         }
 
         scope.launch(dispatcher) {
             identityRepository.identityState.collect { identity ->
                 if (identity != null) {
-                    val hasPersonalSync = store.read(us.tractat.kuilt.ext.tree.StoreKey("identity/personal_sync_secret")) != null ||
-                        identityRepository.enrolledDevices.value.size > 1
-                    if (hasPersonalSync) {
-                        ensurePersonalSyncRoomActive()
+                    runSuspendCatching {
+                        val hasPersonalSync = store.read(us.tractat.kuilt.ext.tree.StoreKey("identity/personal_sync_secret")) != null ||
+                            identityRepository.enrolledDevices.value.size > 1
+                        if (hasPersonalSync) {
+                            ensurePersonalSyncRoomActive()
+                        }
                     }
                 }
             }
@@ -983,6 +985,7 @@ public class LavaSyncRepository(
         activeRoomKeys[rootId] = roomKey
 
         val sessionName = if (rootId.startsWith("lava:")) rootId else "lava:root:$rootId"
+        val firstRoomReady = kotlinx.coroutines.CompletableDeferred<Unit>()
 
         roomJobs[rootId] = scope.launch(dispatcher) {
             val pattern = Pattern(
@@ -1031,6 +1034,7 @@ public class LavaSyncRepository(
 
                         currentRoom = room
                         connectSharedRootRoomInternal(rootId, room)
+                        firstRoomReady.complete(Unit)
                     } else {
                         connectTreeChannel(currentRoom!!, rootId)
                         for (rep in getTreeReplicators(rootId)) {
@@ -1039,6 +1043,7 @@ public class LavaSyncRepository(
                     }
                 }
             } finally {
+                firstRoomReady.complete(Unit)
                 withContext(NonCancellable) {
                     seamView.shutdown()
                     currentRoom?.let { runSuspendCatching { it.leave(LeaveReason.Normal) } }
@@ -1046,6 +1051,7 @@ public class LavaSyncRepository(
                 }
             }
         }
+        firstRoomReady.await()
     }
 
     public fun createPairingHoster(): DevicePairingHoster = DevicePairingHoster(
@@ -1152,6 +1158,7 @@ public class LavaSyncRepository(
             existingJob?.cancel()
             activeRoomKeys[roomId] = roomKey
 
+            val firstRoomReady = kotlinx.coroutines.CompletableDeferred<Unit>()
             roomJobs[roomId] = scope.launch(dispatcher) {
                 val pattern = Pattern(
                     sessionName = sessionName,
@@ -1201,6 +1208,7 @@ public class LavaSyncRepository(
 
                             currentRoom = room
                             connectPersonalSyncRoomInternal(roomId, room)
+                            firstRoomReady.complete(Unit)
                         } else {
                             broadcastPersonalRoots(currentRoom)
                             for (rootManifest in treeRepository.roots.value.filter { !it.isShared }) {
@@ -1212,6 +1220,7 @@ public class LavaSyncRepository(
                         }
                     }
                 } finally {
+                    firstRoomReady.complete(Unit)
                     withContext(NonCancellable) {
                         seamView.shutdown()
                         currentRoom?.let { runSuspendCatching { it.leave(LeaveReason.Normal) } }
@@ -1219,6 +1228,7 @@ public class LavaSyncRepository(
                     }
                 }
             }
+            firstRoomReady.await()
         }
     }
 

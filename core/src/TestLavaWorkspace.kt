@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
@@ -30,6 +31,7 @@ public class TestLavaWorkspace(
     public val loom: Loom = InMemoryMeshLoom(PeerId(peerId)),
     public val evictionTimeoutMs: Long = DocumentSessionManager.DEFAULT_EVICTION_TIMEOUT_MS,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) : AutoCloseable {
 
     public val identityRepository: LavaIdentityRepository = LavaIdentityRepository(
@@ -43,6 +45,7 @@ public class TestLavaWorkspace(
         userId = userId,
         projectionDriver = projectionDriver,
         dispatcher = dispatcher,
+        sqliteDispatcher = sqliteDispatcher,
     )
 
     public val accessRepository: LavaAccessRepository = LavaAccessRepository(
@@ -78,6 +81,7 @@ public class TestLavaWorkspace(
         peerId = peerId,
         userId = userId,
         dispatcher = dispatcher,
+        sqliteDispatcher = sqliteDispatcher,
     )
 
     public val searchRepository: LavaSearchRepository = LavaSearchRepository(

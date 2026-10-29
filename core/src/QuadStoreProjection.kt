@@ -1,13 +1,19 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
-import io.github.ptitjes.lava.core.util.lavaSynchronized
+import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
+import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /**
@@ -22,10 +28,12 @@ import kotlinx.serialization.Serializable
  *
  * Acts as a read-optimized cache — fully reconstructible from authoritative CRDT snapshots.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class QuadStoreProjection(
     private val driver: SqlDriver,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val debounceMs: Long = 300L,
+    private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) : AutoCloseable {
 
     public companion object {
@@ -56,7 +64,14 @@ public class QuadStoreProjection(
         /**
          * Create the ld_quads table and all required indices.
          */
-        public fun createTables(driver: SqlDriver): Unit = lavaSynchronized(driver) {
+        public suspend fun createTables(
+            driver: SqlDriver,
+            sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+        ): Unit = withContext(sqliteDispatcher) {
+            createTablesOnDispatcher(driver)
+        }
+
+        internal fun createTablesOnDispatcher(driver: SqlDriver) {
             driver.execute(identifier = null, sql = CREATE_LD_QUADS, parameters = 0)
             driver.execute(identifier = null, sql = CREATE_IDX_SPO, parameters = 0)
             driver.execute(identifier = null, sql = CREATE_IDX_OPS, parameters = 0)
@@ -65,14 +80,16 @@ public class QuadStoreProjection(
     }
 
     // Pending quad updates waiting for debounce flush
-    // Keyed by docId -> list of quads to upsert
-    private val pendingQuads = mutableMapOf<String, List<Quad>>()
-    // Pending document deletions (clear all quads for a doc)
-    private val pendingDocDeletions = mutableSetOf<String>()
-    private var debounceJob: Job? = null
+    // Keyed by docId -> list of quads to upsert (empty list means delete all quads for docId)
+    private val pendingUpdates = AtomicReference<Map<String, List<Quad>>>(emptyMap())
+    private val debounceJobRef = AtomicReference<Job?>(null)
 
     init {
-        createTables(driver)
+        scope.launch(sqliteDispatcher) {
+            runSuspendCatching {
+                createTablesOnDispatcher(driver)
+            }
+        }
     }
 
     /**
@@ -87,88 +104,81 @@ public class QuadStoreProjection(
      * @param quads the list of RDF quads extracted from the document's entity spans
      */
     public fun queueQuads(docId: String, quads: List<Quad>) {
-        lavaSynchronized(pendingQuads) {
-            if (quads.isEmpty()) {
-                // Empty quad list means the document has no active entity spans
-                // Clear existing quads for this document to prevent phantom assertions
-                pendingDocDeletions.add(docId)
-                pendingQuads.remove(docId)
-            } else {
-                pendingQuads[docId] = quads
-                pendingDocDeletions.remove(docId)
-            }
+        pendingUpdates.update { current ->
+            current + (docId to quads)
         }
 
         // Cancel any pending debounce and schedule a new one (trailing-edge)
-        debounceJob?.cancel()
-        if (debounceMs <= 0L) {
-            flushPending()
-        } else {
-            debounceJob = scope.launch {
-                delay(debounceMs)
-                flushPending()
-            }
+        debounceJobRef.exchange(null)?.cancel()
+        val newJob = scope.launch {
+            delay(debounceMs.coerceAtLeast(1L))
+            flushPendingFromDebounce()
         }
+        debounceJobRef.exchange(newJob)?.cancel()
     }
 
     /**
      * Immediately flush all pending quad updates to the Quad Store.
      * Used for testing and explicit synchronization.
      */
-    public fun flush() {
-        debounceJob?.cancel()
-        flushPending()
+    public suspend fun flush() {
+        debounceJobRef.exchange(null)?.cancel()
+        withContext(sqliteDispatcher) {
+            val updates = pendingUpdates.exchange(emptyMap())
+            if (updates.isNotEmpty()) {
+                flushUpdatesOnDispatcher(updates)
+            }
+        }
     }
 
-    private fun flushPending() {
-        val (deletions, updates) = lavaSynchronized(pendingQuads) {
-            val d = pendingDocDeletions.toSet()
-            val u = pendingQuads.toMap()
-            pendingQuads.clear()
-            pendingDocDeletions.clear()
-            Pair(d, u)
+    private suspend fun flushPendingFromDebounce() {
+        withContext(sqliteDispatcher) {
+            val updates = pendingUpdates.exchange(emptyMap())
+            if (updates.isNotEmpty()) {
+                flushUpdatesOnDispatcher(updates)
+            }
         }
+    }
 
-        if (deletions.isEmpty() && updates.isEmpty()) return
+    internal fun flushPendingOnDispatcher() {
+        debounceJobRef.exchange(null)?.cancel()
+        val updates = pendingUpdates.exchange(emptyMap())
+        if (updates.isEmpty()) return
+        flushUpdatesOnDispatcher(updates)
+    }
 
-        lavaSynchronized(driver) {
-            try {
-                createTables(driver)
-                // Delete quads for documents with no active entity spans
-                for (docId in deletions) {
-                    val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+    private fun flushUpdatesOnDispatcher(updates: Map<String, List<Quad>>) {
+        try {
+            createTablesOnDispatcher(driver)
+            for ((docId, quads) in updates) {
+                val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+                driver.execute(identifier = null, sql = deleteSql, parameters = 0)
+
+                for (quad in quads) {
+                    val sql = """
+                        INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
+                        VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
+                    """.trimIndent()
                     driver.execute(identifier = null, sql = sql, parameters = 0)
                 }
-
-                // Upsert quads for documents with active entity spans
-                for ((docId, quads) in updates) {
-                    // First, delete existing quads for this document to replace with latest
-                    val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
-                    driver.execute(identifier = null, sql = deleteSql, parameters = 0)
-
-                    // Then insert the new quads
-                    for (quad in quads) {
-                        val sql = """
-                            INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                            VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
-                        """.trimIndent()
-                        driver.execute(identifier = null, sql = sql, parameters = 0)
-                    }
-                }
-            } catch (_: Exception) {
             }
+        } catch (_: Exception) {
         }
     }
 
     /**
      * Immediately upsert a batch of RDF quads for a document without debouncing.
      */
-    public fun upsertDocumentQuads(docId: String, quads: List<Quad>): Unit = lavaSynchronized(driver) {
-        lavaSynchronized(pendingQuads) {
-            pendingQuads.remove(docId)
-            pendingDocDeletions.remove(docId)
-        }
-        createTables(driver)
+    public suspend fun upsertDocumentQuads(
+        docId: String,
+        quads: List<Quad>,
+    ): Unit = withContext(sqliteDispatcher) {
+        upsertDocumentQuadsOnDispatcher(docId, quads)
+    }
+
+    internal fun upsertDocumentQuadsOnDispatcher(docId: String, quads: List<Quad>) {
+        pendingUpdates.update { it - docId }
+        createTablesOnDispatcher(driver)
         val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
         driver.execute(identifier = null, sql = deleteSql, parameters = 0)
         for (quad in quads) {
@@ -183,12 +193,9 @@ public class QuadStoreProjection(
     /**
      * Remove all quads for a specific document.
      */
-    public fun removeDocumentQuads(docId: String): Unit = lavaSynchronized(driver) {
-        lavaSynchronized(pendingQuads) {
-            pendingQuads.remove(docId)
-            pendingDocDeletions.add(docId)
-        }
-        createTables(driver)
+    public suspend fun removeDocumentQuads(docId: String): Unit = withContext(sqliteDispatcher) {
+        pendingUpdates.update { it - docId }
+        createTablesOnDispatcher(driver)
         val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
         driver.execute(identifier = null, sql = sql, parameters = 0)
     }
@@ -204,8 +211,12 @@ public class QuadStoreProjection(
      * @param subject the subject IRI to query
      * @return list of quads where the subject matches
      */
-    public fun forwardConnections(subject: String): List<Quad> {
-        return queryQuads(
+    public suspend fun forwardConnections(subject: String): List<Quad> = withContext(sqliteDispatcher) {
+        forwardConnectionsOnDispatcher(subject)
+    }
+
+    internal fun forwardConnectionsOnDispatcher(subject: String): List<Quad> {
+        return queryQuadsOnDispatcher(
             sql = """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
@@ -223,8 +234,12 @@ public class QuadStoreProjection(
      * @param object the object IRI or literal to query
      * @return list of quads where the object matches
      */
-    public fun backlinks(`object`: String): List<Quad> {
-        return queryQuads(
+    public suspend fun backlinks(`object`: String): List<Quad> = withContext(sqliteDispatcher) {
+        backlinksOnDispatcher(`object`)
+    }
+
+    internal fun backlinksOnDispatcher(`object`: String): List<Quad> {
+        return queryQuadsOnDispatcher(
             sql = """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
@@ -242,8 +257,12 @@ public class QuadStoreProjection(
      * @param subject the subject IRI to query
      * @return list of type quads for the subject
      */
-    public fun typedRelationships(subject: String): List<Quad> {
-        return queryQuads(
+    public suspend fun typedRelationships(subject: String): List<Quad> = withContext(sqliteDispatcher) {
+        typedRelationshipsOnDispatcher(subject)
+    }
+
+    internal fun typedRelationshipsOnDispatcher(subject: String): List<Quad> {
+        return queryQuadsOnDispatcher(
             sql = """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
@@ -258,8 +277,12 @@ public class QuadStoreProjection(
      *
      * @return all stored quads
      */
-    public fun allQuads(): List<Quad> {
-        return queryQuads(
+    public suspend fun allQuads(): List<Quad> = withContext(sqliteDispatcher) {
+        allQuadsOnDispatcher()
+    }
+
+    internal fun allQuadsOnDispatcher(): List<Quad> {
+        return queryQuadsOnDispatcher(
             sql = """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
@@ -273,8 +296,12 @@ public class QuadStoreProjection(
      * @param docId the document identifier
      * @return all quads for the specified document
      */
-    public fun quadsForDocument(docId: String): List<Quad> {
-        return queryQuads(
+    public suspend fun quadsForDocument(docId: String): List<Quad> = withContext(sqliteDispatcher) {
+        quadsForDocumentOnDispatcher(docId)
+    }
+
+    internal fun quadsForDocumentOnDispatcher(docId: String): List<Quad> {
+        return queryQuadsOnDispatcher(
             sql = """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
@@ -287,13 +314,16 @@ public class QuadStoreProjection(
      * Rebuild the Quad Store from a set of authoritative document states.
      * Clears the existing store and repopulates it.
      */
-    public fun rebuildFromDocuments(documents: List<DocumentQuads>): Unit = lavaSynchronized(driver) {
-        debounceJob?.cancel()
-        lavaSynchronized(pendingQuads) {
-            pendingQuads.clear()
-            pendingDocDeletions.clear()
-        }
-        createTables(driver)
+    public suspend fun rebuildFromDocuments(
+        documents: List<DocumentQuads>,
+    ): Unit = withContext(sqliteDispatcher) {
+        rebuildFromDocumentsOnDispatcher(documents)
+    }
+
+    internal fun rebuildFromDocumentsOnDispatcher(documents: List<DocumentQuads>) {
+        debounceJobRef.exchange(null)?.cancel()
+        pendingUpdates.store(emptyMap())
+        createTablesOnDispatcher(driver)
         driver.execute(identifier = null, sql = "DELETE FROM ld_quads", parameters = 0)
         if (documents.isEmpty()) return
 
@@ -308,9 +338,9 @@ public class QuadStoreProjection(
         }
     }
 
-    private fun queryQuads(sql: String): List<Quad> = lavaSynchronized(driver) {
+    private fun queryQuadsOnDispatcher(sql: String): List<Quad> {
         val results = mutableListOf<Quad>()
-        createTables(driver)
+        createTablesOnDispatcher(driver)
         driver.executeQuery(
             identifier = null,
             sql = sql,
@@ -336,9 +366,8 @@ public class QuadStoreProjection(
     }
 
     override fun close() {
-        debounceJob?.cancel()
-        pendingQuads.clear()
-        pendingDocDeletions.clear()
+        debounceJobRef.exchange(null)?.cancel()
+        pendingUpdates.store(emptyMap())
     }
 
     private fun esc(s: String): String = s.replace("'", "''")

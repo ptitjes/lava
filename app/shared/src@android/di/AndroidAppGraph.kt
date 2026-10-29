@@ -6,7 +6,6 @@ import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.ktor.client.*
@@ -69,7 +68,6 @@ public object AndroidAppGraphs {
         val storedIdentity = LavaIdentityRepository.bootstrapSync(storePath, SystemFileSystem)
         val peerId = storedIdentity.peerId
         val activeLoom = loom ?: createDefaultLoom(peerId)
-        driver?.let { TreeProjection.createTables(it) }
 
         val factory = createGraphFactory<AndroidAppGraph.Factory>()
         val graph = factory.create(

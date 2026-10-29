@@ -107,7 +107,7 @@ internal class LavaRoot internal constructor(
         }
     }
 
-    private fun projectNode(nodeId: String) {
+    private suspend fun projectNode(nodeId: String) {
         val proj = projection ?: return
         val kind = tree.getKind(nodeId) ?: return
         val meta = tree.getMetadata(nodeId) ?: return

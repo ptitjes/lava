@@ -114,7 +114,7 @@ public class DocumentSessionManager(
     public val activeSessions: StateFlow<Map<String, DocumentSession>> = _activeSessions.asStateFlow()
 
     private fun updateActiveSessions() {
-        _activeSessions.value = sessions.filterValues { !it.isDisposed }.toMap()
+        _activeSessions.value = sessions.filterValues { !it.isDisposed && !it.isEvicting }.toMap()
     }
 
     /**
@@ -246,6 +246,7 @@ public class DocumentSessionManager(
     internal fun onSessionReleased(session: DocumentSession) {
         val docId = session.docId
         if (evictionTimeoutMs <= 0L) {
+            updateActiveSessions()
             (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
             managerScope.launch(dispatcher) {
                 mutex.withLock {
@@ -261,6 +262,8 @@ public class DocumentSessionManager(
 
         // Schedule graceful eviction after evictionTimeoutMs
         evictionJobs[docId]?.cancel()
+        updateActiveSessions()
+        (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
         evictionJobs[docId] = managerScope.launch(dispatcher) {
             delay(evictionTimeoutMs)
             mutex.withLock {

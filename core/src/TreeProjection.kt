@@ -1,8 +1,9 @@
 package io.github.ptitjes.lava.core
 
-import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
-import io.github.ptitjes.lava.core.util.lavaSynchronized
+import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 import us.tractat.kuilt.ext.tree.ReplicatedTree
@@ -17,6 +18,7 @@ public class TreeProjection(
     private val driver: SqlDriver,
     private val rootId: String,
     private val userId: String,
+    private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) {
     public companion object {
         private val CREATE_TREE_NODES: String = """
@@ -67,13 +69,20 @@ public class TreeProjection(
             )
         """
 
-        public fun createTables(driver: SqlDriver): Unit = lavaSynchronized(driver) {
+        public suspend fun createTables(
+            driver: SqlDriver,
+            sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+        ): Unit = withContext(sqliteDispatcher) {
+            createTablesOnDispatcher(driver)
+        }
+
+        internal fun createTablesOnDispatcher(driver: SqlDriver) {
             driver.execute(identifier = null, sql = CREATE_TREE_NODES, parameters = 0)
             driver.execute(identifier = null, sql = CREATE_DOCUMENTS, parameters = 0)
             driver.execute(identifier = null, sql = CREATE_PROJECTION_WATERMARKS, parameters = 0)
             driver.execute(identifier = null, sql = CREATE_TREE_EXPANSION_STATES, parameters = 0)
-            FTS5SearchProjection.createTables(driver)
-            QuadStoreProjection.createTables(driver)
+            FTS5SearchProjection.createTablesOnDispatcher(driver)
+            QuadStoreProjection.createTablesOnDispatcher(driver)
         }
     }
 
@@ -84,7 +93,14 @@ public class TreeProjection(
      * Returns true if the watermark indicates the node was already projected at this
      * timestamp or higher, meaning the upsert can be skipped (idempotency guard).
      */
-    public fun isAlreadyProjected(nodeId: String, lamportTimestamp: Long): Boolean = lavaSynchronized(driver) {
+    public suspend fun isAlreadyProjected(
+        nodeId: String,
+        lamportTimestamp: Long,
+    ): Boolean = withContext(sqliteDispatcher) {
+        isAlreadyProjectedOnDispatcher(nodeId, lamportTimestamp)
+    }
+
+    internal fun isAlreadyProjectedOnDispatcher(nodeId: String, lamportTimestamp: Long): Boolean {
         val sql = "SELECT watermark_lamport FROM projection_watermarks WHERE entity_id = '${esc(nodeId)}'"
         var storedLamport: Long? = null
         driver.executeQuery(
@@ -107,11 +123,19 @@ public class TreeProjection(
      * This tracks the highest Lamport timestamp and a state hash to prevent
      * duplicate or out-of-order projection writes during multi-peer sync.
      */
-    public fun upsertWatermark(
+    public suspend fun upsertWatermark(
         entityId: String,
         lamportTimestamp: Long,
         stateHash: String,
-    ): Unit = lavaSynchronized(driver) {
+    ): Unit = withContext(sqliteDispatcher) {
+        upsertWatermarkOnDispatcher(entityId, lamportTimestamp, stateHash)
+    }
+
+    internal fun upsertWatermarkOnDispatcher(
+        entityId: String,
+        lamportTimestamp: Long,
+        stateHash: String,
+    ) {
         val sql = """
             INSERT INTO projection_watermarks (entity_id, watermark_lamport, watermark_hash, projected_at)
             VALUES ('${esc(entityId)}', $lamportTimestamp, '${esc(stateHash)}', ${Clock.System.now().toEpochMilliseconds()})
@@ -123,7 +147,7 @@ public class TreeProjection(
         driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
-    public fun upsertNode(
+    public suspend fun upsertNode(
         nodeId: String,
         parentNodeId: String?,
         name: String,
@@ -132,7 +156,20 @@ public class TreeProjection(
         docTypeId: String?,
         sortOrder: Double,
         updatedAt: Long,
-    ): Unit = lavaSynchronized(driver) {
+    ): Unit = withContext(sqliteDispatcher) {
+        upsertNodeOnDispatcher(nodeId, parentNodeId, name, type, targetDocId, docTypeId, sortOrder, updatedAt)
+    }
+
+    internal fun upsertNodeOnDispatcher(
+        nodeId: String,
+        parentNodeId: String?,
+        name: String,
+        type: String,
+        targetDocId: String?,
+        docTypeId: String?,
+        sortOrder: Double,
+        updatedAt: Long,
+    ) {
         val sql = buildUpsertSql(
             nodeId = nodeId,
             rootId = rootId,
@@ -147,7 +184,7 @@ public class TreeProjection(
         driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
-    public fun upsertDocument(
+    public suspend fun upsertDocument(
         docId: String,
         docTypeId: String,
         title: String,
@@ -157,7 +194,31 @@ public class TreeProjection(
         primaryComment: String? = null,
         versionLamport: Long = 0L,
         updatedAt: Long,
-    ): Unit = lavaSynchronized(driver) {
+    ): Unit = withContext(sqliteDispatcher) {
+        upsertDocumentOnDispatcher(
+            docId = docId,
+            docTypeId = docTypeId,
+            title = title,
+            primarySubject = primarySubject,
+            primaryType = primaryType,
+            primaryLabel = primaryLabel,
+            primaryComment = primaryComment,
+            versionLamport = versionLamport,
+            updatedAt = updatedAt,
+        )
+    }
+
+    internal fun upsertDocumentOnDispatcher(
+        docId: String,
+        docTypeId: String,
+        title: String,
+        primarySubject: String? = null,
+        primaryType: String? = null,
+        primaryLabel: String? = null,
+        primaryComment: String? = null,
+        versionLamport: Long = 0L,
+        updatedAt: Long,
+    ) {
         val subjectVal = if (primarySubject != null) "'${esc(primarySubject)}'" else "NULL"
         val typeVal = if (primaryType != null) "'${esc(primaryType)}'" else "NULL"
         val labelVal = if (primaryLabel != null) "'${esc(primaryLabel)}'" else "NULL"
@@ -181,7 +242,13 @@ public class TreeProjection(
      * Rebuild the entire projection from the authoritative CRDT tree state.
      * Clears and repopulates all tree_nodes for this root.
      */
-    public fun rebuildFromTree(tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>): Unit = lavaSynchronized(driver) {
+    public suspend fun rebuildFromTree(
+        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+    ): Unit = withContext(sqliteDispatcher) {
+        rebuildFromTreeOnDispatcher(tree)
+    }
+
+    internal fun rebuildFromTreeOnDispatcher(tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>) {
         driver.execute(
             identifier = null,
             sql = "DELETE FROM tree_nodes WHERE root_id = '${esc(rootId)}'",
@@ -209,17 +276,17 @@ public class TreeProjection(
                 is LavaNodeKind.DocAlias -> Triple("DocAlias", kind.docId, kind.docTypeId)
             }
 
-            upsertNode(nodeId, parentForDb, meta.name, type, targetDocId, docTypeId, meta.sortOrder, meta.updatedAt)
+            upsertNodeOnDispatcher(nodeId, parentForDb, meta.name, type, targetDocId, docTypeId, meta.sortOrder, meta.updatedAt)
 
             if (kind is LavaNodeKind.DocRef) {
-                upsertDocument(
+                upsertDocumentOnDispatcher(
                     docId = kind.docId,
                     docTypeId = kind.docTypeId,
                     title = meta.name,
                     versionLamport = tree.lamportClock,
                     updatedAt = meta.updatedAt,
                 )
-                upsertWatermark(
+                upsertWatermarkOnDispatcher(
                     entityId = kind.docId,
                     lamportTimestamp = tree.lamportClock,
                     stateHash = "doc:${kind.docId}:${meta.name}".hashCode().toString(),
@@ -228,7 +295,7 @@ public class TreeProjection(
 
             val stateContent = "${parent}:${meta.name}:${meta.sortOrder}:${kind}"
             val stateHash = stateContent.hashCode().toString()
-            upsertWatermark(nodeId, tree.lamportClock, stateHash)
+            upsertWatermarkOnDispatcher(nodeId, tree.lamportClock, stateHash)
         }
     }
 

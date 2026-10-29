@@ -7,7 +7,10 @@ import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.LavaSearchRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -15,8 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private fun createInMemorySqliteDriver(): SqlDriver {
-    val id = kotlin.math.abs(kotlin.random.Random.nextLong()).toString(16)
-    return JdbcSqliteDriver("jdbc:sqlite:file:mem_$id?mode=memory&cache=shared")
+    return JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
 }
 
 val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
@@ -228,6 +230,69 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             assertNull(nonExistent)
 
             pipeline.close()
+        }
+
+        test("confines concurrent FTS5 indexing, RDF quad queries, and tree projection updates to single-thread sqliteDispatcher without races") {
+            val driver = createInMemorySqliteDriver()
+            val store = InMemoryDurableStore()
+            val ws = TestLavaWorkspace(
+                store = store,
+                peerId = "peer-concurrent",
+                projectionDriver = driver,
+            )
+
+            try {
+                ws.treeRepository.createRoot("Concurrent Root", "root-conc")
+
+                val docCount = 12
+                // Concurrently create documents, insert rich MD-LD text, and run FTS5 + Quad queries across Dispatchers.Default
+                coroutineScope {
+                    val writers = (1..docCount).map { idx ->
+                        launch(Dispatchers.Default) {
+                            val docId = "doc-conc-$idx"
+                            ws.treeRepository.createDocRef("root-conc", docId, "Title-$idx.md")
+                            ws.documentRepository.insertText(
+                                "root-conc",
+                                docId,
+                                0,
+                                "Concurrentkeyword$idx {=http://example.org/Entity$idx}Entity $idx{/} {?skos:related}http://example.org/Entity$idx{/} and {?skos:related}http://example.org/Target{/}.",
+                            )
+                        }
+                    }
+
+                    val readers = (1..6).map {
+                        launch(Dispatchers.Default) {
+                            repeat(5) {
+                                ws.searchRepository.search("Concurrentkeyword")
+                                ws.searchRepository.getBacklinks("http://example.org/Target")
+                                ws.searchRepository.getEntities()
+                            }
+                        }
+                    }
+
+                    writers.forEach { it.join() }
+                    readers.forEach { it.join() }
+                }
+
+                ws.searchRepository.flush()
+
+                // Verify all 12 documents are indexed in FTS5 and QuadStore
+                for (idx in 1..docCount) {
+                    val searchRes = ws.searchRepository.search("Concurrentkeyword$idx")
+                    assertTrue(searchRes.any { it.docId == "doc-conc-$idx" }, "Expected doc-conc-$idx in FTS5 search")
+                }
+
+                val backlinks = ws.searchRepository.getBacklinks("http://example.org/Target")
+                assertEquals(docCount, backlinks.size, "Expected $docCount backlinks to Target")
+
+                val entities = ws.searchRepository.getEntities()
+                for (idx in 1..docCount) {
+                    assertTrue(entities.any { it.iri == "http://example.org/Entity$idx" }, "Expected Entity$idx in QuadStore")
+                }
+            } finally {
+                ws.close()
+                driver.close()
+            }
         }
     }
 }

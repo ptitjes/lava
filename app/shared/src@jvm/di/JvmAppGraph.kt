@@ -8,7 +8,6 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.ProfileDirectoryResolver
-import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
@@ -91,7 +90,6 @@ public object JvmAppGraphs {
         val dbPath = Path(dirPath, "projection.db")
 
         val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
-        TreeProjection.createTables(driver)
 
         // Bootstrap persistent identity and peerId
         val storedIdentity = LavaIdentityRepository.bootstrapSync(storePath, SystemFileSystem)
@@ -123,7 +121,7 @@ public object JvmAppGraphs {
     public fun createInMemory(
         peerId: String = "peer-jvm-1",
         store: DurableStore = InMemoryDurableStore(),
-        driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { TreeProjection.createTables(it) },
+        driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY),
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): JvmAppGraph {

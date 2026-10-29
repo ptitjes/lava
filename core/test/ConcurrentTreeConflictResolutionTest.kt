@@ -593,7 +593,7 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
 // -----------------------------------------------------------------------
 // Helper: re-project a node for watermark idempotency testing
 // -----------------------------------------------------------------------
-private fun projectNodeForTest(driver: SqlDriver, root: LavaRoot, nodeId: String) {
+private suspend fun projectNodeForTest(driver: SqlDriver, root: LavaRoot, nodeId: String) {
     val proj = TreeProjection(driver, root.rootId, "user-test")
     val kind = root.tree.getKind(nodeId) ?: return
     val meta = root.tree.getMetadata(nodeId) ?: return

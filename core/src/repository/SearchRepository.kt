@@ -59,7 +59,7 @@ public interface SearchRepository : AutoCloseable {
     ): List<Quad>
     public suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution?
     public suspend fun rebuildProjections()
-    public fun flush()
+    public suspend fun flush()
 
     public fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String> = emptyList()): Flow<List<BacklinkGroupState>>
     public fun observeOutgoingReferences(docId: String, content: String): Flow<List<OutgoingReferenceState>>
@@ -199,7 +199,7 @@ public class LavaSearchRepository(
         }.flowOn(dispatcher)
     }
 
-    override fun flush() {
+    override suspend fun flush(): Unit = withContext(dispatcher) {
         projectionPipeline.flush()
     }
 
@@ -289,7 +289,7 @@ public class LavaSearchRepository(
         }
 
         // Standard multi-criteria composite search
-        val ftsResults = projectionPipeline.ftsProjection?.search(trimmed) ?: emptyList()
+        val ftsResults = projectionPipeline.search(trimmed)
         val ftsMap = ftsResults.associateBy { it.docId }
 
         val candidateDocIds = (allMetadata.keys + ftsMap.keys).toSet()
@@ -362,7 +362,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getBacklinks(objectIri: String): List<BacklinkItemState> = withContext(dispatcher) {
-        val quads = projectionPipeline.quadStore?.backlinks(objectIri) ?: emptyList()
+        val quads = projectionPipeline.backlinks(objectIri)
         quads.map {
             BacklinkItemState(
                 sourceDocId = it.graph,
@@ -374,7 +374,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getForwardConnections(subjectIri: String): List<ForwardConnectionState> = withContext(dispatcher) {
-        val quads = projectionPipeline.quadStore?.forwardConnections(subjectIri) ?: emptyList()
+        val quads = projectionPipeline.forwardConnections(subjectIri)
         quads.map {
             ForwardConnectionState(
                 targetIri = it.obj,
@@ -385,7 +385,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getTypedRelationships(subjectIri: String): List<TypedRelationshipState> = withContext(dispatcher) {
-        val quads = projectionPipeline.quadStore?.typedRelationships(subjectIri) ?: emptyList()
+        val quads = projectionPipeline.typedRelationships(subjectIri)
         quads.map {
             TypedRelationshipState(
                 subjectIri = it.subject,
@@ -396,7 +396,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getEntities(query: String): List<EntityItemState> = withContext(dispatcher) {
-        val quads = projectionPipeline.quadStore?.allQuads() ?: emptyList()
+        val quads = projectionPipeline.allQuads()
         val typeQuads = quads.filter { it.predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" }
         val labelQuads = quads.filter { it.predicate == "http://www.w3.org/2000/01/rdf-schema#label" }.associateBy { it.subject }
         val commentQuads = quads.filter { it.predicate == "http://www.w3.org/2000/01/rdf-schema#comment" }.associateBy { it.subject }
@@ -480,7 +480,7 @@ public class LavaSearchRepository(
         val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
         val allBacklinkQuads = mutableListOf<Quad>()
         for (target in targetIris) {
-            val q = projectionPipeline.quadStore?.backlinks(target) ?: emptyList()
+            val q = projectionPipeline.backlinks(target)
             allBacklinkQuads.addAll(q)
         }
 
@@ -596,7 +596,7 @@ public class LavaSearchRepository(
 
         val targetIris = setOf(docId, "lava:doc:$docId")
         for (target in targetIris) {
-            val forwardQuads = projectionPipeline.quadStore?.forwardConnections(target) ?: emptyList()
+            val forwardQuads = projectionPipeline.forwardConnections(target)
             for (quad in forwardQuads) {
                 val key = "${quad.obj}|${OutgoingReferenceKind.ENTITY}|${quad.predicate}"
                 if (seen.add(key)) {
@@ -620,8 +620,8 @@ public class LavaSearchRepository(
         entityIris: List<String>,
     ): List<SemanticAssertionGroupState> = withContext(dispatcher) {
         val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
-        val docQuads = projectionPipeline.quadStore?.quadsForDocument(docId) ?: emptyList()
-        val allStoredQuads = projectionPipeline.quadStore?.allQuads() ?: emptyList()
+        val docQuads = projectionPipeline.quadsForDocument(docId)
+        val allStoredQuads = projectionPipeline.allQuads()
         val extractedQuads: List<Quad> = if (docQuads.isEmpty() && allStoredQuads.isEmpty()) {
             val text = getDocText(docId)
             if (text.isNotEmpty()) {

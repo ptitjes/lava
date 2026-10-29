@@ -1,13 +1,19 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
-import io.github.ptitjes.lava.core.util.lavaSynchronized
+import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
+import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /**
@@ -18,10 +24,12 @@ import kotlinx.serialization.Serializable
  *
  * Acts as a read-optimized cache — fully reconstructible from authoritative CRDT snapshots.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class FTS5SearchProjection(
     private val driver: SqlDriver,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val debounceMs: Long = 300L,
+    private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) : AutoCloseable {
     public companion object {
         private val CREATE_FTS_DOCUMENTS: String = """
@@ -34,14 +42,21 @@ public class FTS5SearchProjection(
             )
         """
 
-        public fun createTables(driver: SqlDriver): Unit = lavaSynchronized(driver) {
+        public suspend fun createTables(
+            driver: SqlDriver,
+            sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+        ): Unit = withContext(sqliteDispatcher) {
+            createTablesOnDispatcher(driver)
+        }
+
+        internal fun createTablesOnDispatcher(driver: SqlDriver) {
             driver.execute(identifier = null, sql = CREATE_FTS_DOCUMENTS, parameters = 0)
         }
     }
 
     // Pending document updates waiting for debounce flush
-    private val pendingUpdates = mutableMapOf<String, PendingDocUpdate>()
-    private var debounceJob: Job? = null
+    private val pendingUpdates = AtomicReference<Map<String, PendingDocUpdate>>(emptyMap())
+    private val debounceJobRef = AtomicReference<Job?>(null)
 
     /**
      * A pending document update waiting to be flushed to the FTS5 index.
@@ -54,8 +69,11 @@ public class FTS5SearchProjection(
     )
 
     init {
-        // Enable FTS5 extension for in-memory databases
-        createTables(driver)
+        scope.launch(sqliteDispatcher) {
+            runSuspendCatching {
+                createTablesOnDispatcher(driver)
+            }
+        }
     }
 
     /**
@@ -70,34 +88,40 @@ public class FTS5SearchProjection(
      * @param content the full text content for search indexing
      */
     public fun queueUpdate(docId: String, rootId: String, title: String, content: String) {
-        lavaSynchronized(pendingUpdates) {
-            pendingUpdates[docId] = PendingDocUpdate(docId, rootId, title, content)
+        pendingUpdates.update { current ->
+            current + (docId to PendingDocUpdate(docId, rootId, title, content))
         }
 
         // Cancel any pending debounce and schedule a new one (trailing-edge)
-        debounceJob?.cancel()
-        debounceJob = scope.launch {
-            delay(debounceMs)
-            flushPending()
+        debounceJobRef.exchange(null)?.cancel()
+        val newJob = scope.launch {
+            delay(debounceMs.coerceAtLeast(1L))
+            flushPendingFromDebounce()
         }
+        debounceJobRef.exchange(newJob)?.cancel()
     }
 
     /**
      * Queue a document title update for debounced projection into the FTS5 index.
      */
-    public fun queueTitleUpdate(docId: String, title: String) {
-        val existing = lavaSynchronized(pendingUpdates) { pendingUpdates[docId] }
+    public suspend fun queueTitleUpdate(docId: String, title: String) {
+        val existing = pendingUpdates.load()[docId]
         if (existing != null) {
-            lavaSynchronized(pendingUpdates) {
-                pendingUpdates[docId] = existing.copy(title = title)
+            pendingUpdates.update { current ->
+                val cur = current[docId]
+                if (cur != null) {
+                    current + (docId to cur.copy(title = title))
+                } else {
+                    current
+                }
             }
         } else {
             var existingContent = ""
             var existingRootId = ""
             val sql = "SELECT root_id, content FROM fts_documents WHERE doc_id = '${esc(docId)}'"
-            lavaSynchronized(driver) {
-                runCatching {
-                    createTables(driver)
+            withContext(sqliteDispatcher) {
+                runSuspendCatching {
+                    createTablesOnDispatcher(driver)
                     driver.executeQuery(
                         identifier = null,
                         sql = sql,
@@ -120,32 +144,44 @@ public class FTS5SearchProjection(
      * Immediately flush all pending updates to the FTS5 index.
      * Used for testing and explicit synchronization.
      */
-    public fun flush() {
-        debounceJob?.cancel()
-        flushPending()
+    public suspend fun flush() {
+        debounceJobRef.exchange(null)?.cancel()
+        withContext(sqliteDispatcher) {
+            val updates = pendingUpdates.exchange(emptyMap())
+            if (updates.isNotEmpty()) {
+                flushUpdatesOnDispatcher(updates)
+            }
+        }
     }
 
-    private fun flushPending() {
-        val updates = lavaSynchronized(pendingUpdates) {
-            val copy = pendingUpdates.toMap()
-            pendingUpdates.clear()
-            copy
+    private suspend fun flushPendingFromDebounce() {
+        withContext(sqliteDispatcher) {
+            val updates = pendingUpdates.exchange(emptyMap())
+            if (updates.isNotEmpty()) {
+                flushUpdatesOnDispatcher(updates)
+            }
         }
-        if (updates.isEmpty()) return
+    }
 
-        lavaSynchronized(driver) {
-            for ((_, update) in updates) {
-                val delSql = "DELETE FROM fts_documents WHERE doc_id = '${esc(update.docId)}'"
-                val insSql = """
-                    INSERT INTO fts_documents (doc_id, root_id, title, content)
-                    VALUES ('${esc(update.docId)}', '${esc(update.rootId)}', '${esc(update.title)}', '${esc(update.content)}')
-                """.trimIndent()
-                try {
-                    createTables(driver)
-                    driver.execute(identifier = null, sql = delSql, parameters = 0)
-                    driver.execute(identifier = null, sql = insSql, parameters = 0)
-                } catch (_: Exception) {
-                }
+    internal fun flushPendingOnDispatcher() {
+        debounceJobRef.exchange(null)?.cancel()
+        val updates = pendingUpdates.exchange(emptyMap())
+        if (updates.isEmpty()) return
+        flushUpdatesOnDispatcher(updates)
+    }
+
+    private fun flushUpdatesOnDispatcher(updates: Map<String, PendingDocUpdate>) {
+        for ((_, update) in updates) {
+            val delSql = "DELETE FROM fts_documents WHERE doc_id = '${esc(update.docId)}'"
+            val insSql = """
+                INSERT INTO fts_documents (doc_id, root_id, title, content)
+                VALUES ('${esc(update.docId)}', '${esc(update.rootId)}', '${esc(update.title)}', '${esc(update.content)}')
+            """.trimIndent()
+            try {
+                createTablesOnDispatcher(driver)
+                driver.execute(identifier = null, sql = delSql, parameters = 0)
+                driver.execute(identifier = null, sql = insSql, parameters = 0)
+            } catch (_: Exception) {
             }
         }
     }
@@ -153,16 +189,23 @@ public class FTS5SearchProjection(
     /**
      * Immediately insert or update a document in the FTS5 index without debouncing.
      */
-    public fun upsertDocument(docId: String, rootId: String, title: String, content: String): Unit = lavaSynchronized(driver) {
-        lavaSynchronized(pendingUpdates) {
-            pendingUpdates.remove(docId)
-        }
+    public suspend fun upsertDocument(
+        docId: String,
+        rootId: String,
+        title: String,
+        content: String,
+    ): Unit = withContext(sqliteDispatcher) {
+        upsertDocumentOnDispatcher(docId, rootId, title, content)
+    }
+
+    internal fun upsertDocumentOnDispatcher(docId: String, rootId: String, title: String, content: String) {
+        pendingUpdates.update { it - docId }
         val delSql = "DELETE FROM fts_documents WHERE doc_id = '${esc(docId)}'"
         val insSql = """
             INSERT INTO fts_documents (doc_id, root_id, title, content)
             VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(title)}', '${esc(content)}')
         """.trimIndent()
-        createTables(driver)
+        createTablesOnDispatcher(driver)
         driver.execute(identifier = null, sql = delSql, parameters = 0)
         driver.execute(identifier = null, sql = insSql, parameters = 0)
     }
@@ -170,12 +213,10 @@ public class FTS5SearchProjection(
     /**
      * Remove a document from the FTS5 index.
      */
-    public fun removeDocument(docId: String): Unit = lavaSynchronized(driver) {
-        lavaSynchronized(pendingUpdates) {
-            pendingUpdates.remove(docId)
-        }
+    public suspend fun removeDocument(docId: String): Unit = withContext(sqliteDispatcher) {
+        pendingUpdates.update { it - docId }
         val sql = "DELETE FROM fts_documents WHERE doc_id = '${esc(docId)}'"
-        createTables(driver)
+        createTablesOnDispatcher(driver)
         driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
@@ -187,7 +228,11 @@ public class FTS5SearchProjection(
      * @param query the FTS5 query string (e.g., "hello", "hello AND world", "hello NEAR world")
      * @return list of search results ranked by relevance
      */
-    public fun search(query: String): List<SearchResult> = lavaSynchronized(driver) {
+    public suspend fun search(query: String): List<SearchResult> = withContext(sqliteDispatcher) {
+        searchOnDispatcher(query)
+    }
+
+    internal fun searchOnDispatcher(query: String): List<SearchResult> {
         val results = mutableListOf<SearchResult>()
         val sql = """
             SELECT doc_id, root_id, rank,
@@ -198,7 +243,7 @@ public class FTS5SearchProjection(
             ORDER BY rank
         """.trimIndent()
 
-        createTables(driver)
+        createTablesOnDispatcher(driver)
         driver.executeQuery(
             identifier = null,
             sql = sql,
@@ -223,12 +268,16 @@ public class FTS5SearchProjection(
      * Rebuild the FTS5 index from a set of authoritative document states.
      * Clears the existing index and repopulates it.
      */
-    public fun rebuildFromDocuments(documents: List<DocumentContent>): Unit = lavaSynchronized(driver) {
-        debounceJob?.cancel()
-        lavaSynchronized(pendingUpdates) {
-            pendingUpdates.clear()
-        }
-        createTables(driver)
+    public suspend fun rebuildFromDocuments(
+        documents: List<DocumentContent>,
+    ): Unit = withContext(sqliteDispatcher) {
+        rebuildFromDocumentsOnDispatcher(documents)
+    }
+
+    internal fun rebuildFromDocumentsOnDispatcher(documents: List<DocumentContent>) {
+        debounceJobRef.exchange(null)?.cancel()
+        pendingUpdates.store(emptyMap())
+        createTablesOnDispatcher(driver)
         driver.execute(identifier = null, sql = "DELETE FROM fts_documents", parameters = 0)
         if (documents.isEmpty()) return
 
@@ -242,8 +291,8 @@ public class FTS5SearchProjection(
     }
 
     override fun close() {
-        debounceJob?.cancel()
-        pendingUpdates.clear()
+        debounceJobRef.exchange(null)?.cancel()
+        pendingUpdates.store(emptyMap())
     }
 
     private fun esc(s: String): String = s.replace("'", "''")

@@ -6,7 +6,6 @@ import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.ktor.client.HttpClient
@@ -49,7 +48,6 @@ public object WasmJsAppGraphs {
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): WasmJsAppGraph {
-        driver?.let { TreeProjection.createTables(it) }
         val activeLoom = loom ?: createDefaultLoom(peerId)
         val factory = createGraphFactory<WasmJsAppGraph.Factory>()
         val graph = factory.create(

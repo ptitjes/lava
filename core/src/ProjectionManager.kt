@@ -1,9 +1,10 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import us.tractat.kuilt.ext.richtext.AnchorType
-import us.tractat.kuilt.ext.richtext.RichTextItem
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 
@@ -30,6 +31,7 @@ public class ProjectionManager(
     public val driver: SqlDriver,
     public val userId: String = "peer-default",
     public val peerId: String = userId,
+    private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val parser = MDLDParser()
@@ -48,7 +50,7 @@ public class ProjectionManager(
      */
     public suspend fun rebuildAll() {
         // 1. Ensure all projection tables exist
-        TreeProjection.createTables(driver)
+        TreeProjection.createTables(driver, sqliteDispatcher)
 
         // 2. Clear all projection tables
         clearAllTables()
@@ -67,7 +69,7 @@ public class ProjectionManager(
                 metadataSerializer = LavaNodeMetadata.serializer(),
             ) ?: continue
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
             treeProj.rebuildFromTree(tree)
 
             collectDocMetaFromTree(rootId, tree, docMetaMap)
@@ -114,7 +116,7 @@ public class ProjectionManager(
             }
 
             // 1. Documents table upsert
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
             treeProj.upsertDocument(
                 docId = docId,
                 docTypeId = docTypeId,
@@ -152,12 +154,14 @@ public class ProjectionManager(
         }
 
         // 5. Rebuild FTS5 virtual table
-        val fts = FTS5SearchProjection(driver = driver)
+        val fts = FTS5SearchProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
         fts.rebuildFromDocuments(ftsDocuments)
+        fts.close()
 
         // 6. Rebuild Quad Store
-        val quadStore = QuadStoreProjection(driver = driver)
+        val quadStore = QuadStoreProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
         quadStore.rebuildFromDocuments(quadDocuments)
+        quadStore.close()
     }
 
     /**
@@ -165,7 +169,7 @@ public class ProjectionManager(
      * in [store], projecting any unprojected or updated roots, trees, and documents.
      */
     public suspend fun catchUp() {
-        TreeProjection.createTables(driver)
+        TreeProjection.createTables(driver, sqliteDispatcher)
 
         val rootManifests = listRoots()
         val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
@@ -180,14 +184,14 @@ public class ProjectionManager(
                 metadataSerializer = LavaNodeMetadata.serializer(),
             ) ?: continue
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
             treeProj.rebuildFromTree(tree)
             collectDocMetaFromTree(rootId, tree, docMetaMap)
         }
 
         val allDocIds = scanAllDocIds(docMetaMap.keys)
-        val fts = FTS5SearchProjection(driver = driver)
-        val quadStore = QuadStoreProjection(driver = driver)
+        val fts = FTS5SearchProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
+        val quadStore = QuadStoreProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
 
         for (docId in allDocIds) {
             val docSeq = DocumentSequence.load(store, docId, peerId) ?: continue
@@ -196,7 +200,7 @@ public class ProjectionManager(
             val title = meta?.title ?: docId
             val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
             if (treeProj.isAlreadyProjected(docId, docSeq.lamportClock)) {
                 continue
             }
@@ -257,12 +261,14 @@ public class ProjectionManager(
                 stateHash = docStateHash,
             )
         }
+        fts.close()
+        quadStore.close()
     }
 
     /**
      * Clear all rows from projection tables.
      */
-    public fun clearAllTables() {
+    public suspend fun clearAllTables(): Unit = withContext(sqliteDispatcher) {
         driver.execute(identifier = 0, sql = "DELETE FROM tree_nodes", parameters = 0)
         driver.execute(identifier = 0, sql = "DELETE FROM documents", parameters = 0)
         driver.execute(identifier = 0, sql = "DELETE FROM projection_watermarks", parameters = 0)

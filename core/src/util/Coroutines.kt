@@ -1,6 +1,9 @@
 package io.github.ptitjes.lava.core.util
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlin.coroutines.cancellation.CancellationException
+
+internal expect val defaultSqliteDispatcher: CoroutineDispatcher
 
 public inline fun <R> runSuspendCatching(block: () -> R): Result<R> = try {
     Result.success(block())
