@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -326,7 +327,7 @@ public class LavaIdentityRepository(
         _enrolledDevices.value.firstOrNull { it.isCurrentDevice }?.deviceName?.ifBlank { "Lava Device" } ?: "Lava Device"
     }
 
-    override suspend fun updateCurrentDeviceName(name: String): Unit = withContext(dispatcher) {
+    override suspend fun updateCurrentDeviceName(name: String): Unit = scope.async {
         ensureDevicesLoaded()
         val cleanName = name.trim().ifBlank { "Lava Device" }
         val current = _enrolledDevices.value
@@ -339,7 +340,7 @@ public class LavaIdentityRepository(
         }
         _enrolledDevices.value = updated
         saveDevices(updated)
-    }
+    }.await()
 
     override suspend fun getOrCreateIdentity(): UserIdentityState = withContext(dispatcher) {
         getOrLoadIdentity()
@@ -418,7 +419,7 @@ public class LavaIdentityRepository(
         signingPubKeyHex: String,
         encryptionPubKeyHex: String,
         signatureHex: String?,
-    ): EnrolledDeviceState = withContext(dispatcher) {
+    ): EnrolledDeviceState = scope.async {
         ensureDevicesLoaded()
         val deviceId = signingPubKeyHex.take(16)
         val newDevice = EnrolledDeviceState(
@@ -436,13 +437,13 @@ public class LavaIdentityRepository(
         _enrolledDevices.value = updated
         saveDevices(updated)
         newDevice
-    }
+    }.await()
 
-    override suspend fun revokeDevice(deviceId: String): Boolean = withContext(dispatcher) {
+    override suspend fun revokeDevice(deviceId: String): Boolean = scope.async {
         ensureDevicesLoaded()
         val current = _enrolledDevices.value
-        val target = current.find { it.deviceId == deviceId } ?: return@withContext false
-        if (target.isCurrentDevice) return@withContext false // cannot revoke self
+        val target = current.find { it.deviceId == deviceId } ?: return@async false
+        if (target.isCurrentDevice) return@async false // cannot revoke self
 
         val updated = current.map { device ->
             if (device.deviceId == deviceId) {
@@ -454,12 +455,12 @@ public class LavaIdentityRepository(
         _enrolledDevices.value = updated
         saveDevices(updated)
         true
-    }
+    }.await()
 
     override suspend fun authorizeSecondaryDevice(
         payload: PairingPayloadState,
         deviceName: String,
-    ): DeviceCertificateState = withContext(dispatcher) {
+    ): DeviceCertificateState = scope.async {
         val signingPubKeyHex = payload.deviceSigningPublicKeyHex.ifBlank {
             payload.ephemeralPublicKeyHex.ifBlank { "01020304" }
         }
@@ -478,17 +479,17 @@ public class LavaIdentityRepository(
             signatureHex = cert.signatureHex,
         )
         cert
-    }
+    }.await()
 
     override suspend fun importDelegatedIdentity(
         masterPublicKeyHex: String,
         deviceCertificate: DeviceCertificate,
         deviceName: String,
         enrolledDevices: List<EnrolledDeviceState>,
-    ): Boolean = withContext(dispatcher) {
+    ): Boolean = scope.async {
         val masterPubKeyBytes = masterPublicKeyHex.hexToByteArray()
         val isValid = UserIdentity.verifyCertificateSignature(masterPubKeyBytes, deviceCertificate)
-        if (!isValid) return@withContext false
+        if (!isValid) return@async false
 
         val (_, localDevice) = getOrLoadIdentity()
         identityMutex.withLock {
@@ -548,24 +549,24 @@ public class LavaIdentityRepository(
         saveDevices(updated)
 
         true
-    }
+    }.await()
 
-    override suspend fun addTrustedContact(contact: ContactCardState): Unit = withContext(dispatcher) {
+    override suspend fun addTrustedContact(contact: ContactCardState): Unit = scope.async {
         ensureContactsLoaded()
         val current = _trustedContacts.value.filter { it.userId != contact.userId }
         val updated = current + contact
         _trustedContacts.value = updated
         val bytes = json.encodeToString(ListSerializer(ContactCardState.serializer()), updated).encodeToByteArray()
         store.writeAtomically(StoreKey("identity/contacts.json"), bytes)
-    }
+    }.await()
 
-    override suspend fun removeTrustedContact(userId: String): Unit = withContext(dispatcher) {
+    override suspend fun removeTrustedContact(userId: String): Unit = scope.async {
         ensureContactsLoaded()
         val updated = _trustedContacts.value.filter { it.userId != userId }
         _trustedContacts.value = updated
         val bytes = json.encodeToString(ListSerializer(ContactCardState.serializer()), updated).encodeToByteArray()
         store.writeAtomically(StoreKey("identity/contacts.json"), bytes)
-    }
+    }.await()
 
     override suspend fun getPersonalSyncSecret(): ByteArray = withContext(dispatcher) {
         identityMutex.withLock {

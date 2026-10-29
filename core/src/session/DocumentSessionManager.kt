@@ -8,11 +8,14 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.core.util.lavaSynchronized
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import us.tractat.kuilt.ext.tree.DurableStore
 
 /**
@@ -128,7 +132,7 @@ public class DocumentSessionManager(
      * @param docId the immutable document identifier
      * @return an acquired [DocumentSessionHandle]
      */
-    public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle = kotlinx.coroutines.withContext(dispatcher) {
+    public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle = managerScope.async {
         mutex.withLock {
             // Cancel any pending eviction timer for this document
             evictionJobs.remove(docId)?.cancel()
@@ -161,7 +165,7 @@ public class DocumentSessionManager(
 
             session.acquire()
         }
-    }
+    }.await()
 
     /**
      * Retrieve an active [DocumentSession] if currently managed.
@@ -207,35 +211,41 @@ public class DocumentSessionManager(
      * Immediately evicts and releases the specified document session without waiting
      * for the graceful eviction timer.
      */
-    public suspend fun evictImmediately(docId: String): Unit = mutex.withLock {
-        evictionJobs.remove(docId)?.cancel()
-        val session = sessions.remove(docId) ?: return
-        session.dispose()
-        updateActiveSessions()
-    }
+    public suspend fun evictImmediately(docId: String): Unit = managerScope.async {
+        mutex.withLock {
+            evictionJobs.remove(docId)?.cancel()
+            val session = sessions.remove(docId) ?: return@withLock
+            session.dispose()
+            updateActiveSessions()
+        }
+    }.await()
 
     /**
      * Immediately evict and dispose all managed sessions.
      */
-    public suspend fun evictAll(): Unit = mutex.withLock {
-        evictionJobs.values.forEach { it.cancel() }
-        evictionJobs.clear()
-        val activeList = sessions.values.toList()
-        sessions.clear()
-        for (session in activeList) {
-            session.dispose()
+    public suspend fun evictAll(): Unit = managerScope.async {
+        mutex.withLock {
+            evictionJobs.values.forEach { it.cancel() }
+            evictionJobs.clear()
+            val activeList = sessions.values.toList()
+            sessions.clear()
+            for (session in activeList) {
+                session.dispose()
+            }
+            updateActiveSessions()
         }
-        updateActiveSessions()
-    }
+    }.await()
 
-    public suspend fun releaseAndEvict(docId: String): Unit = mutex.withLock {
-        evictionJobs.remove(docId)?.cancel()
-        val session = sessions.remove(docId)
-        if (session != null) {
-            session.dispose()
+    public suspend fun releaseAndEvict(docId: String): Unit = managerScope.async {
+        mutex.withLock {
+            evictionJobs.remove(docId)?.cancel()
+            val session = sessions.remove(docId)
+            if (session != null) {
+                session.dispose()
+            }
+            updateActiveSessions()
         }
-        updateActiveSessions()
-    }
+    }.await()
 
     internal fun onSessionAcquired(session: DocumentSession) {
         evictionJobs.remove(session.docId)?.cancel()
@@ -249,6 +259,10 @@ public class DocumentSessionManager(
             updateActiveSessions()
             (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
             managerScope.launch(dispatcher) {
+                withContext(NonCancellable) {
+                    session.documentSequence.flushActiveGroup()
+                    runSuspendCatching { session.documentSequence.save(store, docId) }
+                }
                 mutex.withLock {
                     if (session.refCount.value == 0) {
                         session.dispose()
@@ -264,6 +278,12 @@ public class DocumentSessionManager(
         evictionJobs[docId]?.cancel()
         updateActiveSessions()
         (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
+        managerScope.launch(dispatcher) {
+            withContext(NonCancellable) {
+                session.documentSequence.flushActiveGroup()
+                runSuspendCatching { session.documentSequence.save(store, docId) }
+            }
+        }
         evictionJobs[docId] = managerScope.launch(dispatcher) {
             delay(evictionTimeoutMs)
             mutex.withLock {

@@ -13,9 +13,12 @@ import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -237,10 +240,7 @@ public class DocumentSession(
             _refCount.value -= 1
         }
         if (_refCount.value == 0 && !isDisposed) {
-            sessionScope.launch(dispatcher) {
-                documentSequence.flushActiveGroup()
-                documentSequence.save(store, docId)
-            }
+            documentSequence.flushActiveGroup()
             _status.value = DocumentSessionStatus.EVICTING
             manager.onSessionReleased(this)
         }
@@ -258,7 +258,7 @@ public class DocumentSession(
         listener?.invoke(event)
     }
 
-    public suspend fun insertText(offset: Int, text: String): Unit = withContext(dispatcher) {
+    public suspend fun insertText(offset: Int, text: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         for (i in text.indices) {
             documentSequence.insertAt(offset + i, text[i])
@@ -277,9 +277,9 @@ public class DocumentSession(
                 isLocal = true,
             )
         )
-    }
+    }.await()
 
-    public suspend fun deleteText(offset: Int, length: Int): Unit = withContext(dispatcher) {
+    public suspend fun deleteText(offset: Int, length: Int): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         repeat(length) {
             documentSequence.removeAt(offset)
@@ -298,9 +298,9 @@ public class DocumentSession(
                 isLocal = true,
             )
         )
-    }
+    }.await()
 
-    public suspend fun replaceRange(offset: Int, length: Int, replacement: String): Unit = withContext(dispatcher) {
+    public suspend fun replaceRange(offset: Int, length: Int, replacement: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         documentSequence.replaceRange(offset, length, replacement)
         documentSequence.flushActiveGroup()
@@ -317,9 +317,28 @@ public class DocumentSession(
                 isLocal = true,
             )
         )
-    }
+    }.await()
 
-    public suspend fun undo(): Boolean = withContext(dispatcher) {
+    public suspend fun replaceText(newText: String): Unit = sessionScope.async {
+        check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+        documentSequence.replaceRange(0, documentSequence.length(), newText)
+        documentSequence.flushActiveGroup()
+        documentSequence.save(store, docId)
+        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+        updateContentState()
+        emitDocumentEvent(
+            DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = rootId,
+                title = _title,
+                markdownText = documentSequence.text(),
+                causalWatermark = documentSequence.lamportClock.toInt(),
+                isLocal = true,
+            )
+        )
+    }.await()
+
+    public suspend fun undo(): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot undo disposed DocumentSession($docId)" }
         val success = documentSequence.undo()
         if (success) {
@@ -338,9 +357,9 @@ public class DocumentSession(
             )
         }
         success
-    }
+    }.await()
 
-    public suspend fun redo(): Boolean = withContext(dispatcher) {
+    public suspend fun redo(): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot redo disposed DocumentSession($docId)" }
         val success = documentSequence.redo()
         if (success) {
@@ -359,9 +378,9 @@ public class DocumentSession(
             )
         }
         success
-    }
+    }.await()
 
-    public suspend fun mergeRemoteState(remoteBytes: ByteArray): Boolean = withContext(dispatcher) {
+    public suspend fun mergeRemoteState(remoteBytes: ByteArray): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot merge into disposed DocumentSession($docId)" }
         val success = documentSequence.merge(remoteBytes)
         if (success) {
@@ -380,17 +399,20 @@ public class DocumentSession(
             )
         }
         success
-    }
+    }.await()
 
-    public suspend fun rename(newName: String): Unit = withContext(dispatcher) {
+    public suspend fun rename(newName: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot rename disposed DocumentSession($docId)" }
         _title = newName
         treeRepository.renameNode(rootId, docId, newName)
         updateContentState()
-    }
+    }.await()
 
     public suspend fun save(): Unit = withContext(dispatcher) {
-        documentSequence.save(store, docId)
+        withContext(NonCancellable) {
+            documentSequence.flushActiveGroup()
+            documentSequence.save(store, docId)
+        }
     }
 
     public fun connectReplicator(room: Room): DocumentReplicator {
@@ -460,24 +482,14 @@ public class DocumentSession(
             canUndo = documentSequence.undoManager.canUndo(),
             canRedo = documentSequence.undoManager.canRedo(),
         )
-        onDocumentEvent?.invoke(
-            DocumentChangeEvent.ContentChanged(
-                docId = docId,
-                rootId = rootId,
-                title = _title,
-                markdownText = text,
-                causalWatermark = documentSequence.lamportClock.toInt(),
-                isLocal = false,
-            )
-        )
     }
 
-    internal suspend fun dispose(): Unit = withContext(dispatcher) {
+    internal suspend fun dispose(): Unit = withContext(dispatcher + NonCancellable) {
         if (_status.value == DocumentSessionStatus.DISPOSED) return@withContext
         _status.value = DocumentSessionStatus.DISPOSED
         titleListenerCloseable?.close()
         documentSequence.flushActiveGroup()
-        runSuspendCatching { save() }
+        runSuspendCatching { documentSequence.save(store, docId) }
         replicator = null
         presenceChannel?.close()
         presenceChannel = null
@@ -490,8 +502,8 @@ public class DocumentSession(
         _status.value = DocumentSessionStatus.DISPOSED
         titleListenerCloseable?.close()
         documentSequence.flushActiveGroup()
-        sessionScope.launch(dispatcher, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+        sessionScope.launch(dispatcher, start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
                 runSuspendCatching { documentSequence.save(store, docId) }
             }
         }

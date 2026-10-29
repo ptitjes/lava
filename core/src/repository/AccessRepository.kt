@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +38,7 @@ public interface AccessRepository : AutoCloseable {
     public fun observeAccessPolicy(rootId: String): StateFlow<RootAccessPolicyState> = observePolicy(rootId)
     public suspend fun grantAccess(rootId: String, userId: String, role: AccessRole)
     public suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState?
+    public suspend fun mergeRemotePolicy(rootId: String, remoteBytes: ByteArray): Boolean = false
     public suspend fun checkWriteAccess(rootId: String, userId: String): Boolean
     public suspend fun getRootInviteUri(rootId: String, wsEndpoint: String = "ws://127.0.0.1:8080"): String?
     public suspend fun getOrCreateRootContentKey(rootId: String): ByteArray
@@ -96,13 +98,38 @@ public class LavaAccessRepository(
         }
     }
 
-    public suspend fun setAccessPolicy(rootId: String, policy: RootAccessPolicy): Unit = withContext(dispatcher) {
+    public suspend fun setAccessPolicy(rootId: String, policy: RootAccessPolicy): Unit = scope.async {
         mutationMutex.withLock {
             savePolicy(rootId, policy)
             val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
             updatePolicyFlow(rootId, flow, policy)
         }
-    }
+    }.await()
+
+    override suspend fun mergeRemotePolicy(rootId: String, remoteBytes: ByteArray): Boolean = scope.async {
+        mutationMutex.withLock {
+            val remotePolicy = runCatching { RootAccessPolicy.deserialize(remoteBytes) }.getOrNull() ?: return@withLock false
+            val existing = loadPolicy(rootId)
+            val changed = if (existing != null) {
+                existing.merge(
+                    remoteMembers = remotePolicy.members,
+                    remoteEpoch = remotePolicy.activeEpoch,
+                    remoteKeyDistribution = remotePolicy.getKeyDistribution(),
+                )
+            } else {
+                savePolicy(rootId, remotePolicy)
+                val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
+                updatePolicyFlow(rootId, flow, remotePolicy)
+                return@withLock true
+            }
+            if (changed) {
+                savePolicy(rootId, existing)
+                val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
+                updatePolicyFlow(rootId, flow, existing)
+            }
+            changed
+        }
+    }.await()
 
     public suspend fun compactPolicy(rootId: String, maxLamport: Long): Boolean = withContext(dispatcher) {
         mutationMutex.withLock {
@@ -261,7 +288,7 @@ public class LavaAccessRepository(
         }
     }
 
-    override suspend fun grantAccess(rootId: String, userId: String, role: AccessRole): Unit = withContext(dispatcher) {
+    override suspend fun grantAccess(rootId: String, userId: String, role: AccessRole): Unit = scope.async {
         mutationMutex.withLock {
             val localUserId = identityRepository.identityState.value?.userId ?: this@LavaAccessRepository.userId
             var policy = loadPolicy(rootId)
@@ -316,9 +343,9 @@ public class LavaAccessRepository(
             val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
             updatePolicyFlow(rootId, flow, policy)
         }
-    }
+    }.await()
 
-    override suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState? = withContext(dispatcher) {
+    override suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState? = scope.async {
         mutationMutex.withLock {
             val policy = loadPolicy(rootId) ?: return@withLock null
             val targetKeyHex = userIdToKey[userId] ?: policy.memberKeys.firstOrNull { it == userId } ?: policy.memberKeys.firstOrNull() ?: return@withLock null
@@ -344,7 +371,7 @@ public class LavaAccessRepository(
                 encapsulatedMembers = remainingMembers,
             )
         }
-    }
+    }.await()
 
     override suspend fun checkWriteAccess(rootId: String, userId: String): Boolean = withContext(dispatcher) {
         val policy = loadPolicy(rootId) ?: return@withContext true

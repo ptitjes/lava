@@ -176,4 +176,111 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             }
         }
     }
+
+    testSuite("Repository-scoped durable mutations and cohesive document replacement") {
+        test("completes moveNodeAcrossRoots, revokeAccess, and replaceText atomically when caller Job is cancelled mid-flight.") {
+            val scheduler = requireNotNull(coroutineContext[TestCoroutineScheduler])
+            val testDispatcher = StandardTestDispatcher(scheduler)
+            val store = InMemoryDurableStore()
+            val ws = TestLavaWorkspace(
+                store = store,
+                peerId = "peer-atomic-mut",
+                dispatcher = testDispatcher,
+            )
+
+            try {
+                scheduler.runCurrent()
+
+                // Setup initial roots and document
+                val setupJob = launch(testDispatcher) {
+                    ws.treeRepository.createRoot("Source Vault", "root-src")
+                    ws.treeRepository.createRoot("Target Vault", "root-dst")
+                    ws.treeRepository.createDocRef("root-src", "doc-move-1", "Movable.md")
+                    ws.accessRepository.grantAccess("root-src", "collab-revoke", AccessRole.Editor)
+                }
+                scheduler.runCurrent()
+                assertTrue(setupJob.isCompleted)
+
+                val srcTree = ws.treeRepository.observeTree("root-src")
+                val dstTree = ws.treeRepository.observeTree("root-dst")
+                scheduler.runCurrent()
+                val nodeToMove = srcTree.value.first { it.name == "Movable.md" }.nodeId
+
+                // 1. Launch moveNodeAcrossRoots in a caller Job and cancel the caller Job immediately before testDispatcher runs the async work
+                val moveCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
+                    ws.treeRepository.moveNodeAcrossRoots(
+                        sourceRootId = "root-src",
+                        nodeId = nodeToMove,
+                        targetRootId = "root-dst",
+                        targetParentId = null,
+                        sortOrder = 1.0,
+                    )
+                }
+                moveCallerJob.cancel()
+                scheduler.runCurrent()
+
+                assertFalse(srcTree.value.any { it.name == "Movable.md" }, "Source root must not retain moved node")
+                assertTrue(dstTree.value.any { it.name == "Movable.md" }, "Target root must contain moved node")
+
+                // 2. Launch revokeAccess in a caller Job and cancel the caller Job mid-flight
+                val revokeCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
+                    ws.accessRepository.revokeAccess("root-src", "collab-revoke")
+                }
+                revokeCallerJob.cancel()
+                scheduler.runCurrent()
+
+                val policyState = ws.accessRepository.observeAccessPolicy("root-src").value
+                assertTrue(policyState.epoch >= 2L, "Epoch must ratchet even if caller Job is cancelled")
+                assertTrue(policyState.members.any { it.userId == "collab-revoke" && it.isRevoked }, "Member must be marked revoked")
+
+                // 3. Atomic replaceRange / replaceText within one UndoGroup, one DurableStore write, and one ContentChanged emission
+                val docEvents = mutableListOf<DocumentChangeEvent.ContentChanged>()
+                val collectorJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
+                    ws.documentRepository.documentEvents.collect { ev ->
+                        if (ev is DocumentChangeEvent.ContentChanged && ev.docId == "doc-move-1") {
+                            docEvents.add(ev)
+                        }
+                    }
+                }
+
+                val sessionJob = async(testDispatcher) {
+                    ws.documentRepository.acquireSession("root-dst", "doc-move-1")
+                }
+                scheduler.runCurrent()
+                val handle = sessionJob.await()
+
+                val initInsertJob = launch(testDispatcher) {
+                    ws.documentRepository.insertText("root-dst", "doc-move-1", 0, "Initial content")
+                }
+                scheduler.runCurrent()
+                assertTrue(initInsertJob.isCompleted)
+                docEvents.clear()
+
+                // Launch replaceText in a caller Job and cancel the caller Job mid-flight
+                val replaceCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
+                    ws.documentRepository.replaceText("root-dst", "doc-move-1", "# HeadingReplaced content")
+                }
+                replaceCallerJob.cancel()
+                scheduler.runCurrent()
+
+                assertEquals("# HeadingReplaced content", handle.session.contentState.value.text)
+                assertEquals(1, docEvents.size, "replaceText must emit exactly one ContentChanged event")
+
+                // Verify single undo group: one undo restores "Initial content"
+                val undoDeferred = async(testDispatcher) {
+                    ws.documentRepository.undo("root-dst", "doc-move-1")
+                }
+                scheduler.runCurrent()
+                assertTrue(undoDeferred.await())
+                assertEquals("Initial content", handle.session.contentState.value.text)
+
+                handle.close()
+                scheduler.runCurrent()
+                collectorJob.cancel()
+            } finally {
+                ws.close()
+                scheduler.runCurrent()
+            }
+        }
+    }
 }

@@ -4,10 +4,10 @@
 
 **Blocked by:** 02: Constructor-Injected Dispatchers and Main-Safe DurableStore and Repository Boundaries
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Multi-step durable mutations in `TreeRepository` (`createRoot`, `renameRoot`, `createNode`, `moveNode`, `moveNodeAcrossRoots`, `deleteNode`, `togglePin`), `AccessRepository` (`grantAccess`, `revokeAccess`, `mergeRemotePolicy`), `IdentityRepository` (`importDelegatedIdentity`, `revokeDevice`), and `SyncRepository` (`hostSharedRoot`, `joinSharedRoot`, `rotateSharedRootEpoch`) execute on the repository's `scope` (`scope.async { ... }.await()`) so UI scope cancellation does not abort in-flight persistence or event emission while `close()` still cancels work cleanly.
-- [ ] `DocumentSession` and `DocumentSessionManager` run final undo-group flushing and **Durable Store** persistence during `releaseSession` on the manager's scope (or `withContext(NonCancellable)` during teardown) so session release or editor closure never drops the final save.
-- [ ] `DocumentRepository` and `DocumentSession` provide a single atomic text replacement operation (`replaceRange` / `replaceText`) that performs deletion and insertion within one **Undo Group**, one **Durable Store** write, and one `DocumentChangeEvent.ContentChanged` emission.
-- [ ] `DocumentEditorPresenter` uses the single atomic replacement operation for block and frontmatter updates instead of sequential `deleteText` followed by `insertText`.
-- [ ] Multiplatform tests verify that cancelling a caller's `Job` mid-way through `moveNodeAcrossRoots`, `revokeAccess`, or document text replacement still completes the full durable mutation without data loss or duplicate nodes, with `./kotlin test` passing.
+- [x] Multi-step durable mutations in `TreeRepository` (`createRoot`, `renameRoot`, `createNode`, `moveNode`, `moveNodeAcrossRoots`, `deleteNode`, `togglePin`), `AccessRepository` (`grantAccess`, `revokeAccess`, `mergeRemotePolicy`), `IdentityRepository` (`importDelegatedIdentity`, `revokeDevice`), and `SyncRepository` (`hostSharedRoot`, `joinSharedRoot`, `rotateSharedRootEpoch`) execute on the repository's `scope` (`scope.async { ... }.await()`) so UI scope cancellation does not abort in-flight persistence or event emission while `close()` still cancels work cleanly.
+- [x] `DocumentSession` and `DocumentSessionManager` run final undo-group flushing and **Durable Store** persistence during `releaseSession` on the manager's scope (or `withContext(NonCancellable)` during teardown) so session release or editor closure never drops the final save.
+- [x] `DocumentRepository` and `DocumentSession` provide a single atomic text replacement operation (`replaceRange` / `replaceText`) that performs deletion and insertion within one **Undo Group**, one **Durable Store** write, and one `DocumentChangeEvent.ContentChanged` emission.
+- [x] `DocumentEditorPresenter` uses the single atomic replacement operation for block and frontmatter updates instead of sequential `deleteText` followed by `insertText`.
+- [x] Multiplatform tests verify that cancelling a caller's `Job` mid-way through `moveNodeAcrossRoots`, `revokeAccess`, or document text replacement still completes the full durable mutation without data loss or duplicate nodes, with `./kotlin test` passing.

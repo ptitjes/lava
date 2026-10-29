@@ -401,11 +401,7 @@ public class DocumentEditorPresenter(
                                 broadcastCaret(caretOffset)
                                 scope.launch {
                                     val newText = BlockDecomposer.reconstructText(strippedBlocks)
-                                    val oldLen = docState.text.length
-                                    if (oldLen > 0) {
-                                        repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                    }
-                                    repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                    repository.replaceText(screen.rootId, screen.docId, newText)
                                 }
                                 transformHandled = true
                             }
@@ -463,9 +459,7 @@ public class DocumentEditorPresenter(
                                                 pendingOverrideBlocks = updatedBlocks
                                                 scope.launch {
                                                     val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                                    val oldLen = docState.text.length
-                                                    if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                                    repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                                    repository.replaceText(screen.rootId, screen.docId, newText)
                                                 }
                                                 caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
                                                 broadcastCaret(caretOffset)
@@ -477,9 +471,7 @@ public class DocumentEditorPresenter(
                                                 pendingOverrideBlocks = updatedBlocks
                                                 scope.launch {
                                                     val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                                    val oldLen = docState.text.length
-                                                    if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                                    repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                                    repository.replaceText(screen.rootId, screen.docId, newText)
                                                 }
                                                 caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
                                                 broadcastCaret(caretOffset)
@@ -491,9 +483,7 @@ public class DocumentEditorPresenter(
                                                 pendingOverrideBlocks = updatedBlocks
                                                 scope.launch {
                                                     val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                                    val oldLen = docState.text.length
-                                                    if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                                    repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                                    repository.replaceText(screen.rootId, screen.docId, newText)
                                                 }
                                                 caretOffset = targetBlock?.docStartIndex ?: 0
                                                 broadcastCaret(caretOffset)
@@ -518,9 +508,7 @@ public class DocumentEditorPresenter(
                                                 caretOffset = clampedPos + initialText.length
                                                 broadcastCaret(caretOffset)
                                                 scope.launch {
-                                                    val oldLen = docState.text.length
-                                                    if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                                    repository.insertText(screen.rootId, screen.docId, 0, newDocText)
+                                                    repository.replaceText(screen.rootId, screen.docId, newDocText)
                                                 }
                                                 val carrier = initialText
                                                 val quads = computeEmittedQuads(newSpan.style, spanId, carrier)
@@ -651,9 +639,7 @@ public class DocumentEditorPresenter(
                             pendingOverrideBlocks = updatedBlocks
                             scope.launch {
                                 val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                val oldLen = docState.text.length
-                                if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                repository.replaceText(screen.rootId, screen.docId, newText)
                                 repository.saveDocument(screen.rootId, screen.docId)
                             }
                         }
@@ -665,9 +651,7 @@ public class DocumentEditorPresenter(
                         pendingOverrideBlocks = updatedBlocks
                         scope.launch {
                             val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                            val oldLen = docState.text.length
-                            if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                            repository.insertText(screen.rootId, screen.docId, 0, newText)
+                            repository.replaceText(screen.rootId, screen.docId, newText)
                         }
                     }
                     is SplitBlock -> {
@@ -757,9 +741,7 @@ public class DocumentEditorPresenter(
                                     pendingOverrideBlocks = updatedBlocks
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                             }
@@ -770,9 +752,7 @@ public class DocumentEditorPresenter(
                                     pendingOverrideBlocks = updatedBlocks
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                             }
@@ -783,9 +763,7 @@ public class DocumentEditorPresenter(
                                     pendingOverrideBlocks = updatedBlocks
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                             }
@@ -796,9 +774,7 @@ public class DocumentEditorPresenter(
                                     pendingOverrideBlocks = updatedBlocks
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                             }
@@ -809,9 +785,7 @@ public class DocumentEditorPresenter(
                                     pendingOverrideBlocks = updatedBlocks
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                             }
@@ -822,9 +796,7 @@ public class DocumentEditorPresenter(
                                     pendingOverrideBlocks = updatedBlocks
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                             }
@@ -859,8 +831,13 @@ public class DocumentEditorPresenter(
                                     activeAutoTransform = null
                                     broadcastCaret(caretOffset)
                                     scope.launch {
-                                        repository.deleteText(screen.rootId, screen.docId, pos, autoTransform.textLength)
-                                        repository.insertText(screen.rootId, screen.docId, pos, autoTransform.prefixDelimiter + content + autoTransform.suffixDelimiter)
+                                        repository.replaceRange(
+                                            screen.rootId,
+                                            screen.docId,
+                                            pos,
+                                            autoTransform.textLength,
+                                            autoTransform.prefixDelimiter + content + autoTransform.suffixDelimiter,
+                                        )
                                     }
                                 }
                             }
@@ -949,9 +926,7 @@ public class DocumentEditorPresenter(
                                 broadcastCaret(caretOffset)
                                 scope.launch {
                                     val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                    val oldLen = docState.text.length
-                                    if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                    repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                    repository.replaceText(screen.rootId, screen.docId, newText)
                                 }
                             }
                             is SlashAction.InsertBlock -> {
@@ -963,9 +938,7 @@ public class DocumentEditorPresenter(
                                 broadcastCaret(caretOffset)
                                 scope.launch {
                                     val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                    val oldLen = docState.text.length
-                                    if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                    repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                    repository.replaceText(screen.rootId, screen.docId, newText)
                                 }
                             }
                             is SlashAction.InsertTable -> {
@@ -977,9 +950,7 @@ public class DocumentEditorPresenter(
                                 broadcastCaret(caretOffset)
                                 scope.launch {
                                     val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                    val oldLen = docState.text.length
-                                    if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                    repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                    repository.replaceText(screen.rootId, screen.docId, newText)
                                 }
                             }
                             is SlashAction.InsertSemanticPill -> {
@@ -1004,9 +975,7 @@ public class DocumentEditorPresenter(
                                 broadcastCaret(caretOffset)
 
                                 scope.launch {
-                                    val oldLen = docState.text.length
-                                    if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                    repository.insertText(screen.rootId, screen.docId, 0, newDocText)
+                                    repository.replaceText(screen.rootId, screen.docId, newDocText)
                                 }
 
                                 val carrier = initialText
@@ -1050,9 +1019,7 @@ public class DocumentEditorPresenter(
                                     broadcastCaret(caretOffset)
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                                 is SlashAction.InsertBlock -> {
@@ -1064,9 +1031,7 @@ public class DocumentEditorPresenter(
                                     broadcastCaret(caretOffset)
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                                 is SlashAction.InsertTable -> {
@@ -1078,9 +1043,7 @@ public class DocumentEditorPresenter(
                                     broadcastCaret(caretOffset)
                                     scope.launch {
                                         val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newText)
+                                        repository.replaceText(screen.rootId, screen.docId, newText)
                                     }
                                 }
                                 is SlashAction.InsertSemanticPill -> {
@@ -1105,9 +1068,7 @@ public class DocumentEditorPresenter(
                                     broadcastCaret(caretOffset)
 
                                     scope.launch {
-                                        val oldLen = docState.text.length
-                                        if (oldLen > 0) repository.deleteText(screen.rootId, screen.docId, 0, oldLen)
-                                        repository.insertText(screen.rootId, screen.docId, 0, newDocText)
+                                        repository.replaceText(screen.rootId, screen.docId, newDocText)
                                     }
 
                                     val carrier = initialText

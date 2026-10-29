@@ -15,7 +15,9 @@ import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +66,10 @@ public interface DocumentRepository : AutoCloseable {
     public suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String) {
         deleteText(rootId, docId, offset, length)
         insertText(rootId, docId, offset, replacement)
+    }
+    public suspend fun replaceText(rootId: String, docId: String, newText: String) {
+        val currentLength = observeDocument(rootId, docId).value.text.length
+        replaceRange(rootId, docId, 0, currentLength, newText)
     }
     public suspend fun undo(rootId: String, docId: String): Boolean
     public suspend fun redo(rootId: String, docId: String): Boolean
@@ -309,15 +315,6 @@ public class LavaDocumentRepository(
                     canUndo = docSeq.undoManager.canUndo(),
                     canRedo = docSeq.undoManager.canRedo(),
                 )
-                _documentEvents.tryEmit(
-                    DocumentChangeEvent.ContentChanged(
-                        docId = docId,
-                        rootId = rootId,
-                        title = title,
-                        markdownText = text,
-                        causalWatermark = docSeq.lamportClock.toInt(),
-                    )
-                )
             }
         }
     }
@@ -329,14 +326,16 @@ public class LavaDocumentRepository(
         return handle
     }
 
-    override suspend fun releaseSession(docId: String): Unit = withContext(dispatcher) {
+    override suspend fun releaseSession(docId: String): Unit = scope.async {
         val session = sessionManager.getSession(docId)
         if (session != null) {
-            session.documentSequence.flushActiveGroup()
-            session.documentSequence.save(store, docId)
+            withContext(NonCancellable) {
+                session.documentSequence.flushActiveGroup()
+                session.documentSequence.save(store, docId)
+            }
             sessionManager.releaseAndEvict(docId)
         }
-    }
+    }.await()
 
     private fun bindSessionState(docId: String, sessionStateFlow: StateFlow<DocumentState>) {
         if (boundSessionFlows.add(docId)) {
@@ -388,7 +387,7 @@ public class LavaDocumentRepository(
         return documentFlow.asStateFlow()
     }
 
-    override suspend fun insertText(rootId: String, docId: String, offset: Int, text: String): Unit = withContext(dispatcher) {
+    override suspend fun insertText(rootId: String, docId: String, offset: Int, text: String): Unit = scope.async {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.insertText(offset, text)
@@ -399,10 +398,11 @@ public class LavaDocumentRepository(
                     docSeq.insertAt(offset + i, text[i])
                 }
             }
+            Unit
         }
-    }
+    }.await()
 
-    override suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int): Unit = withContext(dispatcher) {
+    override suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int): Unit = scope.async {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.deleteText(offset, length)
@@ -413,10 +413,11 @@ public class LavaDocumentRepository(
                     docSeq.removeAt(offset)
                 }
             }
+            Unit
         }
-    }
+    }.await()
 
-    override suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String): Unit = withContext(dispatcher) {
+    override suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String): Unit = scope.async {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.replaceRange(offset, length, replacement)
@@ -425,17 +426,31 @@ public class LavaDocumentRepository(
             applyChange(docId = docId, rootId = rootId) { docSeq ->
                 docSeq.replaceRange(offset, length, replacement)
             }
+            Unit
         }
-    }
+    }.await()
 
-    override suspend fun undo(rootId: String, docId: String): Boolean = withContext(dispatcher) {
+    override suspend fun replaceText(rootId: String, docId: String, newText: String): Unit = scope.async {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.replaceText(newText)
+            updateDocumentFlow(docId, rootId, existingSession.contentState.value)
+        } else {
+            applyChange(docId = docId, rootId = rootId) { docSeq ->
+                docSeq.replaceRange(0, docSeq.length(), newText)
+            }
+            Unit
+        }
+    }.await()
+
+    override suspend fun undo(rootId: String, docId: String): Boolean = scope.async {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             val res = existingSession.undo()
             updateDocumentFlow(docId, rootId, existingSession.contentState.value)
             res
         } else {
-            val docSeq = DocumentSequence.load(store, docId, peerId) ?: return@withContext false
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: return@async false
             val success = docSeq.undo()
             if (success) {
                 docSeq.save(store, docId)
@@ -465,16 +480,16 @@ public class LavaDocumentRepository(
             }
             success
         }
-    }
+    }.await()
 
-    override suspend fun redo(rootId: String, docId: String): Boolean = withContext(dispatcher) {
+    override suspend fun redo(rootId: String, docId: String): Boolean = scope.async {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             val res = existingSession.redo()
             updateDocumentFlow(docId, rootId, existingSession.contentState.value)
             res
         } else {
-            val docSeq = DocumentSequence.load(store, docId, peerId) ?: return@withContext false
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: return@async false
             val success = docSeq.redo()
             if (success) {
                 docSeq.save(store, docId)
@@ -504,9 +519,9 @@ public class LavaDocumentRepository(
             }
             success
         }
-    }
+    }.await()
 
-    override suspend fun renameDocument(rootId: String, docId: String, newName: String): Boolean = withContext(dispatcher) {
+    override suspend fun renameDocument(rootId: String, docId: String, newName: String): Boolean = scope.async {
         val existingSession = sessionManager.getSession(docId)
         val success = if (existingSession != null && !existingSession.isDisposed) {
             existingSession.rename(newName)
@@ -519,20 +534,20 @@ public class LavaDocumentRepository(
             handleTitleChanged(docId, rootId, newName)
         }
         success
-    }
+    }.await()
 
-    override suspend fun saveDocument(rootId: String, docId: String): Unit = withContext(dispatcher) {
+    override suspend fun saveDocument(rootId: String, docId: String): Unit = scope.async {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.save()
         }
-    }
+    }.await()
 
     override suspend fun applyChange(
         docId: String,
         rootId: String?,
         mutation: (DocumentSequence) -> Unit,
-    ): Boolean = withContext(dispatcher) {
+    ): Boolean = scope.async {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             mutation(existingSession.documentSequence)
@@ -587,7 +602,7 @@ public class LavaDocumentRepository(
             )
             true
         }
-    }
+    }.await()
 
     private suspend fun broadcastDocumentMutation(docId: String) {
         val reps = syncRepository?.getDocumentReplicators(docId).orEmpty()

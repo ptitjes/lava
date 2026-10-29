@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -828,10 +829,10 @@ public class LavaSyncRepository(
         docPresenceFlows[docId]?.value = emptyList()
     }
 
-    override suspend fun rotateSharedRootEpoch(rootId: String, newRoomKey: String): Unit = withContext(dispatcher) {
+    override suspend fun rotateSharedRootEpoch(rootId: String, newRoomKey: String): Unit = scope.async {
         val root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
             ?: (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(rootId)
-            ?: return@withContext
+            ?: return@async
         val persistedBytes = store.read(DurableStoreKeys.rootSyncMetadata(rootId))
         var role = SharedRootRole.HOST
         var hostPeerId = peerId
@@ -850,7 +851,7 @@ public class LavaSyncRepository(
         }
         disconnectSharedRootRoom(rootId)
         ensureSharedRootRoomActive(rootId, newRoomKey, role, hostPeerId)
-    }
+    }.await()
 
     public suspend fun restorePersistedSharedRoots(): Unit = withContext(dispatcher) {
         val keys = store.list(DurableStoreKeys.ROOT_SYNC_METADATA_PREFIX)
@@ -870,7 +871,7 @@ public class LavaSyncRepository(
         rootId: String,
         wsEndpoint: String?,
         roomKey: String?,
-    ): String = withContext(dispatcher) {
+    ): String = scope.async {
         mutex.withLock {
             var root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
             if (root == null) {
@@ -880,7 +881,7 @@ public class LavaSyncRepository(
                 treeRepository.createRoot(name = rootId, rootId = rootId)
                 root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
             }
-            if (root == null) return@withContext ""
+            if (root == null) return@async ""
             treeRepository.setRootShared(rootId, true)
 
             val persistedBytes = store.read(DurableStoreKeys.rootSyncMetadata(rootId))
@@ -925,9 +926,9 @@ public class LavaSyncRepository(
 
             inviteUri
         }
-    }
+    }.await()
 
-    override suspend fun joinSharedRoot(invite: RootInviteState): RootItemState = withContext(dispatcher) {
+    override suspend fun joinSharedRoot(invite: RootInviteState): RootItemState = scope.async {
         mutex.withLock {
             val rootName = invite.name.ifBlank { invite.rootId }
             var root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(invite.rootId)
@@ -969,7 +970,7 @@ public class LavaSyncRepository(
                 isPinned = treeRepository.isPinned(invite.rootId, invite.rootId),
             )
         }
-    }
+    }.await()
 
     private suspend fun ensureSharedRootRoomActive(
         rootId: String,

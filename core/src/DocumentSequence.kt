@@ -98,7 +98,11 @@ public class DocumentSequence(
         }
     }
 
+    @kotlin.concurrent.Volatile
+    private var suppressListenerNotifications: Boolean = false
+
     private fun notifyMutation(op: FugueOp<Char>) {
+        if (suppressListenerNotifications) return
         val listeners = io.github.ptitjes.lava.core.util.lavaSynchronized(mutationListeners) { mutationListeners.toList() }
         for (listener in listeners) {
             listener(op)
@@ -106,6 +110,7 @@ public class DocumentSequence(
     }
 
     private fun notifyPatch(patch: Patch<TextCrdt>) {
+        if (suppressListenerNotifications) return
         val listeners = io.github.ptitjes.lava.core.util.lavaSynchronized(patchListeners) { patchListeners.toList() }
         for (listener in listeners) {
             listener(patch)
@@ -251,13 +256,26 @@ public class DocumentSequence(
      * All deletions and insertions are coalesced into a single [UndoGroup].
      */
     public fun replaceRange(offset: Int, length: Int, replacement: String) {
+        var didMutate = false
         transact {
-            repeat(length) {
-                removeAt(offset)
+            suppressListenerNotifications = true
+            try {
+                repeat(length) {
+                    if (removeAt(offset) != null) {
+                        didMutate = true
+                    }
+                }
+                for (i in replacement.indices) {
+                    insertAt(offset + i, replacement[i])
+                    didMutate = true
+                }
+            } finally {
+                suppressListenerNotifications = false
             }
-            for (i in replacement.indices) {
-                insertAt(offset + i, replacement[i])
-            }
+        }
+        if (didMutate) {
+            notifyMutation(FugueOp.Compact(emptyMap()))
+            notifyPatch(Patch(state))
         }
     }
 
