@@ -4,7 +4,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.DocumentSequence
-import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
@@ -41,7 +40,6 @@ public class DocumentSessionManager(
     public val treeRepository: TreeRepository,
     public val peerId: String = "peer-default",
     public var evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
-    public var engine: LavaEngine? = null,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AutoCloseable {
@@ -58,32 +56,6 @@ public class DocumentSessionManager(
         evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
     )
 
-    public constructor(
-        engine: LavaEngine,
-        treeRepository: TreeRepository,
-    ) : this(
-        store = engine.store,
-        treeRepository = treeRepository,
-        peerId = engine.peerId,
-        evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
-        engine = engine,
-    )
-
-    public constructor(
-        engine: LavaEngine,
-        evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(
-        store = engine.store,
-        treeRepository = engine.treeRepository,
-        peerId = engine.peerId,
-        evictionTimeoutMs = evictionTimeoutMs,
-        engine = engine,
-        scope = scope,
-        dispatcher = dispatcher,
-    )
-
     public companion object {
         /**
          * Default graceful eviction timer of 30 seconds before tearing down
@@ -94,11 +66,11 @@ public class DocumentSessionManager(
 
     public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null
 
-    internal val openDocuments: MutableMap<String, DocumentSequence> = engine?.openDocuments ?: mutableMapOf()
+    internal val openDocuments: MutableMap<String, DocumentSequence> = mutableMapOf()
 
-    internal val syncRepositoryFlow: MutableStateFlow<SyncRepository?> = MutableStateFlow(engine?._syncRepository)
+    internal val syncRepositoryFlow: MutableStateFlow<SyncRepository?> = MutableStateFlow(null)
     public var syncRepository: SyncRepository?
-        get() = syncRepositoryFlow.value ?: engine?._syncRepository
+        get() = syncRepositoryFlow.value
         set(value) {
             syncRepositoryFlow.value = value
         }
@@ -180,7 +152,6 @@ public class DocumentSessionManager(
             dispatcher = dispatcher,
             onDocumentEvent = onDocumentEvent,
         )
-        session.engine = engine
         sessions[docId] = session
         updateActiveSessions()
 

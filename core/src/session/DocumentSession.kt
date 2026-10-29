@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.core.session
 
 import io.github.ptitjes.lava.core.DocumentReplicator
 import io.github.ptitjes.lava.core.DocumentSequence
-import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.PresenceChannel
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
@@ -76,30 +75,6 @@ public class DocumentSession(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
 ) {
-    public var engine: LavaEngine? = null
-
-    public constructor(
-        rootId: String,
-        docId: String,
-        initialTitle: String = docId,
-        documentSequence: DocumentSequence,
-        engine: LavaEngine,
-        manager: DocumentSessionManager,
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(
-        rootId = rootId,
-        docId = docId,
-        initialTitle = initialTitle,
-        documentSequence = documentSequence,
-        store = engine.store,
-        treeRepository = engine.treeRepository,
-        peerId = engine.peerId,
-        manager = manager,
-        dispatcher = dispatcher,
-    ) {
-        this.engine = engine
-    }
-
     private var _title: String = initialTitle
     public val title: String get() = _title
 
@@ -149,7 +124,6 @@ public class DocumentSession(
     private var localCaret: Triple<Int, Int?, Int?>? = null
     private var presenceJob: Job? = null
     private var titleListenerCloseable: AutoCloseable? = null
-    private var engineTitleCloseable: AutoCloseable? = null
 
     init {
         // Observe mutations from remote peers or local compactions
@@ -161,11 +135,6 @@ public class DocumentSession(
                 updateTitle(newTitle)
             }
         }
-        engineTitleCloseable = engine?.addTitleListener { changedDocId, _, newTitle ->
-            if (changedDocId == docId) {
-                updateTitle(newTitle)
-            }
-        }
         observePresenceChannels()
     }
 
@@ -173,7 +142,7 @@ public class DocumentSession(
         presenceJob?.cancel()
         presenceJob = sessionScope.launch {
             combine(manager.syncRepositoryFlow, localPresenceChannelFlow) { syncRepo, localCh ->
-                (syncRepo ?: engine?._syncRepository) to localCh
+                syncRepo to localCh
             }.collectLatest { (syncRepo, localCh) ->
                 if (syncRepo == null) {
                     val channels = listOfNotNull(localCh)
@@ -289,7 +258,6 @@ public class DocumentSession(
         }
         documentSequence.flushActiveGroup()
         documentSequence.save(store, docId)
-        engine?.indexDocumentText(docId, rootId, _title)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         onDocumentEvent?.invoke(
@@ -311,7 +279,6 @@ public class DocumentSession(
         }
         documentSequence.flushActiveGroup()
         documentSequence.save(store, docId)
-        engine?.indexDocumentText(docId, rootId, _title)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         onDocumentEvent?.invoke(
@@ -331,7 +298,6 @@ public class DocumentSession(
         documentSequence.replaceRange(offset, length, replacement)
         documentSequence.flushActiveGroup()
         documentSequence.save(store, docId)
-        engine?.indexDocumentText(docId, rootId, _title)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         onDocumentEvent?.invoke(
@@ -351,7 +317,6 @@ public class DocumentSession(
         val success = documentSequence.undo()
         if (success) {
             documentSequence.save(store, docId)
-            engine?.indexDocumentText(docId, rootId, _title)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             onDocumentEvent?.invoke(
@@ -373,7 +338,6 @@ public class DocumentSession(
         val success = documentSequence.redo()
         if (success) {
             documentSequence.save(store, docId)
-            engine?.indexDocumentText(docId, rootId, _title)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             onDocumentEvent?.invoke(
@@ -395,7 +359,6 @@ public class DocumentSession(
         val success = documentSequence.merge(remoteBytes)
         if (success) {
             documentSequence.save(store, docId)
-            engine?.indexDocumentText(docId, rootId, _title)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             onDocumentEvent?.invoke(
@@ -416,8 +379,6 @@ public class DocumentSession(
         check(!isDisposed) { "Cannot rename disposed DocumentSession($docId)" }
         _title = newName
         treeRepository.renameNode(rootId, docId, newName)
-        engine?.indexDocumentText(docId, rootId, newName)
-        engine?.notifyTitleChanged(docId, rootId, newName)
         updateContentState()
     }
 
@@ -508,7 +469,6 @@ public class DocumentSession(
         if (_status.value == DocumentSessionStatus.DISPOSED) return@withContext
         _status.value = DocumentSessionStatus.DISPOSED
         titleListenerCloseable?.close()
-        engineTitleCloseable?.close()
         save()
         replicator = null
         presenceChannel?.close()

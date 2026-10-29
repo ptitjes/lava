@@ -18,11 +18,13 @@ import io.github.ptitjes.lava.core.QuadStoreProjection
 import io.github.ptitjes.lava.core.RootManifest
 import io.github.ptitjes.lava.core.SearchResult
 import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.ext.tree.DurableStore
@@ -64,6 +66,17 @@ public class ProjectionPipeline(
     private val parser = MDLDParser()
     private val serializer = MDLDSerializer()
     private val json = Json { ignoreUnknownKeys = true }
+    private val driverLock: Any = projectionDriver ?: Any()
+
+    init {
+        projectionDriver?.let { driver ->
+            lavaSynchronized(driverLock) {
+                TreeProjection.createTables(driver)
+                FTS5SearchProjection.createTables(driver)
+                QuadStoreProjection.createTables(driver)
+            }
+        }
+    }
 
     public val ftsProjection: FTS5SearchProjection? = projectionDriver?.let { driver ->
         FTS5SearchProjection(driver = driver, scope = scope)
@@ -76,52 +89,56 @@ public class ProjectionPipeline(
     private var treeEventsJob: Job? = null
     private var docEventsJob: Job? = null
     private var docEventListenerCloseable: AutoCloseable? = null
+    @kotlin.concurrent.Volatile
+    private var isClosed: Boolean = false
 
     init {
-        projectionDriver?.let { driver ->
-            TreeProjection.createTables(driver)
-            FTS5SearchProjection.createTables(driver)
-            QuadStoreProjection.createTables(driver)
-        }
 
         // Subscribe reactively to TreeRepository.treeEvents with CoroutineStart.UNDISPATCHED
         treeEventsJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             treeRepository.treeEvents.collect { event ->
-                handleTreeEvent(event)
+                if (!isClosed) {
+                    runCatching { handleTreeEvent(event) }
+                }
             }
         }
 
         // Subscribe reactively to DocumentRepository.documentEvents with CoroutineStart.UNDISPATCHED
         docEventsJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             documentRepository.documentEvents.collect { event ->
-                handleDocumentEvent(event)
+                if (!isClosed) {
+                    runCatching { handleDocumentEvent(event) }
+                }
             }
         }
 
         docEventListenerCloseable = (documentRepository as? LavaDocumentRepository)?.addDocumentEventListener { event ->
-            when (event) {
-                is DocumentChangeEvent.ContentChanged -> {
-                    projectDocument(
-                        docId = event.docId,
-                        rootId = event.rootId ?: "",
-                        title = event.title,
-                        text = event.markdownText,
-                        lamport = event.causalWatermark.toLong(),
-                    )
-                }
-                is DocumentChangeEvent.TitleChanged -> {
-                    val liveText = documentRepository.peekDocumentText(event.docId)
-                        ?: event.markdownText
-                    if (liveText.isNotEmpty()) {
+            if (isClosed) return@addDocumentEventListener
+            runCatching {
+                when (event) {
+                    is DocumentChangeEvent.ContentChanged -> {
                         projectDocument(
                             docId = event.docId,
                             rootId = event.rootId ?: "",
-                            title = event.newTitle,
-                            text = liveText,
-                            lamport = 0L,
+                            title = event.title,
+                            text = event.markdownText,
+                            lamport = event.causalWatermark.toLong(),
                         )
-                    } else {
-                        ftsProjection?.queueTitleUpdate(event.docId, event.newTitle)
+                    }
+                    is DocumentChangeEvent.TitleChanged -> {
+                        val liveText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId)
+                            ?: event.markdownText
+                        if (liveText.isNotEmpty()) {
+                            projectDocument(
+                                docId = event.docId,
+                                rootId = event.rootId ?: "",
+                                title = event.newTitle,
+                                text = liveText,
+                                lamport = 0L,
+                            )
+                        } else {
+                            ftsProjection?.queueTitleUpdate(event.docId, event.newTitle)
+                        }
                     }
                 }
             }
@@ -182,7 +199,7 @@ public class ProjectionPipeline(
             is DocumentChangeEvent.TitleChanged -> {
                 val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId)
                     ?: event.markdownText.ifEmpty {
-                        documentRepository.readDocumentText(event.docId, event.rootId ?: "")
+                        runCatching { documentRepository.readDocumentText(event.docId, event.rootId ?: "") }.getOrDefault("")
                     }
                 val finalText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId) ?: text
                 if (finalText.isNotEmpty()) {
@@ -203,8 +220,9 @@ public class ProjectionPipeline(
     /**
      * Project a tree node into SQLite `tree_nodes` and `projection_watermarks`.
      */
-    public fun projectNode(rootId: String, node: LavaTreeNode) {
-        val driver = projectionDriver ?: return
+    public fun projectNode(rootId: String, node: LavaTreeNode, causalWatermark: Long = 1L) = lavaSynchronized(driverLock) {
+        if (isClosed) return@lavaSynchronized
+        val driver = projectionDriver ?: return@lavaSynchronized
         val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
         when (node) {
             is LavaTreeNode.Folder -> {
@@ -220,7 +238,7 @@ public class ProjectionPipeline(
                 )
                 treeProj.upsertWatermark(
                     entityId = node.nodeId,
-                    lamportTimestamp = 1L,
+                    lamportTimestamp = causalWatermark,
                     stateHash = "node:${node.nodeId}:${node.name}".hashCode().toString(),
                 )
             }
@@ -237,7 +255,7 @@ public class ProjectionPipeline(
                 )
                 treeProj.upsertWatermark(
                     entityId = node.nodeId,
-                    lamportTimestamp = 1L,
+                    lamportTimestamp = causalWatermark,
                     stateHash = "node:${node.nodeId}:${node.name}".hashCode().toString(),
                 )
             }
@@ -254,7 +272,7 @@ public class ProjectionPipeline(
                 )
                 treeProj.upsertWatermark(
                     entityId = node.nodeId,
-                    lamportTimestamp = 1L,
+                    lamportTimestamp = causalWatermark,
                     stateHash = "node:${node.nodeId}:${node.name}".hashCode().toString(),
                 )
             }
@@ -274,28 +292,36 @@ public class ProjectionPipeline(
         val driver = projectionDriver
         val name = title ?: ""
         if (driver != null) {
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
-            val typeStr = if (docId != null) "doc_ref" else "folder"
-            treeProj.upsertNode(
-                nodeId = nodeId,
-                parentNodeId = null,
-                name = name,
-                type = typeStr,
-                targetDocId = docId,
-                docTypeId = if (docId != null) "lava:type:markdown-ld" else null,
-                sortOrder = 0.0,
-                updatedAt = 0L,
-            )
-            treeProj.upsertWatermark(
-                entityId = nodeId,
-                lamportTimestamp = causalWatermark.toLong(),
-                stateHash = "node:$nodeId:$name".hashCode().toString(),
-            )
+            val liveNode = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
+                ?.listNodes()?.firstOrNull { it.nodeId == nodeId }
+            if (liveNode != null) {
+                projectNode(rootId, liveNode, causalWatermark.toLong())
+            } else {
+                lavaSynchronized(driverLock) {
+                    val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+                    val typeStr = if (docId != null) "doc_ref" else "folder"
+                    treeProj.upsertNode(
+                        nodeId = nodeId,
+                        parentNodeId = null,
+                        name = name,
+                        type = typeStr,
+                        targetDocId = docId,
+                        docTypeId = if (docId != null) "lava:type:markdown-ld" else null,
+                        sortOrder = 0.0,
+                        updatedAt = 0L,
+                    )
+                    treeProj.upsertWatermark(
+                        entityId = nodeId,
+                        lamportTimestamp = causalWatermark.toLong(),
+                        stateHash = "node:$nodeId:$name".hashCode().toString(),
+                    )
+                }
+            }
         }
 
         if (docId != null && title != null) {
             val loadedText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId)
-                ?: documentRepository.readDocumentText(docId, rootId)
+                ?: runCatching { documentRepository.readDocumentText(docId, rootId) }.getOrDefault("")
             val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId) ?: loadedText
             projectDocument(
                 docId = docId,
@@ -318,26 +344,34 @@ public class ProjectionPipeline(
     ) {
         val driver = projectionDriver
         if (driver != null) {
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
-            treeProj.upsertNode(
-                nodeId = nodeId,
-                parentNodeId = null,
-                name = title,
-                type = "doc_ref",
-                targetDocId = docId,
-                docTypeId = "lava:type:markdown-ld",
-                sortOrder = 0.0,
-                updatedAt = 0L,
-            )
-            treeProj.upsertWatermark(
-                entityId = nodeId,
-                lamportTimestamp = 1L,
-                stateHash = "node:$nodeId:$title".hashCode().toString(),
-            )
+            val liveNode = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
+                ?.listNodes()?.firstOrNull { it.nodeId == nodeId }
+            if (liveNode != null) {
+                projectNode(rootId, liveNode, 1L)
+            } else {
+                lavaSynchronized(driverLock) {
+                    val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+                    treeProj.upsertNode(
+                        nodeId = nodeId,
+                        parentNodeId = null,
+                        name = title,
+                        type = "doc_ref",
+                        targetDocId = docId,
+                        docTypeId = "lava:type:markdown-ld",
+                        sortOrder = 0.0,
+                        updatedAt = 0L,
+                    )
+                    treeProj.upsertWatermark(
+                        entityId = nodeId,
+                        lamportTimestamp = 1L,
+                        stateHash = "node:$nodeId:$title".hashCode().toString(),
+                    )
+                }
+            }
         }
 
         val loadedText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId)
-            ?: documentRepository.readDocumentText(docId, rootId)
+            ?: runCatching { documentRepository.readDocumentText(docId, rootId) }.getOrDefault("")
         val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId) ?: loadedText
         projectDocument(
             docId = docId,
@@ -358,7 +392,8 @@ public class ProjectionPipeline(
         text: String,
         lamport: Long,
         docTypeId: String = "lava:type:markdown-ld",
-    ) {
+    ) = lavaSynchronized(driverLock) {
+        if (isClosed) return@lavaSynchronized
         val richText = parser.parse(peerId, text)
         val quads = serializer.extractQuads(richText, docId)
 
@@ -421,7 +456,7 @@ public class ProjectionPipeline(
     /**
      * Flush all pending projection batches (FTS5 debounced queue and Quad Store debounced queue).
      */
-    public fun flush() {
+    public fun flush() = lavaSynchronized(driverLock) {
         ftsProjection?.flush()
         quadStore?.flush()
     }
@@ -432,12 +467,6 @@ public class ProjectionPipeline(
     public suspend fun rebuildAll() {
         val driver = projectionDriver ?: return
 
-        TreeProjection.createTables(driver)
-        FTS5SearchProjection.createTables(driver)
-        QuadStoreProjection.createTables(driver)
-
-        clearAllTables(driver)
-
         val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
 
         // 1. Rebuild Tree Projections from roots
@@ -445,6 +474,7 @@ public class ProjectionPipeline(
             listRootsFromStore()
         }
 
+        val loadedTrees = mutableMapOf<String, ReplicatedTree<LavaNodeKind, LavaNodeMetadata>>()
         for (root in roots) {
             val rootId = root.rootId
             val tree = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.tree
@@ -463,73 +493,92 @@ public class ProjectionPipeline(
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
             if (tree != null) {
-                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
-                treeProj.rebuildFromTree(tree)
+                loadedTrees[rootId] = tree
                 collectDocMetaFromTree(rootId, tree, docMetaMap)
             }
         }
 
         // 2. Rebuild Document projections
         val allDocIds = scanAllDocIds(docMetaMap.keys)
-        val ftsDocuments = mutableListOf<DocumentContent>()
-        val quadDocuments = mutableListOf<DocumentQuads>()
-
+        val docTexts = mutableMapOf<String, Pair<String, Long>>()
         for (docId in allDocIds) {
             val meta = docMetaMap[docId]
             val rootId = meta?.rootId ?: ""
-            val title = meta?.title ?: docId
-            val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
-
-            val text = documentRepository.readDocumentText(docId, rootId).ifEmpty {
-                DocumentSequence.load(store, docId, peerId)?.text() ?: ""
-            }
             val docSeq = DocumentSequence.load(store, docId, peerId)
+            val text = documentRepository.readDocumentText(docId, rootId).ifEmpty {
+                docSeq?.text() ?: ""
+            }
             val lamport = docSeq?.lamportClock ?: 0L
-
-            val richText = parser.parse(peerId, text)
-            val quads = serializer.extractQuads(richText, docId)
-
-            var primarySubject: String? = null
-            var primaryType: String? = null
-            var primaryLabel: String? = null
-            var primaryComment: String? = null
-
-            for (span in richText.spans()) {
-                val payload = span.payload
-                if (primarySubject == null && payload.iri.isNotBlank()) primarySubject = payload.iri
-                if (primaryType == null && payload.classes.isNotEmpty()) primaryType = payload.classes.first()
-                if (primaryLabel == null && payload.label.isNotBlank()) primaryLabel = payload.label
-                if (primaryComment == null && payload.comment.isNotBlank()) primaryComment = payload.comment
-            }
-
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
-            treeProj.upsertDocument(
-                docId = docId,
-                docTypeId = docTypeId,
-                title = title,
-                primarySubject = primarySubject,
-                primaryType = primaryType,
-                primaryLabel = primaryLabel,
-                primaryComment = primaryComment,
-                versionLamport = lamport,
-                updatedAt = 0L,
-            )
-
-            val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
-            treeProj.upsertWatermark(
-                entityId = docId,
-                lamportTimestamp = lamport,
-                stateHash = docStateHash,
-            )
-
-            ftsDocuments.add(DocumentContent(docId = docId, rootId = rootId, title = title, content = text))
-            if (quads.isNotEmpty()) {
-                quadDocuments.add(DocumentQuads(docId = docId, quads = quads))
-            }
+            docTexts[docId] = text to lamport
         }
 
-        ftsProjection?.rebuildFromDocuments(ftsDocuments)
-        quadStore?.rebuildFromDocuments(quadDocuments)
+        lavaSynchronized(driverLock) {
+            TreeProjection.createTables(driver)
+            FTS5SearchProjection.createTables(driver)
+            QuadStoreProjection.createTables(driver)
+
+            clearAllTables(driver)
+
+            for ((rootId, tree) in loadedTrees) {
+                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+                treeProj.rebuildFromTree(tree)
+            }
+
+            val ftsDocuments = mutableListOf<DocumentContent>()
+            val quadDocuments = mutableListOf<DocumentQuads>()
+
+            for (docId in allDocIds) {
+                val meta = docMetaMap[docId]
+                val rootId = meta?.rootId ?: ""
+                val title = meta?.title ?: docId
+                val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
+                val (text, lamport) = docTexts[docId] ?: ("" to 0L)
+
+                val richText = parser.parse(peerId, text)
+                val quads = serializer.extractQuads(richText, docId)
+
+                var primarySubject: String? = null
+                var primaryType: String? = null
+                var primaryLabel: String? = null
+                var primaryComment: String? = null
+
+                for (span in richText.spans()) {
+                    val payload = span.payload
+                    if (primarySubject == null && payload.iri.isNotBlank()) primarySubject = payload.iri
+                    if (primaryType == null && payload.classes.isNotEmpty()) primaryType = payload.classes.first()
+                    if (primaryLabel == null && payload.label.isNotBlank()) primaryLabel = payload.label
+                    if (primaryComment == null && payload.comment.isNotBlank()) primaryComment = payload.comment
+                }
+
+                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+                treeProj.upsertDocument(
+                    docId = docId,
+                    docTypeId = docTypeId,
+                    title = title,
+                    primarySubject = primarySubject,
+                    primaryType = primaryType,
+                    primaryLabel = primaryLabel,
+                    primaryComment = primaryComment,
+                    versionLamport = lamport,
+                    updatedAt = 0L,
+                )
+
+                val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
+                treeProj.upsertWatermark(
+                    entityId = docId,
+                    lamportTimestamp = lamport,
+                    stateHash = docStateHash,
+                )
+
+                ftsDocuments.add(DocumentContent(docId = docId, rootId = rootId, title = title, content = text))
+                if (quads.isNotEmpty()) {
+                    quadDocuments.add(DocumentQuads(docId = docId, quads = quads))
+                }
+            }
+
+            ftsProjection?.rebuildFromDocuments(ftsDocuments)
+            quadStore?.rebuildFromDocuments(quadDocuments)
+        }
     }
 
     /**
@@ -537,9 +586,11 @@ public class ProjectionPipeline(
      */
     public suspend fun catchUp() {
         val driver = projectionDriver ?: return
-        TreeProjection.createTables(driver)
-        FTS5SearchProjection.createTables(driver)
-        QuadStoreProjection.createTables(driver)
+        lavaSynchronized(driverLock) {
+            TreeProjection.createTables(driver)
+            FTS5SearchProjection.createTables(driver)
+            QuadStoreProjection.createTables(driver)
+        }
 
         val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
         val roots = treeRepository.roots.value.map { RootInfo(it.rootId, it.name) }.ifEmpty {
@@ -565,8 +616,10 @@ public class ProjectionPipeline(
                 )
                 ?: continue
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
-            treeProj.rebuildFromTree(tree)
+            lavaSynchronized(driverLock) {
+                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+                treeProj.rebuildFromTree(tree)
+            }
             collectDocMetaFromTree(rootId, tree, docMetaMap)
         }
 
@@ -578,8 +631,11 @@ public class ProjectionPipeline(
             val title = meta?.title ?: docId
             val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
-            if (treeProj.isAlreadyProjected(docId, docSeq.lamportClock)) {
+            val alreadyProjected = lavaSynchronized(driverLock) {
+                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+                treeProj.isAlreadyProjected(docId, docSeq.lamportClock)
+            }
+            if (alreadyProjected) {
                 continue
             }
 
@@ -658,12 +714,14 @@ public class ProjectionPipeline(
         }
     }
 
-    override fun close() {
+    override fun close() = lavaSynchronized(driverLock) {
+        isClosed = true
         docEventListenerCloseable?.close()
         treeEventsJob?.cancel()
         docEventsJob?.cancel()
         ftsProjection?.close()
         quadStore?.close()
+        scope.cancel()
     }
 
     private suspend fun listRootsFromStore(): List<RootInfo> {

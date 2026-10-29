@@ -6,7 +6,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.FragmentResolution
 import io.github.ptitjes.lava.core.FragmentResolver
-import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.MDLDParser
 import io.github.ptitjes.lava.core.MDLDSerializer
 import io.github.ptitjes.lava.core.Quad
@@ -78,7 +77,6 @@ public class LavaSearchRepository(
     public val treeRepository: TreeRepository,
     public val documentRepository: DocumentRepository,
     public val peerId: String = "peer-default",
-    public val engine: LavaEngine? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SearchRepository {
 
@@ -93,26 +91,7 @@ public class LavaSearchRepository(
         treeRepository = treeRepository,
         documentRepository = documentRepository,
         peerId = peerId,
-        engine = null,
-    )
-
-    public constructor(
-        engine: LavaEngine,
-        projectionPipeline: ProjectionPipeline? = engine.projectionPipeline,
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(
-        projectionPipeline = projectionPipeline ?: io.github.ptitjes.lava.core.repository.ProjectionPipeline(
-            store = engine.store,
-            treeRepository = engine.treeRepository,
-            documentRepository = engine.documentRepository,
-            projectionDriver = null,
-            peerId = engine.peerId,
-        ),
-        treeRepository = engine.treeRepository,
-        documentRepository = engine.documentRepository,
-        peerId = engine.peerId,
-        engine = engine,
-        dispatcher = dispatcher,
+        dispatcher = Dispatchers.Default,
     )
 
     private val documentMetadata = mutableMapOf<String, SearchDocumentMetadata>()
@@ -314,9 +293,7 @@ public class LavaSearchRepository(
         }
 
         // Standard multi-criteria composite search
-        val ftsResults = projectionPipeline.ftsProjection?.search(trimmed)
-            ?: engine?.searchDocuments(trimmed)
-            ?: emptyList()
+        val ftsResults = projectionPipeline.ftsProjection?.search(trimmed) ?: emptyList()
         val ftsMap = ftsResults.associateBy { it.docId }
 
         val candidateDocIds = (allMetadata.keys + ftsMap.keys).toSet()
@@ -389,7 +366,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getBacklinks(objectIri: String): List<BacklinkItemState> = withContext(dispatcher) {
-        val quads = projectionPipeline.quadStore?.backlinks(objectIri) ?: engine?.backlinks(objectIri) ?: emptyList()
+        val quads = projectionPipeline.quadStore?.backlinks(objectIri) ?: emptyList()
         quads.map {
             BacklinkItemState(
                 sourceDocId = it.graph,
@@ -401,7 +378,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getForwardConnections(subjectIri: String): List<ForwardConnectionState> = withContext(dispatcher) {
-        val quads = projectionPipeline.quadStore?.forwardConnections(subjectIri) ?: engine?.forwardConnections(subjectIri) ?: emptyList()
+        val quads = projectionPipeline.quadStore?.forwardConnections(subjectIri) ?: emptyList()
         quads.map {
             ForwardConnectionState(
                 targetIri = it.obj,
@@ -412,7 +389,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getTypedRelationships(subjectIri: String): List<TypedRelationshipState> = withContext(dispatcher) {
-        val quads = projectionPipeline.quadStore?.typedRelationships(subjectIri) ?: engine?.typedRelationships(subjectIri) ?: emptyList()
+        val quads = projectionPipeline.quadStore?.typedRelationships(subjectIri) ?: emptyList()
         quads.map {
             TypedRelationshipState(
                 subjectIri = it.subject,
@@ -423,7 +400,7 @@ public class LavaSearchRepository(
     }
 
     override suspend fun getEntities(query: String): List<EntityItemState> = withContext(dispatcher) {
-        val quads = projectionPipeline.quadStore?.allQuads() ?: engine?.allQuads() ?: emptyList()
+        val quads = projectionPipeline.quadStore?.allQuads() ?: emptyList()
         val typeQuads = quads.filter { it.predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" }
         val labelQuads = quads.filter { it.predicate == "http://www.w3.org/2000/01/rdf-schema#label" }.associateBy { it.subject }
         val commentQuads = quads.filter { it.predicate == "http://www.w3.org/2000/01/rdf-schema#comment" }.associateBy { it.subject }
@@ -507,7 +484,7 @@ public class LavaSearchRepository(
         val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
         val allBacklinkQuads = mutableListOf<Quad>()
         for (target in targetIris) {
-            val q = projectionPipeline.quadStore?.backlinks(target) ?: engine?.backlinks(target) ?: emptyList()
+            val q = projectionPipeline.quadStore?.backlinks(target) ?: emptyList()
             allBacklinkQuads.addAll(q)
         }
 
@@ -623,7 +600,7 @@ public class LavaSearchRepository(
 
         val targetIris = setOf(docId, "lava:doc:$docId")
         for (target in targetIris) {
-            val forwardQuads = projectionPipeline.quadStore?.forwardConnections(target) ?: engine?.forwardConnections(target) ?: emptyList()
+            val forwardQuads = projectionPipeline.quadStore?.forwardConnections(target) ?: emptyList()
             for (quad in forwardQuads) {
                 val key = "${quad.obj}|${OutgoingReferenceKind.ENTITY}|${quad.predicate}"
                 if (seen.add(key)) {
@@ -647,8 +624,8 @@ public class LavaSearchRepository(
         entityIris: List<String>,
     ): List<SemanticAssertionGroupState> = withContext(dispatcher) {
         val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
-        val docQuads = projectionPipeline.quadStore?.quadsForDocument(docId) ?: engine?.quadsForDocument(docId) ?: emptyList()
-        val allStoredQuads = projectionPipeline.quadStore?.allQuads() ?: engine?.allQuads() ?: emptyList()
+        val docQuads = projectionPipeline.quadStore?.quadsForDocument(docId) ?: emptyList()
+        val allStoredQuads = projectionPipeline.quadStore?.allQuads() ?: emptyList()
         val extractedQuads: List<Quad> = if (docQuads.isEmpty() && allStoredQuads.isEmpty()) {
             val text = getDocText(docId)
             if (text.isNotEmpty()) {
@@ -772,11 +749,7 @@ public class LavaSearchRepository(
     }
 
     private suspend fun getDocText(docId: String, rootId: String = ""): String {
-        val fromRepo = documentRepository.readDocumentText(docId, rootId)
-        if (fromRepo.isNotEmpty()) return fromRepo
-        val fromEngine = engine?.openDocuments?.get(docId)?.text()
-        if (!fromEngine.isNullOrEmpty()) return fromEngine
-        return ""
+        return documentRepository.readDocumentText(docId, rootId)
     }
 
     private fun formatPredicateLabel(predicate: String): String {

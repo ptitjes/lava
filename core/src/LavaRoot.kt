@@ -3,12 +3,33 @@ package io.github.ptitjes.lava.core
 import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.access.RootAccessPolicy
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.ReplicatedTree
+
+/**
+ * Summary metadata for a Root discovered in the DurableStore.
+ */
+public data class RootInfo(
+    public val rootId: String,
+    public val name: String,
+    public val isShared: Boolean = false,
+)
+
+/**
+ * Persisted manifest for a Root.
+ */
+@Serializable
+public data class RootManifest(
+    public val rootId: String,
+    public val name: String,
+    public val createdAt: Long = 0L,
+    public val isShared: Boolean = false,
+)
 
 /**
  * Internal single-root tree manager encapsulated inside [io.github.ptitjes.lava.core.repository.TreeRepository].

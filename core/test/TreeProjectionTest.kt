@@ -27,8 +27,9 @@ val TreeProjectionTest by testSuite {
     testSuite("Canonical URL resolution") {
         test("resolves lava:doc:<docId> to the correct DocRef location.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val docsFolder = root.createFolder("Documents", sortOrder = 0.0)
             val docRef = root.createDocRef(
@@ -49,8 +50,9 @@ val TreeProjectionTest by testSuite {
 
         test("returns null for non-existent docId.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val proj = makeProjection("ws-1", "user-1")
             val resolution = proj.resolveCanonicalUrlFromTree("doc-nonexistent", root.tree)
@@ -59,8 +61,9 @@ val TreeProjectionTest by testSuite {
 
         test("resolves correctly after folder move.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val folderA = root.createFolder("Folder A", sortOrder = 0.0)
             val folderB = root.createFolder("Folder B", sortOrder = 1.0)
@@ -90,8 +93,9 @@ val TreeProjectionTest by testSuite {
 
         test("resolves correctly after folder rename.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val docsFolder = root.createFolder("Documents", sortOrder = 0.0)
             root.createDocRef(
@@ -115,8 +119,9 @@ val TreeProjectionTest by testSuite {
     testSuite("Path Alias resolution") {
         test("resolves nested path to DocRef.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val research = root.createFolder("Research", sortOrder = 0.0)
             val notes = root.createFolder("Notes", parentFolderId = research.nodeId, sortOrder = 0.0)
@@ -137,8 +142,9 @@ val TreeProjectionTest by testSuite {
 
         test("resolves path to folder.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val research = root.createFolder("Research", sortOrder = 0.0)
             val notes = root.createFolder("Notes", parentFolderId = research.nodeId, sortOrder = 0.0)
@@ -153,8 +159,9 @@ val TreeProjectionTest by testSuite {
 
         test("returns null for non-existent path.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             root.createFolder("Research", sortOrder = 0.0)
 
@@ -165,8 +172,9 @@ val TreeProjectionTest by testSuite {
 
         test("returns null for empty path.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val proj = makeProjection("ws-1", "user-1")
             val resolution = proj.resolvePathAliasFromTree(emptyList(), root.tree)
@@ -175,8 +183,9 @@ val TreeProjectionTest by testSuite {
 
         test("resolves path after folder move.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val folderA = root.createFolder("Folder A", sortOrder = 0.0)
             val folderB = root.createFolder("Folder B", sortOrder = 1.0)
@@ -204,8 +213,9 @@ val TreeProjectionTest by testSuite {
 
         test("resolves path after folder rename.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             val research = root.createFolder("Research", sortOrder = 0.0)
             root.createFolder("Notes", parentFolderId = research.nodeId, sortOrder = 0.0)
@@ -232,8 +242,9 @@ val TreeProjectionTest by testSuite {
     testSuite("Query performance") {
         test("tree queries yield fast responses.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", userId = "user-1")
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
+            val treeRepo = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = store, peerId = "peer-test-1", userId = "user-1")
+            treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
 
             // Build a moderate tree
             for (i in 1..10) {

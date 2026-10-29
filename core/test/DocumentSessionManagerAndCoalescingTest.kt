@@ -34,9 +34,9 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
     testSuite("Reference-Counted Multi-Window Document Session Scoping") {
         test("multiple tabs or detached windows viewing the same document share a single underlying Document Session without duplicate CRDT instances.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-session-1")
-            engine.createRoot("Workspace", rootId = "root-1")
-            val sessionManager = engine.sessionManager
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-session-1")
+            ws.treeRepository.createRoot("Workspace", rootId = "root-1")
+            val sessionManager = ws.sessionManager
 
             // Tab 1 opens doc-1
             val handleTab1 = sessionManager.acquireSession("root-1", "doc-1")
@@ -74,19 +74,14 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals(0, session1.refCount.value)
             assertEquals(DocumentSessionStatus.EVICTING, session1.status.value)
 
-            engine.close()
+            ws.close()
         }
 
         test("closing the last tab initiates a graceful eviction timer and cancels eviction if reopened before timeout.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-session-2")
-            engine.createRoot("Workspace", rootId = "root-2")
-
-            // Use a short eviction timeout of 100ms for deterministic test verification
-            val sessionManager = DocumentSessionManager(
-                engine = engine,
-                evictionTimeoutMs = 100L,
-            )
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-session-2", evictionTimeoutMs = 100L)
+            ws.treeRepository.createRoot("Workspace", rootId = "root-2")
+            val sessionManager = ws.sessionManager
 
             // Open tab
             val handle1 = sessionManager.acquireSession("root-2", "doc-evict-1")
@@ -123,15 +118,14 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals(0, sessionManager.activeSessionCount())
             assertTrue(session.isDisposed)
 
-            sessionManager.close()
-            engine.close()
+            ws.close()
         }
 
         test("DocumentRepository integrates seamlessly with reference-counted session manager.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-session-3")
-            engine.createRoot("Workspace", rootId = "root-3")
-            val docRepo = LavaDocumentRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-session-3")
+            ws.treeRepository.createRoot("Workspace", rootId = "root-3")
+            val docRepo = ws.documentRepository
 
             val handle = docRepo.acquireSession("root-3", "doc-repo-1")
             val session = handle.session
@@ -146,7 +140,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             handle.close()
             assertEquals(0, session.refCount.value)
 
-            engine.close()
+            ws.close()
         }
     }
 
@@ -230,8 +224,8 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
 
         test("SearchRepository exposes debounced reactive query flows.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-search-debounced")
-            val searchRepo = LavaSearchRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-search-debounced")
+            val searchRepo = ws.searchRepository
 
             val queryFlow = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 64)
             val debouncedSearchFlow = searchRepo.observeSearch(queryFlow, debounceMs = 50L)
@@ -258,16 +252,16 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals(1, collectedResults.size)
 
             job.cancel()
-            engine.close()
+            ws.close()
         }
     }
 
     testSuite("Document and Root Renaming Synchronisation") {
-        test("renaming a document via TreeRepository synchronizes tree, engine title, and active session contentState") {
+        test("renaming a document via TreeRepository synchronizes tree, document title, and active session contentState") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-rename-1")
-            val treeRepo = LavaTreeRepository(engine)
-            val docRepo = LavaDocumentRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-rename-1")
+            val treeRepo = ws.treeRepository
+            val docRepo = ws.documentRepository
 
             val root = treeRepo.createRoot("Original Workspace", rootId = "root-rename-1")
             val docRef = treeRepo.createDocRef(
@@ -290,18 +284,18 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             val treeFlow = treeRepo.observeTree(root.rootId)
             waitUntil { treeFlow.value.firstOrNull { it.nodeId == docRef.nodeId }?.name == "Beta.md" }
 
-            // Verify document title in engine and docStateFlow updated
-            assertEquals("Beta.md", engine.getDocumentTitle(root.rootId, "doc-alpha.md"))
+            // Verify document title in treeRepo and docStateFlow updated
+            assertEquals("Beta.md", treeRepo.findDocTitle("doc-alpha.md"))
             assertEquals("Beta.md", docStateFlow.value.title)
 
-            engine.close()
+            ws.close()
         }
 
         test("renaming a document via DocumentRepository synchronizes root node metadata and active session") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-rename-2")
-            val treeRepo = LavaTreeRepository(engine)
-            val docRepo = LavaDocumentRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-rename-2")
+            val treeRepo = ws.treeRepository
+            val docRepo = ws.documentRepository
 
             val root = treeRepo.createRoot("Workspace", rootId = "root-rename-2")
             val docRef = treeRepo.createDocRef(
@@ -322,18 +316,19 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals("Delta.md", docStateFlow.value.title)
 
             // Verify tree node in root is updated
-            val rootObj = engine.openRoot(root.rootId)
-            assertEquals("Delta.md", rootObj?.findDocNode("doc-gamma.md")?.name)
+            assertEquals("Delta.md", treeRepo.findDocTitle("doc-gamma.md"))
+            val treeFlow = treeRepo.observeTree(root.rootId)
+            waitUntil { treeFlow.value.firstOrNull { it.nodeId == docRef.nodeId }?.name == "Delta.md" }
 
-            engine.close()
+            ws.close()
         }
 
         test("renaming a workspace root via TreeRepository updates root manifest and root collection") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-rename-3")
-            val treeRepo = LavaTreeRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-rename-3")
+            val treeRepo = ws.treeRepository
 
-            val root = treeRepo.createRoot("Old Root Name", rootId = "root-rename-3")
+            treeRepo.createRoot("Old Root Name", rootId = "root-rename-3")
             treeRepo.refreshRoots()
             assertEquals("Old Root Name", treeRepo.roots.value.first { it.rootId == "root-rename-3" }.name)
 
@@ -342,18 +337,18 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
 
             assertEquals("New Root Name", treeRepo.roots.value.first { it.rootId == "root-rename-3" }.name)
 
-            engine.close()
+            ws.close()
         }
 
         test("unified observeDocument and observePresence propagate remote DocumentReplicator and PresenceChannel updates when room connects after subscription") {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
-            val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-            val engineB = LavaEngine(store = storeB, peerId = "peer-b")
-            val treeRepoA = LavaTreeRepository(engineA)
-            val docRepoA = LavaDocumentRepository(engineA)
-            val syncRepoA = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineA)
-            val syncRepoB = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineB)
+            val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
+            val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+            val treeRepoA = wsA.treeRepository
+            val docRepoA = wsA.documentRepository
+            val syncRepoA = wsA.syncRepository
+            val syncRepoB = wsB.syncRepository
 
             val rootA = treeRepoA.createRoot("Collab Workspace", rootId = "root-collab")
             treeRepoA.createDocRef(
@@ -361,8 +356,9 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
                 docId = "doc-late-room",
                 name = "LateRoomDoc.md",
             )
-            engineB.createRoot("Collab Workspace", rootId = "root-collab")
-            val docSeqB = engineB.openDocument("doc-late-room", "root-collab")
+            wsB.treeRepository.createRoot("Collab Workspace", rootId = "root-collab")
+            val handleB = wsB.documentRepository.acquireSession("root-collab", "doc-late-room")
+            val docSeqB = handleB.session.documentSequence
 
             // Subscribe to observeDocument and observePresence on Peer A BEFORE any Sync Room connects
             // and BEFORE any DocumentSession is acquired
@@ -419,8 +415,9 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals(17, remoteCaret.selectionEnd)
 
             wireJob.cancel()
-            engineA.close()
-            engineB.close()
+            handleB.close()
+            wsA.close()
+            wsB.close()
         }
     }
 }

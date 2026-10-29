@@ -208,12 +208,14 @@ val DocumentSequenceTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-            val engineB = LavaEngine(store = storeB, peerId = "peer-b")
+            val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
+            val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
 
             // Both peers open the same document
-            val docA = engineA.openDocument("doc-1", "root-1")
-            val docB = engineB.openDocument("doc-1", "root-1")
+            val handleA = wsA.documentRepository.acquireSession("root-1", "doc-1")
+            val handleB = wsB.documentRepository.acquireSession("root-1", "doc-1")
+            val docA = handleA.session.documentSequence
+            val docB = handleB.session.documentSequence
 
             // Initial sync: both empty
             docB.merge(docA.fugue)
@@ -226,8 +228,10 @@ val DocumentSequenceTest by testSuite {
             val restoredA = DocumentSequence.load(storeA, "doc-1", replicaId = "peer-a")
             assertNotNull(restoredA)
 
-            engineA.close()
-            engineB.close()
+            handleA.close()
+            handleB.close()
+            wsA.close()
+            wsB.close()
         }
     }
 
@@ -236,11 +240,13 @@ val DocumentSequenceTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-            val engineB = LavaEngine(store = storeB, peerId = "peer-b")
+            val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
+            val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
 
-            val docA = engineA.openDocument("doc-1", "root-1")
-            val docB = engineB.openDocument("doc-1", "root-1")
+            val handleA = wsA.documentRepository.acquireSession("root-1", "doc-1")
+            val handleB = wsB.documentRepository.acquireSession("root-1", "doc-1")
+            val docA = handleA.session.documentSequence
+            val docB = handleB.session.documentSequence
 
             // Pre-partition sync
             docA.merge(docB.fugue)
@@ -256,8 +262,10 @@ val DocumentSequenceTest by testSuite {
 
             assertEquals(docA.text(), docB.text())
 
-            engineA.close()
-            engineB.close()
+            handleA.close()
+            handleB.close()
+            wsA.close()
+            wsB.close()
         }
     }
 

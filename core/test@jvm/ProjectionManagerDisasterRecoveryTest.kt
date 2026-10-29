@@ -28,36 +28,28 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
         test("drops or clears existing SQLite tables before repopulating from authoritative CRDT snapshots.") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
 
-            val root = engine.createRoot("Research", rootId = "root-res")
-            val folder = root.createFolder("Papers")
-            val docRef = root.createDocRef("CRDT Survey", "doc-crdt", "lava:type:markdown-ld", parentFolderId = folder.nodeId)
+            ws.treeRepository.createRoot("Research", rootId = "root-res")
+            val folder = ws.treeRepository.createFolder("root-res", "Papers")
+            ws.treeRepository.createDocRef("root-res", "doc-crdt", "CRDT Survey", "lava:type:markdown-ld", folder.nodeId)
 
-            val doc = engine.openDocument("doc-crdt", "root-res")
-            doc.appendText("Conflict-free replicated data types provide strong eventual consistency {.schema:Concept}.")
-            doc.save(store, "doc-crdt")
-            engine.indexDocumentText("doc-crdt", "root-res", "CRDT Survey")
-            engine.indexDocumentQuads("doc-crdt")
-            engine.flushSearchIndex()
-            engine.flushQuadStore()
+            ws.documentRepository.insertText("root-res", "doc-crdt", 0, "Conflict-free replicated data types provide strong eventual consistency {.schema:Concept}.")
+            ws.projectionPipeline.flush()
 
             // Verify initial projection state
-            assertEquals(1, engine.searchDocuments("eventual").size)
-            assertEquals(1, engine.backlinks("schema:Concept").size)
-
-            val projManager = engine.projectionManager
-            assertNotNull(projManager)
+            assertEquals(1, ws.searchRepository.search("eventual").size)
+            assertEquals(1, ws.projectionPipeline.backlinks("schema:Concept").size)
 
             // Rebuild all projections
-            projManager.rebuildAll()
+            ws.projectionPipeline.rebuildAll()
 
             // Verify projections are intact after clear and replay
-            val searchResults = engine.searchDocuments("eventual")
+            val searchResults = ws.searchRepository.search("eventual")
             assertEquals(1, searchResults.size)
             assertEquals("doc-crdt", searchResults[0].docId)
 
-            val quads = engine.backlinks("schema:Concept")
+            val quads = ws.projectionPipeline.backlinks("schema:Concept")
             assertEquals(1, quads.size)
             assertEquals("schema:Concept", quads[0].obj)
 
@@ -76,38 +68,32 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             }, 0)
             assertEquals(1, countDocs)
 
-            engine.close()
+            ws.close()
         }
 
         test("rebuilds multiple roots with nested hierarchies and aliases.") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
 
-            val root1 = engine.createRoot("Workspace 1", rootId = "ws-1")
-            val f1 = root1.createFolder("Folder A")
-            root1.createDocRef("Doc 1", "doc-1", "markdown", parentFolderId = f1.nodeId)
+            ws.treeRepository.createRoot("Workspace 1", rootId = "ws-1")
+            val f1 = ws.treeRepository.createFolder("ws-1", "Folder A")
+            ws.treeRepository.createDocRef("ws-1", "doc-1", "Doc 1", "markdown", f1.nodeId)
 
-            val root2 = engine.createRoot("Workspace 2", rootId = "ws-2")
-            val f2 = root2.createFolder("Folder B")
-            root2.createDocRef("Doc 2", "doc-2", "markdown", parentFolderId = f2.nodeId)
+            ws.treeRepository.createRoot("Workspace 2", rootId = "ws-2")
+            val f2 = ws.treeRepository.createFolder("ws-2", "Folder B")
+            ws.treeRepository.createDocRef("ws-2", "doc-2", "Doc 2", "markdown", f2.nodeId)
 
-            val doc1 = engine.openDocument("doc-1", "ws-1")
-            doc1.appendText("Content for document one")
-            doc1.save(store, "doc-1")
+            ws.documentRepository.insertText("ws-1", "doc-1", 0, "Content for document one")
+            ws.documentRepository.insertText("ws-2", "doc-2", 0, "Content for document two")
+            ws.projectionPipeline.flush()
 
-            val doc2 = engine.openDocument("doc-2", "ws-2")
-            doc2.appendText("Content for document two")
-            doc2.save(store, "doc-2")
+            ws.projectionPipeline.rebuildAll()
 
-            val projManager = engine.projectionManager
-            assertNotNull(projManager)
-            projManager.rebuildAll()
+            assertEquals(1, ws.searchRepository.search("document one").size)
+            assertEquals(1, ws.searchRepository.search("document two").size)
 
-            assertEquals(1, engine.searchDocuments("document one").size)
-            assertEquals(1, engine.searchDocuments("document two").size)
-
-            engine.close()
+            ws.close()
         }
     }
 
@@ -115,18 +101,15 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
         test("repopulates tree_nodes, documents, fts_documents, and ld_quads with updated projection watermarks.") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
 
-            val root = engine.createRoot("Engineering", rootId = "root-eng")
-            val node = root.createDocRef("Architecture", "doc-arch", "markdown")
+            ws.treeRepository.createRoot("Engineering", rootId = "root-eng")
+            val node = ws.treeRepository.createDocRef("root-eng", "doc-arch", "Architecture", "markdown", null)
 
-            val doc = engine.openDocument("doc-arch", "root-eng")
-            doc.appendText("Lava {=http://lava.io/Engine}Engine{/} Architecture")
-            doc.save(store, "doc-arch")
+            ws.documentRepository.insertText("root-eng", "doc-arch", 0, "Lava {=http://lava.io/Engine}Engine{/} Architecture")
+            ws.projectionPipeline.flush()
 
-            val projManager = engine.projectionManager
-            assertNotNull(projManager)
-            projManager.rebuildAll()
+            ws.projectionPipeline.rebuildAll()
 
             // Verify projection_watermarks table has entries for both node and document
             val watermarks = mutableMapOf<String, Long>()
@@ -142,7 +125,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             assertTrue(watermarks.containsKey(node.nodeId), "Watermark for tree node must exist")
             assertTrue(watermarks.containsKey("doc-arch"), "Watermark for document must exist")
 
-            engine.close()
+            ws.close()
         }
     }
 
@@ -150,23 +133,19 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
         test("full-text search, graph quad queries, and tree path resolution produce identical results.") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
 
-            val root = engine.createRoot("KnowledgeBase", rootId = "kb")
-            val coreFolder = root.createFolder("Core")
-            val docRef = root.createDocRef("Storage", "doc-storage", "markdown", parentFolderId = coreFolder.nodeId)
+            ws.treeRepository.createRoot("KnowledgeBase", rootId = "kb")
+            val coreFolder = ws.treeRepository.createFolder("kb", "Core")
+            ws.treeRepository.createDocRef("kb", "doc-storage", "Storage", "markdown", coreFolder.nodeId)
 
-            val doc = engine.openDocument("doc-storage", "kb")
-            doc.appendText("Storage Engine uses {.http://lava.io/DurableStore} and SQLite projections.")
-            doc.save(store, "doc-storage")
-            engine.indexDocumentText("doc-storage", "kb", "Storage")
-            engine.indexDocumentQuads("doc-storage")
-            engine.flushSearchIndex()
-            engine.flushQuadStore()
+            ws.documentRepository.insertText("kb", "doc-storage", 0, "Storage Engine uses {.http://lava.io/DurableStore} and SQLite projections.")
+            ws.projectionPipeline.flush()
 
+            val root = requireNotNull(ws.treeRepository.getInternalRootForTesting("kb"))
             // Capture pre-rebuild query results
-            val preSearch = engine.searchDocuments("Storage Engine")
-            val preQuads = engine.backlinks("http://lava.io/DurableStore")
+            val preSearch = ws.searchRepository.search("Storage Engine")
+            val preQuads = ws.projectionPipeline.backlinks("http://lava.io/DurableStore")
             val preCanonical = root.resolveCanonicalUrl("doc-storage")
             val prePathAlias = root.resolvePathAlias("lava:user-a/kb/Core/Storage")
 
@@ -176,11 +155,11 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             assertEquals(1, preQuads.size)
 
             // Perform complete rebuild
-            engine.rebuildAllProjections()
+            ws.projectionPipeline.rebuildAll()
 
             // Capture post-rebuild query results
-            val postSearch = engine.searchDocuments("Storage Engine")
-            val postQuads = engine.backlinks("http://lava.io/DurableStore")
+            val postSearch = ws.searchRepository.search("Storage Engine")
+            val postQuads = ws.projectionPipeline.backlinks("http://lava.io/DurableStore")
             val postCanonical = root.resolveCanonicalUrl("doc-storage")
             val postPathAlias = root.resolvePathAlias("lava:user-a/kb/Core/Storage")
 
@@ -197,40 +176,35 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             assertEquals(preCanonical, postCanonical)
             assertEquals(prePathAlias, postPathAlias)
 
-            engine.close()
+            ws.close()
         }
     }
 
     testSuite("End-to-end disaster recovery") {
-        test("forcefully deleting the SQLite file on disk and triggering engine startup restores complete search and query functionality.") {
+        test("forcefully deleting the SQLite file on disk and triggering workspace startup restores complete search and query functionality.") {
             val tempDir = File(System.getProperty("java.io.tmpdir"), "lava_disaster_test_${System.nanoTime()}")
             tempDir.mkdirs()
             val dbFile = File(tempDir, "lava_projections.db")
 
             val store = InMemoryDurableStore()
 
-            // Phase 1: Engine writes authoritative state and projects into SQLite disk database
+            // Phase 1: Workspace writes authoritative state and projects into SQLite disk database
             run {
                 val driver = createDiskSqliteDriver(dbFile)
-                val engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                val ws = TestLavaWorkspace(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
 
-                val root = engine.createRoot("Personal", rootId = "root-pers")
-                val notes = root.createFolder("Notes")
-                root.createDocRef("Ideas", "doc-ideas", "markdown", parentFolderId = notes.nodeId)
+                ws.treeRepository.createRoot("Personal", rootId = "root-pers")
+                val notes = ws.treeRepository.createFolder("root-pers", "Notes")
+                ws.treeRepository.createDocRef("root-pers", "doc-ideas", "Ideas", "markdown", notes.nodeId)
 
-                val doc = engine.openDocument("doc-ideas", "root-pers")
-                doc.appendText("Exploring decentralized {.http://schema.org/Topic} with Kotlin Multiplatform.")
-                doc.save(store, "doc-ideas")
-                engine.indexDocumentText("doc-ideas", "root-pers", "Ideas")
-                engine.indexDocumentQuads("doc-ideas")
-                engine.flushSearchIndex()
-                engine.flushQuadStore()
+                ws.documentRepository.insertText("root-pers", "doc-ideas", 0, "Exploring decentralized {.http://schema.org/Topic} with Kotlin Multiplatform.")
+                ws.projectionPipeline.flush()
 
                 // Verify healthy state
-                assertEquals(1, engine.searchDocuments("decentralized").size)
-                assertEquals(1, engine.backlinks("http://schema.org/Topic").size)
+                assertEquals(1, ws.searchRepository.search("decentralized").size)
+                assertEquals(1, ws.projectionPipeline.backlinks("http://schema.org/Topic").size)
 
-                engine.close()
+                ws.close()
                 driver.close()
             }
 
@@ -241,26 +215,26 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             assertTrue(deleted, "Database file must be deleted")
             assertFalse(dbFile.exists(), "Database file must not exist before self-healing")
 
-            // Phase 3: Engine restart with a fresh/reconnected SQLite driver on disk
+            // Phase 3: Workspace restart with a fresh/reconnected SQLite driver on disk
             run {
                 val driver = createDiskSqliteDriver(dbFile)
-                val engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                val ws = TestLavaWorkspace(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
 
                 // Trigger self-healing projection rebuild
-                engine.rebuildAllProjections()
+                ws.projectionPipeline.rebuildAll()
 
                 // Verify complete restoration of search and query capabilities with zero data loss
-                val searchResults = engine.searchDocuments("decentralized")
+                val searchResults = ws.searchRepository.search("decentralized")
                 assertEquals(1, searchResults.size, "FTS5 search index must be completely restored")
                 assertEquals("doc-ideas", searchResults[0].docId)
                 assertTrue(searchResults[0].snippet.contains("decentralized"))
 
-                val quads = engine.backlinks("http://schema.org/Topic")
+                val quads = ws.projectionPipeline.backlinks("http://schema.org/Topic")
                 assertEquals(1, quads.size, "Quad store semantic index must be completely restored")
                 assertEquals("http://schema.org/Topic", quads[0].obj)
 
-                val root = engine.openRoot("root-pers")
-                assertNotNull(root)
+                ws.treeRepository.getOrOpenRoot("root-pers")
+                val root = requireNotNull(ws.treeRepository.getInternalRootForTesting("root-pers"))
                 val canonical = root.resolveCanonicalUrl("doc-ideas")
                 assertNotNull(canonical, "Canonical URL resolution must be completely restored")
                 assertEquals("doc-ideas", canonical.docId)
@@ -269,7 +243,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 assertNotNull(pathAlias, "Path alias resolution must be completely restored")
                 assertEquals("doc-ideas", pathAlias.targetDocId)
 
-                engine.close()
+                ws.close()
                 driver.close()
             }
 
@@ -285,17 +259,15 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 val dbFile = File(tempDir, "projection.db")
                 val store = FileSystemDurableStore(storePath, SystemFileSystem)
 
-                // Session 1: Create engine backed by disk store and disk SQLite database
+                // Session 1: Create workspace backed by disk store and disk SQLite database
                 var driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                var engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                var ws = TestLavaWorkspace(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
                 var expansionStorage = SqliteTreeExpansionStorage(driver)
 
-                val root = engine.createRoot("Research Workspace", "root-research")
-                val folder = root.createFolder("Articles")
-                val docRef = root.createDocRef("CRDT Deep Dive", "doc-crdt", "markdown-ld", parentFolderId = folder.nodeId)
-                val doc = engine.openDocument("doc-crdt", "root-research")
-                doc.appendText("# CRDT Deep Dive\nExplaining state-based replication.")
-                doc.save(store, "doc-crdt")
+                ws.treeRepository.createRoot("Research Workspace", "root-research")
+                val folder = ws.treeRepository.createFolder("root-research", "Articles")
+                ws.treeRepository.createDocRef("root-research", "doc-crdt", "CRDT Deep Dive", "markdown-ld", folder.nodeId)
+                ws.documentRepository.insertText("root-research", "doc-crdt", 0, "# CRDT Deep Dive\nExplaining state-based replication.")
 
                 // Update expansion state in SQLite
                 expansionStorage.setNodeExpanded("root-research", folder.nodeId, true)
@@ -303,19 +275,20 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 assertTrue(expandedBefore.contains(folder.nodeId))
 
                 // Flush projections
-                engine.projectionManager?.catchUp()
+                ws.projectionPipeline.catchUp()
 
-                val searchRes1 = engine.searchDocuments("replication")
+                val searchRes1 = ws.searchRepository.search("replication")
                 assertEquals(1, searchRes1.size)
                 assertEquals("doc-crdt", searchRes1[0].docId)
 
                 // Close Session 1
-                engine.close()
+                ws.close()
                 driver.close()
 
                 // Session 2: Reopen from disk without deleting database
+                val store2 = FileSystemDurableStore(storePath, SystemFileSystem)
                 driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                ws = TestLavaWorkspace(store = store2, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
                 expansionStorage = SqliteTreeExpansionStorage(driver)
 
                 // Verify folder expansion survived restart
@@ -323,37 +296,37 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 assertTrue(expandedAfter.contains(folder.nodeId))
 
                 // Verify search index survived restart
-                val searchRes2 = engine.searchDocuments("replication")
+                val searchRes2 = ws.searchRepository.search("replication")
                 assertEquals(1, searchRes2.size)
                 assertEquals("doc-crdt", searchRes2[0].docId)
 
-                engine.close()
+                ws.close()
                 driver.close()
 
                 // Session 3: Disaster Recovery Simulation - Delete projection.db
                 assertTrue(dbFile.delete())
                 assertFalse(dbFile.exists())
 
-                // Reopen with fresh empty SQLite DB - ProjectionManager catches up and reconstructs everything
+                // Reopen with fresh empty SQLite DB - ProjectionPipeline catches up and reconstructs everything
+                val store3 = FileSystemDurableStore(storePath, SystemFileSystem)
                 driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                engine = LavaEngine(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                ws = TestLavaWorkspace(store = store3, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
 
                 // Catch-up / rebuild projections from authoritative FileSystemDurableStore
-                engine.projectionManager?.catchUp()
+                ws.projectionPipeline.catchUp()
 
-                val searchRes3 = engine.searchDocuments("replication")
+                val searchRes3 = ws.searchRepository.search("replication")
                 assertEquals(1, searchRes3.size)
                 assertEquals("doc-crdt", searchRes3[0].docId)
 
-                val recoveredRoot = engine.openRoot("root-research")
-                assertNotNull(recoveredRoot)
-                val treeNodes = recoveredRoot.listChildren(folder.nodeId)
+                ws.treeRepository.getOrOpenRoot("root-research")
+                val treeFlow = ws.treeRepository.observeTree("root-research")
+                val treeNodes = treeFlow.value.filter { it.parentId == folder.nodeId }
                 assertEquals(1, treeNodes.size)
                 assertEquals("CRDT Deep Dive", treeNodes[0].name)
 
-                engine.close()
+                ws.close()
                 driver.close()
-                store.close()
             } finally {
                 tempDir.deleteRecursively()
             }

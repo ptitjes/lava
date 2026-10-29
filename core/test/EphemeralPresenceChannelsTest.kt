@@ -134,14 +134,14 @@ val EphemeralPresenceChannelsTest by testSuite {
     testSuite("Ephemeral presence — zero durable writes") {
         test("presence data is never written to DurableStore.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a")
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
 
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
-            root.createDocRef("Doc", "doc-1", "lava:type:markdown-ld")
-            engine.openDocument("doc-1", root.rootId)
+            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef(root.rootId, "doc-1", "Doc", "lava:type:markdown-ld")
+            val handle = ws.documentRepository.acquireSession(root.rootId, "doc-1")
 
             // Verify no presence-related keys exist in the store
-            // (PresenceChannel operates entirely in memory; LavaEngine does not
+            // (PresenceChannel operates entirely in memory; repositories do not
             // persist presence data to the DurableStore.)
             val allKeys = store.list("")
             val presenceKeys = allKeys.filter { key ->
@@ -149,16 +149,17 @@ val EphemeralPresenceChannelsTest by testSuite {
             }
             assertEquals(0, presenceKeys.size, "No presence data should be written to disk")
 
-            engine.close()
+            handle.close()
+            ws.close()
         }
 
         test("presence channel API does not trigger database writes.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a")
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
 
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
-            root.createDocRef("Doc", "doc-1", "lava:type:markdown-ld")
-            engine.openDocument("doc-1", root.rootId)
+            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef(root.rootId, "doc-1", "Doc", "lava:type:markdown-ld")
+            val handle = ws.documentRepository.acquireSession(root.rootId, "doc-1")
 
             // Record keys before any presence operations
             val keysBefore = store.list("").size
@@ -169,7 +170,8 @@ val EphemeralPresenceChannelsTest by testSuite {
 
             assertEquals(keysBefore, keysAfter, "Presence operations must not write to disk")
 
-            engine.close()
+            handle.close()
+            ws.close()
         }
     }
 
@@ -212,49 +214,48 @@ val EphemeralPresenceChannelsTest by testSuite {
     testSuite("SyncRepository presence channel integration") {
         test("getPresenceChannel returns null before connecting.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a")
-            val syncRepo = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
+            val syncRepo = ws.syncRepository
 
             assertNull(syncRepo.getPresenceChannel("doc-1"))
 
-            engine.close()
+            ws.close()
         }
 
         test("disconnectPresenceChannel on nonexistent doc is safe.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a")
-            val syncRepo = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
+            val syncRepo = ws.syncRepository
 
             // Should not throw
             syncRepo.disconnectPresenceChannel("nonexistent-doc")
 
-            engine.close()
+            ws.close()
         }
 
-        test("presence channel is cleaned up on engine close.") {
+        test("presence channel is cleaned up on workspace close.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a")
-            io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
 
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
-            root.createDocRef("Doc", "doc-1", "lava:type:markdown-ld")
-            engine.openDocument("doc-1", root.rootId)
+            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef(root.rootId, "doc-1", "Doc", "lava:type:markdown-ld")
+            val handle = ws.documentRepository.acquireSession(root.rootId, "doc-1")
 
-            // Engine close should not throw even with presence channels
-            engine.close()
+            // Workspace close should not throw even with presence channels
+            handle.close()
+            ws.close()
         }
 
         test("document editing is independent of presence channel state.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a")
-            val syncRepo = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
+            val syncRepo = ws.syncRepository
 
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
-            engine.openDocument("doc-1", root.rootId)
+            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            val handle = ws.documentRepository.acquireSession(root.rootId, "doc-1")
 
             // Document editing works regardless of presence channel state
-            val docSeq = engine.openDocuments["doc-1"]
-            assertNotNull(docSeq)
+            val docSeq = handle.session.documentSequence
             docSeq.insertAt(0, 'H')
             docSeq.insertAt(1, 'i')
             assertEquals("Hi", docSeq.text())
@@ -262,36 +263,38 @@ val EphemeralPresenceChannelsTest by testSuite {
             // Presence channel queries return null when not connected
             assertNull(syncRepo.getPresenceChannel("doc-1"))
 
-            engine.close()
+            handle.close()
+            ws.close()
         }
 
         test("presence channel and document replicator can coexist.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a")
-            val syncRepo = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
+            val syncRepo = ws.syncRepository
 
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
-            root.createDocRef("Doc", "doc-1", "lava:type:markdown-ld")
-            engine.openDocument("doc-1", root.rootId)
+            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef(root.rootId, "doc-1", "Doc", "lava:type:markdown-ld")
+            val handle = ws.documentRepository.acquireSession(root.rootId, "doc-1")
 
             // Both presence and document channels can be managed independently
             assertNull(syncRepo.getPresenceChannel("doc-1"))
-            assertNotNull(engine.openDocuments["doc-1"])
+            assertNotNull(ws.documentRepository.activeSessions.value["doc-1"])
 
-            engine.close()
+            handle.close()
+            ws.close()
         }
     }
 
     testSuite("Presence channel isolation") {
         test("presence channels are scoped per document.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-a")
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
 
-            val root = engine.createRoot("Workspace", rootId = "ws-1")
-            root.createDocRef("Doc A", "doc-a", "lava:type:markdown-ld")
-            root.createDocRef("Doc B", "doc-b", "lava:type:markdown-ld")
-            engine.openDocument("doc-a", root.rootId)
-            engine.openDocument("doc-b", root.rootId)
+            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef(root.rootId, "doc-a", "Doc A", "lava:type:markdown-ld")
+            ws.treeRepository.createDocRef(root.rootId, "doc-b", "Doc B", "lava:type:markdown-ld")
+            val handleA = ws.documentRepository.acquireSession(root.rootId, "doc-a")
+            val handleB = ws.documentRepository.acquireSession(root.rootId, "doc-b")
 
             // Each document has its own presence channel namespace
             val keyA = PresenceChannel.channelKey("doc-a")
@@ -300,7 +303,9 @@ val EphemeralPresenceChannelsTest by testSuite {
             assertTrue(keyA.contains("doc-a"))
             assertTrue(keyB.contains("doc-b"))
 
-            engine.close()
+            handleA.close()
+            handleB.close()
+            ws.close()
         }
 
         test("presence channel key format matches spec convention.") {

@@ -30,13 +30,11 @@ val DevicePairingTest by testSuite {
 
     test("DevicePairingHoster and DevicePairingJoiner progress through their state machines and complete pairing") {
         val storeHost = InMemoryDurableStore()
-        val engineHost = LavaEngine(store = storeHost, peerId = "peer-host")
-        val identityRepoHost = LavaIdentityRepository(engineHost)
+        val identityRepoHost = LavaIdentityRepository(storeHost)
         val loomHost = InMemoryMeshLoom(PeerId("peer-host"))
 
         val storeJoiner = InMemoryDurableStore()
-        val engineJoiner = LavaEngine(store = storeJoiner, peerId = "peer-joiner")
-        val identityRepoJoiner = LavaIdentityRepository(engineJoiner)
+        val identityRepoJoiner = LavaIdentityRepository(storeJoiner)
         val loomJoiner = InMemoryMeshLoom(PeerId("peer-joiner"))
 
         // Create primary identity on Joiner (authorizing device)
@@ -114,15 +112,14 @@ val DevicePairingTest by testSuite {
         } finally {
             hoster.close()
             joiner.close()
-            engineHost.close()
-            engineJoiner.close()
+            identityRepoHost.close()
+            identityRepoJoiner.close()
         }
     }
 
     test("DevicePairingJoiner fails with invalid pairing URI format") {
         val store = InMemoryDurableStore()
-        val engine = LavaEngine(store = store, peerId = "peer-joiner-invalid")
-        val identityRepo = LavaIdentityRepository(engine)
+        val identityRepo = LavaIdentityRepository(store)
         val loom = InMemoryMeshLoom(PeerId("peer-joiner-invalid"))
 
         val joiner = DevicePairingJoiner(
@@ -138,14 +135,13 @@ val DevicePairingTest by testSuite {
             assertEquals("Invalid pairing URI format", state.message)
         } finally {
             joiner.close()
-            engine.close()
+            identityRepo.close()
         }
     }
 
     test("DevicePairingHoster can be cancelled and transitions to Cancelled") {
         val store = InMemoryDurableStore()
-        val engine = LavaEngine(store = store, peerId = "peer-host-cancel")
-        val identityRepo = LavaIdentityRepository(engine)
+        val identityRepo = LavaIdentityRepository(store)
         val loom = InMemoryMeshLoom(PeerId("peer-host-cancel"))
 
         val hoster = DevicePairingHoster(
@@ -162,19 +158,17 @@ val DevicePairingTest by testSuite {
             assertEquals(DevicePairingState.Cancelled, hoster.state.value)
         } finally {
             hoster.close()
-            engine.close()
+            identityRepo.close()
         }
     }
 
     test("Deep DevicePairingSession advertises local name and completes with SAS confirmation") {
         val storeHost = InMemoryDurableStore()
-        val engineHost = LavaEngine(store = storeHost, peerId = "peer-deep-host")
-        val identityRepoHost = LavaIdentityRepository(engineHost)
+        val identityRepoHost = LavaIdentityRepository(storeHost)
         val loomHost = InMemoryMeshLoom(PeerId("peer-deep-host"))
 
         val storeJoiner = InMemoryDurableStore()
-        val engineJoiner = LavaEngine(store = storeJoiner, peerId = "peer-deep-joiner")
-        val identityRepoJoiner = LavaIdentityRepository(engineJoiner)
+        val identityRepoJoiner = LavaIdentityRepository(storeJoiner)
         val loomJoiner = InMemoryMeshLoom(PeerId("peer-deep-joiner"))
 
         // Set custom name on enrolling host
@@ -220,15 +214,14 @@ val DevicePairingTest by testSuite {
         } finally {
             hoster.close()
             joiner.close()
-            engineHost.close()
-            engineJoiner.close()
+            identityRepoHost.close()
+            identityRepoJoiner.close()
         }
     }
 
     test("DevicePairingJoiner session cancellation transitions to Cancelled and releases seam") {
         val store = InMemoryDurableStore()
-        val engine = LavaEngine(store = store, peerId = "peer-joiner-cancel")
-        val identityRepo = LavaIdentityRepository(engine)
+        val identityRepo = LavaIdentityRepository(store)
         val loom = InMemoryMeshLoom(PeerId("peer-joiner-cancel"))
 
         val joiner = DevicePairingJoiner(loom = loom, identityRepository = identityRepo)
@@ -242,14 +235,13 @@ val DevicePairingTest by testSuite {
             assertEquals(DevicePairingState.Cancelled, session.state.value)
         } finally {
             joiner.close()
-            engine.close()
+            identityRepo.close()
         }
     }
 
     test("Pairing payload verification succeeds with matching SAS code and fails with mismatched SAS code") {
         val store = InMemoryDurableStore()
-        val engine = LavaEngine(store = store, peerId = "peer-sas-test")
-        val identityRepo = LavaIdentityRepository(engine)
+        val identityRepo = LavaIdentityRepository(store)
 
         try {
             identityRepo.getOrCreateIdentity()
@@ -263,14 +255,13 @@ val DevicePairingTest by testSuite {
             val isInvalid = identityRepo.verifySasCode("0000-0000", payload)
             assertFalse(isInvalid, "Mismatched SAS code should verify as false")
         } finally {
-            engine.close()
+            identityRepo.close()
         }
     }
 
     test("DevicePairingSession awaitCompletion times out when rendezvous is unacknowledged") {
         val store = InMemoryDurableStore()
-        val engine = LavaEngine(store = store, peerId = "peer-timeout-test")
-        val identityRepo = LavaIdentityRepository(engine)
+        val identityRepo = LavaIdentityRepository(store)
         val loom = InMemoryMeshLoom(PeerId("peer-timeout-test"))
 
         val hoster = DevicePairingHoster(loom = loom, identityRepository = identityRepo)
@@ -284,7 +275,7 @@ val DevicePairingTest by testSuite {
             assertTrue(result.isFailure, "Session awaitCompletion should timeout and fail")
         } finally {
             hoster.close()
-            engine.close()
+            identityRepo.close()
         }
     }
 
@@ -295,29 +286,15 @@ val DevicePairingTest by testSuite {
         val loom1 = InMemoryMeshLoom(PeerId("peer-dev-1"))
         val loom2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
-        val engine1 = LavaEngine(store = store1, peerId = "peer-dev-1")
-        val identityRepo1 = LavaIdentityRepository(engine1)
-        val treeRepo1 = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engine1)
-        val accessRepo1 = io.github.ptitjes.lava.core.repository.LavaAccessRepository(engine1)
-        val syncRepo1 = io.github.ptitjes.lava.core.repository.LavaSyncRepository(
-            engine = engine1,
-            loom = loom1,
-            accessRepository = accessRepo1,
-            treeRepository = treeRepo1,
-            identityRepository = identityRepo1,
-        )
+        val ws1 = TestLavaWorkspace(store = store1, peerId = "peer-dev-1", loom = loom1)
+        val identityRepo1 = ws1.identityRepository
+        val treeRepo1 = ws1.treeRepository
+        val syncRepo1 = ws1.syncRepository
 
-        val engine2 = LavaEngine(store = store2, peerId = "peer-dev-2")
-        val identityRepo2 = LavaIdentityRepository(engine2)
-        val treeRepo2 = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engine2)
-        val accessRepo2 = io.github.ptitjes.lava.core.repository.LavaAccessRepository(engine2)
-        val syncRepo2 = io.github.ptitjes.lava.core.repository.LavaSyncRepository(
-            engine = engine2,
-            loom = loom2,
-            accessRepository = accessRepo2,
-            treeRepository = treeRepo2,
-            identityRepository = identityRepo2,
-        )
+        val ws2 = TestLavaWorkspace(store = store2, peerId = "peer-dev-2", loom = loom2)
+        val identityRepo2 = ws2.identityRepository
+        val treeRepo2 = ws2.treeRepository
+        val syncRepo2 = ws2.syncRepository
 
         try {
             // 1. Setup primary identity on Device 1
@@ -350,8 +327,8 @@ val DevicePairingTest by testSuite {
             }
             hosterHandle.close()
         } finally {
-            engine1.close()
-            engine2.close()
+            ws1.close()
+            ws2.close()
             InMemoryMeshLoom.reset()
         }
 
@@ -359,32 +336,17 @@ val DevicePairingTest by testSuite {
         val loomRestart1 = InMemoryMeshLoom(PeerId("peer-dev-1"))
         val loomRestart2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
-        val engineRestart1 = LavaEngine(store = store1, peerId = "peer-dev-1")
-        val identityRepoRestart1 = LavaIdentityRepository(engineRestart1)
-        val treeRepoRestart1 = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engineRestart1)
-        val accessRepoRestart1 = io.github.ptitjes.lava.core.repository.LavaAccessRepository(engineRestart1)
-        val syncRepoRestart1 = io.github.ptitjes.lava.core.repository.LavaSyncRepository(
-            engine = engineRestart1,
-            loom = loomRestart1,
-            accessRepository = accessRepoRestart1,
-            treeRepository = treeRepoRestart1,
-            identityRepository = identityRepoRestart1,
-        )
+        val wsRestart1 = TestLavaWorkspace(store = store1, peerId = "peer-dev-1", loom = loomRestart1)
+        val identityRepoRestart1 = wsRestart1.identityRepository
+        val treeRepoRestart1 = wsRestart1.treeRepository
+        val syncRepoRestart1 = wsRestart1.syncRepository
+        val docRepoRestart1 = wsRestart1.documentRepository
 
-        val engineRestart2 = LavaEngine(store = store2, peerId = "peer-dev-2")
-        val identityRepoRestart2 = LavaIdentityRepository(engineRestart2)
-        val treeRepoRestart2 = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engineRestart2)
-        val accessRepoRestart2 = io.github.ptitjes.lava.core.repository.LavaAccessRepository(engineRestart2)
-        val syncRepoRestart2 = io.github.ptitjes.lava.core.repository.LavaSyncRepository(
-            engine = engineRestart2,
-            loom = loomRestart2,
-            accessRepository = accessRepoRestart2,
-            treeRepository = treeRepoRestart2,
-            identityRepository = identityRepoRestart2,
-        )
-
-        val docRepoRestart1 = io.github.ptitjes.lava.core.repository.LavaDocumentRepository(engineRestart1)
-        val docRepoRestart2 = io.github.ptitjes.lava.core.repository.LavaDocumentRepository(engineRestart2)
+        val wsRestart2 = TestLavaWorkspace(store = store2, peerId = "peer-dev-2", loom = loomRestart2)
+        val identityRepoRestart2 = wsRestart2.identityRepository
+        val treeRepoRestart2 = wsRestart2.treeRepository
+        val syncRepoRestart2 = wsRestart2.syncRepository
+        val docRepoRestart2 = wsRestart2.documentRepository
 
         try {
             waitUntil(message = "Identity loaded on Device 1") {
@@ -406,7 +368,7 @@ val DevicePairingTest by testSuite {
 
             // Create personal folder & document on Device 1 in default root
             val personalFolder = treeRepoRestart1.createFolder("default", "Personal Notes")
-            val personalDoc = treeRepoRestart1.createDocRef("default", "doc-personal-1", "Diary.md", personalFolder.nodeId)
+            treeRepoRestart1.createDocRef("default", "doc-personal-1", "Diary.md", parentFolderId = personalFolder.nodeId)
             docRepoRestart1.insertText("default", "doc-personal-1", 0, "Hello from restarted Device 1!")
 
             // Device 2 should immediately replicate the personal tree hierarchy and document content
@@ -421,8 +383,8 @@ val DevicePairingTest by testSuite {
                 dev2DocFlow.value.text == "Hello from restarted Device 1!"
             }
         } finally {
-            engineRestart1.close()
-            engineRestart2.close()
+            wsRestart1.close()
+            wsRestart2.close()
         }
     }
 }

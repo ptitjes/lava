@@ -6,7 +6,6 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.CanonicalUrlResolution
-import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.LavaNodeKind
 import io.github.ptitjes.lava.core.LavaNodeMetadata
 import io.github.ptitjes.lava.core.LavaRoot
@@ -132,7 +131,6 @@ public class LavaTreeRepository(
     public val peerId: String = "peer-default",
     public val userId: String = peerId,
     public val projectionDriver: SqlDriver? = null,
-    public var engine: LavaEngine? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : TreeRepository {
 
@@ -148,35 +146,25 @@ public class LavaTreeRepository(
         projectionDriver = projectionDriver,
     )
 
-    public constructor(
-        engine: LavaEngine,
-    ) : this(
-        store = engine.store,
-        peerId = engine.peerId,
-        userId = engine.userId,
-        projectionDriver = engine.projectionDriver,
-        engine = engine,
-    )
-
-    public constructor(
-        engine: LavaEngine,
-        dispatcher: CoroutineDispatcher,
-    ) : this(
-        store = engine.store,
-        peerId = engine.peerId,
-        userId = engine.userId,
-        projectionDriver = engine.projectionDriver,
-        engine = engine,
-        dispatcher = dispatcher,
-    )
-
     public fun peekDocumentTitle(rootId: String, docId: String): String {
         return getInternalRootForTesting(rootId)?.findDocNode(docId)?.name ?: docId
     }
 
-    internal val openRoots: MutableMap<String, LavaRoot> = engine?.openRoots ?: mutableMapOf()
+    public suspend fun compactRoot(
+        rootId: String,
+        moveCut: us.tractat.kuilt.crdt.VersionVector,
+        metaCut: us.tractat.kuilt.crdt.VersionVector,
+        clockCut: us.tractat.kuilt.crdt.VersionVector,
+    ): Boolean = withContext(dispatcher) {
+        val root = getOrOpenRoot(rootId) ?: return@withContext false
+        root.compact(moveCut, metaCut, clockCut)
+        true
+    }
+
+    internal val openRoots: MutableMap<String, LavaRoot> = mutableMapOf()
 
     override val expansionStorage: TreeExpansionStorage = projectionDriver?.let {
+        TreeProjection.createTables(it)
         SqliteTreeExpansionStorage(it, dispatcher)
     } ?: InMemoryTreeExpansionStorage()
 
@@ -208,22 +196,9 @@ public class LavaTreeRepository(
     internal fun notifyTitleListeners(docId: String, rootId: String, newTitle: String) {
         val listeners = lavaSynchronized(titleListeners) { titleListeners.toList() }
         listeners.forEach { it(docId, rootId, newTitle) }
-        engine?.notifyTitleChanged(docId, rootId, newTitle)
     }
 
     init {
-        val eng = engine
-        if (eng != null) {
-            eng._treeRepository = this
-            eng.addCloseListener {
-                scope.cancel()
-            }
-            eng.addGlobalTreeChangeListener { rId ->
-                treeFlows[rId]?.let { flow ->
-                    updateTreeFlow(rId, flow)
-                }
-            }
-        }
         scope.launch(dispatcher) {
             refreshRoots()
         }
@@ -234,7 +209,7 @@ public class LavaTreeRepository(
     }
 
     internal fun getInternalRootForTesting(rootId: String): LavaRoot? {
-        return openRoots[rootId] ?: engine?.openRoots?.get(rootId)
+        return openRoots[rootId]
     }
 
     public fun handleRemoteTreeChange(rootId: String) {
@@ -302,6 +277,9 @@ public class LavaTreeRepository(
             tree = tree,
             store = store,
         )
+        projectionDriver?.let { driver ->
+            root.projection = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+        }
         openRoots[rootId] = root
         _treeEvents.tryEmit(TreeChangeEvent.RootOpened(rootId, manifest, root.listNodes()))
         root
@@ -443,23 +421,43 @@ public class LavaTreeRepository(
 
     override suspend fun createRoot(name: String, rootId: String?): RootItemState = withContext(dispatcher) {
         val effectiveRootId = rootId ?: generateRootId(name)
+        val existingManifestBytes = store.read(DurableStoreKeys.rootManifest(effectiveRootId))
+        val existingManifest = existingManifestBytes?.let {
+            runCatching { json.decodeFromString(RootManifest.serializer(), it.decodeToString()) }.getOrNull()
+        }
+        val effectiveName = if (existingManifest != null && (name == "Joined Root" || name.isBlank())) {
+            existingManifest.name
+        } else {
+            name
+        }
         val manifest = RootManifest(
             rootId = effectiveRootId,
-            name = name,
-            createdAt = 0L,
-            isShared = false,
+            name = effectiveName,
+            createdAt = existingManifest?.createdAt ?: 0L,
+            isShared = existingManifest?.isShared ?: false,
         )
-        val tree = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
+        val existingTree = ReplicatedTree.load(
+            store = store,
+            keyPrefix = "roots/$effectiveRootId",
             replicaId = peerId,
             kindSerializer = LavaNodeKind.serializer(),
             metadataSerializer = LavaNodeMetadata.serializer(),
         )
+        val tree = existingTree ?: ReplicatedTree(
+            replicaId = peerId,
+            kindSerializer = LavaNodeKind.serializer(),
+            metadataSerializer = LavaNodeMetadata.serializer(),
+        )
+        loadPinnedNodesForRoot(effectiveRootId)
         val root = LavaRoot(
             rootId = effectiveRootId,
             initialManifest = manifest,
             tree = tree,
             store = store,
         )
+        projectionDriver?.let { driver ->
+            root.projection = TreeProjection(driver = driver, rootId = effectiveRootId, userId = userId)
+        }
         root.persist()
         rootsMutex.withLock {
             openRoots[effectiveRootId] = root
@@ -467,14 +465,15 @@ public class LavaTreeRepository(
         refreshRoots()
         val flow = treeFlows.getOrPut(effectiveRootId) { MutableStateFlow(emptyList()) }
         updateTreeFlow(effectiveRootId, flow)
-        _treeEvents.emit(TreeChangeEvent.RootOpened(effectiveRootId, manifest, emptyList()))
+        _treeEvents.emit(TreeChangeEvent.RootOpened(effectiveRootId, manifest, root.listNodes()))
 
         RootItemState(
             rootId = effectiveRootId,
-            name = name,
-            createdAt = 0L,
-            isShared = false,
+            name = effectiveName,
+            createdAt = manifest.createdAt,
+            isShared = manifest.isShared,
             role = AccessRole.Owner,
+            isPinned = isPinned(effectiveRootId, effectiveRootId),
         )
     }
 

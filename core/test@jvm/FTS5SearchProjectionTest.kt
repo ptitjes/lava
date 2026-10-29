@@ -22,65 +22,63 @@ val FTS5SearchProjectionTest by testSuite {
         test("indexes and searches document content.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
 
-            engine.createRoot("Workspace", rootId = "ws-1")
-            val docSeq = engine.openDocument("doc-1", "ws-1")
-            docSeq.appendText("The quick brown fox jumps over the lazy dog")
+            ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef("ws-1", "doc-1", "Quick Brown Fox")
+            ws.documentRepository.insertText("ws-1", "doc-1", 0, "The quick brown fox jumps over the lazy dog")
+            ws.projectionPipeline.flush()
 
-            engine.indexDocumentText("doc-1", "ws-1", "Quick Brown Fox")
-            engine.flushSearchIndex()
-
-            val results = engine.searchDocuments("fox")
+            val results = ws.searchRepository.search("fox")
             assertEquals(1, results.size)
             assertEquals("doc-1", results[0].docId)
             assertTrue(results[0].snippet.contains("fox"))
+            ws.close()
         }
 
         test("returns ranked results for multiple documents.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
 
-            engine.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef("ws-1", "doc-kotlin", "Kotlin Programming")
+            ws.documentRepository.insertText("ws-1", "doc-kotlin", 0, "Kotlin is a great programming language. Kotlin is concise and safe.")
 
-            val doc1 = engine.openDocument("doc-kotlin", "ws-1")
-            doc1.appendText("Kotlin is a great programming language. Kotlin is concise and safe.")
-            engine.indexDocumentText("doc-kotlin", "ws-1", "Kotlin Programming")
+            ws.treeRepository.createDocRef("ws-1", "doc-java", "Java Interop")
+            ws.documentRepository.insertText("ws-1", "doc-java", 0, "Java and Kotlin can interoperate seamlessly.")
 
-            val doc2 = engine.openDocument("doc-java", "ws-1")
-            doc2.appendText("Java and Kotlin can interoperate seamlessly.")
-            engine.indexDocumentText("doc-java", "ws-1", "Java Interop")
+            ws.projectionPipeline.flush()
 
-            engine.flushSearchIndex()
-
-            val results = engine.searchDocuments("kotlin")
+            val results = ws.searchRepository.search("kotlin")
             assertEquals(2, results.size)
             assertEquals("doc-kotlin", results[0].docId)
             assertEquals("doc-java", results[1].docId)
+            ws.close()
         }
 
         test("returns empty results for non-matching query.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
 
-            engine.createRoot("Workspace", rootId = "ws-1")
-            val doc = engine.openDocument("doc-1", "ws-1")
-            doc.appendText("Hello world")
-            engine.indexDocumentText("doc-1", "ws-1", "Hello")
-            engine.flushSearchIndex()
+            ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef("ws-1", "doc-1", "Hello")
+            ws.documentRepository.insertText("ws-1", "doc-1", 0, "Hello world")
+            ws.projectionPipeline.flush()
 
-            val results = engine.searchDocuments("nonexistent")
+            val results = ws.searchRepository.search("nonexistent")
             assertEquals(0, results.size)
+            ws.close()
         }
 
         test("search works without projection driver.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1")
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1")
 
-            val results = engine.searchDocuments("anything")
+            val results = ws.searchRepository.search("anything")
             assertEquals(0, results.size)
+            ws.close()
         }
     }
 
@@ -157,13 +155,13 @@ val FTS5SearchProjectionTest by testSuite {
         }
     }
 
-    testSuite("End-to-end search with LavaEngine") {
+    testSuite("End-to-end search with SearchRepository") {
         test("searches across documents after indexing multiple documents.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
 
-            engine.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
 
             val docs = listOf(
                 Triple("doc-1", "Meeting Notes", "Discussed the project timeline and deliverables"),
@@ -172,22 +170,22 @@ val FTS5SearchProjectionTest by testSuite {
             )
 
             for ((docId, title, content) in docs) {
-                val docSeq = engine.openDocument(docId, "ws-1")
-                docSeq.appendText(content)
-                engine.indexDocumentText(docId, "ws-1", title)
+                ws.treeRepository.createDocRef("ws-1", docId, title)
+                ws.documentRepository.insertText("ws-1", docId, 0, content)
             }
-            engine.flushSearchIndex()
+            ws.projectionPipeline.flush()
 
-            var results = engine.searchDocuments("project")
+            var results = ws.searchRepository.search("project")
             assertEquals(1, results.size)
             assertEquals("doc-1", results[0].docId)
 
-            results = engine.searchDocuments("learning")
+            results = ws.searchRepository.search("learning")
             assertEquals(1, results.size)
             assertEquals("doc-2", results[0].docId)
 
-            results = engine.searchDocuments("and")
+            results = ws.searchRepository.search("and")
             assertTrue(results.size >= 2)
+            ws.close()
         }
     }
 }

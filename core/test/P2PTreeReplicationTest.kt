@@ -457,20 +457,22 @@ val P2PTreeReplicationTest by testSuite {
         }
     }
 
-    testSuite("LavaEngine tree replication integration") {
-        test("LavaEngine instances replicate root tree changes over room channels.") {
+    testSuite("TreeRepository and SyncRepository tree replication integration") {
+        test("Workspaces replicate root tree changes over room channels.") {
             val testJob = SupervisorJob()
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val storeA = InMemoryDurableStore()
                 val storeB = InMemoryDurableStore()
-                val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-                val engineB = LavaEngine(store = storeB, peerId = "peer-b")
-                val syncRepoA = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineA)
-                val syncRepoB = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineB)
+                val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
+                val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+                val syncRepoA = wsA.syncRepository
+                val syncRepoB = wsB.syncRepository
 
-                val rootA = engineA.createRoot("Team Workspace", rootId = "team-root")
-                val rootB = engineB.createRoot("Team Workspace", rootId = "team-root")
+                wsA.treeRepository.createRoot("Team Workspace", rootId = "team-root")
+                wsB.treeRepository.createRoot("Team Workspace", rootId = "team-root")
+                val rootA = requireNotNull(wsA.treeRepository.getInternalRootForTesting("team-root"))
+                val rootB = requireNotNull(wsB.treeRepository.getInternalRootForTesting("team-root"))
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val replicatorA = syncRepoA.connectTreeChannel(roomA, "team-root")
@@ -495,8 +497,8 @@ val P2PTreeReplicationTest by testSuite {
                 waitUntil { rootA.listChildren().any { it.name == "Archived Docs" } }
                 assertEquals("Archived Docs", rootA.listChildren().first { it.nodeId == folderA.nodeId }.name)
 
-                engineA.close()
-                engineB.close()
+                wsA.close()
+                wsB.close()
             } finally {
                 testJob.cancel()
             }

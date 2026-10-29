@@ -269,20 +269,22 @@ val P2PDocumentReplicationTest by testSuite {
         }
     }
 
-    testSuite("LavaEngine document replication integration") {
-        test("LavaEngine instances replicate document changes over room channels.") {
+    testSuite("DocumentRepository and SyncRepository document replication integration") {
+        test("Workspaces replicate document changes over room channels.") {
             val testJob = SupervisorJob()
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val storeA = InMemoryDurableStore()
                 val storeB = InMemoryDurableStore()
-                val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-                val engineB = LavaEngine(store = storeB, peerId = "peer-b")
-                val syncRepoA = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineA)
-                val syncRepoB = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineB)
+                val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
+                val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+                val syncRepoA = wsA.syncRepository
+                val syncRepoB = wsB.syncRepository
 
-                val docA = engineA.openDocument("doc-collab", "team-root")
-                val docB = engineB.openDocument("doc-collab", "team-root")
+                val handleA = wsA.documentRepository.acquireSession("team-root", "doc-collab")
+                val handleB = wsB.documentRepository.acquireSession("team-root", "doc-collab")
+                val docA = handleA.session.documentSequence
+                val docB = handleB.session.documentSequence
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val replicatorA = syncRepoA.connectDocumentChannel(roomA, "doc-collab")
@@ -309,8 +311,10 @@ val P2PDocumentReplicationTest by testSuite {
                 waitUntil { docA.text() == "Live collaboration works!" }
                 assertEquals("Live collaboration works!", docA.text())
 
-                engineA.close()
-                engineB.close()
+                handleA.close()
+                handleB.close()
+                wsA.close()
+                wsB.close()
             } finally {
                 testJob.cancel()
             }

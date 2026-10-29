@@ -4,9 +4,9 @@
 
 **Blocked by:** 05: Reactive Sync Room Channel Multiplexing in SyncRepository
 
-**Status:** claimed
+**Status:** done
 
-- [ ] `LavaEngine` is completely removed from `core`, leaving zero references in production or test source sets.
+- [x] `LavaEngine` is completely removed from `core`, leaving zero references in production or test source sets.
 - [x] `AppGraph` (and platform graph bindings across JVM, Android, iOS, and `wasmJs`) wires `DurableStore`, `SqlDriver`, and `Loom` directly into `TreeRepository`, `DocumentRepository`, `DocumentSessionManager`, `AccessRepository`, `SearchRepository`, `SyncRepository`, and `IdentityRepository` as `@SingleIn(AppScope::class)` providers forming a clean DAG.
 - [x] A lightweight `TestLavaWorkspace` test helper in `core` wires the **Domain Repositories** and `DocumentSessionManager` over `InMemoryDurableStore`, in-memory SQLite `SqlDriver`, and `InMemoryMeshLoom` for multi-repository integration tests.
-- [ ] All `core` and `app/shared` test suites are migrated off `LavaEngine` to test exclusively through the **Domain Repository** interfaces and **Document Session**, and the full multiplatform verification suite (`./kotlin test`) passes without regressions.
+- [x] All `core` and `app/shared` test suites are migrated off `LavaEngine` to test exclusively through the **Domain Repository** interfaces and **Document Session**, and the full multiplatform verification suite (`./kotlin test`) passes without regressions.

@@ -83,16 +83,6 @@ public class LavaIdentityRepository @Inject constructor(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : IdentityRepository, AutoCloseable {
 
-    public constructor(
-        engine: io.github.ptitjes.lava.core.LavaEngine,
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(engine.store, dispatcher) {
-        engine._identityRepository = this
-        engine.addCloseListener {
-            close()
-        }
-    }
-
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
     private val identityMutex = Mutex()
@@ -115,9 +105,13 @@ public class LavaIdentityRepository @Inject constructor(
 
     init {
         scope.launch(dispatcher) {
-            getOrLoadIdentity()
-            ensureContactsLoaded()
-            ensureDevicesLoaded()
+            runCatching {
+                if (store.read(StoreKey("identity/self.json")) != null) {
+                    getOrLoadIdentity()
+                }
+                ensureContactsLoaded()
+                ensureDevicesLoaded()
+            }
         }
     }
 

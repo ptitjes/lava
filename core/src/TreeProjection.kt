@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 import us.tractat.kuilt.ext.tree.ReplicatedTree
@@ -66,7 +67,7 @@ public class TreeProjection(
             )
         """
 
-        public fun createTables(driver: SqlDriver) {
+        public fun createTables(driver: SqlDriver): Unit = lavaSynchronized(driver) {
             driver.execute(identifier = null, sql = CREATE_TREE_NODES, parameters = 0)
             driver.execute(identifier = null, sql = CREATE_DOCUMENTS, parameters = 0)
             driver.execute(identifier = null, sql = CREATE_PROJECTION_WATERMARKS, parameters = 0)
@@ -83,7 +84,7 @@ public class TreeProjection(
      * Returns true if the watermark indicates the node was already projected at this
      * timestamp or higher, meaning the upsert can be skipped (idempotency guard).
      */
-    public fun isAlreadyProjected(nodeId: String, lamportTimestamp: Long): Boolean {
+    public fun isAlreadyProjected(nodeId: String, lamportTimestamp: Long): Boolean = lavaSynchronized(driver) {
         val sql = "SELECT watermark_lamport FROM projection_watermarks WHERE entity_id = '${esc(nodeId)}'"
         var storedLamport: Long? = null
         driver.executeQuery(
@@ -110,7 +111,7 @@ public class TreeProjection(
         entityId: String,
         lamportTimestamp: Long,
         stateHash: String,
-    ) {
+    ): Unit = lavaSynchronized(driver) {
         val sql = """
             INSERT INTO projection_watermarks (entity_id, watermark_lamport, watermark_hash, projected_at)
             VALUES ('${esc(entityId)}', $lamportTimestamp, '${esc(stateHash)}', ${Clock.System.now().toEpochMilliseconds()})
@@ -131,7 +132,7 @@ public class TreeProjection(
         docTypeId: String?,
         sortOrder: Double,
         updatedAt: Long,
-    ) {
+    ): Unit = lavaSynchronized(driver) {
         val sql = buildUpsertSql(
             nodeId = nodeId,
             rootId = rootId,
@@ -156,7 +157,7 @@ public class TreeProjection(
         primaryComment: String? = null,
         versionLamport: Long = 0L,
         updatedAt: Long,
-    ) {
+    ): Unit = lavaSynchronized(driver) {
         val subjectVal = if (primarySubject != null) "'${esc(primarySubject)}'" else "NULL"
         val typeVal = if (primaryType != null) "'${esc(primaryType)}'" else "NULL"
         val labelVal = if (primaryLabel != null) "'${esc(primaryLabel)}'" else "NULL"
@@ -180,7 +181,7 @@ public class TreeProjection(
      * Rebuild the entire projection from the authoritative CRDT tree state.
      * Clears and repopulates all tree_nodes for this root.
      */
-    public fun rebuildFromTree(tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>) {
+    public fun rebuildFromTree(tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>): Unit = lavaSynchronized(driver) {
         driver.execute(
             identifier = null,
             sql = "DELETE FROM tree_nodes WHERE root_id = '${esc(rootId)}'",

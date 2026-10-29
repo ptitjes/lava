@@ -31,25 +31,13 @@ val SharedRootSyncRepositoryTest by testSuite {
         val storeHost = InMemoryDurableStore()
         val storeJoiner = InMemoryDurableStore()
 
-        val engineHost = LavaEngine(store = storeHost, peerId = "peer-host-1")
-        val treeRepoHost = LavaTreeRepository(engineHost)
-        val accessRepoHost = LavaAccessRepository(engineHost)
-        val syncRepoHost = LavaSyncRepository(
-            engine = engineHost,
-            loom = loomHost,
-            accessRepository = accessRepoHost,
-            treeRepository = treeRepoHost,
-        )
+        val wsHost = TestLavaWorkspace(store = storeHost, peerId = "peer-host-1", loom = loomHost)
+        val treeRepoHost = wsHost.treeRepository
+        val syncRepoHost = wsHost.syncRepository
 
-        val engineJoiner = LavaEngine(store = storeJoiner, peerId = "peer-joiner-1")
-        val treeRepoJoiner = LavaTreeRepository(engineJoiner)
-        val accessRepoJoiner = LavaAccessRepository(engineJoiner)
-        val syncRepoJoiner = LavaSyncRepository(
-            engine = engineJoiner,
-            loom = loomJoiner,
-            accessRepository = accessRepoJoiner,
-            treeRepository = treeRepoJoiner,
-        )
+        val wsJoiner = TestLavaWorkspace(store = storeJoiner, peerId = "peer-joiner-1", loom = loomJoiner)
+        val treeRepoJoiner = wsJoiner.treeRepository
+        val syncRepoJoiner = wsJoiner.syncRepository
 
         try {
             // 1. Host creates a root with folders and documents and calls hostSharedRoot
@@ -66,7 +54,6 @@ val SharedRootSyncRepositoryTest by testSuite {
                 rootId = rootHost.rootId,
             )
             assertTrue(inviteUri.startsWith("lava:root?"))
-            assertTrue(engineHost.isRootShared(rootHost.rootId))
             waitUntil(message = "Host roots contains rootHost") { treeRepoHost.roots.value.any { it.rootId == rootHost.rootId && it.isShared } }
 
             // 2. Joiner parses invite URI and calls joinSharedRoot
@@ -79,7 +66,7 @@ val SharedRootSyncRepositoryTest by testSuite {
             assertEquals("root-eng", joinedRootState.rootId)
             assertEquals("Engineering Handbook", joinedRootState.name)
             assertTrue(joinedRootState.isShared)
-            assertTrue(engineJoiner.isRootShared("root-eng"))
+            waitUntil(message = "Joiner roots contains root-eng shared") { treeRepoJoiner.roots.value.any { it.rootId == "root-eng" && it.isShared } }
 
             val joinerTreeFlow = treeRepoJoiner.observeTree("root-eng")
             val hostTreeFlow = treeRepoHost.observeTree("root-eng")
@@ -106,37 +93,25 @@ val SharedRootSyncRepositoryTest by testSuite {
         } finally {
             syncRepoJoiner.disconnectSharedRootRoom("root-eng")
             syncRepoHost.disconnectSharedRootRoom("root-eng")
-            engineJoiner.close()
-            engineHost.close()
+            wsJoiner.close()
+            wsHost.close()
         }
 
         // 5. Simulate restart of both peers on a fresh InMemoryMeshLoom using their persisted DurableStores
         val loomHost2 = InMemoryMeshLoom(PeerId("peer-host-1"))
         val loomJoiner2 = InMemoryMeshLoom(PeerId("peer-joiner-1"))
-        val engineHost2 = LavaEngine(store = storeHost, peerId = "peer-host-1")
-        val treeRepoHost2 = LavaTreeRepository(engineHost2)
-        val accessRepoHost2 = LavaAccessRepository(engineHost2)
-        val syncRepoHost2 = LavaSyncRepository(
-            engine = engineHost2,
-            loom = loomHost2,
-            accessRepository = accessRepoHost2,
-            treeRepository = treeRepoHost2,
-        )
+        val wsHost2 = TestLavaWorkspace(store = storeHost, peerId = "peer-host-1", loom = loomHost2)
+        val treeRepoHost2 = wsHost2.treeRepository
+        val syncRepoHost2 = wsHost2.syncRepository
 
         try {
             // Host auto-resumes hosting on initialization
             waitUntil(message = "Host activeRooms contains root-eng") { syncRepoHost2.syncState.value.activeRooms.contains("root-eng") }
             waitUntil(message = "Host roots contains root-eng shared") { treeRepoHost2.roots.value.any { it.rootId == "root-eng" && it.isShared } }
 
-            val engineJoiner2 = LavaEngine(store = storeJoiner, peerId = "peer-joiner-1")
-            val treeRepoJoiner2 = LavaTreeRepository(engineJoiner2)
-            val accessRepoJoiner2 = LavaAccessRepository(engineJoiner2)
-            val syncRepoJoiner2 = LavaSyncRepository(
-                engine = engineJoiner2,
-                loom = loomJoiner2,
-                accessRepository = accessRepoJoiner2,
-                treeRepository = treeRepoJoiner2,
-            )
+            val wsJoiner2 = TestLavaWorkspace(store = storeJoiner, peerId = "peer-joiner-1", loom = loomJoiner2)
+            val treeRepoJoiner2 = wsJoiner2.treeRepository
+            val syncRepoJoiner2 = wsJoiner2.syncRepository
 
             try {
                 val joinerTree2 = treeRepoJoiner2.observeTree("root-eng")
@@ -150,11 +125,11 @@ val SharedRootSyncRepositoryTest by testSuite {
                 waitUntil(message = "Joiner tree contains Post-Restart Folder") { joinerTree2.value.any { it.name == "Post-Restart Folder" } }
             } finally {
                 syncRepoJoiner2.disconnectSharedRootRoom("root-eng")
-                engineJoiner2.close()
+                wsJoiner2.close()
             }
         } finally {
             syncRepoHost2.disconnectSharedRootRoom("root-eng")
-            engineHost2.close()
+            wsHost2.close()
         }
     }
 
@@ -165,25 +140,21 @@ val SharedRootSyncRepositoryTest by testSuite {
         val storeB = InMemoryDurableStore()
         val storeC = InMemoryDurableStore()
 
-        val engineA = LavaEngine(store = storeA, peerId = "peer-a")
-        val engineB = LavaEngine(store = storeB, peerId = "peer-b")
-        val engineC = LavaEngine(store = storeC, peerId = "peer-c")
+        val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a", evictionTimeoutMs = 0L)
+        val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b", evictionTimeoutMs = 0L)
+        val wsC = TestLavaWorkspace(store = storeC, peerId = "peer-c", evictionTimeoutMs = 0L)
 
-        val treeRepoA = LavaTreeRepository(engineA)
-        val treeRepoB = LavaTreeRepository(engineB)
-        val treeRepoC = LavaTreeRepository(engineC)
+        val treeRepoA = wsA.treeRepository
+        val treeRepoB = wsB.treeRepository
+        val treeRepoC = wsC.treeRepository
 
-        val docRepoA = io.github.ptitjes.lava.core.repository.LavaDocumentRepository(engineA)
-        val docRepoB = io.github.ptitjes.lava.core.repository.LavaDocumentRepository(engineB)
-        val docRepoC = io.github.ptitjes.lava.core.repository.LavaDocumentRepository(engineC)
+        val docRepoA = wsA.documentRepository
+        val docRepoB = wsB.documentRepository
+        val docRepoC = wsC.documentRepository
 
-        val syncRepoA = LavaSyncRepository(engine = engineA, treeRepository = treeRepoA, documentRepository = docRepoA)
-        val syncRepoB = LavaSyncRepository(engine = engineB, treeRepository = treeRepoB, documentRepository = docRepoB)
-        val syncRepoC = LavaSyncRepository(engine = engineC, treeRepository = treeRepoC, documentRepository = docRepoC)
-
-        engineA.sessionManager.evictionTimeoutMs = 0L
-        engineB.sessionManager.evictionTimeoutMs = 0L
-        engineC.sessionManager.evictionTimeoutMs = 0L
+        val syncRepoA = wsA.syncRepository
+        val syncRepoB = wsB.syncRepository
+        val syncRepoC = wsC.syncRepository
 
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
 
@@ -247,9 +218,9 @@ val SharedRootSyncRepositoryTest by testSuite {
             roomAC_C.leave(us.tractat.kuilt.session.LeaveReason.Normal)
             roomAC_A.leave(us.tractat.kuilt.session.LeaveReason.Normal)
         } finally {
-            engineA.close()
-            engineB.close()
-            engineC.close()
+            wsA.close()
+            wsB.close()
+            wsC.close()
         }
     }
 

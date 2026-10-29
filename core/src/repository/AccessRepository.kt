@@ -4,7 +4,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.RootManifest
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import kotlinx.coroutines.CoroutineDispatcher
@@ -53,7 +52,6 @@ public class LavaAccessRepository(
     public val identityRepository: IdentityRepository,
     public val peerId: String = "peer-default",
     public val userId: String = peerId,
-    public var engine: LavaEngine? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AccessRepository {
 
@@ -71,32 +69,6 @@ public class LavaAccessRepository(
         userId = peerId,
     )
 
-    public constructor(
-        engine: LavaEngine,
-        treeRepository: TreeRepository,
-        identityRepository: IdentityRepository,
-    ) : this(
-        store = engine.store,
-        treeRepository = treeRepository,
-        identityRepository = identityRepository,
-        peerId = engine.peerId,
-        userId = engine.userId,
-        engine = engine,
-    )
-
-    public constructor(
-        engine: LavaEngine,
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(
-        store = engine.store,
-        treeRepository = engine.treeRepository,
-        identityRepository = engine.identityRepository,
-        peerId = engine.peerId,
-        userId = engine.userId,
-        engine = engine,
-        dispatcher = dispatcher,
-    )
-
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutationMutex = Mutex()
     private val policyFlows = mutableMapOf<String, MutableStateFlow<RootAccessPolicyState>>()
@@ -106,16 +78,6 @@ public class LavaAccessRepository(
     private val json = Json { ignoreUnknownKeys = true }
 
     public var syncRepository: SyncRepository? = null
-
-    init {
-        val eng = engine
-        if (eng != null) {
-            eng._accessRepository = this
-            eng.addCloseListener {
-                scope.cancel()
-            }
-        }
-    }
 
     override fun close() {
         scope.cancel()

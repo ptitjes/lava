@@ -628,93 +628,83 @@ val QuadStoreEndToEndTest by testSuite {
             assertEquals(0, emptyQuads.size, "Empty document should produce zero quads")
         }
 
-        test("fragment resolution works end-to-end through LavaEngine.") {
+        test("fragment resolution works end-to-end through SearchRepository.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test")
-            val root = engine.createRoot("Test Root", rootId = "test-root")
-            val docSeq = engine.openDocument("doc-1", "test-root")
-
-            // Add MD-LD annotated text
-            docSeq.appendText("Hello {=http://example.org/World}world{/}!")
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
+            ws.treeRepository.createRoot("Test Root", rootId = "test-root")
+            ws.documentRepository.insertText("test-root", "doc-1", 0, "Hello {=http://example.org/World}world{/}!")
 
             // Resolve fragment by IRI
-            val resolution = engine.resolveFragment("doc-1", "http://example.org/World")
+            val resolution = ws.searchRepository.resolveFragment("doc-1", "http://example.org/World")
             assertNotNull(resolution)
             assertEquals(FragmentType.ENTITY_IRI, resolution.type)
 
             // Resolve fragment by last path segment
-            val resolution2 = engine.resolveFragment("doc-1", "World")
+            val resolution2 = ws.searchRepository.resolveFragment("doc-1", "World")
             assertNotNull(resolution2)
             assertEquals(FragmentType.ENTITY_IRI, resolution2.type)
 
             // Non-existent fragment
-            val noMatch = engine.resolveFragment("doc-1", "nonexistent")
+            val noMatch = ws.searchRepository.resolveFragment("doc-1", "nonexistent")
             assertNull(noMatch)
 
-            engine.close()
+            ws.close()
         }
 
         test("fragment resolution with heading fallback.") {
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test")
-            val root = engine.createRoot("Test Root", rootId = "test-root")
-            val docSeq = engine.openDocument("doc-1", "test-root")
-
-            // Add text with heading
-            docSeq.appendText("# Introduction\nSome content here.")
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
+            ws.treeRepository.createRoot("Test Root", rootId = "test-root")
+            ws.documentRepository.insertText("test-root", "doc-1", 0, "# Introduction\nSome content here.")
 
             // Resolve fragment by heading slug
-            val resolution = engine.resolveFragment("doc-1", "introduction")
+            val resolution = ws.searchRepository.resolveFragment("doc-1", "introduction")
             assertNotNull(resolution)
             assertEquals(FragmentType.HEADING_SLUG, resolution.type)
             assertEquals("Introduction", resolution.label)
 
-            engine.close()
+            ws.close()
         }
 
         test("undoing a Linked Data entity creation immediately retracts the corresponding quads from SQLite ld_quads projection.") {
             val driver = InMemoryQuadDriver()
             QuadStoreProjection.createTables(driver)
             val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test", projectionDriver = driver)
-            val root = engine.createRoot("Test Root", rootId = "test-root")
-            val docSeq = engine.openDocument("doc-1", "test-root")
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test", projectionDriver = driver)
+            ws.treeRepository.createRoot("Test Root", rootId = "test-root")
+            val handle = ws.documentRepository.acquireSession("test-root", "doc-1")
+            val session = handle.session
 
-            docSeq.appendText("Hello ")
-            docSeq.flushActiveGroup()
-            engine.indexDocumentQuads("doc-1")
-            engine.flushQuadStore()
-            assertEquals(0, engine.allQuads().size)
+            session.insertText(0, "Hello ")
+            ws.projectionPipeline.flush()
+            assertEquals(0, ws.projectionPipeline.allQuads().size)
 
             // Type MD-LD entity annotation
-            docSeq.appendText("{.schema:Person}")
-            docSeq.flushActiveGroup()
-            engine.indexDocumentQuads("doc-1")
-            engine.flushQuadStore()
+            session.insertText(6, "{.schema:Person}")
+            ws.projectionPipeline.flush()
 
-            val entityQuads = engine.allQuads()
+            val entityQuads = ws.projectionPipeline.allQuads()
             assertTrue(entityQuads.isNotEmpty(), "Quads should be indexed for the entity")
-            assertTrue(docSeq.text().contains("schema:Person"))
+            assertTrue(session.contentState.value.text.contains("schema:Person"))
 
             // Undo the entity annotation
-            assertTrue(docSeq.undo())
-            engine.indexDocumentQuads("doc-1")
-            engine.flushQuadStore()
+            assertTrue(session.undo())
+            ws.projectionPipeline.flush()
 
             // Underlying prose is completely intact
-            assertEquals("Hello ", docSeq.text())
+            assertEquals("Hello ", session.contentState.value.text)
             // Quads are immediately retracted from SQLite ld_quads projection
-            val retractedQuads = engine.allQuads()
+            val retractedQuads = ws.projectionPipeline.allQuads()
             assertEquals(0, retractedQuads.size, "Quads for undone entity should be retracted")
 
             // Redo re-applies entity annotation and re-projects quads
-            assertTrue(docSeq.redo())
-            engine.indexDocumentQuads("doc-1")
-            engine.flushQuadStore()
-            val redoneQuads = engine.allQuads()
+            assertTrue(session.redo())
+            ws.projectionPipeline.flush()
+            val redoneQuads = ws.projectionPipeline.allQuads()
             assertEquals(entityQuads.size, redoneQuads.size, "Quads should be restored upon redo")
 
-            engine.close()
+            handle.close()
+            ws.close()
         }
 
         test("undoing an entity span removes anchors and retracts quads via serializer.") {

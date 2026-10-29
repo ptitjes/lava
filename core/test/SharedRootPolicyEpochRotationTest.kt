@@ -36,33 +36,33 @@ val SharedRootPolicyEpochRotationTest by testSuite {
         val storeAlice = InMemoryDurableStore()
         val storeBob = InMemoryDurableStore()
 
-        val engineOwner = LavaEngine(store = storeOwner, peerId = "peer-owner")
-        val engineAlice = LavaEngine(store = storeAlice, peerId = "peer-alice")
-        val engineBob = LavaEngine(store = storeBob, peerId = "peer-bob")
+        val wsOwner = TestLavaWorkspace(store = storeOwner, peerId = "peer-owner", loom = loomOwner)
+        val wsAlice = TestLavaWorkspace(store = storeAlice, peerId = "peer-alice", loom = loomAlice)
+        val wsBob = TestLavaWorkspace(store = storeBob, peerId = "peer-bob", loom = loomBob)
 
-        val repoOwner = LavaIdentityRepository(engineOwner)
-        val repoAlice = LavaIdentityRepository(engineAlice)
-        val repoBob = LavaIdentityRepository(engineBob)
+        val repoOwner = wsOwner.identityRepository
+        val repoAlice = wsAlice.identityRepository
+        val repoBob = wsBob.identityRepository
 
         val identOwner = repoOwner.getOrCreateIdentity()
         val identAlice = repoAlice.getOrCreateIdentity()
         val identBob = repoBob.getOrCreateIdentity()
 
-        val treeOwner = LavaTreeRepository(engineOwner)
-        val treeAlice = LavaTreeRepository(engineAlice)
-        val treeBob = LavaTreeRepository(engineBob)
+        val treeOwner = wsOwner.treeRepository
+        val treeAlice = wsAlice.treeRepository
+        val treeBob = wsBob.treeRepository
 
-        val accessOwner = LavaAccessRepository(engineOwner)
-        val accessAlice = LavaAccessRepository(engineAlice)
-        val accessBob = LavaAccessRepository(engineBob)
+        val accessOwner = wsOwner.accessRepository
+        val accessAlice = wsAlice.accessRepository
+        val accessBob = wsBob.accessRepository
 
-        val syncOwner = LavaSyncRepository(engine = engineOwner, loom = loomOwner, accessRepository = accessOwner, treeRepository = treeOwner, identityRepository = repoOwner)
-        val syncAlice = LavaSyncRepository(engine = engineAlice, loom = loomAlice, accessRepository = accessAlice, treeRepository = treeAlice, identityRepository = repoAlice)
-        val syncBob = LavaSyncRepository(engine = engineBob, loom = loomBob, accessRepository = accessBob, treeRepository = treeBob, identityRepository = repoBob)
+        val syncOwner = wsOwner.syncRepository
+        val syncAlice = wsAlice.syncRepository
+        val syncBob = wsBob.syncRepository
 
         try {
             // 1. Owner creates root and shares it
-            val root = treeOwner.createRoot("Project Apollo", rootId = "root-apollo")
+            treeOwner.createRoot("Project Apollo", rootId = "root-apollo")
             val inviteUri = syncOwner.hostSharedRoot("root-apollo")
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
 
@@ -116,9 +116,9 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             syncBob.disconnectSharedRootRoom("root-apollo")
             syncAlice.disconnectSharedRootRoom("root-apollo")
             syncOwner.disconnectSharedRootRoom("root-apollo")
-            engineBob.close()
-            engineAlice.close()
-            engineOwner.close()
+            wsBob.close()
+            wsAlice.close()
+            wsOwner.close()
         }
     }
 }
