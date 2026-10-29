@@ -4,6 +4,7 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,17 +19,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 val TreeRepositoryTest by testSuite {
-
-    suspend fun waitUntil(timeoutMs: Long = 5000, condition: suspend () -> Boolean) {
-        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-            if (condition()) return
-            kotlinx.coroutines.delay(20)
-        }
-        assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
-    }
 
     testSuite("Direct DurableStore persistence and loading") {
         test("loads and persists root manifests, MovableTree CRDT snapshots, and pinned nodes.") {
@@ -89,7 +82,7 @@ val TreeRepositoryTest by testSuite {
 
             val success = repo.renameRoot("root-rename-1", "Renamed Name")
             assertTrue(success)
-            waitUntil {
+            until(5.seconds) {
                 events.filterIsInstance<TreeChangeEvent.RootRenamed>().isNotEmpty()
             }
 
@@ -139,7 +132,7 @@ val TreeRepositoryTest by testSuite {
             repo.relinkAlias("root-events", alias.nodeId, "doc-2", newName = "Relinked Alias")
             repo.setPinned("root-events", docRef.nodeId, true)
             repo.deleteNode("root-events", alias.nodeId)
-            waitUntil {
+            until(5.seconds) {
                 events.filterIsInstance<TreeChangeEvent.DocRefCreated>().isNotEmpty() &&
                     events.filterIsInstance<TreeChangeEvent.PinChanged>().isNotEmpty() &&
                     events.filterIsInstance<TreeChangeEvent.NodeMutated>().isNotEmpty()
@@ -252,7 +245,7 @@ val TreeRepositoryTest by testSuite {
             assertTrue(nodesB.any { it.name == "Specs" })
             assertTrue(nodesB.any { it.name == "Spec v1" })
 
-            waitUntil {
+            until(5.seconds) {
                 eventsB.filterIsInstance<TreeChangeEvent.NodeMutated>().any { !it.isLocal }
             }
             val remoteMutatedEvents = eventsB.filterIsInstance<TreeChangeEvent.NodeMutated>()

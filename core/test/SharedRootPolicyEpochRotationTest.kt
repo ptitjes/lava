@@ -7,7 +7,8 @@ import io.github.ptitjes.lava.core.repository.LavaAccessRepository
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
-import kotlinx.coroutines.delay
+import io.kotest.assertions.nondeterministic.until
+import io.kotest.assertions.withClue
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.ext.access.AccessRole
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
@@ -15,17 +16,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 val SharedRootPolicyEpochRotationTest by testSuite {
-
-    suspend fun waitUntil(timeoutMs: Long = 10000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
-        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-            if (condition()) return
-            delay(25)
-        }
-        assertTrue(condition(), "$message within ${timeoutMs}ms")
-    }
 
     test("revoking collaborator increments key epoch, derives new roomKey, and excludes revoked peer from new sync room") {
         val loomOwner = InMemoryMeshLoom(PeerId("peer-owner"))
@@ -80,8 +73,8 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             // Owner creates initial document
             treeOwner.createDocRef("root-apollo", docId = "doc-mission-1", name = "MissionPlan.md")
 
-            waitUntil(message = "Alice sees MissionPlan.md") { treeFlowAlice.value.any { it.name == "MissionPlan.md" } }
-            waitUntil(message = "Bob sees MissionPlan.md") { treeFlowBob.value.any { it.name == "MissionPlan.md" } }
+            withClue("Alice sees MissionPlan.md") { until(10.seconds) { treeFlowAlice.value.any { it.name == "MissionPlan.md" } } }
+            withClue("Bob sees MissionPlan.md") { until(10.seconds) { treeFlowBob.value.any { it.name == "MissionPlan.md" } } }
 
             // 4. Owner revokes Bob -> increments key epoch to 2 and rotates roomKey
             val ratchet = accessOwner.revokeAccess("root-apollo", identBob.userId)
@@ -98,16 +91,20 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             val roomKeyEpoch2 = LavaRendezvous.deriveSharedRootRoomKey("root-apollo", contentKeyEpoch2, 2L)
             syncAlice.rotateSharedRootEpoch("root-apollo", roomKeyEpoch2)
 
-            waitUntil(message = "Owner and Alice connected in epoch 2") {
-                syncOwner.syncState.value.connectedPeerCount >= 1 &&
-                    syncAlice.syncState.value.connectedPeerCount >= 1
+            withClue("Owner and Alice connected in epoch 2") {
+                until(10.seconds) {
+                    syncOwner.syncState.value.connectedPeerCount >= 1 &&
+                        syncAlice.syncState.value.connectedPeerCount >= 1
+                }
             }
 
             // 5. Owner creates new document in epoch 2; Alice receives it, while Bob is excluded
             treeOwner.createDocRef("root-apollo", docId = "doc-mission-2", name = "SecretLaunchCodes.md")
 
-            waitUntil(message = "Alice receives SecretLaunchCodes.md in epoch 2") {
-                treeFlowAlice.value.any { it.name == "SecretLaunchCodes.md" }
+            withClue("Alice receives SecretLaunchCodes.md in epoch 2") {
+                until(10.seconds) {
+                    treeFlowAlice.value.any { it.name == "SecretLaunchCodes.md" }
+                }
             }
 
             // Bob must not see SecretLaunchCodes.md

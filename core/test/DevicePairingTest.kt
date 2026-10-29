@@ -6,7 +6,8 @@ import io.github.ptitjes.lava.core.repository.DevicePairingHoster
 import io.github.ptitjes.lava.core.repository.DevicePairingJoiner
 import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
-import kotlinx.coroutines.delay
+import io.kotest.assertions.nondeterministic.until
+import io.kotest.assertions.withClue
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
@@ -18,15 +19,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 val DevicePairingTest by testSuite {
-
-    suspend fun waitUntil(timeoutMs: Long = 10000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
-        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-            if (condition()) return
-            delay(25)
-        }
-        assertTrue(condition(), "$message within ${timeoutMs}ms")
-    }
 
     test("DevicePairingHoster and DevicePairingJoiner progress through their state machines and complete pairing") {
         val storeHost = InMemoryDurableStore()
@@ -81,8 +73,10 @@ val DevicePairingTest by testSuite {
             assertTrue(joinResult, "Joiner should return true on successful pairing")
 
             // 3. Verify state machines reached Completed
-            waitUntil(message = "Hoster state reaches Completed") {
-                hoster.state.value is DevicePairingState.Completed && hostPairingCompletedCallback
+            withClue("Hoster state reaches Completed") {
+                until(10.seconds) {
+                    hoster.state.value is DevicePairingState.Completed && hostPairingCompletedCallback
+                }
             }
             assertEquals(DevicePairingState.Completed, hoster.state.value)
             assertEquals(DevicePairingState.Completed, joiner.state.value)
@@ -188,8 +182,10 @@ val DevicePairingTest by testSuite {
             val joinSession = joiner.startJoining(hostPayload)
 
             // Joiner should reach WaitingForConfirmation with advertised name
-            waitUntil(message = "Joiner reaches WaitingForConfirmation") {
-                joinSession.state.value is DevicePairingState.WaitingForConfirmation
+            withClue("Joiner reaches WaitingForConfirmation") {
+                until(10.seconds) {
+                    joinSession.state.value is DevicePairingState.WaitingForConfirmation
+                }
             }
             val confirmState = joinSession.state.value as DevicePairingState.WaitingForConfirmation
             assertEquals("Alice iPad Pro", confirmState.deviceName)
@@ -319,7 +315,7 @@ val DevicePairingTest by testSuite {
             assertTrue(joined)
 
             // Verify both devices have the same userId
-            waitUntil {
+            until(10.seconds) {
                 hosterCompleted &&
                 identityRepo1.identityState.value != null &&
                 identityRepo2.identityState.value != null &&
@@ -349,21 +345,29 @@ val DevicePairingTest by testSuite {
         val docRepoRestart2 = wsRestart2.documentRepository
 
         try {
-            waitUntil(message = "Identity loaded on Device 1") {
-                identityRepoRestart1.identityState.value != null
+            withClue("Identity loaded on Device 1") {
+                until(10.seconds) {
+                    identityRepoRestart1.identityState.value != null
+                }
             }
-            waitUntil(message = "Identity loaded on Device 2") {
-                identityRepoRestart2.identityState.value != null
+            withClue("Identity loaded on Device 2") {
+                until(10.seconds) {
+                    identityRepoRestart2.identityState.value != null
+                }
             }
             // Verify personal sync room is automatically active on both devices without clicking force resync
             val userId = requireNotNull(identityRepoRestart1.identityState.value?.userId)
             val roomId = "user:$userId"
 
-            waitUntil(message = "Device 1 auto-connects personal sync room") {
-                syncRepoRestart1.syncState.value.activeRooms.contains(roomId)
+            withClue("Device 1 auto-connects personal sync room") {
+                until(10.seconds) {
+                    syncRepoRestart1.syncState.value.activeRooms.contains(roomId)
+                }
             }
-            waitUntil(message = "Device 2 auto-connects personal sync room") {
-                syncRepoRestart2.syncState.value.activeRooms.contains(roomId)
+            withClue("Device 2 auto-connects personal sync room") {
+                until(10.seconds) {
+                    syncRepoRestart2.syncState.value.activeRooms.contains(roomId)
+                }
             }
 
             // Create personal folder & document on Device 1 in default root
@@ -373,14 +377,18 @@ val DevicePairingTest by testSuite {
 
             // Device 2 should immediately replicate the personal tree hierarchy and document content
             val dev2TreeFlow = treeRepoRestart2.observeTree("default")
-            waitUntil(message = "Device 2 receives personal folder and document without manual resync") {
-                dev2TreeFlow.value.any { it.name == "Personal Notes" } &&
-                dev2TreeFlow.value.any { it.name == "Diary.md" }
+            withClue("Device 2 receives personal folder and document without manual resync") {
+                until(10.seconds) {
+                    dev2TreeFlow.value.any { it.name == "Personal Notes" } &&
+                        dev2TreeFlow.value.any { it.name == "Diary.md" }
+                }
             }
 
             val dev2DocFlow = docRepoRestart2.observeDocument("default", "doc-personal-1")
-            waitUntil(message = "Device 2 receives document content") {
-                dev2DocFlow.value.text == "Hello from restarted Device 1!"
+            withClue("Device 2 receives document content") {
+                until(10.seconds) {
+                    dev2DocFlow.value.text == "Hello from restarted Device 1!"
+                }
             }
         } finally {
             wsRestart1.close()

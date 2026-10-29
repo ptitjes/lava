@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.util.lavaSynchronized
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -19,17 +20,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 val DocumentRepositoryTest by testSuite {
-
-    suspend fun waitUntil(timeoutMs: Long = 5000, condition: suspend () -> Boolean) {
-        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-            if (condition()) return
-            delay(20)
-        }
-        assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
-    }
 
     testSuite("Active document session management and reactive events") {
         test("emits ContentChanged events on interactive mutations and tracks activeSessions") {
@@ -64,32 +57,32 @@ val DocumentRepositoryTest by testSuite {
 
             // Interactive mutations via session
             handle.session.insertText(0, "Hello World")
-            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
+            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
             val event1 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("doc-1", event1.docId)
             assertEquals("Hello World", event1.markdownText)
             assertTrue(event1.isLocal)
 
             handle.session.deleteText(5, 6) // deletes " World"
-            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hello" } } }
+            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hello" } } }
             val event2 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last { it.markdownText == "Hello" } }
             assertEquals("Hello", event2.markdownText)
 
             handle.session.replaceRange(0, 5, "Hi")
-            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hi" } } }
+            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hi" } } }
             val event3 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last { it.markdownText == "Hi" } }
             assertEquals("Hi", event3.markdownText)
 
             // Undo / Redo
             val undoSuccess = handle.session.undo()
             assertTrue(undoSuccess)
-            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hello" } }
+            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hello" } }
             val eventUndo = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("Hello", eventUndo.markdownText)
 
             val redoSuccess = handle.session.redo()
             assertTrue(redoSuccess)
-            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hi" } }
+            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hi" } }
             val eventRedo = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("Hi", eventRedo.markdownText)
 
@@ -99,7 +92,7 @@ val DocumentRepositoryTest by testSuite {
 
             // Release session
             docRepo.releaseSession("doc-1")
-            waitUntil { docRepo.activeSessions.value.isEmpty() }
+            until(5.seconds) { docRepo.activeSessions.value.isEmpty() }
             assertEquals(0, docRepo.activeSessions.value.size)
 
             job.cancel()
@@ -136,7 +129,7 @@ val DocumentRepositoryTest by testSuite {
             }
             assertTrue(applied)
 
-            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
+            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
             val changeEvent = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("doc-unopened", changeEvent.docId)
             assertEquals("Direct change", changeEvent.markdownText)
@@ -165,7 +158,7 @@ val DocumentRepositoryTest by testSuite {
             val merged = docRepo2.mergeRemoteDocumentState("doc-unopened", "root-p", encodedBytes)
             assertTrue(merged)
 
-            waitUntil { lavaSynchronized(events2) { events2.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
+            until(5.seconds) { lavaSynchronized(events2) { events2.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
             val remoteEvent = lavaSynchronized(events2) { events2.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("doc-unopened", remoteEvent.docId)
             assertEquals("Direct change", remoteEvent.markdownText)
@@ -212,7 +205,7 @@ val DocumentRepositoryTest by testSuite {
             val renamed = treeRepo.renameNode("root-w", docRef.nodeId, "New Title")
             assertTrue(renamed)
 
-            waitUntil {
+            until(5.seconds) {
                 lavaSynchronized(events) {
                     events.filterIsInstance<DocumentChangeEvent.TitleChanged>().any { it.newTitle == "New Title" }
                 }

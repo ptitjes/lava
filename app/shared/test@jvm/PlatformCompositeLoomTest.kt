@@ -19,6 +19,8 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.composite.CompositeLoom
+import io.kotest.assertions.nondeterministic.until
+import io.kotest.assertions.withClue
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -26,17 +28,6 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 val PlatformCompositeLoomTest by testSuite {
-
-    suspend fun waitUntil(timeoutMs: Long = 15000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
-        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-            if (condition()) return
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                delay(25)
-            }
-        }
-        assertTrue(condition(), "$message within ${timeoutMs}ms")
-    }
 
     test("LavaRendezvous derives deterministic roomKey bearer secrets for pairing and shared roots") {
         val token1 = "rendezvous-ephemeral-token-abc-123"
@@ -94,7 +85,7 @@ val PlatformCompositeLoomTest by testSuite {
         val seamIso = loomIsolated.weave(Rendezvous.New(patternIso))
 
         try {
-            waitUntil {
+            until(15.seconds) {
                 seamA.peers.value == setOf(peerA, peerB, peerC) &&
                     seamB.peers.value == setOf(peerA, peerB, peerC) &&
                     seamC.peers.value == setOf(peerA, peerB, peerC)
@@ -112,7 +103,7 @@ val PlatformCompositeLoomTest by testSuite {
 
             // Departure
             seamC.close(CloseReason.Normal)
-            waitUntil {
+            until(15.seconds) {
                 seamA.peers.value == setOf(peerA, peerB) &&
                     seamB.peers.value == setOf(peerA, peerB)
             }
@@ -140,10 +131,12 @@ val PlatformCompositeLoomTest by testSuite {
         val seamC = loomC.weave(Rendezvous.New(pattern))
 
         try {
-            waitUntil(timeoutMs = 10000, message = "MdnsWebSocketMeshLoom 3-peer mesh convergence") {
-                seamA.peers.value == setOf(peerA, peerB, peerC) &&
-                    seamB.peers.value == setOf(peerA, peerB, peerC) &&
-                    seamC.peers.value == setOf(peerA, peerB, peerC)
+            withClue("MdnsWebSocketMeshLoom 3-peer mesh convergence") {
+                until(10.seconds) {
+                    seamA.peers.value == setOf(peerA, peerB, peerC) &&
+                        seamB.peers.value == setOf(peerA, peerB, peerC) &&
+                        seamC.peers.value == setOf(peerA, peerB, peerC)
+                }
             }
 
             val recvA = async(kotlinx.coroutines.Dispatchers.IO) { withTimeout(5.seconds) { seamA.incoming.first() } }
@@ -154,9 +147,11 @@ val PlatformCompositeLoomTest by testSuite {
 
             // Close Peer C and verify update
             seamC.close(CloseReason.Normal)
-            waitUntil(timeoutMs = 5000, message = "Peer C departure reflected in peers") {
-                seamA.peers.value == setOf(peerA, peerB) &&
-                    seamB.peers.value == setOf(peerA, peerB)
+            withClue("Peer C departure reflected in peers") {
+                until(5.seconds) {
+                    seamA.peers.value == setOf(peerA, peerB) &&
+                        seamB.peers.value == setOf(peerA, peerB)
+                }
             }
         } finally {
             seamA.close(CloseReason.Normal)
@@ -431,7 +426,7 @@ val PlatformCompositeLoomTest by testSuite {
 
             // 4. Verify DesignDoc.md replicates to Joiner's TreeRepository and its initial content converges
             val joinerTreeFlow = graphJoiner.treeRepository.observeTree(hostRoot.rootId)
-            waitUntil(message = "Step 4 DesignDoc in tree") { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } }
+            withClue("Step 4 DesignDoc in tree") { until(15.seconds) { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } } }
 
             // 5. Both Host and Joiner open DesignDoc.md in DocumentSession / DocumentEditorPresenter
             val handleHost = graphHost.documentRepository.acquireSession(hostRoot.rootId, "doc-collab-1")
@@ -442,8 +437,10 @@ val PlatformCompositeLoomTest by testSuite {
             val hostPresenceFlow = graphHost.documentRepository.observePresence("doc-collab-1")
             val joinerPresenceFlow = graphJoiner.documentRepository.observePresence("doc-collab-1")
 
-            waitUntil(message = "Step 5 Joiner text == Hello") {
-                joinerDocFlow.value.text == "Hello"
+            withClue("Step 5 Joiner text == Hello") {
+                until(15.seconds) {
+                    joinerDocFlow.value.text == "Hello"
+                }
             }
 
             // 6. Joiner appends " World" and moves cursor to offset 11; Host observes live text and caret convergence
@@ -460,23 +457,31 @@ val PlatformCompositeLoomTest by testSuite {
                 selectionEnd = 11,
             )
 
-            waitUntil(message = "Step 6 Host text updated (was '${hostDocFlow.value.text}')") {
-                hostDocFlow.value.text == "Hello World {?schema:mentions}TargetNote{/}"
+            withClue("Step 6 Host text updated (was '${hostDocFlow.value.text}')") {
+                until(15.seconds) {
+                    hostDocFlow.value.text == "Hello World {?schema:mentions}TargetNote{/}"
+                }
             }
             assertEquals("Hello World {?schema:mentions}TargetNote{/}", hostDocFlow.value.text)
 
             // Verify Host's FTS5 search index and Quad Store backlinks were updated by remote DocumentReplicator merge
-            waitUntil(message = "Step 6 FTS5 search") {
-                graphHost.searchRepository.search("World").any { it.docId == "doc-collab-1" }
+            withClue("Step 6 FTS5 search") {
+                until(15.seconds) {
+                    graphHost.searchRepository.search("World").any { it.docId == "doc-collab-1" }
+                }
             }
-            waitUntil(message = "Step 6 Backlinks") {
-                graphHost.searchRepository.getBacklinks("TargetNote").any { it.sourceDocId == "doc-collab-1" }
+            withClue("Step 6 Backlinks") {
+                until(15.seconds) {
+                    graphHost.searchRepository.getBacklinks("TargetNote").any { it.sourceDocId == "doc-collab-1" }
+                }
             }
 
             // Verify Host observes Joiner's live remote caret over PresenceChannel
-            waitUntil(message = "Step 6 Host observes Joiner caret") {
-                hostPresenceFlow.value.remoteCarets.any {
-                    it.peerId == graphJoiner.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
+            withClue("Step 6 Host observes Joiner caret") {
+                until(15.seconds) {
+                    hostPresenceFlow.value.remoteCarets.any {
+                        it.peerId == graphJoiner.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
+                    }
                 }
             }
 
@@ -485,9 +490,11 @@ val PlatformCompositeLoomTest by testSuite {
                 docId = "doc-collab-1",
                 offset = 5,
             )
-            waitUntil(message = "Step 7 Joiner observes Host caret") {
-                joinerPresenceFlow.value.remoteCarets.any {
-                    it.peerId == graphHost.peerId && it.offset == 5
+            withClue("Step 7 Joiner observes Host caret") {
+                until(15.seconds) {
+                    joinerPresenceFlow.value.remoteCarets.any {
+                        it.peerId == graphHost.peerId && it.offset == 5
+                    }
                 }
             }
 
@@ -504,10 +511,12 @@ val PlatformCompositeLoomTest by testSuite {
                 text = "Late document content",
             )
 
-            waitUntil(message = "Step 8 LateCreated in tree") { joinerTreeFlow.value.any { it.name == "LateCreated.md" } }
+            withClue("Step 8 LateCreated in tree") { until(15.seconds) { joinerTreeFlow.value.any { it.name == "LateCreated.md" } } }
             val joinerLateDocFlow = graphJoiner.documentRepository.observeDocument(hostRoot.rootId, "doc-collab-2")
-            waitUntil(message = "Step 8 Joiner late doc text") {
-                joinerLateDocFlow.value.text == "Late document content"
+            withClue("Step 8 Joiner late doc text") {
+                until(15.seconds) {
+                    joinerLateDocFlow.value.text == "Late document content"
+                }
             }
             assertEquals("Late document content", joinerLateDocFlow.value.text)
 

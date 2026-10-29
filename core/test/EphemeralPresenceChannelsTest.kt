@@ -15,12 +15,13 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
+import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.seconds
 
 val EphemeralPresenceChannelsTest by testSuite {
 
@@ -375,7 +376,7 @@ val EphemeralPresenceChannelsTest by testSuite {
                 channelA.setSelection(40, 50)
 
                 // Peer B observes Peer A's presence
-                waitUntil {
+                until(5.seconds) {
                     val presA = channelB.getPeerPresence("peer-a")
                     val selA = presA?.selection
                     presA != null && presA.cursor.index == 42 && selA != null && selA.start == 40 && selA.end == 50
@@ -389,7 +390,7 @@ val EphemeralPresenceChannelsTest by testSuite {
                 channelB.setCursor(100)
 
                 // Peer A observes Peer B's presence
-                waitUntil {
+                until(5.seconds) {
                     val presB = channelA.getPeerPresence("peer-b")
                     presB != null && presB.cursor.index == 100
                 }
@@ -414,13 +415,13 @@ val EphemeralPresenceChannelsTest by testSuite {
                 wireFakeRoomsForPresence(roomA, roomB, channelA.channelId, scope)
 
                 channelA.setCursor(25)
-                waitUntil { channelB.getPeerPresence("peer-a") != null }
+                until(5.seconds) { channelB.getPeerPresence("peer-a") != null }
 
                 // Peer A departs gracefully
                 channelA.removeLocalPresence()
 
                 // Peer B immediately observes departure
-                waitUntil { channelB.getPeerPresence("peer-a") == null }
+                until(5.seconds) { channelB.getPeerPresence("peer-a") == null }
                 assertNull(channelB.getPeerPresence("peer-a"))
                 assertFalse("peer-a" in channelB.getPeerIds())
 
@@ -459,7 +460,7 @@ val EphemeralPresenceChannelsTest by testSuite {
                 wireFakeRoomsForPresence(roomA, roomB, channelA.channelId, scope)
 
                 channelA.setCursor(10)
-                waitUntil { channelB.getPeerPresence("peer-a") != null }
+                until(5.seconds) { channelB.getPeerPresence("peer-a") != null }
 
                 // Advance simulated clock past TTL (3000ms) without Peer A refreshing
                 simulatedTime += 4000L
@@ -493,13 +494,4 @@ private fun wireFakeRoomsForPresence(
             roomB.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
         }
     }
-}
-
-private suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
-    val mark = TimeSource.Monotonic.markNow()
-    while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
-        if (condition()) return
-        delay(25)
-    }
-    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

@@ -17,6 +17,7 @@ import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.TreeState
 import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
+import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -25,6 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class, ExperimentalAtomicApi::class)
 val P2PTreeReplicationTest by testSuite {
@@ -105,7 +107,7 @@ val P2PTreeReplicationTest by testSuite {
 
                 // Verify that roomA broadcasted a QuiltMessage.Delta frame
                 val treeSerializer = TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
-                waitUntil {
+                until(15.seconds) {
                     roomA.broadcasts.any { bytes ->
                         try {
                             val decoded = Cbor.decodeFromByteArray(
@@ -136,7 +138,7 @@ val P2PTreeReplicationTest by testSuite {
                 assertTrue(delta.allNodes().contains(folderId))
 
                 // Verify that Peer B converges to have the added folder
-                waitUntil { treeB.contains(folderId) }
+                until(15.seconds) { treeB.contains(folderId) }
                 assertEquals("Documents", treeB.getMetadata(folderId)?.name)
                 assertEquals(LavaNodeKind.Folder, treeB.getKind(folderId))
 
@@ -144,7 +146,7 @@ val P2PTreeReplicationTest by testSuite {
                 treeA.updateMetadata(folderId, LavaNodeMetadata(name = "Renamed Docs", sortOrder = 0.0))
                 replicatorA.broadcastMutation()
 
-                waitUntil { treeB.getMetadata(folderId)?.name == "Renamed Docs" }
+                until(15.seconds) { treeB.getMetadata(folderId)?.name == "Renamed Docs" }
                 assertEquals("Renamed Docs", treeB.getMetadata(folderId)?.name)
 
                 replicatorA.close()
@@ -235,7 +237,7 @@ val P2PTreeReplicationTest by testSuite {
                 replicatorA.broadcastMutation()
 
                 // Wait until both deltas are captured
-                waitUntil {
+                until(15.seconds) {
                     var count = 0
                     if (captureMutex.tryLock()) {
                         try {
@@ -265,7 +267,7 @@ val P2PTreeReplicationTest by testSuite {
                 roomB.channelOrNull(replicatorB.channelId)?.deliver(roomA.selfId, seq1Bytes)
 
                 // Both node 1 and node 2 should now be applied and drained in order
-                waitUntil { treeB.contains(node1) && treeB.contains(node2) }
+                until(15.seconds) { treeB.contains(node1) && treeB.contains(node2) }
                 assertEquals("Node 1", treeB.getMetadata(node1)?.name)
                 assertEquals("Node 2", treeB.getMetadata(node2)?.name)
 
@@ -330,7 +332,7 @@ val P2PTreeReplicationTest by testSuite {
                 replicatorB.broadcastMutation()
 
                 // Both trees converge
-                waitUntil { treeA.contains(folderB) && treeB.contains(folderA) }
+                until(15.seconds) { treeA.contains(folderB) && treeB.contains(folderA) }
 
                 assertEquals(treeA.allNodes(), treeB.allNodes())
                 assertEquals(treeA.getMetadata(folderA)?.name, treeB.getMetadata(folderA)?.name)
@@ -341,7 +343,7 @@ val P2PTreeReplicationTest by testSuite {
                 assertTrue(moveSuccess)
                 replicatorA.broadcastMutation()
 
-                waitUntil { treeB.parentOf(folderB) == folderA }
+                until(15.seconds) { treeB.parentOf(folderB) == folderA }
                 assertEquals(folderA, treeB.parentOf(folderB))
                 assertEquals(folderA, treeA.parentOf(folderB))
 
@@ -404,7 +406,7 @@ val P2PTreeReplicationTest by testSuite {
                     metadata = LavaNodeMetadata(name = "Base", sortOrder = 0.0),
                 )
                 replicatorA.broadcastMutation()
-                waitUntil { treeB.contains(baseFolder) }
+                until(15.seconds) { treeB.contains(baseFolder) }
 
                 // Enable partition (drop frames)
                 partitionActive.store(true)
@@ -437,7 +439,7 @@ val P2PTreeReplicationTest by testSuite {
                 replicatorA.broadcastFullState()
                 replicatorB.broadcastFullState()
 
-                waitUntil { treeA.contains(folderOnlyB) && treeB.contains(folderOnlyA) }
+                until(15.seconds) { treeA.contains(folderOnlyB) && treeB.contains(folderOnlyA) }
 
                 assertEquals(3, treeA.allNodes().size)
                 assertEquals(3, treeB.allNodes().size)
@@ -486,7 +488,7 @@ val P2PTreeReplicationTest by testSuite {
                 val folderA = rootA.createFolder("Shared Docs", sortOrder = 0.0)
 
                 // Root B observes the replicated folder
-                waitUntil { rootB.tree.contains(folderA.nodeId) }
+                until(15.seconds) { rootB.tree.contains(folderA.nodeId) }
                 val childrenB = rootB.listChildren()
                 assertTrue(childrenB.any { it.name == "Shared Docs" })
 
@@ -494,7 +496,7 @@ val P2PTreeReplicationTest by testSuite {
                 rootB.rename(folderA.nodeId, "Archived Docs")
 
                 // Root A observes the rename
-                waitUntil { rootA.listChildren().any { it.name == "Archived Docs" } }
+                until(15.seconds) { rootA.listChildren().any { it.name == "Archived Docs" } }
                 assertEquals("Archived Docs", rootA.listChildren().first { it.nodeId == folderA.nodeId }.name)
 
                 wsA.close()
@@ -637,13 +639,4 @@ private fun wireFakeRooms(
     }
 
     return job
-}
-
-private suspend fun waitUntil(timeoutMs: Long = 15000, condition: () -> Boolean) {
-    val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-    while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-        if (condition()) return
-        delay(25)
-    }
-    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

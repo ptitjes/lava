@@ -6,6 +6,8 @@ import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
 import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.kotest.assertions.nondeterministic.until
+import io.kotest.assertions.withClue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.InMemoryLoom
@@ -13,17 +15,9 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 val SharedRootSyncRepositoryTest by testSuite {
-
-    suspend fun waitUntil(timeoutMs: Long = 10000, message: String = "Condition was not met", condition: suspend () -> Boolean) {
-        val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-            if (condition()) return
-            delay(50)
-        }
-        assertTrue(condition(), "$message within ${timeoutMs}ms")
-    }
 
     test("hostSharedRoot and joinSharedRoot persist isShared, replicate MovableTree hierarchy, and auto-resume across restarts and triggerAntiEntropyResync") {
         val loomHost = InMemoryMeshLoom(PeerId("peer-host-1"))
@@ -54,7 +48,7 @@ val SharedRootSyncRepositoryTest by testSuite {
                 rootId = rootHost.rootId,
             )
             assertTrue(inviteUri.startsWith("lava:root?"))
-            waitUntil(message = "Host roots contains rootHost") { treeRepoHost.roots.value.any { it.rootId == rootHost.rootId && it.isShared } }
+            withClue("Host roots contains rootHost") { until(10.seconds) { treeRepoHost.roots.value.any { it.rootId == rootHost.rootId && it.isShared } } }
 
             // 2. Joiner parses invite URI and calls joinSharedRoot
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
@@ -66,15 +60,17 @@ val SharedRootSyncRepositoryTest by testSuite {
             assertEquals("root-eng", joinedRootState.rootId)
             assertEquals("Engineering Handbook", joinedRootState.name)
             assertTrue(joinedRootState.isShared)
-            waitUntil(message = "Joiner roots contains root-eng shared") { treeRepoJoiner.roots.value.any { it.rootId == "root-eng" && it.isShared } }
+            withClue("Joiner roots contains root-eng shared") { until(10.seconds) { treeRepoJoiner.roots.value.any { it.rootId == "root-eng" && it.isShared } } }
 
             val joinerTreeFlow = treeRepoJoiner.observeTree("root-eng")
             val hostTreeFlow = treeRepoHost.observeTree("root-eng")
 
             // 3. Verify initial folder and DocRef replicate to Joiner
-            waitUntil(message = "Step 3 Joiner tree contains Architecture and SystemSpec") {
-                val items = joinerTreeFlow.value
-                items.any { it.name == "Architecture" } && items.any { it.name == "SystemSpec.md" }
+            withClue("Step 3 Joiner tree contains Architecture and SystemSpec") {
+                until(10.seconds) {
+                    val items = joinerTreeFlow.value
+                    items.any { it.name == "Architecture" } && items.any { it.name == "SystemSpec.md" }
+                }
             }
 
             // 4. Joiner creates a new folder and moves SystemSpec.md into it; Host observes live convergence
@@ -82,13 +78,15 @@ val SharedRootSyncRepositoryTest by testSuite {
             treeRepoJoiner.moveNode("root-eng", specDoc.nodeId, newFolder.nodeId)
             treeRepoJoiner.renameNode("root-eng", specDoc.nodeId, "ApprovedSystemSpec.md")
 
-            waitUntil(message = "Step 4 Host observes RFCs and ApprovedSystemSpec") {
-                val hostItems = hostTreeFlow.value
-                val renamedDoc = hostItems.firstOrNull { it.nodeId == specDoc.nodeId }
-                hostItems.any { it.name == "RFCs" } &&
-                    renamedDoc != null &&
-                    renamedDoc.name == "ApprovedSystemSpec.md" &&
-                    renamedDoc.parentId == newFolder.nodeId
+            withClue("Step 4 Host observes RFCs and ApprovedSystemSpec") {
+                until(10.seconds) {
+                    val hostItems = hostTreeFlow.value
+                    val renamedDoc = hostItems.firstOrNull { it.nodeId == specDoc.nodeId }
+                    hostItems.any { it.name == "RFCs" } &&
+                        renamedDoc != null &&
+                        renamedDoc.name == "ApprovedSystemSpec.md" &&
+                        renamedDoc.parentId == newFolder.nodeId
+                }
             }
         } finally {
             syncRepoJoiner.disconnectSharedRootRoom("root-eng")
@@ -106,8 +104,8 @@ val SharedRootSyncRepositoryTest by testSuite {
 
         try {
             // Host auto-resumes hosting on initialization
-            waitUntil(message = "Host activeRooms contains root-eng") { syncRepoHost2.syncState.value.activeRooms.contains("root-eng") }
-            waitUntil(message = "Host roots contains root-eng shared") { treeRepoHost2.roots.value.any { it.rootId == "root-eng" && it.isShared } }
+            withClue("Host activeRooms contains root-eng") { until(10.seconds) { syncRepoHost2.syncState.value.activeRooms.contains("root-eng") } }
+            withClue("Host roots contains root-eng shared") { until(10.seconds) { treeRepoHost2.roots.value.any { it.rootId == "root-eng" && it.isShared } } }
 
             val wsJoiner2 = TestLavaWorkspace(store = storeJoiner, peerId = "peer-joiner-1", loom = loomJoiner2)
             val treeRepoJoiner2 = wsJoiner2.treeRepository
@@ -117,12 +115,12 @@ val SharedRootSyncRepositoryTest by testSuite {
                 val joinerTree2 = treeRepoJoiner2.observeTree("root-eng")
                 // Trigger anti-entropy resync to ensure joiner is connected and reconciled
                 syncRepoJoiner2.triggerAntiEntropyResync("root-eng")
-                waitUntil(message = "Joiner activeRooms contains root-eng") { syncRepoJoiner2.syncState.value.activeRooms.contains("root-eng") }
-                waitUntil(message = "Joiner roots contains root-eng shared") { treeRepoJoiner2.roots.value.any { it.rootId == "root-eng" && it.isShared } }
+                withClue("Joiner activeRooms contains root-eng") { until(10.seconds) { syncRepoJoiner2.syncState.value.activeRooms.contains("root-eng") } }
+                withClue("Joiner roots contains root-eng shared") { until(10.seconds) { treeRepoJoiner2.roots.value.any { it.rootId == "root-eng" && it.isShared } } }
 
                 // Host creates another folder after restart; verify joiner receives it over the resumed room
                 treeRepoHost2.createFolder("root-eng", "Post-Restart Folder")
-                waitUntil(message = "Joiner tree contains Post-Restart Folder") { joinerTree2.value.any { it.name == "Post-Restart Folder" } }
+                withClue("Joiner tree contains Post-Restart Folder") { until(10.seconds) { joinerTree2.value.any { it.name == "Post-Restart Folder" } } }
             } finally {
                 syncRepoJoiner2.disconnectSharedRootRoom("root-eng")
                 wsJoiner2.close()
@@ -193,24 +191,28 @@ val SharedRootSyncRepositoryTest by testSuite {
             docRepoA.insertText("root-multi", "doc-late-1", 0, "Written by A before B and C opened tab")
             // Author A closes tab -> PresenceChannel unbinds while DocumentReplicator stays active (since root is pinned)
             handleA.close()
-            waitUntil { syncRepoA.getPresenceChannels("doc-late-1").isEmpty() }
+            until(10.seconds) { syncRepoA.getPresenceChannels("doc-late-1").isEmpty() }
             assertEquals(2, syncRepoA.getDocumentReplicators("doc-late-1").size)
 
             // Both B and C discover LateNote.md via MovableTree replication and receive its content!
-            waitUntil(message = "Tree B contains LateNote.md") { treeFlowB.value.any { it.name == "LateNote.md" } }
-            waitUntil(message = "Tree C contains LateNote.md") { treeFlowC.value.any { it.name == "LateNote.md" } }
+            withClue("Tree B contains LateNote.md") { until(10.seconds) { treeFlowB.value.any { it.name == "LateNote.md" } } }
+            withClue("Tree C contains LateNote.md") { until(10.seconds) { treeFlowC.value.any { it.name == "LateNote.md" } } }
 
             val docFlowB = docRepoB.observeDocument("root-multi", "doc-late-1")
             val docFlowC = docRepoC.observeDocument("root-multi", "doc-late-1")
-            waitUntil(message = "DocFlow B text == Written by A") { docFlowB.value.text == "Written by A before B and C opened tab" }
-            waitUntil(message = "DocFlow C text == Written by A") { docFlowC.value.text == "Written by A before B and C opened tab" }
+            withClue("DocFlow B text == Written by A") { until(10.seconds) { docFlowB.value.text == "Written by A before B and C opened tab" } }
+            withClue("DocFlow C text == Written by A") { until(10.seconds) { docFlowC.value.text == "Written by A before B and C opened tab" } }
 
             // Verify durable persistence on B and C
-            waitUntil(message = "Store B has LateNote") {
-                DocumentSequence.load(storeB, "doc-late-1", "peer-b")?.text() == "Written by A before B and C opened tab"
+            withClue("Store B has LateNote") {
+                until(10.seconds) {
+                    DocumentSequence.load(storeB, "doc-late-1", "peer-b")?.text() == "Written by A before B and C opened tab"
+                }
             }
-            waitUntil(message = "Store C has LateNote") {
-                DocumentSequence.load(storeC, "doc-late-1", "peer-c")?.text() == "Written by A before B and C opened tab"
+            withClue("Store C has LateNote") {
+                until(10.seconds) {
+                    DocumentSequence.load(storeC, "doc-late-1", "peer-c")?.text() == "Written by A before B and C opened tab"
+                }
             }
 
             roomAB_B.leave(us.tractat.kuilt.session.LeaveReason.Normal)
@@ -276,25 +278,31 @@ val SharedRootSyncRepositoryTest by testSuite {
                 deviceName = "Peer A Device",
             )
             assertTrue(joined)
-            waitUntil(message = "Both peers share userId and connect Personal Sync Room") {
-                val userIdA = identityRepoA.identityState.value?.userId
-                val userIdB = identityRepoB.identityState.value?.userId
-                userIdA != null && userIdA == userIdB &&
-                    syncRepoA.syncState.value.activeRooms.contains("user:$userIdA") &&
-                    syncRepoB.syncState.value.activeRooms.contains("user:$userIdB")
+            withClue("Both peers share userId and connect Personal Sync Room") {
+                until(10.seconds) {
+                    val userIdA = identityRepoA.identityState.value?.userId
+                    val userIdB = identityRepoB.identityState.value?.userId
+                    userIdA != null && userIdA == userIdB &&
+                        syncRepoA.syncState.value.activeRooms.contains("user:$userIdA") &&
+                        syncRepoB.syncState.value.activeRooms.contains("user:$userIdB")
+                }
             }
             hosterHandle.close()
 
             // 2. Root creation & in-place Root rename replicate across Personal Sync Room
             treeRepoA.createRoot("Personal Notes", rootId = "root-personal")
-            waitUntil(message = "Peer B discovers newly created personal root") {
-                treeRepoB.roots.value.any { it.rootId == "root-personal" && it.name == "Personal Notes" }
+            withClue("Peer B discovers newly created personal root") {
+                until(10.seconds) {
+                    treeRepoB.roots.value.any { it.rootId == "root-personal" && it.name == "Personal Notes" }
+                }
             }
 
             val renamed = treeRepoA.renameRoot("root-personal", "Renamed Personal Notes")
             assertTrue(renamed)
-            waitUntil(message = "Peer B observes in-place Root rename") {
-                treeRepoB.roots.value.any { it.rootId == "root-personal" && it.name == "Renamed Personal Notes" }
+            withClue("Peer B observes in-place Root rename") {
+                until(10.seconds) {
+                    treeRepoB.roots.value.any { it.rootId == "root-personal" && it.name == "Renamed Personal Notes" }
+                }
             }
 
             // 3. New DocRef creation & NodeMutated broadcast over TreeReplicator
@@ -304,24 +312,30 @@ val SharedRootSyncRepositoryTest by testSuite {
             treeRepoA.renameNode("root-personal", pinnedDocRef.nodeId, "RenamedPinnedDoc.md")
 
             val treeFlowB = treeRepoB.observeTree("root-personal")
-            waitUntil(message = "Peer B observes folder, DocRefs, and renamed DocRef") {
-                val nodes = treeFlowB.value
-                nodes.any { it.name == "Archive" } &&
-                    nodes.any { it.name == "RenamedPinnedDoc.md" } &&
-                    nodes.any { it.name == "OnDemandDoc.md" }
+            withClue("Peer B observes folder, DocRefs, and renamed DocRef") {
+                until(10.seconds) {
+                    val nodes = treeFlowB.value
+                    nodes.any { it.name == "Archive" } &&
+                        nodes.any { it.name == "RenamedPinnedDoc.md" } &&
+                        nodes.any { it.name == "OnDemandDoc.md" }
+                }
             }
 
             // 4. Pinned Node toggling & DocumentSession acquire/release channel lifecycle
             // Unpin / ensure unpinned state first
             treeRepoA.setPinned("root-personal", archiveFolder.nodeId, false)
-            waitUntil(message = "Unpinned doc has no active DocumentReplicator when no session is open") {
-                syncRepoA.getDocumentReplicators("doc-pinned-1").isEmpty()
+            withClue("Unpinned doc has no active DocumentReplicator when no session is open") {
+                until(10.seconds) {
+                    syncRepoA.getDocumentReplicators("doc-pinned-1").isEmpty()
+                }
             }
 
             // Pinning Archive folder automatically attaches DocumentReplicator for enclosed doc-pinned-1
             treeRepoA.setPinned("root-personal", archiveFolder.nodeId, true)
-            waitUntil(message = "Pinning folder attaches DocumentReplicator for enclosed doc-pinned-1") {
-                syncRepoA.getDocumentReplicators("doc-pinned-1").isNotEmpty()
+            withClue("Pinning folder attaches DocumentReplicator for enclosed doc-pinned-1") {
+                until(10.seconds) {
+                    syncRepoA.getDocumentReplicators("doc-pinned-1").isNotEmpty()
+                }
             }
 
             // Acquiring a DocumentSession for unpinned doc attaches both DocumentReplicator and PresenceChannel
@@ -332,9 +346,11 @@ val SharedRootSyncRepositoryTest by testSuite {
 
             // Releasing the session for unpinned doc detaches both PresenceChannel and DocumentReplicator
             unpinnedHandle.close()
-            waitUntil(message = "Releasing unpinned session detaches PresenceChannel and DocumentReplicator") {
-                syncRepoA.getPresenceChannels("doc-unpinned-1").isEmpty() &&
-                    syncRepoA.getDocumentReplicators("doc-unpinned-1").isEmpty()
+            withClue("Releasing unpinned session detaches PresenceChannel and DocumentReplicator") {
+                until(10.seconds) {
+                    syncRepoA.getPresenceChannels("doc-unpinned-1").isEmpty() &&
+                        syncRepoA.getDocumentReplicators("doc-unpinned-1").isEmpty()
+                }
             }
 
             // Acquiring and releasing a DocumentSession for pinned doc detaches PresenceChannel but keeps DocumentReplicator
@@ -342,9 +358,11 @@ val SharedRootSyncRepositoryTest by testSuite {
             assertTrue(syncRepoA.getPresenceChannels("doc-pinned-1").isNotEmpty())
             assertTrue(syncRepoA.getDocumentReplicators("doc-pinned-1").isNotEmpty())
             pinnedHandle.close()
-            waitUntil(message = "Releasing pinned session detaches PresenceChannel while keeping DocumentReplicator") {
-                syncRepoA.getPresenceChannels("doc-pinned-1").isEmpty() &&
-                    syncRepoA.getDocumentReplicators("doc-pinned-1").isNotEmpty()
+            withClue("Releasing pinned session detaches PresenceChannel while keeping DocumentReplicator") {
+                until(10.seconds) {
+                    syncRepoA.getPresenceChannels("doc-pinned-1").isEmpty() &&
+                        syncRepoA.getDocumentReplicators("doc-pinned-1").isNotEmpty()
+                }
             }
 
             // 5. Concurrent document editing and Frame-Paced Presence Flow routing to DocumentRepository and DocumentSession
@@ -365,25 +383,31 @@ val SharedRootSyncRepositoryTest by testSuite {
 
             // Concurrent edits on both sessions
             sessionA.insertText(0, "Alpha ")
-            waitUntil(message = "Peer B receives Alpha") { sessionB.contentState.value.text == "Alpha " }
+            withClue("Peer B receives Alpha") { until(10.seconds) { sessionB.contentState.value.text == "Alpha " } }
             sessionB.insertText(6, "Beta")
-            waitUntil(message = "Both sessions converge to Alpha Beta") {
-                sessionA.contentState.value.text == "Alpha Beta" &&
-                    sessionB.contentState.value.text == "Alpha Beta"
+            withClue("Both sessions converge to Alpha Beta") {
+                until(10.seconds) {
+                    sessionA.contentState.value.text == "Alpha Beta" &&
+                        sessionB.contentState.value.text == "Alpha Beta"
+                }
             }
 
             // Live presence broadcast & routing to DocumentRepository.observePresence and DocumentSession.presence
             sessionA.updateLocalCaret(offset = 5, selectionStart = 0, selectionEnd = 5)
             sessionB.updateLocalCaret(offset = 10)
 
-            waitUntil(message = "Peer B observes Peer A cursor and selection on both DocumentRepository and DocumentSession.presence") {
-                repoPresenceFlowB.value.remoteCarets.any { it.peerId == "peer-reactive-a" && it.offset == 5 && it.selectionStart == 0 && it.selectionEnd == 5 } &&
-                    sessionB.presence.value.remoteCarets.any { it.peerId == "peer-reactive-a" && it.offset == 5 && it.selectionStart == 0 && it.selectionEnd == 5 } &&
-                    framePacedCollectedB.any { s -> s.remoteCarets.any { it.peerId == "peer-reactive-a" && it.offset == 5 } }
+            withClue("Peer B observes Peer A cursor and selection on both DocumentRepository and DocumentSession.presence") {
+                until(10.seconds) {
+                    repoPresenceFlowB.value.remoteCarets.any { it.peerId == "peer-reactive-a" && it.offset == 5 && it.selectionStart == 0 && it.selectionEnd == 5 } &&
+                        sessionB.presence.value.remoteCarets.any { it.peerId == "peer-reactive-a" && it.offset == 5 && it.selectionStart == 0 && it.selectionEnd == 5 } &&
+                        framePacedCollectedB.any { s -> s.remoteCarets.any { it.peerId == "peer-reactive-a" && it.offset == 5 } }
+                }
             }
-            waitUntil(message = "Peer A observes Peer B cursor on DocumentRepository and DocumentSession.presence") {
-                repoPresenceFlowA.value.remoteCarets.any { it.peerId == "peer-reactive-b" && it.offset == 10 } &&
-                    sessionA.presence.value.remoteCarets.any { it.peerId == "peer-reactive-b" && it.offset == 10 }
+            withClue("Peer A observes Peer B cursor on DocumentRepository and DocumentSession.presence") {
+                until(10.seconds) {
+                    repoPresenceFlowA.value.remoteCarets.any { it.peerId == "peer-reactive-b" && it.offset == 10 } &&
+                        sessionA.presence.value.remoteCarets.any { it.peerId == "peer-reactive-b" && it.offset == 10 }
+                }
             }
 
             // Verify zero ephemeral cursor/presence keys persisted to DurableStore

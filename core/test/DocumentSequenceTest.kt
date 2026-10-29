@@ -17,11 +17,12 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.StoreKey
 import us.tractat.kuilt.quilter.QuiltMessage
+import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class)
 val DocumentSequenceTest by testSuite {
@@ -292,7 +293,7 @@ val DocumentSequenceTest by testSuite {
 
                 repA.broadcast()
 
-                waitUntil {
+                until(3.seconds) {
                     roomA.broadcasts.any { bytes ->
                         try {
                             val decoded = Cbor.decodeFromByteArray(
@@ -306,7 +307,7 @@ val DocumentSequenceTest by testSuite {
                     }
                 }
 
-                waitUntil { seqB.text() == seqA.text() }
+                until(3.seconds) { seqB.text() == seqA.text() }
 
                 assertEquals(seqA.text(), seqB.text())
                 assertEquals(seqA.fugue, seqB.fugue)
@@ -339,7 +340,7 @@ val DocumentSequenceTest by testSuite {
                 seqA.appendText("Base")
                 repA.broadcast()
 
-                waitUntil { seqB.text() == "Base" }
+                until(3.seconds) { seqB.text() == "Base" }
                 assertEquals("Base", seqB.text())
 
                 // Mutate with discrete op
@@ -347,7 +348,7 @@ val DocumentSequenceTest by testSuite {
                 seqA.apply(op)
                 repA.broadcastOp(op)
 
-                waitUntil { seqB.text() == "Base!" }
+                until(3.seconds) { seqB.text() == "Base!" }
                 assertEquals("Base!", seqB.text())
                 assertEquals(seqA.fugue, seqB.fugue)
 
@@ -358,13 +359,4 @@ val DocumentSequenceTest by testSuite {
             }
         }
     }
-}
-
-private suspend fun waitUntil(timeoutMs: Long = 3000, condition: () -> Boolean) {
-    val mark = TimeSource.Monotonic.markNow()
-    while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
-        if (condition()) return
-        delay(25)
-    }
-    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

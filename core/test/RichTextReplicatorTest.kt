@@ -12,13 +12,13 @@ import us.tractat.kuilt.ext.richtext.AnchorType
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextItem
+import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.seconds
 
 val RichTextReplicatorTest by testSuite {
 
@@ -77,7 +77,7 @@ val RichTextReplicatorTest by testSuite {
 
                 repA.broadcastFullState()
 
-                waitUntil { rtB.text() == "Knowledge Graph" && rtB.getPayload("span-kg") != null }
+                until(5.seconds) { rtB.text() == "Knowledge Graph" && rtB.getPayload("span-kg") != null }
 
                 assertEquals("Knowledge Graph", rtB.text())
                 val payloadB = rtB.getPayload("span-kg")
@@ -98,7 +98,7 @@ val RichTextReplicatorTest by testSuite {
 
                 repB.broadcastFullState()
 
-                waitUntil { rtA.text() == "Knowledge Graph!" && rtA.getPayload("span-kg")?.classes?.contains("schema:Semilattice") == true }
+                until(5.seconds) { rtA.text() == "Knowledge Graph!" && rtA.getPayload("span-kg")?.classes?.contains("schema:Semilattice") == true }
 
                 assertEquals(rtA.text(), rtB.text())
                 assertEquals(rtA.state, rtB.state)
@@ -128,13 +128,4 @@ private fun wireFakeRooms(roomA: FakeRoom, roomB: FakeRoom, channelId: String, s
     }
 
     return job
-}
-
-private suspend fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean) {
-    val mark = TimeSource.Monotonic.markNow()
-    while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
-        if (condition()) return
-        delay(25)
-    }
-    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

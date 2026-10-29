@@ -67,6 +67,7 @@ settings:
 
 test-dependencies:
   - $libs.testBalloon.framework.core
+  - $libs.testBalloon.integration.kotest.assertions
   - $libs.circuit.test
   - $compose.uiTest
 

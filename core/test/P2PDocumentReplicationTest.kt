@@ -16,6 +16,7 @@ import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
+import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -24,7 +25,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class, ExperimentalAtomicApi::class)
 val P2PDocumentReplicationTest by testSuite {
@@ -70,11 +71,11 @@ val P2PDocumentReplicationTest by testSuite {
                 seqA.appendText("Hello")
 
                 // Verify that Peer B converges to have "Hello"
-                waitUntil { seqB.text() == "Hello" }
+                until(15.seconds) { seqB.text() == "Hello" }
                 assertEquals("Hello", seqB.text())
 
                 // Verify that roomA broadcasted QuiltMessage.Delta frames
-                waitUntil {
+                until(15.seconds) {
                     val count = roomA.broadcasts.mapNotNull { bytes ->
                         try {
                             val decoded = Cbor.decodeFromByteArray(
@@ -108,7 +109,7 @@ val P2PDocumentReplicationTest by testSuite {
                 // Peer A deletes character at index 1 ("Hllo")
                 seqA.removeAt(1)
 
-                waitUntil { seqB.text() == "Hllo" }
+                until(15.seconds) { seqB.text() == "Hllo" }
                 assertEquals("Hllo", seqB.text())
 
                 repA.close()
@@ -165,7 +166,7 @@ val P2PDocumentReplicationTest by testSuite {
                 seqA.insertAt(1, 'B')
 
                 // Wait until both deltas are captured
-                waitUntil {
+                until(15.seconds) {
                     var count = 0
                     if (captureMutex.tryLock()) {
                         try {
@@ -194,7 +195,7 @@ val P2PDocumentReplicationTest by testSuite {
                 roomB.channelOrNull(repB.channelId)?.deliver(PeerId("peer-a"), seq1Bytes)
 
                 // Peer B must now process buffered seq 2 and converge to "AB"
-                waitUntil { seqB.text() == "AB" }
+                until(15.seconds) { seqB.text() == "AB" }
                 assertEquals("AB", seqB.text())
 
                 repA.close()
@@ -230,7 +231,7 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // Base sync before partition over the channel
                 seqA.appendText("Lava CRDT")
-                waitUntil { seqB.text() == "Lava CRDT" }
+                until(15.seconds) { seqB.text() == "Lava CRDT" }
                 delay(50)
 
                 // Enable partition (drop frames)
@@ -252,7 +253,7 @@ val P2PDocumentReplicationTest by testSuite {
                 repA.broadcastFullState()
                 repB.broadcastFullState()
 
-                waitUntil(timeoutMs = 5000) {
+                until(5.seconds) {
                     seqA.text() == seqB.text()
                 }
 
@@ -301,14 +302,14 @@ val P2PDocumentReplicationTest by testSuite {
                 docA.appendText("Live collaboration")
 
                 // Peer B observes the replicated content
-                waitUntil { docB.text() == "Live collaboration" }
+                until(15.seconds) { docB.text() == "Live collaboration" }
                 assertEquals("Live collaboration", docB.text())
 
                 // Peer B appends text
                 docB.appendText(" works!")
 
                 // Peer A observes the remote edit
-                waitUntil { docA.text() == "Live collaboration works!" }
+                until(15.seconds) { docA.text() == "Live collaboration works!" }
                 assertEquals("Live collaboration works!", docA.text())
 
                 handleA.close()
@@ -404,13 +405,4 @@ private fun wireFakeRooms(
     }
 
     return job
-}
-
-private suspend fun waitUntil(timeoutMs: Long = 15000, condition: () -> Boolean) {
-    val mark = TimeSource.Monotonic.markNow()
-    while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
-        if (condition()) return
-        delay(25)
-    }
-    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

@@ -8,7 +8,7 @@ kotlinx-io = "0.9.1"
 kuilt = "0.7.3"
 cryptography = "0.6.0"
 sqldelight = "2.4.1"
-testBalloon = "1.1.0"
+testBalloon = "1.2.0"
 metro = "1.4.5"
 ktor = "3.5.2"
 circuit = "0.39.0"
@@ -50,6 +50,7 @@ sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", versi
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version = "3.53.4.0" }
 testBalloon-framework-core = { module = "de.infix.testBalloon:testBalloon-framework-core", version.ref = "testBalloon" }
 testBalloon-compiler-plugin = { module = "de.infix.testBalloon:testBalloon-compiler-plugin", version.ref = "testBalloon" }
+testBalloon-integration-kotest-assertions = { module = "de.infix.testBalloon:testBalloon-integration-kotest-assertions", version.ref = "testBalloon" }
 circuit-foundation = { module = "com.slack.circuit:circuit-foundation", version.ref = "circuit" }
 circuit-codegen-annotations = { module = "com.slack.circuit:circuit-codegen-annotations", version.ref = "circuit" }
 circuit-overlay = { module = "com.slack.circuit:circuit-overlay", version.ref = "circuit" }

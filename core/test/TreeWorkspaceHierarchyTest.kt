@@ -3,21 +3,13 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
-import kotlinx.coroutines.delay
+import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-
-private suspend fun waitUntil(timeoutMs: Long = 5000, condition: suspend () -> Boolean) {
-    val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-    while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-        if (condition()) return
-        delay(10)
-    }
-    assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
-}
+import kotlin.time.Duration.Companion.seconds
 
 val TreeWorkspaceHierarchyTest by testSuite {
 
@@ -56,7 +48,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             val treeRepo2 = LavaTreeRepository(store = store, peerId = "peer-2")
             val joinedRoot = treeRepo2.createRoot("Shared Workspace", rootId = "root-shared")
             val treeFlow = treeRepo2.observeTree(joinedRoot.rootId)
-            waitUntil { treeFlow.value.size == 2 }
+            until(5.seconds) { treeFlow.value.size == 2 }
 
             val topChildren = treeFlow.value.filter { it.parentId == null }
             assertEquals(1, topChildren.size)
@@ -84,7 +76,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             val folderPriority = treeRepo.createFolder(root.rootId, "Pinned Notes", sortOrder = -1.0)
 
             val treeFlow = treeRepo.observeTree(root.rootId)
-            waitUntil { treeFlow.value.size == 3 }
+            until(5.seconds) { treeFlow.value.size == 3 }
 
             // Pinned Notes (sortOrder = -1.0) must come first, followed by Apple (0.0) and Zebra (0.0)
             val rootChildren = treeFlow.value.filter { it.parentId == null }
@@ -128,7 +120,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             assertEquals("Workspace", restoredRoots[0].name)
 
             val treeFlow = treeRepo2.observeTree("ws-1")
-            waitUntil { treeFlow.value.size == 3 }
+            until(5.seconds) { treeFlow.value.size == 3 }
 
             val topChildren = treeFlow.value.filter { it.parentId == null }
             assertEquals(2, topChildren.size)
@@ -158,7 +150,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             val grandChild = treeRepo.createFolder(root.rootId, "Grandchild", parentFolderId = child.nodeId, sortOrder = 0.0)
 
             val treeFlow = treeRepo.observeTree(root.rootId)
-            waitUntil { treeFlow.value.size == 3 }
+            until(5.seconds) { treeFlow.value.size == 3 }
 
             // Cannot move parent into child (would create cycle)
             assertFalse(treeRepo.moveNode(root.rootId, parent.nodeId, child.nodeId))
@@ -191,7 +183,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
 
             val folder = treeRepo.createFolder(root.rootId, "Original Name", sortOrder = 0.0)
             val treeFlow = treeRepo.observeTree(root.rootId)
-            waitUntil { treeFlow.value.isNotEmpty() }
+            until(5.seconds) { treeFlow.value.isNotEmpty() }
 
             // Rename the folder
             treeRepo.renameNode(root.rootId, folder.nodeId, "Renamed Folder")
@@ -236,7 +228,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             assertEquals(docsFolder.nodeId, docRef.parentId)
 
             val treeFlow = treeRepo.observeTree(root.rootId)
-            waitUntil { treeFlow.value.size == 2 }
+            until(5.seconds) { treeFlow.value.size == 2 }
 
             // Verify DocRef appears in folder children
             val folderChildren = treeFlow.value.filter { it.parentId == docsFolder.nodeId }
@@ -264,7 +256,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             )
 
             val treeFlow = treeRepo.observeTree(root.rootId)
-            waitUntil { treeFlow.value.size == 3 }
+            until(5.seconds) { treeFlow.value.size == 3 }
 
             assertEquals(folderA.nodeId, docRef.parentId)
             assertEquals(1, treeFlow.value.count { it.parentId == folderA.nodeId })
@@ -294,7 +286,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             treeRepo.createDocRef(root.rootId, "doc-beta", "Beta Doc", "lava:type:markdown-ld", sortOrder = 0.0)
 
             val treeFlow = treeRepo.observeTree(root.rootId)
-            waitUntil { treeFlow.value.size == 4 }
+            until(5.seconds) { treeFlow.value.size == 4 }
 
             val children = treeFlow.value.filter { it.parentId == null }
             assertEquals(4, children.size)
@@ -353,7 +345,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             // Session 2: Restart and verify everything persisted correctly
             val treeRepo2 = LavaTreeRepository(store = store, peerId = "peer-test-2")
             val treeFlow2 = treeRepo2.observeTree("ws-1")
-            waitUntil { treeFlow2.value.size == 6 }
+            until(5.seconds) { treeFlow2.value.size == 6 }
 
             // Top-level: "Research & Development" (renamed), "Archive"
             val topChildren = treeFlow2.value.filter { it.parentId == null }

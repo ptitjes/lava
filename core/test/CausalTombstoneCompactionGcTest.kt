@@ -22,11 +22,13 @@ import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class, ExperimentalAtomicApi::class)
 val CausalTombstoneCompactionGcTest by testSuite {
@@ -51,7 +53,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 // Peer A writes initial text
                 seqA.appendText("Hello World!")
 
-                waitUntil { seqB.text() == "Hello World!" }
+                until(15.seconds) { seqB.text() == "Hello World!" }
                 assertEquals("Hello World!", seqB.text())
 
                 // Peer A deletes characters " World!" -> leaves "Hello"
@@ -60,14 +62,14 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 }
                 assertEquals("Hello", seqA.text())
 
-                waitUntil { seqB.text() == "Hello" }
+                until(15.seconds) { seqB.text() == "Hello" }
                 assertEquals("Hello", seqB.text())
 
                 // Advance causal cut across both peers by exchanging state acknowledgements
                 repA.broadcastFullState()
                 repB.broadcastFullState()
 
-                waitUntil {
+                until(15.seconds) {
                     // Both replicas should have compacted tombstones
                     // A fresh Fugue("Hello") with 7 tombstones would have 12 ops total without GC.
                     // After GC, compacted ids are tracked and tombstone ops are pruned.
@@ -120,7 +122,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 repA.broadcastFullState()
 
-                waitUntil { rtB.text() == "Hello Beautiful World!" && rtB.getPayload("span-beautiful") != null }
+                until(15.seconds) { rtB.text() == "Hello Beautiful World!" && rtB.getPayload("span-beautiful") != null }
                 assertEquals("Hello Beautiful World!", rtB.text())
                 assertNotNull(rtB.getPayload("span-beautiful"))
 
@@ -135,14 +137,14 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 repA.broadcastMutation()
 
-                waitUntil { rtB.text() == "Hello World!" && rtB.span("span-beautiful") == null }
+                until(15.seconds) { rtB.text() == "Hello World!" && rtB.span("span-beautiful") == null }
                 assertEquals("Hello World!", rtB.text())
 
                 // Advance causal cut across both peers by exchanging state acknowledgements
                 repA.broadcastFullState()
                 repB.broadcastFullState()
 
-                waitUntil {
+                until(15.seconds) {
                     // Both replicas should have compacted tombstones and purged the deleted span attribute
                     rtA.fullSequence.size == 12 &&
                     rtB.fullSequence.size == 12 &&
@@ -220,26 +222,26 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 )
                 repA.broadcastMutation()
 
-                waitUntil { treeB.contains(docNode) }
+                until(15.seconds) { treeB.contains(docNode) }
 
                 // Move docNode from folder1 to folder2, then back to ROOT_ID, then to folder2
                 treeA.move(docNode, folder2)
                 repA.broadcastMutation()
-                waitUntil { treeB.parentOf(docNode) == folder2 }
+                until(15.seconds) { treeB.parentOf(docNode) == folder2 }
 
                 treeA.move(docNode, ReplicatedTree.ROOT_ID)
                 repA.broadcastMutation()
-                waitUntil { treeB.parentOf(docNode) == ReplicatedTree.ROOT_ID }
+                until(15.seconds) { treeB.parentOf(docNode) == ReplicatedTree.ROOT_ID }
 
                 treeA.move(docNode, folder2)
                 repA.broadcastMutation()
-                waitUntil { treeB.parentOf(docNode) == folder2 }
+                until(15.seconds) { treeB.parentOf(docNode) == folder2 }
 
                 // Exchange full state to advance stability cut
                 repB.broadcastFullState()
                 repA.broadcastFullState()
 
-                waitUntil {
+                until(15.seconds) {
                     treeA.parentOf(docNode) == folder2 && treeB.parentOf(docNode) == folder2
                 }
 
@@ -397,7 +399,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
                 seqA.appendText("Initial Text")
-                waitUntil { seqB.text() == "Initial Text" }
+                until(15.seconds) { seqB.text() == "Initial Text" }
 
                 // Disconnect Peer B
                 repB.close()
@@ -415,7 +417,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 repA.broadcastFullState()
 
                 // Peer A's cut advances and allows compaction without Peer B
-                waitUntil {
+                until(15.seconds) {
                     seqA.text().isNotEmpty()
                 }
 
@@ -568,13 +570,4 @@ private fun wireFakeRooms(
     }
 
     return job
-}
-
-private suspend fun waitUntil(timeoutMs: Long = 15000, condition: () -> Boolean) {
-    val start = kotlin.time.Clock.System.now().toEpochMilliseconds()
-    while ((kotlin.time.Clock.System.now().toEpochMilliseconds() - start) < timeoutMs) {
-        if (condition()) return
-        delay(25)
-    }
-    assertTrue(condition(), "Condition was not satisfied within ${timeoutMs}ms")
 }

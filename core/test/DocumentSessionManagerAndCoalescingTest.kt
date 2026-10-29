@@ -8,6 +8,7 @@ import io.github.ptitjes.lava.core.repository.LavaSearchRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.session.DocumentSessionStatus
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -17,19 +18,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 val DocumentSessionManagerAndCoalescingTest by testSuite {
-
-    suspend fun waitUntil(timeoutMs: Long = 5000, condition: suspend () -> Boolean) {
-        val mark = TimeSource.Monotonic.markNow()
-        while (mark.elapsedNow().inWholeMilliseconds < timeoutMs) {
-            if (condition()) return
-            delay(10)
-        }
-        assertTrue(condition(), "Condition was not met within ${timeoutMs}ms")
-    }
 
     testSuite("Reference-Counted Multi-Window Document Session Scoping") {
         test("multiple tabs or detached windows viewing the same document share a single underlying Document Session without duplicate CRDT instances.") {
@@ -56,7 +48,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
 
             // Mutate via Tab 1
             handleTab1.session.insertText(0, "Collaborative Text")
-            waitUntil { session1.contentState.value.text == "Collaborative Text" }
+            until(5.seconds) { session1.contentState.value.text == "Collaborative Text" }
 
             // Verify Tab 2 immediately sees the exact same state without disk reload
             assertEquals("Collaborative Text", handleTab2.session.contentState.value.text)
@@ -111,7 +103,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals(0, session.refCount.value)
             assertEquals(DocumentSessionStatus.EVICTING, session.status.value)
 
-            waitUntil(timeoutMs = 1000) {
+            until(1.seconds) {
                 !sessionManager.isSessionActive("doc-evict-1") && session.isDisposed
             }
 
@@ -132,7 +124,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             assertEquals(1, session.refCount.value)
 
             docRepo.insertText("root-3", "doc-repo-1", 0, "Hello via repo")
-            waitUntil { session.contentState.value.text == "Hello via repo" }
+            until(5.seconds) { session.contentState.value.text == "Hello via repo" }
 
             val docState = docRepo.observeDocument("root-3", "doc-repo-1").value
             assertEquals("Hello via repo", docState.text)
@@ -157,7 +149,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             }
 
             // Wait until collector is subscribed to upstreamFlow
-            waitUntil { upstreamFlow.subscriptionCount.value > 0 }
+            until(5.seconds) { upstreamFlow.subscriptionCount.value > 0 }
 
             // Rapid burst of 20 updates fired immediately in tight loop
             for (i in 1..20) {
@@ -165,7 +157,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             }
 
             // Allow frame-paced timer to process emissions
-            waitUntil(timeoutMs = 1000) {
+            until(1.seconds) {
                 receivedValues.isNotEmpty() && receivedValues.last() == 20
             }
 
@@ -198,7 +190,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             }
 
             // Wait until collector is subscribed
-            waitUntil { queryFlow.subscriptionCount.value > 0 }
+            until(5.seconds) { queryFlow.subscriptionCount.value > 0 }
 
             // Rapid typing burst: "L", "La", "Lav", "Lava" within 30ms (less than 60ms debounce window)
             queryFlow.emit("L")
@@ -210,7 +202,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             queryFlow.emit("Lava")
 
             // Wait for debounce window to fire
-            waitUntil(timeoutMs = 1000) {
+            until(1.seconds) {
                 collectedResults.isNotEmpty()
             }
 
@@ -237,7 +229,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
                 }
             }
 
-            waitUntil { queryFlow.subscriptionCount.value > 0 }
+            until(5.seconds) { queryFlow.subscriptionCount.value > 0 }
 
             queryFlow.emit("search-1")
             delay(10)
@@ -245,7 +237,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             delay(10)
             queryFlow.emit("search-final")
 
-            waitUntil(timeoutMs = 1000) {
+            until(1.seconds) {
                 collectedResults.isNotEmpty()
             }
 
@@ -273,7 +265,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
 
             // Open active session via DocumentRepository
             val docStateFlow = docRepo.observeDocument(root.rootId, "doc-alpha.md")
-            waitUntil { docStateFlow.value.isLoaded }
+            until(5.seconds) { docStateFlow.value.isLoaded }
             assertEquals("Alpha.md", docStateFlow.value.title)
 
             // Rename node in TreeRepository
@@ -282,7 +274,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
 
             // Verify tree flow updated
             val treeFlow = treeRepo.observeTree(root.rootId)
-            waitUntil { treeFlow.value.firstOrNull { it.nodeId == docRef.nodeId }?.name == "Beta.md" }
+            until(5.seconds) { treeFlow.value.firstOrNull { it.nodeId == docRef.nodeId }?.name == "Beta.md" }
 
             // Verify document title in treeRepo and docStateFlow updated
             assertEquals("Beta.md", treeRepo.findDocTitle("doc-alpha.md"))
@@ -305,7 +297,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             )
 
             val docStateFlow = docRepo.observeDocument(root.rootId, "doc-gamma.md")
-            waitUntil { docStateFlow.value.isLoaded }
+            until(5.seconds) { docStateFlow.value.isLoaded }
             assertEquals("Gamma.md", docStateFlow.value.title)
 
             // Rename document via DocumentRepository
@@ -318,7 +310,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             // Verify tree node in root is updated
             assertEquals("Delta.md", treeRepo.findDocTitle("doc-gamma.md"))
             val treeFlow = treeRepo.observeTree(root.rootId)
-            waitUntil { treeFlow.value.firstOrNull { it.nodeId == docRef.nodeId }?.name == "Delta.md" }
+            until(5.seconds) { treeFlow.value.firstOrNull { it.nodeId == docRef.nodeId }?.name == "Delta.md" }
 
             ws.close()
         }
@@ -364,7 +356,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             // and BEFORE any DocumentSession is acquired
             val docStateFlowA = docRepoA.observeDocument("root-collab", "doc-late-room")
             val presenceFlowA = docRepoA.observePresence("doc-late-room")
-            waitUntil { docStateFlowA.value.isLoaded }
+            until(5.seconds) { docStateFlowA.value.isLoaded }
             assertEquals("LateRoomDoc.md", docStateFlowA.value.title)
             assertEquals("", docStateFlowA.value.text)
             assertTrue(presenceFlowA.value.remoteCarets.isEmpty())
@@ -400,15 +392,15 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             presB.setSelection(6, 17)
 
             // Verify docStateFlowA immediately receives the remote CRDT merge and persists to DurableStore
-            waitUntil { docStateFlowA.value.text == "Hello from remote Peer B!" }
+            until(5.seconds) { docStateFlowA.value.text == "Hello from remote Peer B!" }
             assertEquals("Hello from remote Peer B!", docStateFlowA.value.text)
-            waitUntil {
+            until(5.seconds) {
                 val persisted = DocumentSequence.load(storeA, "doc-late-room", "peer-a")
                 persisted?.text() == "Hello from remote Peer B!"
             }
 
             // Verify presenceFlowA reactively receives Peer B's cursor and selection
-            waitUntil { presenceFlowA.value.remoteCarets.any { it.peerId == "peer-b" && it.offset == 12 } }
+            until(5.seconds) { presenceFlowA.value.remoteCarets.any { it.peerId == "peer-b" && it.offset == 12 } }
             val remoteCaret = presenceFlowA.value.remoteCarets.first { it.peerId == "peer-b" }
             assertEquals(12, remoteCaret.offset)
             assertEquals(6, remoteCaret.selectionStart)
