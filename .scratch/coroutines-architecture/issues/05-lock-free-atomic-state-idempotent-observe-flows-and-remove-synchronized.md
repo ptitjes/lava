@@ -4,12 +4,12 @@
 
 **Blocked by:** 03: Single-Thread Dispatcher Confinement for SQLite Projections, 04: Repository-Scoped Durable Mutations and Cohesive Document Range Replacement
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Listener and replicator registries in `DocumentSequence`, `LavaRoot`, `TreeRepository`, and `DocumentRepository` use `AtomicReference<List<...>>` / `AtomicReference<Set<...>>` with lock-free `.update { it + listener }` / `.update { it - listener }` and allocation-free `.load()` iteration.
-- [ ] Lazy `MutableStateFlow` maps (`treeFlows`, `documentFlows`, `presenceFlows`, `policyFlows`, `docPresenceFlows`), `pinnedNodes`, `localCarets`, `documentSpans`, and `boundSessionFlows` use `AtomicReference<Map<...>>` / `AtomicReference<Set<...>>` and all `MutableStateFlow` mutations use `.update { ... }`.
-- [ ] `NonClosingSeamView` encapsulates its generation channel and active flag in an immutable state holder inside an `AtomicReference`, eliminating `lavaSynchronized`.
-- [ ] Multi-step `suspend` critical sections in `SyncRepository` (`activeRooms`, `roomJobs`) and `DocumentSessionManager` (`sessions`, `evictionJobs`) guard state transitions via `Mutex` or `AtomicReference` without unprotected concurrent map access.
-- [ ] `TreeRepository.observeTree(rootId)`, `DocumentRepository.observeDocument(rootId, docId)`, and `AccessRepository.observeAccessPolicy(rootId)` initialize their `StateFlow` once per key without launching a redundant refresh coroutine on subsequent calls, and internal snapshot callers read current state without triggering background launches.
-- [ ] `core/src/util/Synchronized.kt` (`lavaSynchronized`) has zero remaining usages across the codebase and is removed.
-- [ ] All multiplatform unit and integration tests pass via `./kotlin test`.
+- [x] Listener and replicator registries in `DocumentSequence`, `LavaRoot`, `TreeRepository`, and `DocumentRepository` use `AtomicReference<List<...>>` / `AtomicReference<Set<...>>` with lock-free `.update { it + listener }` / `.update { it - listener }` and allocation-free `.load()` iteration.
+- [x] Lazy `MutableStateFlow` maps (`treeFlows`, `documentFlows`, `presenceFlows`, `policyFlows`, `docPresenceFlows`), `pinnedNodes`, `localCarets`, `documentSpans`, and `boundSessionFlows` use `AtomicReference<Map<...>>` / `AtomicReference<Set<...>>` and all `MutableStateFlow` mutations use `.update { ... }`.
+- [x] `NonClosingSeamView` encapsulates its generation channel and active flag in an immutable state holder inside an `AtomicReference`, eliminating `lavaSynchronized`.
+- [x] Multi-step `suspend` critical sections in `SyncRepository` (`activeRooms`, `roomJobs`) and `DocumentSessionManager` (`sessions`, `evictionJobs`) guard state transitions via `Mutex` or `AtomicReference` without unprotected concurrent map access.
+- [x] `TreeRepository.observeTree(rootId)`, `DocumentRepository.observeDocument(rootId, docId)`, and `AccessRepository.observeAccessPolicy(rootId)` initialize their `StateFlow` once per key without launching a redundant refresh coroutine on subsequent calls, and internal snapshot callers read current state without triggering background launches.
+- [x] `core/src/util/Synchronized.kt` (`lavaSynchronized`) has zero remaining usages across the codebase and is removed.
+- [x] All multiplatform unit and integration tests pass via `./kotlin test`.

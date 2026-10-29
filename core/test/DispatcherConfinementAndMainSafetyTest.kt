@@ -14,6 +14,7 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
 import us.tractat.kuilt.ext.access.AccessRole
+import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.FileSystemDurableStore
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.StoreKey
@@ -181,7 +182,16 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
         test("completes moveNodeAcrossRoots, revokeAccess, and replaceText atomically when caller Job is cancelled mid-flight.") {
             val scheduler = requireNotNull(coroutineContext[TestCoroutineScheduler])
             val testDispatcher = StandardTestDispatcher(scheduler)
-            val store = InMemoryDurableStore()
+            var docContentWrites = 0
+            val delegateStore = InMemoryDurableStore()
+            val store = object : us.tractat.kuilt.ext.tree.DurableStore by delegateStore {
+                override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
+                    if (key == DurableStoreKeys.docContent("doc-move-1")) {
+                        docContentWrites++
+                    }
+                    delegateStore.writeAtomically(key, bytes)
+                }
+            }
             val ws = TestLavaWorkspace(
                 store = store,
                 peerId = "peer-atomic-mut",
@@ -255,6 +265,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 scheduler.runCurrent()
                 assertTrue(initInsertJob.isCompleted)
                 docEvents.clear()
+                docContentWrites = 0
 
                 // Launch replaceText in a caller Job and cancel the caller Job mid-flight
                 val replaceCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
@@ -264,6 +275,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 scheduler.runCurrent()
 
                 assertEquals("# HeadingReplaced content", handle.session.contentState.value.text)
+                assertEquals(1, docContentWrites, "replaceText must perform exactly one DurableStore docContent write")
                 assertEquals(1, docEvents.size, "replaceText must emit exactly one ContentChanged event")
 
                 // Verify single undo group: one undo restores "Initial content"
@@ -277,6 +289,56 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 handle.close()
                 scheduler.runCurrent()
                 collectorJob.cancel()
+            } finally {
+                ws.close()
+                scheduler.runCurrent()
+            }
+        }
+    }
+
+    testSuite("Lock-free AtomicReference state and idempotent observe* flows") {
+        test("observeTree, observeDocument, and observeAccessPolicy are idempotent and only trigger initial load once per key.") {
+            val scheduler = requireNotNull(coroutineContext[TestCoroutineScheduler])
+            val testDispatcher = StandardTestDispatcher(scheduler)
+            var manifestReads = 0
+            var docReads = 0
+            var policyReads = 0
+            val delegate = InMemoryDurableStore()
+            val countingStore = object : us.tractat.kuilt.ext.tree.DurableStore by delegate {
+                override suspend fun read(key: StoreKey): ByteArray? {
+                    if (key == DurableStoreKeys.rootManifest("root-idem")) manifestReads++
+                    if (key == DurableStoreKeys.docContent("doc-idem")) docReads++
+                    if (key == DurableStoreKeys.rootPolicy("root-idem")) policyReads++
+                    return delegate.read(key)
+                }
+            }
+
+            val ws = TestLavaWorkspace(
+                store = countingStore,
+                peerId = "peer-idem",
+                dispatcher = testDispatcher,
+            )
+
+            try {
+                scheduler.runCurrent()
+                manifestReads = 0
+                docReads = 0
+                policyReads = 0
+
+                // Call observeTree 5 times for the same rootId
+                val treeFlows = (1..5).map { ws.treeRepository.observeTree("root-idem") }
+                scheduler.runCurrent()
+                assertEquals(1, manifestReads, "observeTree must only trigger one initial load for root-idem")
+
+                // Call observeDocument 5 times for the same docId
+                val docFlows = (1..5).map { ws.documentRepository.observeDocument("root-idem", "doc-idem") }
+                scheduler.runCurrent()
+                assertEquals(1, docReads, "observeDocument must only trigger one initial load for doc-idem")
+
+                // Call observeAccessPolicy 5 times for the same rootId
+                val policyFlows = (1..5).map { ws.accessRepository.observeAccessPolicy("root-idem") }
+                scheduler.runCurrent()
+                assertEquals(1, policyReads, "observeAccessPolicy must only trigger one initial load for root-idem")
             } finally {
                 ws.close()
                 scheduler.runCurrent()

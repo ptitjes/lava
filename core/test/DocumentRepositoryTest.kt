@@ -5,23 +5,23 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
-import io.github.ptitjes.lava.core.util.lavaSynchronized
 import io.kotest.assertions.nondeterministic.until
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(ExperimentalAtomicApi::class)
 val DocumentRepositoryTest by testSuite {
 
     testSuite("Active document session management and reactive events") {
@@ -39,14 +39,12 @@ val DocumentRepositoryTest by testSuite {
             treeRepo.createRoot("Main Workspace", rootId = "root-1")
             treeRepo.createDocRef(rootId = "root-1", docId = "doc-1", name = "First Doc")
 
-            val events = mutableListOf<DocumentChangeEvent>()
+            val events = AtomicReference<List<DocumentChangeEvent>>(emptyList())
             val job = Job()
             val scope = CoroutineScope(Dispatchers.Default + job)
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 docRepo.documentEvents.collect {
-                    lavaSynchronized(events) {
-                        events.add(it)
-                    }
+                    events.update { list -> list + it }
                 }
             }
 
@@ -57,33 +55,33 @@ val DocumentRepositoryTest by testSuite {
 
             // Interactive mutations via session
             handle.session.insertText(0, "Hello World")
-            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
-            val event1 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
+            until(5.seconds) { events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() }
+            val event1 = events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().last()
             assertEquals("doc-1", event1.docId)
             assertEquals("Hello World", event1.markdownText)
             assertTrue(event1.isLocal)
 
             handle.session.deleteText(5, 6) // deletes " World"
-            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hello" } } }
-            val event2 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last { it.markdownText == "Hello" } }
+            until(5.seconds) { events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hello" } }
+            val event2 = events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().last { it.markdownText == "Hello" }
             assertEquals("Hello", event2.markdownText)
 
             handle.session.replaceRange(0, 5, "Hi")
-            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hi" } } }
-            val event3 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last { it.markdownText == "Hi" } }
+            until(5.seconds) { events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hi" } }
+            val event3 = events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().last { it.markdownText == "Hi" }
             assertEquals("Hi", event3.markdownText)
 
             // Undo / Redo
             val undoSuccess = handle.session.undo()
             assertTrue(undoSuccess)
-            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hello" } }
-            val eventUndo = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
+            until(5.seconds) { events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hello" }
+            val eventUndo = events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().last()
             assertEquals("Hello", eventUndo.markdownText)
 
             val redoSuccess = handle.session.redo()
             assertTrue(redoSuccess)
-            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hi" } }
-            val eventRedo = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
+            until(5.seconds) { events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hi" }
+            val eventRedo = events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().last()
             assertEquals("Hi", eventRedo.markdownText)
 
             // Verify store persistence
@@ -112,14 +110,12 @@ val DocumentRepositoryTest by testSuite {
             treeRepo.createRoot("Project", rootId = "root-p")
             treeRepo.createDocRef("root-p", "doc-unopened", "Unopened")
 
-            val events = mutableListOf<DocumentChangeEvent>()
+            val events = AtomicReference<List<DocumentChangeEvent>>(emptyList())
             val job = Job()
             val scope = CoroutineScope(Dispatchers.Default + job)
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 docRepo.documentEvents.collect {
-                    lavaSynchronized(events) {
-                        events.add(it)
-                    }
+                    events.update { list -> list + it }
                 }
             }
 
@@ -129,8 +125,8 @@ val DocumentRepositoryTest by testSuite {
             }
             assertTrue(applied)
 
-            until(5.seconds) { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
-            val changeEvent = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
+            until(5.seconds) { events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() }
+            val changeEvent = events.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().last()
             assertEquals("doc-unopened", changeEvent.docId)
             assertEquals("Direct change", changeEvent.markdownText)
             assertTrue(changeEvent.isLocal)
@@ -144,22 +140,20 @@ val DocumentRepositoryTest by testSuite {
             val treeRepo2 = LavaTreeRepository(store = store2, peerId = "peer-2")
             val docRepo2 = LavaDocumentRepository(store = store2, treeRepository = treeRepo2, peerId = "peer-2")
 
-            val events2 = mutableListOf<DocumentChangeEvent>()
+            val events2 = AtomicReference<List<DocumentChangeEvent>>(emptyList())
             val job2 = Job()
             val scope2 = CoroutineScope(Dispatchers.Default + job2)
             scope2.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 docRepo2.documentEvents.collect {
-                    lavaSynchronized(events2) {
-                        events2.add(it)
-                    }
+                    events2.update { list -> list + it }
                 }
             }
 
             val merged = docRepo2.mergeRemoteDocumentState("doc-unopened", "root-p", encodedBytes)
             assertTrue(merged)
 
-            until(5.seconds) { lavaSynchronized(events2) { events2.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
-            val remoteEvent = lavaSynchronized(events2) { events2.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
+            until(5.seconds) { events2.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() }
+            val remoteEvent = events2.load().filterIsInstance<DocumentChangeEvent.ContentChanged>().last()
             assertEquals("doc-unopened", remoteEvent.docId)
             assertEquals("Direct change", remoteEvent.markdownText)
             assertFalse(remoteEvent.isLocal)
@@ -188,14 +182,12 @@ val DocumentRepositoryTest by testSuite {
             treeRepo.createRoot("Workspace", rootId = "root-w")
             val docRef = treeRepo.createDocRef("root-w", "doc-rename", "Original Title")
 
-            val events = mutableListOf<DocumentChangeEvent>()
+            val events = AtomicReference<List<DocumentChangeEvent>>(emptyList())
             val job = Job()
             val scope = CoroutineScope(Dispatchers.Default + job)
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 docRepo.documentEvents.collect {
-                    lavaSynchronized(events) {
-                        events.add(it)
-                    }
+                    events.update { list -> list + it }
                 }
             }
 
@@ -206,14 +198,10 @@ val DocumentRepositoryTest by testSuite {
             assertTrue(renamed)
 
             until(5.seconds) {
-                lavaSynchronized(events) {
-                    events.filterIsInstance<DocumentChangeEvent.TitleChanged>().any { it.newTitle == "New Title" }
-                }
+                events.load().filterIsInstance<DocumentChangeEvent.TitleChanged>().any { it.newTitle == "New Title" }
             }
 
-            val titleEvent = lavaSynchronized(events) {
-                events.filterIsInstance<DocumentChangeEvent.TitleChanged>().last { it.newTitle == "New Title" }
-            }
+            val titleEvent = events.load().filterIsInstance<DocumentChangeEvent.TitleChanged>().last { it.newTitle == "New Title" }
             assertEquals("doc-rename", titleEvent.docId)
             assertEquals("New Title", titleEvent.newTitle)
             assertEquals("Document content", titleEvent.markdownText)

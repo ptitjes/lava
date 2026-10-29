@@ -15,8 +15,10 @@ import io.github.ptitjes.lava.core.TreeReplicator
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.RootInviteState
-import io.github.ptitjes.lava.core.util.lavaSynchronized
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -29,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -177,6 +180,7 @@ public interface SyncRepository : AutoCloseable {
     public suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>)
 }
 
+@OptIn(ExperimentalAtomicApi::class)
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 @Inject
@@ -211,18 +215,31 @@ public class LavaSyncRepository(
     private val _peerMetrics = MutableStateFlow<Map<String, PeerMetricsState>>(emptyMap())
     override val peerMetrics: StateFlow<Map<String, PeerMetricsState>> = _peerMetrics.asStateFlow()
 
-    private val activeRooms = mutableMapOf<String, Room>()
-    private val activeRootRooms = mutableMapOf<String, MutableList<Room>>()
-    private val replicators = mutableMapOf<String, MutableList<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>>()
-    private val docReplicators = mutableMapOf<String, MutableList<DocumentReplicator>>()
-    private val presenceChannels = mutableMapOf<String, MutableList<PresenceChannel>>()
-    private val docPresenceFlows = mutableMapOf<String, MutableStateFlow<List<PresenceChannel>>>()
-    private val disconnectedRooms = mutableSetOf<String>()
-    private val rosterWatcherJobs = mutableMapOf<String, Job>()
-    private val personalRootsJobs = mutableMapOf<String, Job>()
-    private val roomJobs = mutableMapOf<String, Job>()
-    private val activeRoomKeys = mutableMapOf<String, String>()
-    private val attachedDocRepos = mutableSetOf<DocumentRepository>(documentRepository)
+    private val activeRooms = AtomicReference<Map<String, Room>>(emptyMap())
+    private val activeRootRooms = AtomicReference<Map<String, List<Room>>>(emptyMap())
+    private val replicators = AtomicReference<Map<String, List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>>>(emptyMap())
+    private val docReplicators = AtomicReference<Map<String, List<DocumentReplicator>>>(emptyMap())
+    private val presenceChannels = AtomicReference<Map<String, List<PresenceChannel>>>(emptyMap())
+    private val docPresenceFlows = AtomicReference<Map<String, MutableStateFlow<List<PresenceChannel>>>>(emptyMap())
+    private val disconnectedRooms = AtomicReference<Set<String>>(emptySet())
+    private val rosterWatcherJobs = AtomicReference<Map<String, Job>>(emptyMap())
+    private val personalRootsJobs = AtomicReference<Map<String, Job>>(emptyMap())
+    private val roomJobs = AtomicReference<Map<String, Job>>(emptyMap())
+    private val activeRoomKeys = AtomicReference<Map<String, String>>(emptyMap())
+    private val attachedDocRepos = AtomicReference<Set<DocumentRepository>>(setOf(documentRepository))
+
+    private fun getOrCreateDocPresenceFlow(docId: String): MutableStateFlow<List<PresenceChannel>> {
+        docPresenceFlows.load()[docId]?.let { return it }
+        val initial = presenceChannels.load()[docId] ?: emptyList()
+        val candidate = MutableStateFlow(initial)
+        while (true) {
+            val current = docPresenceFlows.load()
+            current[docId]?.let { return it }
+            if (docPresenceFlows.compareAndSet(current, current + (docId to candidate))) {
+                return candidate
+            }
+        }
+    }
 
     init {
         if (accessRepository is LavaAccessRepository) {
@@ -297,7 +314,17 @@ public class LavaSyncRepository(
     }
 
     internal fun attachDocumentRepository(repo: DocumentRepository) {
-        if (!lavaSynchronized(attachedDocRepos) { attachedDocRepos.add(repo) }) return
+        var added = false
+        attachedDocRepos.update { current ->
+            if (repo in current) {
+                added = false
+                current
+            } else {
+                added = true
+                current + repo
+            }
+        }
+        if (!added) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var prevSessions = emptySet<String>()
             repo.activeSessions.collect { sessionsMap ->
@@ -355,8 +382,7 @@ public class LavaSyncRepository(
 
     private fun isSessionActiveForDoc(docId: String): Boolean {
         if (documentRepository.activeSessions.value.containsKey(docId)) return true
-        val repos = lavaSynchronized(attachedDocRepos) { attachedDocRepos.toList() }
-        return repos.any { it.activeSessions.value.containsKey(docId) }
+        return attachedDocRepos.load().any { it.activeSessions.value.containsKey(docId) }
     }
 
     private fun getEagerDocIdsForRootSync(rootId: String): Set<String> {
@@ -410,14 +436,15 @@ public class LavaSyncRepository(
     private fun getActiveRoomsForRoot(rootId: String): List<Room> {
         val fromRootRooms = getActiveRootRooms(rootId)
         val rootManifest = treeRepository.roots.value.firstOrNull { it.rootId == rootId }
+        val roomsMap = activeRooms.load()
         val fromActiveRooms = if (rootManifest?.isShared == true) {
-            listOfNotNull(activeRooms[rootId])
+            listOfNotNull(roomsMap[rootId])
         } else {
             val identity = identityRepository.identityState.value
             if (identity != null) {
-                listOfNotNull(activeRooms["user:${identity.userId}"])
+                listOfNotNull(roomsMap["user:${identity.userId}"])
             } else {
-                listOfNotNull(activeRooms[rootId])
+                listOfNotNull(roomsMap[rootId])
             }
         }
         return (fromRootRooms + fromActiveRooms).distinct()
@@ -539,7 +566,8 @@ public class LavaSyncRepository(
 
     private suspend fun handleRootsChanged(rootList: List<RootItemState>) {
         val identity = identityRepository.identityState.value
-        val personalRoom = identity?.let { activeRooms["user:${it.userId}"] }
+        val roomsMap = activeRooms.load()
+        val personalRoom = identity?.let { roomsMap["user:${it.userId}"] }
         if (personalRoom != null) {
             for (root in rootList.filter { !it.isShared }) {
                 (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(root.rootId)
@@ -548,7 +576,7 @@ public class LavaSyncRepository(
             broadcastPersonalRoots(personalRoom)
         }
         for (root in rootList.filter { it.isShared }) {
-            val sharedRoom = activeRooms[root.rootId]
+            val sharedRoom = roomsMap[root.rootId]
             if (sharedRoom != null) {
                 (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(root.rootId)
                 connectTreeChannel(sharedRoom, root.rootId)
@@ -558,7 +586,7 @@ public class LavaSyncRepository(
 
     private fun broadcastPersonalRoots(room: Room? = null, allowEmpty: Boolean = false) {
         val identity = identityRepository.identityState.value ?: return
-        val targetRoom = room ?: activeRooms["user:${identity.userId}"] ?: return
+        val targetRoom = room ?: activeRooms.load()["user:${identity.userId}"] ?: return
         val personalRoots = treeRepository.roots.value
             .filter { !it.isShared }
             .map { RootManifest(rootId = it.rootId, name = it.name, createdAt = it.createdAt, isShared = false) }
@@ -571,9 +599,14 @@ public class LavaSyncRepository(
     }
 
     private fun watchPersonalRootsChannel(roomId: String, userId: String, room: Room) {
-        personalRootsJobs.remove(roomId)?.cancel()
+        var oldJob: Job? = null
+        personalRootsJobs.update { current ->
+            oldJob = current[roomId]
+            if (oldJob != null) current - roomId else current
+        }
+        oldJob?.cancel()
         val ch = room.channel("lava:user:$userId:roots")
-        personalRootsJobs[roomId] = scope.launch(dispatcher) {
+        val newJob = scope.launch(dispatcher) {
             launch {
                 broadcastPersonalRoots(room, allowEmpty = true)
                 while (isActive) {
@@ -606,46 +639,45 @@ public class LavaSyncRepository(
                 }
             }
         }
+        var prevJob: Job? = null
+        personalRootsJobs.update { current ->
+            prevJob = current[roomId]
+            current + (roomId to newJob)
+        }
+        prevJob?.cancel()
     }
 
     override fun getTreeReplicators(rootId: String): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> =
-        replicators[rootId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+        replicators.load()[rootId] ?: emptyList()
 
     override fun getDocumentReplicators(docId: String): List<DocumentReplicator> =
-        docReplicators[docId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+        docReplicators.load()[docId] ?: emptyList()
 
     override fun getPresenceChannels(docId: String): List<PresenceChannel> =
-        presenceChannels[docId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+        presenceChannels.load()[docId] ?: emptyList()
 
     override fun observePresenceChannels(docId: String): StateFlow<List<PresenceChannel>> {
-        val initial = presenceChannels[docId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
-        return docPresenceFlows.getOrPut(docId) {
-            MutableStateFlow(initial)
-        }.asStateFlow()
+        return getOrCreateDocPresenceFlow(docId).asStateFlow()
     }
 
     override fun getActiveRootRooms(rootId: String): List<Room> =
-        activeRootRooms[rootId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+        activeRootRooms.load()[rootId] ?: emptyList()
 
     override fun connectTreeChannel(
         room: Room,
         rootId: String,
         onTreeUpdated: (suspend () -> Unit)?,
     ): TreeReplicator<LavaNodeKind, LavaNodeMetadata>? {
-        val root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
+        val lavaTreeRepo = treeRepository as? LavaTreeRepository
+        val root = lavaTreeRepo?.getInternalRootForTesting(rootId)
             ?: return null
 
-        val roomsForRoot = activeRootRooms.getOrPut(rootId) { mutableListOf() }
-        lavaSynchronized(roomsForRoot) {
-            if (room !in roomsForRoot) {
-                roomsForRoot.add(room)
-            }
+        activeRootRooms.update { current ->
+            val roomsForRoot = current[rootId] ?: emptyList()
+            if (room in roomsForRoot) current else current + (rootId to (roomsForRoot + room))
         }
 
-        val existingList = replicators.getOrPut(rootId) { mutableListOf() }
-        val existing = lavaSynchronized(existingList) {
-            existingList.firstOrNull { it.room === room }
-        }
+        val existing = replicators.load()[rootId]?.firstOrNull { it.room === room }
         if (existing != null) return existing
 
         // Eagerly attach DocumentReplicator for existing DocRefs/pinned docs and PresenceChannel for active sessions
@@ -672,7 +704,7 @@ public class LavaSyncRepository(
             config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
             onTreeUpdated = {
                 root.onRemoteStateMerged()
-                (treeRepository as? LavaTreeRepository)?.handleRemoteTreeChange(rootId)
+                lavaTreeRepo.handleRemoteTreeChange(rootId)
                 treeRepository.refreshRoots()
                 onTreeUpdated?.invoke()
 
@@ -683,7 +715,7 @@ public class LavaSyncRepository(
                     val meta = root.tree.getMetadata(nodeId)
                     if (kind is LavaNodeKind.DocRef) {
                         if (meta != null) {
-                            (treeRepository as? LavaTreeRepository)?.notifyTitleListeners(kind.docId, rootId, meta.name)
+                            lavaTreeRepo.notifyTitleListeners(kind.docId, rootId, meta.name)
                         }
                         for (r in rooms) {
                             connectDocumentChannel(r, kind.docId)
@@ -699,14 +731,23 @@ public class LavaSyncRepository(
             },
         )
 
-        lavaSynchronized(existingList) {
-            val secondCheck = existingList.firstOrNull { it.room === room }
-            if (secondCheck != null) {
-                replicator.close()
-                return secondCheck
+        var duplicate: TreeReplicator<LavaNodeKind, LavaNodeMetadata>? = null
+        replicators.update { current ->
+            val list = current[rootId] ?: emptyList()
+            val found = list.firstOrNull { it.room === room }
+            if (found != null) {
+                duplicate = found
+                current
+            } else {
+                duplicate = null
+                current + (rootId to (list + replicator))
             }
-            existingList.add(replicator)
         }
+        if (duplicate != null) {
+            replicator.close()
+            return duplicate
+        }
+
         root.addReplicator(replicator)
         scope.launch(dispatcher) {
             runSuspendCatching { replicator.broadcastFullState() }
@@ -715,34 +756,24 @@ public class LavaSyncRepository(
     }
 
     override fun disconnectTreeChannel(rootId: String) {
-        val reps = replicators.remove(rootId)?.let { lavaSynchronized(it) { it.toList() } }
+        var reps: List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>? = null
+        replicators.update { current ->
+            reps = current[rootId]
+            if (reps != null) current - rootId else current
+        }
         reps?.forEach { it.close() }
         (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.clearReplicator()
-        activeRootRooms.remove(rootId)
+        activeRootRooms.update { it - rootId }
     }
 
     override fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator? {
         val effectiveDocRepo = documentRepository as? LavaDocumentRepository
         val session = effectiveDocRepo?.sessionManager?.getSession(docId)
         val docSeq = session?.documentSequence
-            ?: effectiveDocRepo?.let { repo ->
-                lavaSynchronized(repo.openDocuments) {
-                    repo.openDocuments.getOrPut(docId) { DocumentSequence(replicaId = peerId) }
-                }
-            }
+            ?: effectiveDocRepo?.sessionManager?.getOrCreateOpenDocumentSequence(docId)
             ?: DocumentSequence(replicaId = peerId)
-        effectiveDocRepo?.let { repo ->
-            lavaSynchronized(repo.openDocuments) {
-                if (!repo.openDocuments.containsKey(docId)) {
-                    repo.openDocuments[docId] = docSeq
-                }
-            }
-        }
 
-        val existingList = docReplicators.getOrPut(docId) { mutableListOf() }
-        val existing = lavaSynchronized(existingList) {
-            existingList.firstOrNull { it.room === room }
-        }
+        val existing = docReplicators.load()[docId]?.firstOrNull { it.room === room }
         if (existing != null) return existing
 
         val replicator = DocumentReplicator(
@@ -773,14 +804,23 @@ public class LavaSyncRepository(
             },
         )
 
-        lavaSynchronized(existingList) {
-            val secondCheck = existingList.firstOrNull { it.room === room }
-            if (secondCheck != null) {
-                replicator.close()
-                return secondCheck
+        var duplicate: DocumentReplicator? = null
+        docReplicators.update { current ->
+            val list = current[docId] ?: emptyList()
+            val found = list.firstOrNull { it.room === room }
+            if (found != null) {
+                duplicate = found
+                current
+            } else {
+                duplicate = null
+                current + (docId to (list + replicator))
             }
-            existingList.add(replicator)
         }
+        if (duplicate != null) {
+            replicator.close()
+            return duplicate
+        }
+
         scope.launch(dispatcher) {
             val loaded = DocumentSequence.load(store, docId, peerId)
             if (loaded != null) {
@@ -792,15 +832,16 @@ public class LavaSyncRepository(
     }
 
     override fun disconnectDocumentChannel(docId: String) {
-        val reps = docReplicators.remove(docId)?.let { lavaSynchronized(it) { it.toList() } }
+        var reps: List<DocumentReplicator>? = null
+        docReplicators.update { current ->
+            reps = current[docId]
+            if (reps != null) current - docId else current
+        }
         reps?.forEach { it.close() }
     }
 
     override fun connectPresenceChannel(room: Room, docId: String): PresenceChannel? {
-        val existingList = presenceChannels.getOrPut(docId) { mutableListOf() }
-        val existing = lavaSynchronized(existingList) {
-            existingList.firstOrNull { it.room === room }
-        }
+        val existing = presenceChannels.load()[docId]?.firstOrNull { it.room === room }
         if (existing != null) return existing
 
         val channel = PresenceChannel(
@@ -810,23 +851,38 @@ public class LavaSyncRepository(
             scope = scope,
         )
 
-        val snapshot = lavaSynchronized(existingList) {
-            val secondCheck = existingList.firstOrNull { it.room === room }
-            if (secondCheck != null) {
-                channel.close()
-                return secondCheck
+        var duplicate: PresenceChannel? = null
+        var snapshot: List<PresenceChannel> = emptyList()
+        presenceChannels.update { current ->
+            val list = current[docId] ?: emptyList()
+            val found = list.firstOrNull { it.room === room }
+            if (found != null) {
+                duplicate = found
+                snapshot = list
+                current
+            } else {
+                duplicate = null
+                snapshot = list + channel
+                current + (docId to snapshot)
             }
-            existingList.add(channel)
-            existingList.toList()
         }
-        docPresenceFlows.getOrPut(docId) { MutableStateFlow(emptyList()) }.value = snapshot
+        if (duplicate != null) {
+            channel.close()
+            return duplicate
+        }
+
+        getOrCreateDocPresenceFlow(docId).update { snapshot }
         return channel
     }
 
     override fun disconnectPresenceChannel(docId: String) {
-        val channels = presenceChannels.remove(docId)?.let { lavaSynchronized(it) { it.toList() } }
+        var channels: List<PresenceChannel>? = null
+        presenceChannels.update { current ->
+            channels = current[docId]
+            if (channels != null) current - docId else current
+        }
         channels?.forEach { it.close() }
-        docPresenceFlows[docId]?.value = emptyList()
+        docPresenceFlows.load()[docId]?.update { emptyList() }
     }
 
     override suspend fun rotateSharedRootEpoch(rootId: String, newRoomKey: String): Unit = scope.async {
@@ -978,17 +1034,17 @@ public class LavaSyncRepository(
         role: SharedRootRole = SharedRootRole.HOST,
         hostPeerId: String = "",
     ) {
-        val existingJob = roomJobs[rootId]
-        if (existingJob != null && existingJob.isActive && activeRoomKeys[rootId] == roomKey) {
+        val existingJob = roomJobs.load()[rootId]
+        if (existingJob != null && existingJob.isActive && activeRoomKeys.load()[rootId] == roomKey) {
             return
         }
         existingJob?.cancel()
-        activeRoomKeys[rootId] = roomKey
+        activeRoomKeys.update { it + (rootId to roomKey) }
 
         val sessionName = if (rootId.startsWith("lava:")) rootId else "lava:root:$rootId"
         val firstRoomReady = kotlinx.coroutines.CompletableDeferred<Unit>()
 
-        roomJobs[rootId] = scope.launch(dispatcher) {
+        val newRoomJob = scope.launch(dispatcher) {
             val pattern = Pattern(
                 sessionName = sessionName,
                 maxPeers = 16,
@@ -1014,7 +1070,7 @@ public class LavaSyncRepository(
 
                     if (currentRoom == null || currentRole != targetRole) {
                         currentRoom?.let { prevRoom ->
-                            activeRooms.remove(rootId)
+                            activeRooms.update { it - rootId }
                             updateSyncStateFromRooms()
                             seamView.deactivateCurrent()
                             disconnectTreeChannel(rootId)
@@ -1037,7 +1093,7 @@ public class LavaSyncRepository(
                         connectSharedRootRoomInternal(rootId, room)
                         firstRoomReady.complete(Unit)
                     } else {
-                        connectTreeChannel(currentRoom!!, rootId)
+                        connectTreeChannel(currentRoom, rootId)
                         for (rep in getTreeReplicators(rootId)) {
                             runSuspendCatching { rep.broadcastFullState() }
                         }
@@ -1052,6 +1108,12 @@ public class LavaSyncRepository(
                 }
             }
         }
+        var prevJob: Job? = null
+        roomJobs.update { current ->
+            prevJob = current[rootId]
+            current + (rootId to newRoomJob)
+        }
+        prevJob?.takeIf { it !== newRoomJob }?.cancel()
         firstRoomReady.await()
     }
 
@@ -1144,23 +1206,37 @@ public class LavaSyncRepository(
         val sessionName = "lava:user:$userId"
         val roomId = "user:$userId"
         roomStartMutex.withLock {
-            val staleUserRooms = (roomJobs.keys + activeRooms.keys).filter { it.startsWith("user:") && it != roomId }.toSet()
+            val staleUserRooms = (roomJobs.load().keys + activeRooms.load().keys).filter { it.startsWith("user:") && it != roomId }.toSet()
             for (staleRoomId in staleUserRooms) {
-                roomJobs.remove(staleRoomId)?.cancel()
-                activeRoomKeys.remove(staleRoomId)
-                rosterWatcherJobs.remove(staleRoomId)?.cancel()
-                val removed = activeRooms.remove(staleRoomId)
+                var staleJob: Job? = null
+                roomJobs.update { current ->
+                    staleJob = current[staleRoomId]
+                    if (staleJob != null) current - staleRoomId else current
+                }
+                staleJob?.cancel()
+                activeRoomKeys.update { it - staleRoomId }
+                var staleWatcher: Job? = null
+                rosterWatcherJobs.update { current ->
+                    staleWatcher = current[staleRoomId]
+                    if (staleWatcher != null) current - staleRoomId else current
+                }
+                staleWatcher?.cancel()
+                var removed: Room? = null
+                activeRooms.update { current ->
+                    removed = current[staleRoomId]
+                    if (removed != null) current - staleRoomId else current
+                }
                 runSuspendCatching { removed?.leave(LeaveReason.Normal) }
             }
-            val existingJob = roomJobs[roomId]
-            if (existingJob != null && existingJob.isActive && activeRoomKeys[roomId] == roomKey) {
+            val existingJob = roomJobs.load()[roomId]
+            if (existingJob != null && existingJob.isActive && activeRoomKeys.load()[roomId] == roomKey) {
                 return@withContext
             }
             existingJob?.cancel()
-            activeRoomKeys[roomId] = roomKey
+            activeRoomKeys.update { it + (roomId to roomKey) }
 
             val firstRoomReady = kotlinx.coroutines.CompletableDeferred<Unit>()
-            roomJobs[roomId] = scope.launch(dispatcher) {
+            val newRoomJob = scope.launch(dispatcher) {
                 val pattern = Pattern(
                     sessionName = sessionName,
                     maxPeers = 16,
@@ -1186,7 +1262,7 @@ public class LavaSyncRepository(
 
                         if (currentRoom == null || currentRole != targetRole) {
                             currentRoom?.let { prevRoom ->
-                                activeRooms.remove(roomId)
+                                activeRooms.update { it - roomId }
                                 updateSyncStateFromRooms()
                                 seamView.deactivateCurrent()
                                 for (rootManifest in treeRepository.roots.value.filter { !it.isShared }) {
@@ -1213,7 +1289,7 @@ public class LavaSyncRepository(
                         } else {
                             broadcastPersonalRoots(currentRoom)
                             for (rootManifest in treeRepository.roots.value.filter { !it.isShared }) {
-                                connectTreeChannel(currentRoom!!, rootManifest.rootId)
+                                connectTreeChannel(currentRoom, rootManifest.rootId)
                                 for (rep in getTreeReplicators(rootManifest.rootId)) {
                                     runSuspendCatching { rep.broadcastFullState() }
                                 }
@@ -1229,13 +1305,19 @@ public class LavaSyncRepository(
                     }
                 }
             }
+            var prevJob: Job? = null
+            roomJobs.update { current ->
+                prevJob = current[roomId]
+                current + (roomId to newRoomJob)
+            }
+            prevJob?.takeIf { it !== newRoomJob }?.cancel()
             firstRoomReady.await()
         }
     }
 
     private suspend fun connectPersonalSyncRoomInternal(roomId: String, room: Room) {
         val userId = roomId.removePrefix("user:")
-        activeRooms[roomId] = room
+        activeRooms.update { it + (roomId to room) }
 
         treeRepository.refreshRoots()
 
@@ -1269,7 +1351,7 @@ public class LavaSyncRepository(
     }
 
     override suspend fun connectRoom(roomId: String, room: Room): Unit = withContext(dispatcher) {
-        activeRooms[roomId] = room
+        activeRooms.update { it + (roomId to room) }
         watchRoomRoster(roomId, room)
         updateSyncStateFromRooms()
     }
@@ -1279,7 +1361,7 @@ public class LavaSyncRepository(
     }
 
     private suspend fun connectSharedRootRoomInternal(rootId: String, room: Room) {
-        activeRooms[rootId] = room
+        activeRooms.update { it + (rootId to room) }
         (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(rootId)
         connectTreeChannel(room, rootId)
 
@@ -1305,13 +1387,18 @@ public class LavaSyncRepository(
     }
 
     private fun watchRoomRoster(roomId: String, room: Room) {
-        disconnectedRooms.remove(roomId)
-        rosterWatcherJobs.remove(roomId)?.cancel()
-        rosterWatcherJobs[roomId] = scope.launch(dispatcher) {
+        disconnectedRooms.update { it - roomId }
+        var oldWatcher: Job? = null
+        rosterWatcherJobs.update { current ->
+            oldWatcher = current[roomId]
+            if (oldWatcher != null) current - roomId else current
+        }
+        oldWatcher?.cancel()
+        val newWatcher = scope.launch(dispatcher) {
             launch {
                 room.events.collect { event ->
                     if (event is MembershipEvent.HostLost || event is MembershipEvent.AdmissionFailed) {
-                        disconnectedRooms.add(roomId)
+                        disconnectedRooms.update { it + roomId }
                     }
                 }
             }
@@ -1321,18 +1408,20 @@ public class LavaSyncRepository(
                 val newPeers = remoteMembers.map { it.id.value }.toSet() - prevPeerIds
                 prevPeerIds = remoteMembers.map { it.id.value }.toSet()
 
-                val updatedMetrics = _peerMetrics.value.toMutableMap()
-                for (m in remoteMembers) {
-                    updatedMetrics[m.id.value] = PeerMetricsState(
-                        peerId = m.id.value,
-                        displayName = m.identity.displayName.ifBlank { m.id.value },
-                        rttMillis = 5L,
-                        packetLossRate = 0.0,
-                        isConnected = true,
-                        transportMode = NetworkTransportMode.DirectP2P,
-                    )
+                _peerMetrics.update { current ->
+                    val updatedMetrics = current.toMutableMap()
+                    for (m in remoteMembers) {
+                        updatedMetrics[m.id.value] = PeerMetricsState(
+                            peerId = m.id.value,
+                            displayName = m.identity.displayName.ifBlank { m.id.value },
+                            rttMillis = 5L,
+                            packetLossRate = 0.0,
+                            isConnected = true,
+                            transportMode = NetworkTransportMode.DirectP2P,
+                        )
+                    }
+                    updatedMetrics
                 }
-                _peerMetrics.value = updatedMetrics
                 updateSyncStateFromRooms()
 
                 if (newPeers.isNotEmpty()) {
@@ -1360,58 +1449,77 @@ public class LavaSyncRepository(
                 }
             }
         }
+        var prevWatcher: Job? = null
+        rosterWatcherJobs.update { current ->
+            prevWatcher = current[roomId]
+            current + (roomId to newWatcher)
+        }
+        prevWatcher?.takeIf { it !== newWatcher }?.cancel()
     }
 
     private fun updateSyncStateFromRooms() {
-        val current = _syncState.value
-        val remotePeerCount = activeRooms.values
+        val roomsSnapshot = activeRooms.load()
+        val remotePeerCount = roomsSnapshot.values
             .flatMap { r -> r.roster.value.filter { it.id != r.selfId }.map { it.id.value } }
             .distinct()
             .size
-        val effectivePeerCount = maxOf(remotePeerCount, activeRooms.size)
-        _syncState.value = current.copy(
-            isConnected = activeRooms.isNotEmpty(),
-            connectedPeerCount = if (activeRooms.isNotEmpty()) effectivePeerCount else 0,
-            activeRooms = activeRooms.keys.toList(),
-            transportMode = if (activeRooms.isNotEmpty()) NetworkTransportMode.DirectP2P else NetworkTransportMode.Offline,
-            pendingSyncOperations = 0,
-        )
+        val effectivePeerCount = maxOf(remotePeerCount, roomsSnapshot.size)
+        _syncState.update { current ->
+            current.copy(
+                isConnected = roomsSnapshot.isNotEmpty(),
+                connectedPeerCount = if (roomsSnapshot.isNotEmpty()) effectivePeerCount else 0,
+                activeRooms = roomsSnapshot.keys.toList(),
+                transportMode = if (roomsSnapshot.isNotEmpty()) NetworkTransportMode.DirectP2P else NetworkTransportMode.Offline,
+                pendingSyncOperations = 0,
+            )
+        }
     }
 
     override suspend fun disconnectSharedRootRoom(rootId: String): Unit = withContext(dispatcher) {
-        val job = roomJobs.remove(rootId)
+        var job: Job? = null
+        roomJobs.update { current ->
+            job = current[rootId]
+            if (job != null) current - rootId else current
+        }
         job?.cancel()
         job?.join()
-        activeRoomKeys.remove(rootId)
+        activeRoomKeys.update { it - rootId }
         disconnectTreeChannel(rootId)
         disconnectRoom(rootId)
     }
 
     override suspend fun disconnectRoom(roomId: String): Unit = withContext(dispatcher) {
-        personalRootsJobs.remove(roomId)?.cancel()
-        val watcherJob = rosterWatcherJobs.remove(roomId)
+        var personalJob: Job? = null
+        personalRootsJobs.update { current ->
+            personalJob = current[roomId]
+            if (personalJob != null) current - roomId else current
+        }
+        personalJob?.cancel()
+        var watcherJob: Job? = null
+        rosterWatcherJobs.update { current ->
+            watcherJob = current[roomId]
+            if (watcherJob != null) current - roomId else current
+        }
         watcherJob?.cancel()
         watcherJob?.join()
-        val removed = activeRooms.remove(roomId)
+        var removed: Room? = null
+        activeRooms.update { current ->
+            removed = current[roomId]
+            if (removed != null) current - roomId else current
+        }
         runSuspendCatching { removed?.leave(LeaveReason.Normal) }
         updateSyncStateFromRooms()
     }
 
     override fun close() {
-        roomJobs.values.forEach { it.cancel() }
-        roomJobs.clear()
-        personalRootsJobs.values.forEach { it.cancel() }
-        personalRootsJobs.clear()
-        rosterWatcherJobs.values.forEach { it.cancel() }
-        rosterWatcherJobs.clear()
-        replicators.values.flatten().forEach { runCatching { it.close() } }
-        replicators.clear()
-        activeRootRooms.clear()
-        docReplicators.values.flatten().forEach { runCatching { it.close() } }
-        docReplicators.clear()
-        presenceChannels.values.flatten().forEach { runCatching { it.close() } }
-        presenceChannels.clear()
-        docPresenceFlows.clear()
+        roomJobs.exchange(emptyMap()).values.forEach { it.cancel() }
+        personalRootsJobs.exchange(emptyMap()).values.forEach { it.cancel() }
+        rosterWatcherJobs.exchange(emptyMap()).values.forEach { it.cancel() }
+        replicators.exchange(emptyMap()).values.flatten().forEach { runCatching { it.close() } }
+        activeRootRooms.store(emptyMap())
+        docReplicators.exchange(emptyMap()).values.flatten().forEach { runCatching { it.close() } }
+        presenceChannels.exchange(emptyMap()).values.flatten().forEach { runCatching { it.close() } }
+        docPresenceFlows.store(emptyMap())
         scope.cancel()
     }
 
@@ -1437,28 +1545,32 @@ public class LavaSyncRepository(
             }
         }
         projectionPipeline?.rebuildAll()
-        val current = _syncState.value
         val now = Clock.System.now().toEpochMilliseconds()
-        _syncState.value = current.copy(
-            lastResyncTimestamp = now,
-            lastProjectionRebuildTimestamp = now,
-        )
+        _syncState.update { current ->
+            current.copy(
+                lastResyncTimestamp = now,
+                lastProjectionRebuildTimestamp = now,
+            )
+        }
     }
 
     override suspend fun rebuildProjections(): Unit = withContext(dispatcher) {
         projectionPipeline?.rebuildAll()
-        val current = _syncState.value
-        _syncState.value = current.copy(
-            lastProjectionRebuildTimestamp = Clock.System.now().toEpochMilliseconds(),
-        )
+        val now = Clock.System.now().toEpochMilliseconds()
+        _syncState.update { current ->
+            current.copy(
+                lastProjectionRebuildTimestamp = now,
+            )
+        }
     }
 
     override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState): Unit = withContext(dispatcher) {
-        val updatedMap = _peerMetrics.value.toMutableMap()
-        updatedMap[peerId] = metrics
-        _peerMetrics.value = updatedMap
+        var updatedMap: Map<String, PeerMetricsState> = emptyMap()
+        _peerMetrics.update { current ->
+            updatedMap = current + (peerId to metrics)
+            updatedMap
+        }
 
-        val current = _syncState.value
         val connectedPeers = updatedMap.values.filter { it.isConnected }
         val avgRtt = if (connectedPeers.isNotEmpty()) {
             connectedPeers.map { it.rttMillis }.average().toLong()
@@ -1467,19 +1579,22 @@ public class LavaSyncRepository(
             connectedPeers.map { it.packetLossRate }.average()
         } else 0.0
 
-        _syncState.value = current.copy(
-            avgRttMillis = avgRtt,
-            avgPacketLossRate = avgLoss,
-        )
+        _syncState.update { current ->
+            current.copy(
+                avgRttMillis = avgRtt,
+                avgPacketLossRate = avgLoss,
+            )
+        }
     }
 
     override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>): Unit = withContext(dispatcher) {
-        val current = _syncState.value
         val pendingCount = channelMetrics.sumOf { it.pendingOps }
-        _syncState.value = current.copy(
-            channelMetrics = channelMetrics,
-            pendingSyncOperations = pendingCount,
-        )
+        _syncState.update { current ->
+            current.copy(
+                channelMetrics = channelMetrics,
+                pendingSyncOperations = pendingCount,
+            )
+        }
     }
 }
 

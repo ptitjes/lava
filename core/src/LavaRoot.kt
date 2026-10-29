@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core
 
-import io.github.ptitjes.lava.core.util.lavaSynchronized
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -38,6 +40,7 @@ public data class RootManifest(
  * persistence. External modules coordinate through [io.github.ptitjes.lava.core.repository.TreeRepository]
  * and reactive [io.github.ptitjes.lava.core.repository.TreeChangeEvent] flows.
  */
+@OptIn(ExperimentalAtomicApi::class)
 internal class LavaRoot internal constructor(
     public val rootId: String,
     initialManifest: RootManifest,
@@ -65,33 +68,27 @@ internal class LavaRoot internal constructor(
 
     internal var onDocRefCreated: (suspend (String) -> Unit)? = null
 
-    private val replicators = mutableListOf<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>()
+    private val replicators = AtomicReference<List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>>(emptyList())
 
     internal val mutationMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
     internal fun addReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
-        lavaSynchronized(replicators) {
-            replicators.add(rep)
-        }
+        replicators.update { it + rep }
     }
 
     internal fun setReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
-        lavaSynchronized(replicators) {
-            replicators.clear()
-            replicators.add(rep)
-        }
+        replicators.store(listOf(rep))
     }
 
     internal fun clearReplicator() {
-        lavaSynchronized(replicators) {
-            replicators.clear()
-        }
+        replicators.store(emptyList())
     }
 
     private suspend fun broadcastTreeChange() {
-        val reps = lavaSynchronized(replicators) { replicators.toList() }
-        reps.forEach { it.broadcastFullState() }
+        for (rep in replicators.load()) {
+            rep.broadcastFullState()
+        }
     }
 
     internal suspend fun onRemoteStateMerged() {

@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.net
 
-import io.github.ptitjes.lava.core.util.lavaSynchronized
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -20,17 +22,26 @@ import us.tractat.kuilt.core.TransportCapability
  * transport [Seam], but intercepts [close] so that tearing down or re-adopting a higher-level
  * [us.tractat.kuilt.session.SeamRoom] does not close the underlying transport fabric.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public class NonClosingSeamView(
     public val delegate: Seam,
     scope: CoroutineScope? = null,
 ) : Seam {
-    private val lock = Any()
-    private var activeChannel: Channel<Swatch>? = if (scope != null) Channel(Channel.UNLIMITED) else null
-    private var currentActiveFlag: (() -> Unit)? = null
+    private class GenerationState(
+        val channel: Channel<Swatch>,
+        val active: AtomicBoolean = AtomicBoolean(true),
+    )
+
+    private val currentGeneration = AtomicReference<GenerationState?>(
+        if (scope != null) GenerationState(Channel(Channel.UNLIMITED)) else null
+    )
+
     private val forwardJob: Job? = scope?.launch {
         delegate.incoming.collect { swatch ->
-            val ch = lavaSynchronized(lock) { activeChannel }
-            ch?.trySend(swatch)
+            val gen = currentGeneration.load()
+            if (gen != null && gen.active.load()) {
+                gen.channel.trySend(swatch)
+            }
         }
     }
 
@@ -39,65 +50,53 @@ public class NonClosingSeamView(
     override val state: StateFlow<SeamState> get() = delegate.state
     override val incoming: Flow<Swatch>
         get() {
-            val ch = lavaSynchronized(lock) { activeChannel }
-            return ch?.receiveAsFlow() ?: delegate.incoming
+            val gen = currentGeneration.load()
+            return gen?.channel?.receiveAsFlow() ?: delegate.incoming
         }
     override val maxPayloadBytes: Int? get() = delegate.maxPayloadBytes
     override val capability: StateFlow<TransportCapability> get() = delegate.capability
 
     public fun deactivateCurrent() {
-        val (oldChannel, deactivate) = lavaSynchronized(lock) {
-            val prevCh = activeChannel
-            val prevDeactivate = currentActiveFlag
-            activeChannel = null
-            currentActiveFlag = null
-            prevCh to prevDeactivate
+        val old = currentGeneration.exchange(null)
+        if (old != null) {
+            old.active.store(false)
+            old.channel.close()
         }
-        deactivate?.invoke()
-        oldChannel?.close()
     }
 
     public fun nextGeneration(): Seam {
-        val newChannel = Channel<Swatch>(Channel.UNLIMITED)
-        var active = true
-        val (oldChannel, oldDeactivate) = lavaSynchronized(lock) {
-            val prev = activeChannel
-            val prevDeactivate = currentActiveFlag
-            activeChannel = newChannel
-            currentActiveFlag = { active = false }
-            prev to prevDeactivate
+        val newGen = GenerationState(Channel(Channel.UNLIMITED))
+        val old = currentGeneration.exchange(newGen)
+        if (old != null) {
+            old.active.store(false)
+            old.channel.close()
         }
-        oldDeactivate?.invoke()
-        oldChannel?.close()
         return object : Seam {
             override val selfId: PeerId get() = delegate.selfId
             override val peers: StateFlow<Set<PeerId>> get() = delegate.peers
             override val state: StateFlow<SeamState> get() = delegate.state
-            override val incoming: Flow<Swatch> = newChannel.receiveAsFlow()
+            override val incoming: Flow<Swatch> = newGen.channel.receiveAsFlow()
             override val maxPayloadBytes: Int? get() = delegate.maxPayloadBytes
             override val capability: StateFlow<TransportCapability> get() = delegate.capability
 
             override suspend fun broadcast(payload: ByteArray) {
-                if (active) delegate.broadcast(payload)
+                if (newGen.active.load()) delegate.broadcast(payload)
             }
 
             override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
-                if (active) delegate.sendTo(peer, payload)
+                if (newGen.active.load()) delegate.sendTo(peer, payload)
             }
 
             override suspend fun close(reason: CloseReason) {
-                active = false
-                newChannel.close()
+                newGen.active.store(false)
+                newGen.channel.close()
             }
         }
     }
 
     public fun shutdown() {
         forwardJob?.cancel()
-        lavaSynchronized(lock) {
-            activeChannel?.close()
-            activeChannel = null
-        }
+        deactivateCurrent()
     }
 
     override suspend fun broadcast(payload: ByteArray) {

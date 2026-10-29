@@ -404,16 +404,15 @@ public class DocumentSession(
     public suspend fun rename(newName: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot rename disposed DocumentSession($docId)" }
         _title = newName
-        treeRepository.renameNode(rootId, docId, newName)
+        val nodeId = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.nodeId ?: docId
+        treeRepository.renameNode(rootId, nodeId, newName)
         updateContentState()
     }.await()
 
-    public suspend fun save(): Unit = withContext(dispatcher) {
-        withContext(NonCancellable) {
-            documentSequence.flushActiveGroup()
-            documentSequence.save(store, docId)
-        }
-    }
+    public suspend fun save(): Unit = sessionScope.async {
+        documentSequence.flushActiveGroup()
+        documentSequence.save(store, docId)
+    }.await()
 
     public fun connectReplicator(room: Room): DocumentReplicator {
         replicator?.let { return it }

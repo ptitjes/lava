@@ -7,8 +7,10 @@ import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
-import io.github.ptitjes.lava.core.util.lavaSynchronized
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +41,7 @@ import us.tractat.kuilt.ext.tree.DurableStore
  * runs before releasing the session, eliminating reconnection and reload churn during
  * rapid tab switching.
  */
+@OptIn(ExperimentalAtomicApi::class)
 @SingleIn(AppScope::class)
 public class DocumentSessionManager(
     public val store: DurableStore,
@@ -72,37 +76,44 @@ public class DocumentSessionManager(
 
     public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null
 
-    internal val openDocuments: MutableMap<String, DocumentSequence> = mutableMapOf()
+    internal val openDocumentsRef = AtomicReference<Map<String, DocumentSequence>>(emptyMap())
+    internal val openDocuments: Map<String, DocumentSequence>
+        get() = openDocumentsRef.load()
 
     internal val syncRepositoryFlow: MutableStateFlow<SyncRepository?> = MutableStateFlow(null)
     public var syncRepository: SyncRepository?
         get() = syncRepositoryFlow.value
         set(value) {
-            syncRepositoryFlow.value = value
+            syncRepositoryFlow.update { value }
         }
 
     internal fun getOrCreateOpenDocumentSequence(docId: String): DocumentSequence {
-        return lavaSynchronized(openDocuments) {
-            openDocuments.getOrPut(docId) { DocumentSequence(replicaId = peerId) }
+        openDocumentsRef.load()[docId]?.let { return it }
+        val candidate = DocumentSequence(replicaId = peerId)
+        while (true) {
+            val current = openDocumentsRef.load()
+            current[docId]?.let { return it }
+            if (openDocumentsRef.compareAndSet(current, current + (docId to candidate))) {
+                return candidate
+            }
         }
     }
 
     internal suspend fun getOrLoadDocumentSequence(docId: String): DocumentSequence {
-        lavaSynchronized(openDocuments) {
-            openDocuments[docId]?.let { return it }
-        }
+        openDocumentsRef.load()[docId]?.let { return it }
         val loaded = DocumentSequence.load(store, docId, peerId)
-        return lavaSynchronized(openDocuments) {
-            val existing = openDocuments[docId]
+        while (true) {
+            val current = openDocumentsRef.load()
+            val existing = current[docId]
             if (existing != null) {
                 if (loaded != null) {
                     existing.piece(loaded.state)
                 }
-                existing
-            } else {
-                val created = loaded ?: DocumentSequence(replicaId = peerId)
-                openDocuments[docId] = created
-                created
+                return existing
+            }
+            val created = loaded ?: DocumentSequence(replicaId = peerId)
+            if (openDocumentsRef.compareAndSet(current, current + (docId to created))) {
+                return created
             }
         }
     }
@@ -111,14 +122,17 @@ public class DocumentSessionManager(
     private val managerScope = CoroutineScope(scope.coroutineContext + dispatcher + managerJob)
 
     private val mutex = Mutex()
-    internal val sessions = mutableMapOf<String, DocumentSession>()
-    private val evictionJobs = mutableMapOf<String, Job>()
+    internal val sessionsRef = AtomicReference<Map<String, DocumentSession>>(emptyMap())
+    internal val sessions: Map<String, DocumentSession>
+        get() = sessionsRef.load()
+    private val evictionJobsRef = AtomicReference<Map<String, Job>>(emptyMap())
 
     private val _activeSessions = MutableStateFlow<Map<String, DocumentSession>>(emptyMap())
     public val activeSessions: StateFlow<Map<String, DocumentSession>> = _activeSessions.asStateFlow()
 
     private fun updateActiveSessions() {
-        _activeSessions.value = sessions.filterValues { !it.isDisposed && !it.isEvicting }.toMap()
+        val activeMap = sessionsRef.load().filterValues { !it.isDisposed && !it.isEvicting }
+        _activeSessions.update { activeMap }
     }
 
     /**
@@ -135,9 +149,9 @@ public class DocumentSessionManager(
     public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle = managerScope.async {
         mutex.withLock {
             // Cancel any pending eviction timer for this document
-            evictionJobs.remove(docId)?.cancel()
+            cancelEvictionJob(docId)
 
-            var session = sessions[docId]
+            var session = sessionsRef.load()[docId]
             if (session != null && !session.isDisposed) {
                 session.markActive()
                 updateActiveSessions()
@@ -160,12 +174,21 @@ public class DocumentSessionManager(
                 parentJob = managerJob,
                 onDocumentEvent = onDocumentEvent,
             )
-            sessions[docId] = session
+            sessionsRef.update { it + (docId to session) }
             updateActiveSessions()
 
             session.acquire()
         }
     }.await()
+
+    private fun cancelEvictionJob(docId: String) {
+        var oldJob: Job? = null
+        evictionJobsRef.update { current ->
+            oldJob = current[docId]
+            if (oldJob != null) current - docId else current
+        }
+        oldJob?.cancel()
+    }
 
     /**
      * Retrieve an active [DocumentSession] if currently managed.
@@ -174,14 +197,14 @@ public class DocumentSessionManager(
      * @return the active [DocumentSession], or null if none exists
      */
     public fun getSession(docId: String): DocumentSession? {
-        return sessions[docId]?.takeIf { !it.isDisposed }
+        return sessionsRef.load()[docId]?.takeIf { !it.isDisposed }
     }
 
     /**
      * Check whether a session is currently active or in its eviction grace period.
      */
     public fun isSessionActive(docId: String): Boolean {
-        val session = sessions[docId] ?: return false
+        val session = sessionsRef.load()[docId] ?: return false
         return !session.isDisposed
     }
 
@@ -189,22 +212,22 @@ public class DocumentSessionManager(
      * Check whether a session is currently in its graceful eviction grace period.
      */
     public fun isEvictionPending(docId: String): Boolean {
-        val session = sessions[docId] ?: return false
-        return session.isEvicting && evictionJobs.containsKey(docId)
+        val session = sessionsRef.load()[docId] ?: return false
+        return session.isEvicting && evictionJobsRef.load().containsKey(docId)
     }
 
     /**
      * Returns the count of all active or evicting sessions.
      */
     public fun activeSessionCount(): Int {
-        return sessions.count { !it.value.isDisposed }
+        return sessionsRef.load().count { !it.value.isDisposed }
     }
 
     /**
      * Returns the set of all actively tracked document IDs.
      */
     public fun getActiveDocIds(): Set<String> {
-        return sessions.filter { !it.value.isDisposed }.keys.toSet()
+        return sessionsRef.load().filter { !it.value.isDisposed }.keys.toSet()
     }
 
     /**
@@ -213,8 +236,13 @@ public class DocumentSessionManager(
      */
     public suspend fun evictImmediately(docId: String): Unit = managerScope.async {
         mutex.withLock {
-            evictionJobs.remove(docId)?.cancel()
-            val session = sessions.remove(docId) ?: return@withLock
+            cancelEvictionJob(docId)
+            var removedSession: DocumentSession? = null
+            sessionsRef.update { current ->
+                removedSession = current[docId]
+                if (removedSession != null) current - docId else current
+            }
+            val session = removedSession ?: return@withLock
             session.dispose()
             updateActiveSessions()
         }
@@ -225,10 +253,9 @@ public class DocumentSessionManager(
      */
     public suspend fun evictAll(): Unit = managerScope.async {
         mutex.withLock {
-            evictionJobs.values.forEach { it.cancel() }
-            evictionJobs.clear()
-            val activeList = sessions.values.toList()
-            sessions.clear()
+            val jobs = evictionJobsRef.exchange(emptyMap())
+            jobs.values.forEach { it.cancel() }
+            val activeList = sessionsRef.exchange(emptyMap()).values.toList()
             for (session in activeList) {
                 session.dispose()
             }
@@ -238,17 +265,21 @@ public class DocumentSessionManager(
 
     public suspend fun releaseAndEvict(docId: String): Unit = managerScope.async {
         mutex.withLock {
-            evictionJobs.remove(docId)?.cancel()
-            val session = sessions.remove(docId)
-            if (session != null) {
-                session.dispose()
+            cancelEvictionJob(docId)
+            var removedSession: DocumentSession? = null
+            sessionsRef.update { current ->
+                removedSession = current[docId]
+                if (removedSession != null) current - docId else current
+            }
+            if (removedSession != null) {
+                removedSession.dispose()
             }
             updateActiveSessions()
         }
     }.await()
 
     internal fun onSessionAcquired(session: DocumentSession) {
-        evictionJobs.remove(session.docId)?.cancel()
+        cancelEvictionJob(session.docId)
         updateActiveSessions()
         (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionAcquiredSync(session.rootId, session.docId)
     }
@@ -259,14 +290,12 @@ public class DocumentSessionManager(
             updateActiveSessions()
             (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
             managerScope.launch(dispatcher) {
-                withContext(NonCancellable) {
-                    session.documentSequence.flushActiveGroup()
-                    runSuspendCatching { session.documentSequence.save(store, docId) }
-                }
+                session.documentSequence.flushActiveGroup()
+                runSuspendCatching { session.documentSequence.save(store, docId) }
                 mutex.withLock {
                     if (session.refCount.value == 0) {
                         session.dispose()
-                        sessions.remove(docId)
+                        sessionsRef.update { it - docId }
                         updateActiveSessions()
                     }
                 }
@@ -275,33 +304,36 @@ public class DocumentSessionManager(
         }
 
         // Schedule graceful eviction after evictionTimeoutMs
-        evictionJobs[docId]?.cancel()
+        cancelEvictionJob(docId)
         updateActiveSessions()
         (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
         managerScope.launch(dispatcher) {
-            withContext(NonCancellable) {
-                session.documentSequence.flushActiveGroup()
-                runSuspendCatching { session.documentSequence.save(store, docId) }
-            }
+            session.documentSequence.flushActiveGroup()
+            runSuspendCatching { session.documentSequence.save(store, docId) }
         }
-        evictionJobs[docId] = managerScope.launch(dispatcher) {
+        val newEvictionJob = managerScope.launch(dispatcher) {
             delay(evictionTimeoutMs)
             mutex.withLock {
                 if (session.refCount.value == 0) {
                     session.dispose()
-                    sessions.remove(docId)
-                    evictionJobs.remove(docId)
+                    sessionsRef.update { it - docId }
+                    evictionJobsRef.update { it - docId }
                     updateActiveSessions()
                 }
             }
         }
+        var prevJob: Job? = null
+        evictionJobsRef.update { current ->
+            prevJob = current[docId]
+            current + (docId to newEvictionJob)
+        }
+        prevJob?.cancel()
     }
 
     override fun close() {
-        evictionJobs.values.forEach { it.cancel() }
-        evictionJobs.clear()
-        val sessionsToDispose = sessions.values.toList()
-        sessions.clear()
+        val jobs = evictionJobsRef.exchange(emptyMap())
+        jobs.values.forEach { it.cancel() }
+        val sessionsToDispose = sessionsRef.exchange(emptyMap()).values.toList()
         updateActiveSessions()
         for (session in sessionsToDispose) {
             session.disposeSync()

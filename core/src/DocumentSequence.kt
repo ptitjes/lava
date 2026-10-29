@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core
 
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.serializer
@@ -71,31 +72,23 @@ public class DocumentSequence(
 
     private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
 
-    private val mutationListeners = mutableListOf<(FugueOp<Char>) -> Unit>()
-    private val patchListeners = mutableListOf<(Patch<TextCrdt>) -> Unit>()
+    private val mutationListeners = AtomicReference<List<(FugueOp<Char>) -> Unit>>(emptyList())
+    private val patchListeners = AtomicReference<List<(Patch<TextCrdt>) -> Unit>>(emptyList())
 
     public fun addMutationListener(listener: (FugueOp<Char>) -> Unit) {
-        io.github.ptitjes.lava.core.util.lavaSynchronized(mutationListeners) {
-            mutationListeners.add(listener)
-        }
+        mutationListeners.update { it + listener }
     }
 
     public fun removeMutationListener(listener: (FugueOp<Char>) -> Unit) {
-        io.github.ptitjes.lava.core.util.lavaSynchronized(mutationListeners) {
-            mutationListeners.remove(listener)
-        }
+        mutationListeners.update { it - listener }
     }
 
     public fun addPatchListener(listener: (Patch<TextCrdt>) -> Unit) {
-        io.github.ptitjes.lava.core.util.lavaSynchronized(patchListeners) {
-            patchListeners.add(listener)
-        }
+        patchListeners.update { it + listener }
     }
 
     public fun removePatchListener(listener: (Patch<TextCrdt>) -> Unit) {
-        io.github.ptitjes.lava.core.util.lavaSynchronized(patchListeners) {
-            patchListeners.remove(listener)
-        }
+        patchListeners.update { it - listener }
     }
 
     @kotlin.concurrent.Volatile
@@ -103,16 +96,14 @@ public class DocumentSequence(
 
     private fun notifyMutation(op: FugueOp<Char>) {
         if (suppressListenerNotifications) return
-        val listeners = io.github.ptitjes.lava.core.util.lavaSynchronized(mutationListeners) { mutationListeners.toList() }
-        for (listener in listeners) {
+        for (listener in mutationListeners.load()) {
             listener(op)
         }
     }
 
     private fun notifyPatch(patch: Patch<TextCrdt>) {
         if (suppressListenerNotifications) return
-        val listeners = io.github.ptitjes.lava.core.util.lavaSynchronized(patchListeners) { patchListeners.toList() }
-        for (listener in listeners) {
+        for (listener in patchListeners.load()) {
             listener(patch)
         }
     }
