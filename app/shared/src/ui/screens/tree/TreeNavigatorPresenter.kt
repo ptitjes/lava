@@ -25,6 +25,7 @@ import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -554,6 +555,8 @@ public class TreeNavigatorPresenter(
                                 expandedNodeIds = expandedNodeIds + created.rootId
                                 isJoinRootDialogOpen = false
                                 joinRootUriInput = ""
+                            } catch (c: CancellationException) {
+                                throw c
                             } catch (e: Exception) {
                                 joinRootErrorMessage = e.message ?: "Failed to join root"
                             } finally {

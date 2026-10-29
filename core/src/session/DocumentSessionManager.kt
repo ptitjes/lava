@@ -270,14 +270,15 @@ public class DocumentSessionManager(
     }
 
     override fun close() {
-        managerJob.cancel()
-        managerScope.cancel()
         evictionJobs.values.forEach { it.cancel() }
         evictionJobs.clear()
-        sessions.values.forEach {
-            managerScope.launch { it.dispose() }
-        }
+        val sessionsToDispose = sessions.values.toList()
         sessions.clear()
         updateActiveSessions()
+        for (session in sessionsToDispose) {
+            session.disposeSync()
+        }
+        managerJob.cancel()
+        managerScope.cancel()
     }
 }

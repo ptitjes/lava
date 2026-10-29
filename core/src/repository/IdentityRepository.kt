@@ -9,6 +9,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,7 +106,7 @@ public class LavaIdentityRepository @Inject constructor(
 
     init {
         scope.launch(dispatcher) {
-            runCatching {
+            runSuspendCatching {
                 if (store.read(StoreKey("identity/self.json")) != null) {
                     getOrLoadIdentity()
                 }

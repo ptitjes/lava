@@ -12,11 +12,16 @@ import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
+import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import us.tractat.kuilt.session.Room
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -144,6 +149,40 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 }
             } finally {
                 graph.close()
+            }
+        }
+
+        test("propagates CancellationException from forceResync without recording a Resync failed status.") {
+            val cancellingRepo = object : SyncRepository {
+                override val syncState: StateFlow<NetworkSyncState> = MutableStateFlow(NetworkSyncState())
+                override val peerMetrics: StateFlow<Map<String, PeerMetricsState>> = MutableStateFlow(emptyMap())
+                override suspend fun connectRoom(roomId: String, room: Room) {}
+                override suspend fun disconnectRoom(roomId: String) {}
+                override suspend fun connectSharedRootRoom(rootId: String, room: Room) {}
+                override suspend fun disconnectSharedRootRoom(rootId: String) {}
+                override suspend fun forceResync(rootId: String) {
+                    throw CancellationException("Simulated UI scope cancellation")
+                }
+                override suspend fun rebuildProjections() {}
+                override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState) {}
+                override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>) {}
+            }
+            val presenter = NetworkDiagnosticsPresenter(cancellingRepo)
+
+            presenter.test(timeout = 10.seconds) {
+                val initial = awaitItem()
+                initial.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync("root-cancel"))
+
+                var state = awaitItem()
+                while (state.isResyncing) {
+                    state = awaitItem()
+                }
+                assertFalse(state.isResyncing)
+                assertFalse(
+                    state.lastActionStatus?.startsWith("Resync failed:") == true,
+                    "CancellationException must be rethrown and not caught as an error message",
+                )
+                cancelAndIgnoreRemainingEvents()
             }
         }
     }

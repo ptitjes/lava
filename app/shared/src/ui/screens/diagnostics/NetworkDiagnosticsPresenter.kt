@@ -17,6 +17,7 @@ import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.SyncRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
@@ -70,6 +71,8 @@ public class NetworkDiagnosticsPresenter(
                             try {
                                 repository.forceResync(event.rootId)
                                 lastActionStatus = "Anti-entropy resync completed successfully for ${event.rootId}"
+                            } catch (c: CancellationException) {
+                                throw c
                             } catch (e: Exception) {
                                 lastActionStatus = "Resync failed: ${e.message}"
                             } finally {
@@ -84,6 +87,8 @@ public class NetworkDiagnosticsPresenter(
                             try {
                                 repository.forceResync(event.rootId)
                                 lastActionStatus = "Anti-entropy resync completed successfully for ${event.rootId}"
+                            } catch (c: CancellationException) {
+                                throw c
                             } catch (e: Exception) {
                                 lastActionStatus = "Resync failed: ${e.message}"
                             } finally {
@@ -98,6 +103,8 @@ public class NetworkDiagnosticsPresenter(
                             try {
                                 repository.rebuildProjections()
                                 lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store"
+                            } catch (c: CancellationException) {
+                                throw c
                             } catch (e: Exception) {
                                 lastActionStatus = "Projection rebuild failed: ${e.message}"
                             } finally {
@@ -112,6 +119,8 @@ public class NetworkDiagnosticsPresenter(
                             try {
                                 repository.rebuildProjections()
                                 lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store"
+                            } catch (c: CancellationException) {
+                                throw c
                             } catch (e: Exception) {
                                 lastActionStatus = "Projection rebuild failed: ${e.message}"
                             } finally {

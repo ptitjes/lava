@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -469,7 +470,25 @@ public class DocumentSession(
         if (_status.value == DocumentSessionStatus.DISPOSED) return@withContext
         _status.value = DocumentSessionStatus.DISPOSED
         titleListenerCloseable?.close()
-        save()
+        documentSequence.flushActiveGroup()
+        runSuspendCatching { save() }
+        replicator = null
+        presenceChannel?.close()
+        presenceChannel = null
+        localPresenceChannelFlow.value = null
+        sessionScope.cancel()
+    }
+
+    internal fun disposeSync() {
+        if (_status.value == DocumentSessionStatus.DISPOSED) return
+        _status.value = DocumentSessionStatus.DISPOSED
+        titleListenerCloseable?.close()
+        documentSequence.flushActiveGroup()
+        sessionScope.launch(dispatcher, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                runSuspendCatching { documentSequence.save(store, docId) }
+            }
+        }
         replicator = null
         presenceChannel?.close()
         presenceChannel = null

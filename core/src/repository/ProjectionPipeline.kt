@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.RootManifest
 import io.github.ptitjes.lava.core.SearchResult
 import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.util.lavaSynchronized
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +99,7 @@ public class ProjectionPipeline(
         treeEventsJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             treeRepository.treeEvents.collect { event ->
                 if (!isClosed) {
-                    runCatching { handleTreeEvent(event) }
+                    runSuspendCatching { handleTreeEvent(event) }
                 }
             }
         }
@@ -107,7 +108,7 @@ public class ProjectionPipeline(
         docEventsJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             documentRepository.documentEvents.collect { event ->
                 if (!isClosed) {
-                    runCatching { handleDocumentEvent(event) }
+                    runSuspendCatching { handleDocumentEvent(event) }
                 }
             }
         }
@@ -199,7 +200,7 @@ public class ProjectionPipeline(
             is DocumentChangeEvent.TitleChanged -> {
                 val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId)
                     ?: event.markdownText.ifEmpty {
-                        runCatching { documentRepository.readDocumentText(event.docId, event.rootId ?: "") }.getOrDefault("")
+                        runSuspendCatching { documentRepository.readDocumentText(event.docId, event.rootId ?: "") }.getOrDefault("")
                     }
                 val finalText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId) ?: text
                 if (finalText.isNotEmpty()) {
@@ -321,7 +322,7 @@ public class ProjectionPipeline(
 
         if (docId != null && title != null) {
             val loadedText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId)
-                ?: runCatching { documentRepository.readDocumentText(docId, rootId) }.getOrDefault("")
+                ?: runSuspendCatching { documentRepository.readDocumentText(docId, rootId) }.getOrDefault("")
             val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId) ?: loadedText
             projectDocument(
                 docId = docId,
@@ -371,7 +372,7 @@ public class ProjectionPipeline(
         }
 
         val loadedText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId)
-            ?: runCatching { documentRepository.readDocumentText(docId, rootId) }.getOrDefault("")
+            ?: runSuspendCatching { documentRepository.readDocumentText(docId, rootId) }.getOrDefault("")
         val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId) ?: loadedText
         projectDocument(
             docId = docId,

@@ -2,12 +2,15 @@ package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.PairingMessage
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -172,16 +175,17 @@ public class DevicePairingHoster(
                         }
                     }
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) {
-                    if (_sessionState.value !is DevicePairingState.Completed) {
-                        _sessionState.value = DevicePairingState.Cancelled
-                    }
-                    throw e
+            } catch (c: CancellationException) {
+                if (_sessionState.value !is DevicePairingState.Completed) {
+                    _sessionState.value = DevicePairingState.Cancelled
                 }
+                throw c
+            } catch (e: Exception) {
                 _sessionState.value = DevicePairingState.Failed(e.message ?: "Pairing host error")
             } finally {
-                seam.close(CloseReason.Normal)
+                withContext(NonCancellable) {
+                    runSuspendCatching { seam.close(CloseReason.Normal) }
+                }
                 activeSeam = null
             }
         }
@@ -207,17 +211,21 @@ public class DevicePairingHoster(
     }
 
     override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = withContext(dispatcher) {
-        runCatching {
-            withTimeout(timeout) {
-                val terminal = state.first {
-                    it is DevicePairingState.Completed || it is DevicePairingState.Failed || it is DevicePairingState.Cancelled
+        runSuspendCatching {
+            try {
+                withTimeout(timeout) {
+                    val terminal = state.first {
+                        it is DevicePairingState.Completed || it is DevicePairingState.Failed || it is DevicePairingState.Cancelled
+                    }
+                    when (terminal) {
+                        is DevicePairingState.Completed -> Unit
+                        is DevicePairingState.Failed -> throw IllegalStateException(terminal.message)
+                        is DevicePairingState.Cancelled -> throw IllegalStateException("Pairing host session cancelled")
+                        else -> Unit
+                    }
                 }
-                when (terminal) {
-                    is DevicePairingState.Completed -> Unit
-                    is DevicePairingState.Failed -> throw IllegalStateException(terminal.message)
-                    is DevicePairingState.Cancelled -> throw CancellationException("Pairing host session cancelled")
-                    else -> Unit
-                }
+            } catch (t: TimeoutCancellationException) {
+                throw IllegalStateException("Pairing host session timed out", t)
             }
         }
     }

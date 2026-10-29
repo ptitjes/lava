@@ -247,7 +247,7 @@ public fun EditableBlockText(
                 try {
                     focusRequester.requestFocus()
                     break
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     delay(16)
                 }
             }

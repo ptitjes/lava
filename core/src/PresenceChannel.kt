@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core
 
 import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -310,10 +312,8 @@ public class PresenceChannel(
     private fun broadcastPresence(update: EphemeralMap<PeerPresence>) {
         val payload = Cbor.encodeToByteArray(serializer, update)
         channelScope.launch {
-            try {
+            runSuspendCatching {
                 channelSeam.broadcast(payload)
-            } catch (_: Exception) {
-                // Silently ignore broadcast failures
             }
         }
     }

@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.net
 
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.ktor.client.*
 import io.ktor.client.plugins.websocket.*
 import io.ktor.client.request.*
@@ -11,11 +12,14 @@ import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
 import io.ktor.server.websocket.WebSockets
 import io.ktor.websocket.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,10 +28,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.Loom
@@ -152,7 +158,7 @@ public class MdnsWebSocketMeshLoom(
         } ?: activeSeams.lastOrNull { !it.isClosed.get() }
 
         if (seam == null) {
-            runCatching {
+            runSuspendCatching {
                 wsSession.close(KtorCloseReason(KtorCloseReason.Codes.TRY_AGAIN_LATER, "No hosted session available"))
             }
             return
@@ -167,7 +173,7 @@ public class MdnsWebSocketMeshLoom(
             activeSeams.clear()
             runBlocking {
                 for (seam in toClose) {
-                    runCatching { seam.close(CloseReason.Normal) }
+                    runSuspendCatching { seam.close(CloseReason.Normal) }
                 }
             }
             runCatching { jmdns?.close() }
@@ -243,7 +249,7 @@ internal class MdnsWebSocketMeshSeam(
         LoopbackDiscoveryRegistry.register(advertisement)
         if (advertiser != null) {
             scope.launch(Dispatchers.IO) {
-                runCatching {
+                runSuspendCatching {
                     advertiser.register()
                 }
             }
@@ -261,9 +267,11 @@ internal class MdnsWebSocketMeshSeam(
                     ad.txtExtensions["session"] == sessionName
                 val roomMatches = (roomKey.isNullOrEmpty() && ad.roomKey.isNullOrEmpty()) || ad.roomKey == roomKey
                 if (ad.serverPeerId != selfId && sessionMatches && roomMatches) {
-                    // Deduplicate connection dial direction: smaller PeerId initiates outgoing connection
-                    if (selfId.value < ad.serverPeerId.value && !links.containsKey(ad.serverPeerId)) {
+                    if (!links.containsKey(ad.serverPeerId)) {
                         launch {
+                            if (selfId.value > ad.serverPeerId.value) {
+                                delay(25)
+                            }
                             connectToPeer(ad)
                         }
                     }
@@ -277,7 +285,7 @@ internal class MdnsWebSocketMeshSeam(
         val targetHost = if (ad.host == "0.0.0.0" || ad.host.isBlank()) "127.0.0.1" else ad.host
         val url = "ws://$targetHost:${ad.port}${ad.wsPath}?peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}"
         var attempts = 0
-        while (!isClosed.get() && !links.containsKey(ad.serverPeerId) && attempts < 20) {
+        while (currentCoroutineContext().isActive && !isClosed.get() && !links.containsKey(ad.serverPeerId) && attempts < 20) {
             attempts++
             try {
                 val session = httpClient.webSocketSession {
@@ -285,7 +293,9 @@ internal class MdnsWebSocketMeshSeam(
                 }
                 pumpSessionFrames(ad.serverPeerId, session, isOutgoing = true)
                 break
-            } catch (e: Throwable) {
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
                 delay(100)
             }
         }
@@ -297,7 +307,7 @@ internal class MdnsWebSocketMeshSeam(
 
     private suspend fun pumpSessionFrames(peerId: PeerId, wsSession: WebSocketSession, isOutgoing: Boolean) {
         if (isClosed.get()) {
-            runCatching { wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed")) }
+            runSuspendCatching { wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Seam closed")) }
             return
         }
 
@@ -309,7 +319,7 @@ internal class MdnsWebSocketMeshSeam(
                 val preferNew = if (selfId.value < peerId.value) isOutgoing else !isOutgoing
                 if (preferNew) {
                     links.remove(peerId)
-                    runCatching { existing.wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Replaced")) }
+                    runSuspendCatching { existing.wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Replaced")) }
                     links[peerId] = PeerLink(wsSession, isOutgoing = isOutgoing)
                 } else {
                     shouldCloseSession = true
@@ -321,7 +331,7 @@ internal class MdnsWebSocketMeshSeam(
         }
 
         if (shouldCloseSession) {
-            runCatching { wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Duplicate link")) }
+            runSuspendCatching { wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, "Duplicate link")) }
             return
         }
 
@@ -337,7 +347,9 @@ internal class MdnsWebSocketMeshSeam(
                     incomingChannel.trySend(swatch)
                 }
             }
-        } catch (_: Throwable) {
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
         } finally {
             linkMutex.withLock {
                 val current = links[peerId]
@@ -361,7 +373,7 @@ internal class MdnsWebSocketMeshSeam(
         check(!isClosed.get()) { "Seam is closed" }
         for (link in links.values) {
             scope.launch {
-                runCatching {
+                runSuspendCatching {
                     link.sendMutex.withLock {
                         link.wsSession.send(Frame.Binary(fin = true, data = payload))
                     }
@@ -375,19 +387,21 @@ internal class MdnsWebSocketMeshSeam(
             _state.value = SeamState.Torn(reason)
             LoopbackDiscoveryRegistry.unregister(advertisement)
             if (advertiser != null) {
-                scope.launch(Dispatchers.IO) {
-                    runCatching { advertiser.unregister() }
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runSuspendCatching { advertiser.unregister() }
                 }
             }
             incomingChannel.close()
             scope.cancel()
-            linkMutex.withLock {
-                for (link in links.values) {
-                    runCatching {
-                        link.wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, reason.toString()))
+            withContext(NonCancellable) {
+                linkMutex.withLock {
+                    for (link in links.values) {
+                        runSuspendCatching {
+                            link.wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, reason.toString()))
+                        }
                     }
+                    links.clear()
                 }
-                links.clear()
             }
             _peers.value = setOf(selfId)
             onClosed(this)

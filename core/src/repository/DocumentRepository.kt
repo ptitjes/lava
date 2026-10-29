@@ -11,6 +11,7 @@ import io.github.ptitjes.lava.core.session.DocumentSession
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.util.lavaSynchronized
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -272,7 +273,7 @@ public class LavaDocumentRepository(
         } else {
             scope.launch(dispatcher) {
                 val text = peekDocumentText(docId)
-                    ?: runCatching { DocumentSequence.load(store, docId, peerId)?.text() }.getOrNull()
+                    ?: runSuspendCatching { DocumentSequence.load(store, docId, peerId)?.text() }.getOrNull()
                     ?: ""
                 val event = DocumentChangeEvent.TitleChanged(
                     docId = docId,
