@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.io.buffered
+import kotlinx.io.readByteArray
 import us.tractat.kuilt.ext.identity.DeviceCertificate
 import us.tractat.kuilt.ext.identity.DeviceKeyPair
 import us.tractat.kuilt.ext.identity.PairingQRCode
@@ -46,7 +48,8 @@ public data class StoredProfileIdentity(
     public val deviceCertificate: DeviceCertificate,
 )
 
-public interface IdentityRepository {
+public interface IdentityRepository : AutoCloseable {
+    override fun close() {}
     public val identityState: StateFlow<UserIdentityState?>
     public suspend fun getOrCreateIdentity(): UserIdentityState
     public suspend fun createDeviceCertificate(deviceSigningPubKeyHex: String, deviceEncryptionPubKeyHex: String, deviceName: String? = null): DeviceCertificateState
@@ -79,7 +82,8 @@ public interface IdentityRepository {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class, binding = binding<IdentityRepository>())
-public class LavaIdentityRepository @Inject constructor(
+@Inject
+public class LavaIdentityRepository(
     private val store: DurableStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : IdentityRepository, AutoCloseable {
@@ -116,14 +120,14 @@ public class LavaIdentityRepository @Inject constructor(
         }
     }
 
-    override suspend fun getPeerId(): String {
+    override suspend fun getPeerId(): String = withContext(dispatcher) {
         getOrLoadIdentity()
-        return localPeerId ?: "peer-default"
+        localPeerId ?: "peer-default"
     }
 
-    override suspend fun getDeviceCertificate(): DeviceCertificate? {
+    override suspend fun getDeviceCertificate(): DeviceCertificate? = withContext(dispatcher) {
         getOrLoadIdentity()
-        return localDeviceCertificate
+        localDeviceCertificate
     }
 
     override suspend fun issueDeviceCertificate(): DeviceCertificate = withContext(dispatcher) {
@@ -153,9 +157,9 @@ public class LavaIdentityRepository @Inject constructor(
         )
     }
 
-    override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair {
+    override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair = withContext(dispatcher) {
         val (_, deviceKeyPair) = getOrLoadIdentity()
-        return deviceKeyPair
+        deviceKeyPair
     }
 
     private suspend fun getOrLoadIdentity(): Pair<UserIdentity, DeviceKeyPair> = identityMutex.withLock {
@@ -563,18 +567,22 @@ public class LavaIdentityRepository @Inject constructor(
         store.writeAtomically(StoreKey("identity/contacts.json"), bytes)
     }
 
-    override suspend fun getPersonalSyncSecret(): ByteArray = identityMutex.withLock {
-        val key = StoreKey("identity/personal_sync_secret")
-        val existing = store.read(key)
-        if (existing != null && existing.isNotEmpty()) return existing
-        val newSecret = kotlin.random.Random.nextBytes(32)
-        store.writeAtomically(key, newSecret)
-        newSecret
+    override suspend fun getPersonalSyncSecret(): ByteArray = withContext(dispatcher) {
+        identityMutex.withLock {
+            val key = StoreKey("identity/personal_sync_secret")
+            val existing = store.read(key)
+            if (existing != null && existing.isNotEmpty()) return@withLock existing
+            val newSecret = kotlin.random.Random.nextBytes(32)
+            store.writeAtomically(key, newSecret)
+            newSecret
+        }
     }
 
-    override suspend fun setPersonalSyncSecret(secret: ByteArray): Unit = identityMutex.withLock {
-        val key = StoreKey("identity/personal_sync_secret")
-        store.writeAtomically(key, secret)
+    override suspend fun setPersonalSyncSecret(secret: ByteArray): Unit = withContext(dispatcher) {
+        identityMutex.withLock {
+            val key = StoreKey("identity/personal_sync_secret")
+            store.writeAtomically(key, secret)
+        }
     }
 
     override fun close() {
@@ -596,12 +604,56 @@ public class LavaIdentityRepository @Inject constructor(
     }
 
     public companion object {
-        public suspend fun bootstrap(store: DurableStore): StoredProfileIdentity {
+        public fun bootstrapSync(
+            rootDirectory: kotlinx.io.files.Path,
+            fileSystem: kotlinx.io.files.FileSystem = kotlinx.io.files.SystemFileSystem,
+        ): StoredProfileIdentity {
+            val json = Json { ignoreUnknownKeys = true }
+            val identityDir = kotlinx.io.files.Path(rootDirectory, "identity")
+            val selfPath = kotlinx.io.files.Path(identityDir, "self.json")
+            if (fileSystem.exists(selfPath)) {
+                try {
+                    val bytes = fileSystem.source(selfPath).buffered().use { it.readByteArray() }
+                    return json.decodeFromString(StoredProfileIdentity.serializer(), bytes.decodeToString())
+                } catch (_: Exception) {}
+            }
+            val userIdentity = UserIdentity.generate()
+            val deviceKeyPair = DeviceKeyPair.generate()
+            val cert = userIdentity.issueDeviceCertificate(
+                deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
+                deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+            )
+            fun ByteArray.toHex(): String = joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+            val peerId = "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
+            val stored = StoredProfileIdentity(
+                peerId = peerId,
+                masterPrivateKeyHex = userIdentity.privateKeyBytes.toHex(),
+                masterPublicKeyHex = userIdentity.publicKeyBytes.toHex(),
+                deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHex(),
+                deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHex(),
+                deviceEncryptionPrivateKeyHex = deviceKeyPair.encryptionPrivateKeyBytes.toHex(),
+                deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHex(),
+                deviceCertificate = cert,
+            )
+            fileSystem.createDirectories(identityDir)
+            val tempPath = kotlinx.io.files.Path(identityDir, "self.json.tmp")
+            fileSystem.sink(tempPath).buffered().use { sink ->
+                sink.write(json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray())
+                sink.flush()
+            }
+            fileSystem.atomicMove(tempPath, selfPath)
+            return stored
+        }
+
+        public suspend fun bootstrap(
+            store: DurableStore,
+            dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        ): StoredProfileIdentity = withContext(dispatcher) {
             val json = Json { ignoreUnknownKeys = true }
             val selfBytes = store.read(StoreKey("identity/self.json"))
             if (selfBytes != null) {
                 try {
-                    return json.decodeFromString(StoredProfileIdentity.serializer(), selfBytes.decodeToString())
+                    return@withContext json.decodeFromString(StoredProfileIdentity.serializer(), selfBytes.decodeToString())
                 } catch (_: Exception) {}
             }
             val userIdentity = UserIdentity.generate()
@@ -626,7 +678,7 @@ public class LavaIdentityRepository @Inject constructor(
                 StoreKey("identity/self.json"),
                 json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray(),
             )
-            return stored
+            stored
         }
     }
 }

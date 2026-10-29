@@ -49,11 +49,13 @@ import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchUi
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.ext.tree.DurableStore
+import kotlinx.coroutines.CoroutineDispatcher
 
 public interface AppGraph : AutoCloseable {
     public val store: DurableStore
     public val projectionDriver: SqlDriver?
     public val peerId: String
+    public val dispatcher: CoroutineDispatcher
     public val treeRepository: TreeRepository
     public val documentRepository: DocumentRepository
     public val searchRepository: SearchRepository
@@ -69,12 +71,13 @@ public interface AppGraph : AutoCloseable {
 
     override fun close() {
         runCatching { projectionPipeline.close() }
+        runCatching { searchRepository.close() }
         runCatching { syncRepository.close() }
         runCatching { sessionManager.close() }
         runCatching { documentRepository.close() }
         runCatching { accessRepository.close() }
         runCatching { treeRepository.close() }
-        runCatching { (identityRepository as? AutoCloseable)?.close() }
+        runCatching { identityRepository.close() }
         runCatching { (loom as? AutoCloseable)?.close() }
         runCatching { store.close() }
     }

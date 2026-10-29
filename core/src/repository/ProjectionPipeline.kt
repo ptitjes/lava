@@ -20,6 +20,7 @@ import io.github.ptitjes.lava.core.SearchResult
 import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.util.lavaSynchronized
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
@@ -45,7 +47,8 @@ public class ProjectionPipeline(
     public val projectionDriver: SqlDriver? = null,
     public val peerId: String = "peer-default",
     public val userId: String = peerId,
-    public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
 ) : AutoCloseable {
 
     @Inject
@@ -55,6 +58,7 @@ public class ProjectionPipeline(
         documentRepository: DocumentRepository,
         projectionDriver: SqlDriver?,
         peerId: String,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
         treeRepository = treeRepository,
@@ -62,6 +66,7 @@ public class ProjectionPipeline(
         projectionDriver = projectionDriver,
         peerId = peerId,
         userId = peerId,
+        dispatcher = dispatcher,
     )
 
     private val parser = MDLDParser()
@@ -96,7 +101,7 @@ public class ProjectionPipeline(
     init {
 
         // Subscribe reactively to TreeRepository.treeEvents with CoroutineStart.UNDISPATCHED
-        treeEventsJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        treeEventsJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             treeRepository.treeEvents.collect { event ->
                 if (!isClosed) {
                     runSuspendCatching { handleTreeEvent(event) }
@@ -105,7 +110,7 @@ public class ProjectionPipeline(
         }
 
         // Subscribe reactively to DocumentRepository.documentEvents with CoroutineStart.UNDISPATCHED
-        docEventsJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        docEventsJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             documentRepository.documentEvents.collect { event ->
                 if (!isClosed) {
                     runSuspendCatching { handleDocumentEvent(event) }
@@ -465,8 +470,8 @@ public class ProjectionPipeline(
     /**
      * Full index reconstruction sharing the exact same projection paths.
      */
-    public suspend fun rebuildAll() {
-        val driver = projectionDriver ?: return
+    public suspend fun rebuildAll(): Unit = withContext(dispatcher) {
+        val driver = projectionDriver ?: return@withContext
 
         val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
 
@@ -585,8 +590,8 @@ public class ProjectionPipeline(
     /**
      * Incrementally catch up derived SQLite tables from authoritative CRDT snapshots in [store].
      */
-    public suspend fun catchUp() {
-        val driver = projectionDriver ?: return
+    public suspend fun catchUp(): Unit = withContext(dispatcher) {
+        val driver = projectionDriver ?: return@withContext
         lavaSynchronized(driverLock) {
             TreeProjection.createTables(driver)
             FTS5SearchProjection.createTables(driver)

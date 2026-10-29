@@ -77,6 +77,7 @@ public class TestLavaWorkspace(
         projectionDriver = projectionDriver,
         peerId = peerId,
         userId = userId,
+        dispatcher = dispatcher,
     )
 
     public val searchRepository: LavaSearchRepository = LavaSearchRepository(

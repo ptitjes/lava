@@ -12,14 +12,18 @@ import io.github.ptitjes.lava.core.Quad
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
-public interface SearchRepository {
+public interface SearchRepository : AutoCloseable {
+    override fun close() {}
     public fun observeSearch(query: String): Flow<List<SearchResultItemState>>
     public fun observeSearch(query: String, debounceMs: Long): Flow<List<SearchResultItemState>>
     public fun observeSearch(queryFlow: Flow<String>, debounceMs: Long = 50L): Flow<List<SearchResultItemState>>
@@ -72,6 +76,7 @@ public interface SearchRepository {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
+@Inject
 public class LavaSearchRepository(
     public val projectionPipeline: ProjectionPipeline,
     public val treeRepository: TreeRepository,
@@ -80,25 +85,16 @@ public class LavaSearchRepository(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SearchRepository {
 
-    @Inject
-    public constructor(
-        projectionPipeline: ProjectionPipeline,
-        treeRepository: TreeRepository,
-        documentRepository: DocumentRepository,
-        peerId: String,
-    ) : this(
-        projectionPipeline = projectionPipeline,
-        treeRepository = treeRepository,
-        documentRepository = documentRepository,
-        peerId = peerId,
-        dispatcher = Dispatchers.Default,
-    )
-
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val documentMetadata = mutableMapOf<String, SearchDocumentMetadata>()
     private val parser = MDLDParser()
 
     public companion object {
         private const val RECENCY_TAU_MILLIS: Double = 7.0 * 24.0 * 3600.0 * 1000.0 // 7 days in ms
+    }
+
+    override fun close() {
+        scope.cancel()
     }
 
     override fun registerDocumentMetadata(metadata: SearchDocumentMetadata) {
@@ -450,11 +446,11 @@ public class LavaSearchRepository(
         )
     }
 
-    override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? {
+    override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? = withContext(dispatcher) {
         val text = getDocText(docId)
-        if (text.isEmpty()) return null
+        if (text.isEmpty()) return@withContext null
         val richText = parser.parse(peerId, text)
-        return FragmentResolver.resolve(richText, fragment)
+        FragmentResolver.resolve(richText, fragment)
     }
 
     override suspend fun rebuildProjections(): Unit = withContext(dispatcher) {

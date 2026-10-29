@@ -74,12 +74,13 @@ public class DocumentSession(
     public val peerId: String = "peer-default",
     private val manager: DocumentSessionManager,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    parentJob: Job? = null,
     public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
 ) {
     private var _title: String = initialTitle
     public val title: String get() = _title
 
-    private val sessionJob = SupervisorJob()
+    private val sessionJob = SupervisorJob(parentJob)
     private val sessionScope = CoroutineScope(sessionJob + dispatcher)
 
     private val _refCount = MutableStateFlow(0)

@@ -139,11 +139,13 @@ public class LavaTreeRepository(
         store: DurableStore,
         peerId: String,
         projectionDriver: SqlDriver?,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
         peerId = peerId,
         userId = peerId,
         projectionDriver = projectionDriver,
+        dispatcher = dispatcher,
     )
 
     public fun peekDocumentTitle(rootId: String, docId: String): String {

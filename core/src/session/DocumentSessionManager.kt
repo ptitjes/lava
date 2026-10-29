@@ -40,8 +40,8 @@ public class DocumentSessionManager(
     public val treeRepository: TreeRepository,
     public val peerId: String = "peer-default",
     public var evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
 ) : AutoCloseable {
 
     @Inject
@@ -49,11 +49,13 @@ public class DocumentSessionManager(
         store: DurableStore,
         treeRepository: TreeRepository,
         peerId: String,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
         treeRepository = treeRepository,
         peerId = peerId,
         evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
+        dispatcher = dispatcher,
     )
 
     public companion object {
@@ -101,8 +103,8 @@ public class DocumentSessionManager(
         }
     }
 
-    private val managerJob = SupervisorJob()
-    private val managerScope = CoroutineScope(managerJob + dispatcher)
+    private val managerJob = SupervisorJob(scope.coroutineContext[Job])
+    private val managerScope = CoroutineScope(scope.coroutineContext + dispatcher + managerJob)
 
     private val mutex = Mutex()
     internal val sessions = mutableMapOf<String, DocumentSession>()
@@ -126,36 +128,39 @@ public class DocumentSessionManager(
      * @param docId the immutable document identifier
      * @return an acquired [DocumentSessionHandle]
      */
-    public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle = mutex.withLock {
-        // Cancel any pending eviction timer for this document
-        evictionJobs.remove(docId)?.cancel()
+    public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle = kotlinx.coroutines.withContext(dispatcher) {
+        mutex.withLock {
+            // Cancel any pending eviction timer for this document
+            evictionJobs.remove(docId)?.cancel()
 
-        var session = sessions[docId]
-        if (session != null && !session.isDisposed) {
-            session.markActive()
+            var session = sessions[docId]
+            if (session != null && !session.isDisposed) {
+                session.markActive()
+                updateActiveSessions()
+                return@withLock session.acquire()
+            }
+
+            // Load CRDT document sequence from durable store
+            val docSeq = getOrLoadDocumentSequence(docId)
+            val title = treeRepository.findDocTitle(docId) ?: docId
+            session = DocumentSession(
+                rootId = rootId,
+                docId = docId,
+                initialTitle = title,
+                documentSequence = docSeq,
+                store = store,
+                treeRepository = treeRepository,
+                peerId = peerId,
+                manager = this@DocumentSessionManager,
+                dispatcher = dispatcher,
+                parentJob = managerJob,
+                onDocumentEvent = onDocumentEvent,
+            )
+            sessions[docId] = session
             updateActiveSessions()
-            return session.acquire()
+
+            session.acquire()
         }
-
-        // Load CRDT document sequence from durable store
-        val docSeq = getOrLoadDocumentSequence(docId)
-        val title = treeRepository.findDocTitle(docId) ?: docId
-        session = DocumentSession(
-            rootId = rootId,
-            docId = docId,
-            initialTitle = title,
-            documentSequence = docSeq,
-            store = store,
-            treeRepository = treeRepository,
-            peerId = peerId,
-            manager = this,
-            dispatcher = dispatcher,
-            onDocumentEvent = onDocumentEvent,
-        )
-        sessions[docId] = session
-        updateActiveSessions()
-
-        return session.acquire()
     }
 
     /**

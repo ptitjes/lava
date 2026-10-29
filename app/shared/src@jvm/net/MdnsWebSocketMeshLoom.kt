@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -77,6 +76,7 @@ public class MdnsWebSocketMeshLoom(
 
     private val activeSeams = CopyOnWriteArrayList<MdnsWebSocketMeshSeam>()
     private val closed = AtomicBoolean(false)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jmdns: JmDNS? = createJmDns(selfPeerId)
 
     private val server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> =
@@ -89,8 +89,14 @@ public class MdnsWebSocketMeshLoom(
             }
         }.start(wait = false)
 
-    public val boundPort: Int = runBlocking {
-        server.engine.resolvedConnectors().first().port
+    @Volatile
+    private var resolvedBoundPort: Int = port
+
+    public val boundPort: Int
+        get() = resolvedBoundPort
+
+    private val boundPortDeferred = scope.launch {
+        resolvedBoundPort = server.engine.resolvedConnectors().first().port
     }
 
     private companion object {
@@ -123,6 +129,10 @@ public class MdnsWebSocketMeshLoom(
 
     override suspend fun weave(rendezvous: Rendezvous): Seam {
         check(!closed.get()) { "MdnsWebSocketMeshLoom is closed" }
+        boundPortDeferred.join()
+        if (resolvedBoundPort == 0) {
+            resolvedBoundPort = server.engine.resolvedConnectors().first().port
+        }
         val (sessionName, roomKey) = when (rendezvous) {
             is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
             is Rendezvous.Existing -> rendezvous.tag.sessionName to rendezvous.tag.roomKey
@@ -133,7 +143,7 @@ public class MdnsWebSocketMeshLoom(
             sessionName = sessionName,
             roomKey = roomKey,
             host = host,
-            boundPort = boundPort,
+            boundPort = resolvedBoundPort,
             wsPath = wsPath,
             httpClient = httpClient,
             jmdns = jmdns,
@@ -171,12 +181,15 @@ public class MdnsWebSocketMeshLoom(
         if (closed.compareAndSet(false, true)) {
             val toClose = activeSeams.toList()
             activeSeams.clear()
-            runBlocking {
-                for (seam in toClose) {
-                    runSuspendCatching { seam.close(CloseReason.Normal) }
+            for (seam in toClose) {
+                seam.closeSync(CloseReason.Normal)
+            }
+            scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { jmdns?.close() }
                 }
             }
-            runCatching { jmdns?.close() }
+            scope.cancel()
             runCatching { server.stop(gracePeriodMillis = 10, timeoutMillis = 100) }
         }
     }
@@ -245,10 +258,13 @@ internal class MdnsWebSocketMeshSeam(
         txtExtensions = mapOf("session" to sessionName),
     )
 
+    @Volatile
+    private var registerJob: kotlinx.coroutines.Job? = null
+
     fun startDiscovery() {
         LoopbackDiscoveryRegistry.register(advertisement)
         if (advertiser != null) {
-            scope.launch(Dispatchers.IO) {
+            registerJob = scope.launch(Dispatchers.IO) {
                 runSuspendCatching {
                     advertiser.register()
                 }
@@ -382,13 +398,51 @@ internal class MdnsWebSocketMeshSeam(
         }
     }
 
+    fun closeSync(reason: CloseReason) {
+        if (isClosed.compareAndSet(false, true)) {
+            _state.value = SeamState.Torn(reason)
+            LoopbackDiscoveryRegistry.unregister(advertisement)
+            registerJob?.cancel()
+            if (advertiser != null) {
+                scope.launch(Dispatchers.IO) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runSuspendCatching { advertiser.unregister() }
+                    }
+                }
+            }
+            incomingChannel.close()
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                withContext(NonCancellable) {
+                    linkMutex.withLock {
+                        for (link in links.values) {
+                            runSuspendCatching {
+                                link.wsSession.close(KtorCloseReason(KtorCloseReason.Codes.NORMAL, reason.toString()))
+                            }
+                        }
+                        links.clear()
+                    }
+                }
+            }
+            scope.cancel()
+            _peers.value = setOf(selfId)
+            onClosed(this)
+        }
+    }
+
     override suspend fun close(reason: CloseReason) {
         if (isClosed.compareAndSet(false, true)) {
             _state.value = SeamState.Torn(reason)
             LoopbackDiscoveryRegistry.unregister(advertisement)
-            if (advertiser != null) {
+            registerJob?.cancel()
+            if (advertiser != null && registerJob?.isCompleted == true) {
                 withContext(NonCancellable + Dispatchers.IO) {
                     runSuspendCatching { advertiser.unregister() }
+                }
+            } else if (advertiser != null) {
+                scope.launch(Dispatchers.IO) {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runSuspendCatching { advertiser.unregister() }
+                    }
                 }
             }
             incomingChannel.close()

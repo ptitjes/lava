@@ -178,6 +178,7 @@ public interface SyncRepository : AutoCloseable {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
+@Inject
 public class LavaSyncRepository(
     public val store: DurableStore,
     public val treeRepository: TreeRepository,
@@ -189,28 +190,6 @@ public class LavaSyncRepository(
     public val projectionPipeline: ProjectionPipeline? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SyncRepository {
-
-    @Inject
-    public constructor(
-        store: DurableStore,
-        treeRepository: TreeRepository,
-        documentRepository: DocumentRepository,
-        accessRepository: AccessRepository,
-        identityRepository: IdentityRepository,
-        loom: Loom,
-        peerId: String,
-        projectionPipeline: ProjectionPipeline,
-    ) : this(
-        store = store,
-        treeRepository = treeRepository,
-        documentRepository = documentRepository,
-        accessRepository = accessRepository,
-        identityRepository = identityRepository,
-        loom = loom,
-        peerId = peerId,
-        projectionPipeline = projectionPipeline,
-        dispatcher = Dispatchers.Default,
-    )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
@@ -242,6 +221,7 @@ public class LavaSyncRepository(
     private val personalRootsJobs = mutableMapOf<String, Job>()
     private val roomJobs = mutableMapOf<String, Job>()
     private val activeRoomKeys = mutableMapOf<String, String>()
+    private val attachedDocRepos = mutableSetOf<DocumentRepository>(documentRepository)
 
     init {
         if (accessRepository is LavaAccessRepository) {
@@ -267,19 +247,19 @@ public class LavaSyncRepository(
             }
         }
 
-        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             treeRepository.treeEvents.collect { event ->
                 handleTreeEvent(event)
             }
         }
 
-        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             treeRepository.roots.collect { rootList ->
                 handleRootsChanged(rootList)
             }
         }
 
-        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var prevSessions = emptySet<String>()
             documentRepository.activeSessions.collect { sessionsMap ->
                 val currentSessions = sessionsMap.keys
@@ -306,18 +286,16 @@ public class LavaSyncRepository(
             }
         }
 
-        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             documentRepository.documentEvents.collect { event ->
                 handleDocumentEvent(event)
             }
         }
     }
 
-    private val attachedDocRepos = mutableSetOf<DocumentRepository>(documentRepository)
-
     internal fun attachDocumentRepository(repo: DocumentRepository) {
         if (!lavaSynchronized(attachedDocRepos) { attachedDocRepos.add(repo) }) return
-        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var prevSessions = emptySet<String>()
             repo.activeSessions.collect { sessionsMap ->
                 val currentSessions = sessionsMap.keys
@@ -343,7 +321,7 @@ public class LavaSyncRepository(
                 }
             }
         }
-        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             repo.documentEvents.collect { event ->
                 handleDocumentEvent(event)
             }
@@ -1053,6 +1031,11 @@ public class LavaSyncRepository(
 
                         currentRoom = room
                         connectSharedRootRoomInternal(rootId, room)
+                    } else {
+                        connectTreeChannel(currentRoom!!, rootId)
+                        for (rep in getTreeReplicators(rootId)) {
+                            runSuspendCatching { rep.broadcastFullState() }
+                        }
                     }
                 }
             } finally {
@@ -1071,6 +1054,8 @@ public class LavaSyncRepository(
         onEnsurePersonalSyncRoomActive = {
             ensurePersonalSyncRoomActive()
         },
+        dispatcher = dispatcher,
+        parentScope = scope,
     )
 
     public fun createPairingJoiner(): DevicePairingJoiner = DevicePairingJoiner(
@@ -1079,6 +1064,8 @@ public class LavaSyncRepository(
         onEnsurePersonalSyncRoomActive = {
             ensurePersonalSyncRoomActive()
         },
+        dispatcher = dispatcher,
+        parentScope = scope,
     )
 
     override suspend fun startPairingHost(
@@ -1214,6 +1201,14 @@ public class LavaSyncRepository(
 
                             currentRoom = room
                             connectPersonalSyncRoomInternal(roomId, room)
+                        } else {
+                            broadcastPersonalRoots(currentRoom)
+                            for (rootManifest in treeRepository.roots.value.filter { !it.isShared }) {
+                                connectTreeChannel(currentRoom!!, rootManifest.rootId)
+                                for (rep in getTreeReplicators(rootManifest.rootId)) {
+                                    runSuspendCatching { rep.broadcastFullState() }
+                                }
+                            }
                         }
                     }
                 } finally {

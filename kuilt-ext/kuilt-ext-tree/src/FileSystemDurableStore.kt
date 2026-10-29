@@ -1,5 +1,9 @@
 package us.tractat.kuilt.ext.tree
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.io.buffered
 import kotlinx.io.files.FileNotFoundException
 import kotlinx.io.files.FileSystem
@@ -21,11 +25,17 @@ import kotlinx.io.readByteArray
 public class FileSystemDurableStore(
     public val rootDirectory: Path,
     public val fileSystem: FileSystem = SystemFileSystem,
+    public val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : DurableStore {
 
-    public constructor(rootDirectoryPath: String, fileSystem: FileSystem = SystemFileSystem) : this(
+    public constructor(
+        rootDirectoryPath: String,
+        fileSystem: FileSystem = SystemFileSystem,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
         rootDirectory = Path(rootDirectoryPath),
         fileSystem = fileSystem,
+        ioDispatcher = ioDispatcher,
     )
 
     init {
@@ -41,10 +51,10 @@ public class FileSystemDurableStore(
         return current
     }
 
-    override suspend fun read(key: StoreKey): ByteArray? {
+    override suspend fun read(key: StoreKey): ByteArray? = withContext(ioDispatcher) {
         val targetPath = resolveKey(key)
-        if (!fileSystem.exists(targetPath)) return null
-        return try {
+        if (!fileSystem.exists(targetPath)) return@withContext null
+        try {
             fileSystem.source(targetPath).buffered().use { it.readByteArray() }
         } catch (_: FileNotFoundException) {
             null
@@ -55,7 +65,7 @@ public class FileSystemDurableStore(
         writeAtomically(key, bytes)
     }
 
-    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
+    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray): Unit = withContext(ioDispatcher) {
         val targetPath = resolveKey(key)
         val parent = targetPath.parent
         if (parent != null) {
@@ -68,6 +78,13 @@ public class FileSystemDurableStore(
                 sink.flush()
             }
             fileSystem.atomicMove(tempPath, targetPath)
+        } catch (c: CancellationException) {
+            if (fileSystem.exists(tempPath)) {
+                try {
+                    fileSystem.delete(tempPath, mustExist = false)
+                } catch (_: Exception) {}
+            }
+            throw c
         } catch (e: Throwable) {
             if (fileSystem.exists(tempPath)) {
                 try {
@@ -78,14 +95,14 @@ public class FileSystemDurableStore(
         }
     }
 
-    override suspend fun delete(key: StoreKey) {
+    override suspend fun delete(key: StoreKey): Unit = withContext(ioDispatcher) {
         val targetPath = resolveKey(key)
         if (fileSystem.exists(targetPath)) {
             fileSystem.delete(targetPath, mustExist = false)
         }
     }
 
-    override suspend fun list(prefix: String): List<StoreKey> {
+    override suspend fun list(prefix: String): List<StoreKey> = withContext(ioDispatcher) {
         val results = mutableListOf<String>()
         fun scanDir(dir: Path, relativePrefix: String) {
             if (!fileSystem.exists(dir)) return
@@ -107,7 +124,7 @@ public class FileSystemDurableStore(
             }
         }
         scanDir(rootDirectory, "")
-        return results
+        results
             .filter { it.startsWith(prefix) }
             .sorted()
             .map { StoreKey(it) }

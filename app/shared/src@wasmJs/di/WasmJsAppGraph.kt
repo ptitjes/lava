@@ -10,6 +10,9 @@ import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.ext.tree.DurableStore
@@ -26,6 +29,7 @@ public interface WasmJsAppGraph : AppGraph {
             @Provides projectionDriver: SqlDriver?,
             @Provides peerId: String,
             @Provides loom: Loom,
+            @Provides dispatcher: CoroutineDispatcher,
         ): WasmJsAppGraph
     }
 }
@@ -43,6 +47,7 @@ public object WasmJsAppGraphs {
         driver: SqlDriver? = null,
         peerId: String = "peer-wasm-1",
         loom: Loom? = null,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): WasmJsAppGraph {
         driver?.let { TreeProjection.createTables(it) }
         val activeLoom = loom ?: createDefaultLoom(peerId)
@@ -52,9 +57,13 @@ public object WasmJsAppGraphs {
             projectionDriver = driver,
             peerId = peerId,
             loom = activeLoom,
+            dispatcher = dispatcher,
         )
         graph.searchRepository
         graph.syncRepository
+        graph.projectionPipeline.scope.launch {
+            graph.projectionPipeline.catchUp()
+        }
         return graph
     }
 }

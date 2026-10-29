@@ -36,6 +36,7 @@ public class DevicePairingHoster(
     private val onEnsurePersonalSyncRoomActive: (suspend () -> Unit)? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+    parentScope: CoroutineScope? = null,
 ) : DevicePairingSession {
 
     public sealed interface State {
@@ -56,6 +57,7 @@ public class DevicePairingHoster(
     private val _sessionState = MutableStateFlow<DevicePairingState>(DevicePairingState.Idle)
     override val state: StateFlow<DevicePairingState> = _sessionState.asStateFlow()
 
+    private val parentJob = parentScope?.coroutineContext?.get(Job)
     private var hostingJob: Job? = null
     private var activeSeam: Seam? = null
 
@@ -64,9 +66,9 @@ public class DevicePairingHoster(
         close()
         _sessionState.value = DevicePairingState.Advertising(payload)
 
-        val job = Job()
+        val job = SupervisorJob(parentJob)
         hostingJob = job
-        val hostScope = CoroutineScope(dispatcher + SupervisorJob(job))
+        val hostScope = CoroutineScope(dispatcher + job)
 
         hostScope.launch {
             val pattern = LavaRendezvous.createPairingPattern(
@@ -199,7 +201,7 @@ public class DevicePairingHoster(
         onPairingCompleted: (suspend () -> Unit)? = null,
     ): AutoCloseable = withContext(dispatcher) {
         startHosting(payload)
-        val completionScope = CoroutineScope(dispatcher)
+        val completionScope = CoroutineScope(dispatcher + SupervisorJob(hostingJob ?: parentJob))
         val completionJob = completionScope.launch {
             state.first { it is DevicePairingState.Completed }
             onPairingCompleted?.invoke()

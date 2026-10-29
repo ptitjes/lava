@@ -16,7 +16,9 @@ import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.github.ptitjes.lava.ui.di.AppGraph
 import io.ktor.client.*
 import io.ktor.client.plugins.websocket.WebSockets
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import us.tractat.kuilt.core.Loom
@@ -38,6 +40,7 @@ public interface JvmAppGraph : AppGraph {
             @Provides projectionDriver: SqlDriver?,
             @Provides peerId: String,
             @Provides loom: Loom,
+            @Provides dispatcher: CoroutineDispatcher,
         ): JvmAppGraph
     }
 }
@@ -80,17 +83,18 @@ public object JvmAppGraphs {
             userHome = System.getProperty("user.home"),
         ),
         loom: Loom? = null,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): JvmAppGraph {
         val dirPath = Path(dataDir)
         val storePath = Path(dirPath, "store")
-        val store = FileSystemDurableStore(storePath, SystemFileSystem)
+        val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
         val dbPath = Path(dirPath, "projection.db")
 
         val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
         TreeProjection.createTables(driver)
 
         // Bootstrap persistent identity and peerId
-        val storedIdentity = runBlocking { LavaIdentityRepository.bootstrap(store) }
+        val storedIdentity = LavaIdentityRepository.bootstrapSync(storePath, SystemFileSystem)
         val peerId = storedIdentity.peerId
         val createdDefaultLoom = if (loom == null) createDefaultLoom(peerId) else null
         val activeLoom = loom ?: createdDefaultLoom!!
@@ -101,14 +105,15 @@ public object JvmAppGraphs {
             projectionDriver = driver,
             peerId = peerId,
             loom = activeLoom,
+            dispatcher = dispatcher,
         )
 
         // Eagerly initialize search and sync repositories to connect reactive flows
         graph.searchRepository
         graph.syncRepository
 
-        // Trigger projection catch-up
-        runBlocking {
+        // Trigger projection catch-up asynchronously on the pipeline's scope
+        graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }
 
@@ -120,6 +125,7 @@ public object JvmAppGraphs {
         store: DurableStore = InMemoryDurableStore(),
         driver: SqlDriver? = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { TreeProjection.createTables(it) },
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): JvmAppGraph {
         val factory = createGraphFactory<JvmAppGraph.Factory>()
         val graph = factory.create(
@@ -127,10 +133,11 @@ public object JvmAppGraphs {
             projectionDriver = driver,
             peerId = peerId,
             loom = loom,
+            dispatcher = dispatcher,
         )
         graph.searchRepository
         graph.syncRepository
-        runBlocking {
+        graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }
         return graph

@@ -12,6 +12,7 @@ dependencies:
 
 test-dependencies:
   - $libs.testBalloon.framework.core
+  - $libs.kotlinx.coroutines.test
 
 settings:
   kotlin:

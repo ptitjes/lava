@@ -10,7 +10,9 @@ import io.github.ptitjes.lava.core.TreeProjection
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.ktor.client.*
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import us.tractat.kuilt.core.Loom
@@ -33,6 +35,7 @@ public interface AndroidAppGraph : AppGraph {
             @Provides projectionDriver: SqlDriver?,
             @Provides peerId: String,
             @Provides loom: Loom,
+            @Provides dispatcher: CoroutineDispatcher,
         ): AndroidAppGraph
     }
 }
@@ -59,10 +62,12 @@ public object AndroidAppGraphs {
         filesDir: String = "lava-android",
         driver: SqlDriver? = null,
         loom: Loom? = null,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): AndroidAppGraph {
-        val store = FileSystemDurableStore(Path(filesDir, "store"), SystemFileSystem)
-        val identityRepo = LavaIdentityRepository(store)
-        val peerId = runBlocking { identityRepo.getPeerId() }
+        val storePath = Path(filesDir, "store")
+        val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
+        val storedIdentity = LavaIdentityRepository.bootstrapSync(storePath, SystemFileSystem)
+        val peerId = storedIdentity.peerId
         val activeLoom = loom ?: createDefaultLoom(peerId)
         driver?.let { TreeProjection.createTables(it) }
 
@@ -72,10 +77,11 @@ public object AndroidAppGraphs {
             projectionDriver = driver,
             peerId = peerId,
             loom = activeLoom,
+            dispatcher = dispatcher,
         )
         graph.searchRepository
         graph.syncRepository
-        runBlocking {
+        graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }
         return graph
@@ -86,6 +92,7 @@ public object AndroidAppGraphs {
         store: DurableStore = InMemoryDurableStore(),
         driver: SqlDriver? = null,
         loom: Loom = InMemoryMeshLoom(selfPeerId = PeerId(peerId)),
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): AndroidAppGraph {
         val factory = createGraphFactory<AndroidAppGraph.Factory>()
         val graph = factory.create(
@@ -93,10 +100,11 @@ public object AndroidAppGraphs {
             projectionDriver = driver,
             peerId = peerId,
             loom = loom,
+            dispatcher = dispatcher,
         )
         graph.searchRepository
         graph.syncRepository
-        runBlocking {
+        graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }
         return graph

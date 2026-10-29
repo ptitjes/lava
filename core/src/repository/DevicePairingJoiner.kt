@@ -35,6 +35,7 @@ public class DevicePairingJoiner(
     private val onEnsurePersonalSyncRoomActive: (suspend () -> Unit)? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+    parentScope: CoroutineScope? = null,
 ) : DevicePairingSession {
 
     public sealed interface State {
@@ -59,6 +60,7 @@ public class DevicePairingJoiner(
     private val _sessionState = MutableStateFlow<DevicePairingState>(DevicePairingState.Idle)
     override val state: StateFlow<DevicePairingState> = _sessionState.asStateFlow()
 
+    private val parentJob = parentScope?.coroutineContext?.get(Job)
     private var joiningJob: Job? = null
     private var activeSeam: Seam? = null
     private var pendingConfirmationDeferred: CompletableDeferred<String?>? = null
@@ -79,12 +81,12 @@ public class DevicePairingJoiner(
         val token = payload.rendezvousToken
         _sessionState.value = DevicePairingState.Connecting(token)
 
-        val job = Job()
+        val job = SupervisorJob(parentJob)
         joiningJob = job
         val confirmationDeferred = CompletableDeferred<String?>()
         pendingConfirmationDeferred = confirmationDeferred
 
-        val joinScope = CoroutineScope(dispatcher + SupervisorJob(job))
+        val joinScope = CoroutineScope(dispatcher + job)
 
         joinScope.launch {
             val pattern = LavaRendezvous.createPairingPattern(

@@ -39,6 +39,7 @@ dependencies@iosSimulatorArm64:
 test-dependencies:
   - $libs.testBalloon.framework.core
   - $libs.testBalloon.integration.kotest.assertions
+  - $libs.kotlinx.coroutines.test
   - $libs.kuilt.session.test
 
 test-dependencies@jvm:

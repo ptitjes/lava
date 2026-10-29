@@ -61,12 +61,14 @@ public class LavaAccessRepository(
         treeRepository: TreeRepository,
         identityRepository: IdentityRepository,
         peerId: String,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
         treeRepository = treeRepository,
         identityRepository = identityRepository,
         peerId = peerId,
         userId = peerId,
+        dispatcher = dispatcher,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -83,28 +85,34 @@ public class LavaAccessRepository(
         scope.cancel()
     }
 
-    public suspend fun getAccessPolicy(rootId: String): RootAccessPolicy? = mutationMutex.withLock {
-        val policy = loadPolicy(rootId)
-        val flow = policyFlows[rootId]
-        if (flow != null) {
+    public suspend fun getAccessPolicy(rootId: String): RootAccessPolicy? = withContext(dispatcher) {
+        mutationMutex.withLock {
+            val policy = loadPolicy(rootId)
+            val flow = policyFlows[rootId]
+            if (flow != null) {
+                updatePolicyFlow(rootId, flow, policy)
+            }
+            policy
+        }
+    }
+
+    public suspend fun setAccessPolicy(rootId: String, policy: RootAccessPolicy): Unit = withContext(dispatcher) {
+        mutationMutex.withLock {
+            savePolicy(rootId, policy)
+            val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
             updatePolicyFlow(rootId, flow, policy)
         }
-        policy
     }
 
-    public suspend fun setAccessPolicy(rootId: String, policy: RootAccessPolicy): Unit = mutationMutex.withLock {
-        savePolicy(rootId, policy)
-        val flow = policyFlows.getOrPut(rootId) { MutableStateFlow(RootAccessPolicyState(rootId = rootId)) }
-        updatePolicyFlow(rootId, flow, policy)
-    }
-
-    public suspend fun compactPolicy(rootId: String, maxLamport: Long): Boolean = mutationMutex.withLock {
-        val policy = loadPolicy(rootId) ?: return@withLock false
-        val policyCompacted = policy.compact(maxLamport)
-        if (policyCompacted) {
-            savePolicy(rootId, policy)
+    public suspend fun compactPolicy(rootId: String, maxLamport: Long): Boolean = withContext(dispatcher) {
+        mutationMutex.withLock {
+            val policy = loadPolicy(rootId) ?: return@withLock false
+            val policyCompacted = policy.compact(maxLamport)
+            if (policyCompacted) {
+                savePolicy(rootId, policy)
+            }
+            policyCompacted
         }
-        policyCompacted
     }
 
     override fun observePolicy(rootId: String): StateFlow<RootAccessPolicyState> {

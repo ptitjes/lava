@@ -105,6 +105,7 @@ public interface DocumentRepository : AutoCloseable {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
+@Inject
 public class LavaDocumentRepository(
     public val store: DurableStore,
     public val treeRepository: TreeRepository,
@@ -116,20 +117,6 @@ public class LavaDocumentRepository(
     ),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : DocumentRepository {
-
-    @Inject
-    public constructor(
-        store: DurableStore,
-        treeRepository: TreeRepository,
-        sessionManager: DocumentSessionManager,
-        peerId: String,
-    ) : this(
-        store = store,
-        treeRepository = treeRepository,
-        peerId = peerId,
-        sessionManager = sessionManager,
-        dispatcher = Dispatchers.Default,
-    )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _syncRepositoryFlow = MutableStateFlow<SyncRepository?>(null)
