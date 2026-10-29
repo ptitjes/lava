@@ -109,6 +109,32 @@ public class LavaEngine(
     internal val openDocuments = mutableMapOf<String, DocumentSequence>()
     internal val docRootIds = mutableMapOf<String, String>()
 
+    internal fun getOrCreateOpenDocumentSequence(docId: String): DocumentSequence {
+        return lavaSynchronized(openDocuments) {
+            openDocuments.getOrPut(docId) { DocumentSequence(replicaId = peerId) }
+        }
+    }
+
+    internal suspend fun getOrLoadDocumentSequence(docId: String): DocumentSequence {
+        lavaSynchronized(openDocuments) {
+            openDocuments[docId]?.let { return it }
+        }
+        val loaded = DocumentSequence.load(store, docId, peerId)
+        return lavaSynchronized(openDocuments) {
+            val existing = openDocuments[docId]
+            if (existing != null) {
+                if (loaded != null) {
+                    existing.piece(loaded.state)
+                }
+                existing
+            } else {
+                val created = loaded ?: DocumentSequence(replicaId = peerId)
+                openDocuments[docId] = created
+                created
+            }
+        }
+    }
+
     // Pinned nodes: maps (rootId, nodeId) to pinned state.
     // A pinned node is a Folder or Root that should have all enclosed documents
     // eagerly replicated for offline availability.
@@ -134,13 +160,21 @@ public class LavaEngine(
         ProjectionManager(store = store, driver = driver, userId = userId, peerId = peerId)
     }
 
-    public val treeRepository: io.github.ptitjes.lava.core.repository.TreeRepository by lazy {
-        io.github.ptitjes.lava.core.repository.LavaTreeRepository(this)
-    }
+    internal var _treeRepository: io.github.ptitjes.lava.core.repository.TreeRepository? = null
+    public val treeRepository: io.github.ptitjes.lava.core.repository.TreeRepository
+        get() = _treeRepository ?: io.github.ptitjes.lava.core.repository.LavaTreeRepository(this).also { _treeRepository = it }
 
-    public val documentRepository: io.github.ptitjes.lava.core.repository.DocumentRepository by lazy {
-        io.github.ptitjes.lava.core.repository.LavaDocumentRepository(this)
-    }
+    internal var _identityRepository: io.github.ptitjes.lava.core.repository.IdentityRepository? = null
+    public val identityRepository: io.github.ptitjes.lava.core.repository.IdentityRepository
+        get() = _identityRepository ?: io.github.ptitjes.lava.core.repository.LavaIdentityRepository(this).also { _identityRepository = it }
+
+    internal var _accessRepository: io.github.ptitjes.lava.core.repository.AccessRepository? = null
+    public val accessRepository: io.github.ptitjes.lava.core.repository.AccessRepository
+        get() = _accessRepository ?: io.github.ptitjes.lava.core.repository.LavaAccessRepository(this).also { _accessRepository = it }
+
+    internal var _documentRepository: io.github.ptitjes.lava.core.repository.DocumentRepository? = null
+    public val documentRepository: io.github.ptitjes.lava.core.repository.DocumentRepository
+        get() = _documentRepository ?: io.github.ptitjes.lava.core.repository.LavaDocumentRepository(this).also { _documentRepository = it }
 
     public val projectionPipeline: io.github.ptitjes.lava.core.repository.ProjectionPipeline? by lazy {
         projectionDriver?.let { driver ->
@@ -355,13 +389,11 @@ public class LavaEngine(
         if (rootId.isNotBlank()) {
             docRootIds[docId] = rootId
         }
-        val existing = openDocuments[docId]
-        if (existing != null) return existing
+        lavaSynchronized(openDocuments) {
+            openDocuments[docId]?.let { return it }
+        }
 
-        val docSeq = DocumentSequence.load(store, docId, peerId)
-            ?: DocumentSequence(replicaId = peerId)
-
-        openDocuments[docId] = docSeq
+        val docSeq = getOrLoadDocumentSequence(docId)
         openedDocIds.add(docId)
 
         val title = getDocumentTitle(rootId, docId)

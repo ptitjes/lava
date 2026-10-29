@@ -59,23 +59,20 @@ public class TreeReplicator<K, M>(
     public val quilter: Quilter<TreeState<K, M>> get() = _quilter
 
     private val treeStateFlow = MutableStateFlow<MovableTree<K>>(replicatedTree.tree)
-    private var lastCompactedCut: CutFrontier? = null
 
     private val _gcCoordinator: MovableTreeGcCoordinator<K> = MovableTreeGcCoordinator(
         state = treeStateFlow.asStateFlow(),
         cutFrontier = _quilter.cutFrontier,
         delivered = _quilter.deliveredLocal,
-        applyCompaction = {
-            val cut = _quilter.cutFrontier.value
-            if (replicatorJob.isActive && cut != lastCompactedCut) {
-                lastCompactedCut = cut
-                val compacted = replicatedTree.compact(
-                    cut.stableCut,
-                    cut.frontierMax,
-                    _quilter.deliveredLocal.value,
-                )
-                if (compacted) {
-                    treeStateFlow.value = replicatedTree.tree
+        applyCompaction = { patch ->
+            val mergedTree = treeStateFlow.value.piece(patch.delta)
+            replicatedTree.piece(TreeState(tree = mergedTree))
+            treeStateFlow.value = replicatedTree.tree
+            if (replicatorJob.isActive) {
+                try {
+                    _quilter.apply(Patch(TreeState(tree = patch.delta)))
+                } catch (_: IllegalStateException) {
+                    // Ignore if quilter is closing
                 }
             }
         },

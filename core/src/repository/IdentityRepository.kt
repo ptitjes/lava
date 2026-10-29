@@ -87,6 +87,7 @@ public class LavaIdentityRepository @Inject constructor(
         engine: io.github.ptitjes.lava.core.LavaEngine,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(engine.store, dispatcher) {
+        engine._identityRepository = this
         engine.addCloseListener {
             close()
         }

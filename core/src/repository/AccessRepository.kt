@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,8 +75,8 @@ public class LavaAccessRepository(
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = engine.store,
-        treeRepository = LavaTreeRepository(engine),
-        identityRepository = LavaIdentityRepository(engine),
+        treeRepository = engine.treeRepository,
+        identityRepository = engine.identityRepository,
         peerId = engine.peerId,
         userId = engine.userId,
         engine = engine,
@@ -91,6 +92,16 @@ public class LavaAccessRepository(
     private val json = Json { ignoreUnknownKeys = true }
 
     public var syncRepository: SyncRepository? = null
+
+    init {
+        val eng = engine
+        if (eng != null) {
+            eng._accessRepository = this
+            eng.addCloseListener {
+                scope.cancel()
+            }
+        }
+    }
 
     public suspend fun getAccessPolicy(rootId: String): RootAccessPolicy? = mutationMutex.withLock {
         val policy = loadPolicy(rootId)

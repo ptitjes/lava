@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -136,7 +137,7 @@ public class LavaDocumentRepository(
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = engine.store,
-        treeRepository = LavaTreeRepository(engine),
+        treeRepository = engine.treeRepository,
         peerId = engine.peerId,
         engine = engine,
         sessionManager = sessionManager,
@@ -145,7 +146,9 @@ public class LavaDocumentRepository(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     public var syncRepository: SyncRepository? = null
-    internal val openDocuments = mutableMapOf<String, DocumentSequence>()
+    private val localOpenDocuments = mutableMapOf<String, DocumentSequence>()
+    internal val openDocuments: MutableMap<String, DocumentSequence>
+        get() = engine?.openDocuments ?: localOpenDocuments
     private val documentFlows = mutableMapOf<String, MutableStateFlow<DocumentState>>()
     private val presenceFlows = mutableMapOf<String, MutableStateFlow<PresenceState>>()
     private val documentSpans = mutableMapOf<String, List<EditorSpan>>()
@@ -181,7 +184,18 @@ public class LavaDocumentRepository(
     init {
         val eng = engine
         if (eng != null) {
+            eng._documentRepository = this
             eng.sessionManager = sessionManager
+            val existingSync = eng.syncRepository
+            if (existingSync != null) {
+                this.syncRepository = existingSync
+                if (existingSync is LavaSyncRepository) {
+                    existingSync.attachDocumentRepository(this)
+                }
+            }
+            eng.addCloseListener {
+                scope.cancel()
+            }
         }
         sessionManager.onDocumentEvent = { event ->
             _documentEvents.tryEmit(event)
@@ -355,10 +369,11 @@ public class LavaDocumentRepository(
         val eng = engine
         scope.launch(dispatcher) {
             val docSeq = existingSession?.documentSequence
-                ?: eng?.openDocuments?.get(docId)
                 ?: (if (eng != null) eng.openDocument(docId, rootId) else null)
-                ?: DocumentSequence.load(store, docId, peerId)
-                ?: DocumentSequence(replicaId = peerId)
+                ?: lavaSynchronized(openDocuments) { openDocuments[docId] }
+                ?: (DocumentSequence.load(store, docId, peerId) ?: DocumentSequence(replicaId = peerId)).also {
+                    lavaSynchronized(openDocuments) { openDocuments[docId] = it }
+                }
 
             bindSequenceListener(rootId, docId, docSeq)
             val currentTitle = sessionManager.getSession(docId)?.title
@@ -555,12 +570,11 @@ public class LavaDocumentRepository(
             updateDocumentFlow(docId, rootId ?: existingSession.rootId, existingSession.contentState.value)
             true
         } else {
-            val docSeq = openDocuments[docId]
-                ?: engine?.openDocuments?.get(docId)
-                ?: DocumentSequence.load(store, docId, peerId)
-                ?: DocumentSequence(replicaId = peerId)
-            openDocuments[docId] = docSeq
-            engine?.openDocuments?.put(docId, docSeq)
+            val docSeq = engine?.getOrLoadDocumentSequence(docId)
+                ?: lavaSynchronized(openDocuments) { openDocuments[docId] }
+                ?: (DocumentSequence.load(store, docId, peerId) ?: DocumentSequence(replicaId = peerId)).also {
+                    lavaSynchronized(openDocuments) { openDocuments[docId] = it }
+                }
             mutation(docSeq)
             docSeq.flushActiveGroup()
             docSeq.save(store, docId)
@@ -698,8 +712,9 @@ public class LavaDocumentRepository(
     ): MutableStateFlow<DocumentState> {
         val flow = documentFlows.getOrPut(docId) {
             val existing = sessionManager.getSession(docId)
-            val initialText = existing?.documentSequence?.text() ?: ""
-            val initialLamport = existing?.documentSequence?.lamportClock ?: 0L
+            val existingSeq = existing?.documentSequence ?: lavaSynchronized(openDocuments) { openDocuments[docId] }
+            val initialText = existingSeq?.text() ?: ""
+            val initialLamport = existingSeq?.lamportClock ?: 0L
             val initialTitle = existing?.title ?: (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.name ?: docId
             MutableStateFlow(
                 DocumentState(
@@ -712,13 +727,14 @@ public class LavaDocumentRepository(
                 )
             )
         }
-        val existing = sessionManager.getSession(docId)
-        if (existing != null && !existing.isDisposed) {
-            val text = existing.documentSequence.text()
+        val existingSeq = sessionManager.getSession(docId)?.takeIf { !it.isDisposed }?.documentSequence
+            ?: lavaSynchronized(openDocuments) { openDocuments[docId] }
+        if (existingSeq != null) {
+            val text = existingSeq.text()
             if (text.isNotEmpty() && flow.value.text.isEmpty()) {
                 flow.value = flow.value.copy(
                     text = text,
-                    lamportClock = existing.documentSequence.lamportClock,
+                    lamportClock = existingSeq.lamportClock,
                     isLoaded = true,
                 )
             }
