@@ -209,12 +209,13 @@ val EphemeralPresenceChannelsTest by testSuite {
         }
     }
 
-    testSuite("LavaEngine presence channel integration") {
+    testSuite("SyncRepository presence channel integration") {
         test("getPresenceChannel returns null before connecting.") {
             val store = InMemoryDurableStore()
             val engine = LavaEngine(store = store, peerId = "peer-a")
+            val syncRepo = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
 
-            assertNull(engine.getPresenceChannel("doc-1"))
+            assertNull(syncRepo.getPresenceChannel("doc-1"))
 
             engine.close()
         }
@@ -222,9 +223,10 @@ val EphemeralPresenceChannelsTest by testSuite {
         test("disconnectPresenceChannel on nonexistent doc is safe.") {
             val store = InMemoryDurableStore()
             val engine = LavaEngine(store = store, peerId = "peer-a")
+            val syncRepo = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
 
             // Should not throw
-            engine.disconnectPresenceChannel("nonexistent-doc")
+            syncRepo.disconnectPresenceChannel("nonexistent-doc")
 
             engine.close()
         }
@@ -232,6 +234,7 @@ val EphemeralPresenceChannelsTest by testSuite {
         test("presence channel is cleaned up on engine close.") {
             val store = InMemoryDurableStore()
             val engine = LavaEngine(store = store, peerId = "peer-a")
+            io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
 
             val root = engine.createRoot("Workspace", rootId = "ws-1")
             root.createDocRef("Doc", "doc-1", "lava:type:markdown-ld")
@@ -244,6 +247,7 @@ val EphemeralPresenceChannelsTest by testSuite {
         test("document editing is independent of presence channel state.") {
             val store = InMemoryDurableStore()
             val engine = LavaEngine(store = store, peerId = "peer-a")
+            val syncRepo = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
 
             val root = engine.createRoot("Workspace", rootId = "ws-1")
             engine.openDocument("doc-1", root.rootId)
@@ -256,7 +260,7 @@ val EphemeralPresenceChannelsTest by testSuite {
             assertEquals("Hi", docSeq.text())
 
             // Presence channel queries return null when not connected
-            assertNull(engine.getPresenceChannel("doc-1"))
+            assertNull(syncRepo.getPresenceChannel("doc-1"))
 
             engine.close()
         }
@@ -264,13 +268,14 @@ val EphemeralPresenceChannelsTest by testSuite {
         test("presence channel and document replicator can coexist.") {
             val store = InMemoryDurableStore()
             val engine = LavaEngine(store = store, peerId = "peer-a")
+            val syncRepo = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engine)
 
             val root = engine.createRoot("Workspace", rootId = "ws-1")
             root.createDocRef("Doc", "doc-1", "lava:type:markdown-ld")
             engine.openDocument("doc-1", root.rootId)
 
             // Both presence and document channels can be managed independently
-            assertNull(engine.getPresenceChannel("doc-1"))
+            assertNull(syncRepo.getPresenceChannel("doc-1"))
             assertNotNull(engine.openDocuments["doc-1"])
 
             engine.close()

@@ -352,6 +352,8 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             val engineB = LavaEngine(store = storeB, peerId = "peer-b")
             val treeRepoA = LavaTreeRepository(engineA)
             val docRepoA = LavaDocumentRepository(engineA)
+            val syncRepoA = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineA)
+            val syncRepoB = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineB)
 
             val rootA = treeRepoA.createRoot("Collab Workspace", rootId = "root-collab")
             treeRepoA.createDocRef(
@@ -376,10 +378,10 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
                 us.tractat.kuilt.core.PeerId("peer-a"),
                 us.tractat.kuilt.core.PeerId("peer-b"),
             )
-            val repA = engineA.connectDocumentChannel(roomA, "doc-late-room")!!
-            val repB = engineB.connectDocumentChannel(roomB, "doc-late-room")!!
-            val presA = engineA.connectPresenceChannel(roomA, "doc-late-room")!!
-            val presB = engineB.connectPresenceChannel(roomB, "doc-late-room")!!
+            val repA = syncRepoA.connectDocumentChannel(roomA, "doc-late-room")!!
+            val repB = syncRepoB.connectDocumentChannel(roomB, "doc-late-room")!!
+            val presA = syncRepoA.connectPresenceChannel(roomA, "doc-late-room")!!
+            val presB = syncRepoB.connectPresenceChannel(roomB, "doc-late-room")!!
 
             val wireJob = launch {
                 launch {

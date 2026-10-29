@@ -84,10 +84,12 @@ public sealed interface TreeChangeEvent {
     ) : TreeChangeEvent
 }
 
-public interface TreeRepository {
+public interface TreeRepository : AutoCloseable {
     public val roots: StateFlow<List<RootItemState>>
     public val treeEvents: Flow<TreeChangeEvent>
     public val expansionStorage: TreeExpansionStorage
+
+    override fun close() {}
 
     public suspend fun refreshRoots()
     public fun observeTree(rootId: String): StateFlow<List<TreeNodeItemState>>
@@ -125,30 +127,39 @@ public interface TreeRepository {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-@Inject
 public class LavaTreeRepository(
-    public val engine: LavaEngine,
+    public val store: DurableStore,
+    public val peerId: String = "peer-default",
+    public val userId: String = peerId,
+    public val projectionDriver: SqlDriver? = null,
+    public var engine: LavaEngine? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : TreeRepository {
 
-    public val store: DurableStore get() = engine.store
-    public val peerId: String get() = engine.peerId
-    public val userId: String get() = engine.userId
-    public val projectionDriver: SqlDriver? get() = engine.projectionDriver
-
-    internal val openRoots: MutableMap<String, LavaRoot>
-        get() = engine.openRoots
+    @Inject
+    public constructor(
+        engine: LavaEngine,
+    ) : this(
+        store = engine.store,
+        peerId = engine.peerId,
+        userId = engine.userId,
+        projectionDriver = engine.projectionDriver,
+        engine = engine,
+    )
 
     public constructor(
-        store: DurableStore,
-        peerId: String = "peer-default",
-        userId: String = peerId,
-        projectionDriver: SqlDriver? = null,
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        engine: LavaEngine,
+        dispatcher: CoroutineDispatcher,
     ) : this(
-        engine = LavaEngine(store = store, peerId = peerId, userId = userId, projectionDriver = projectionDriver),
+        store = engine.store,
+        peerId = engine.peerId,
+        userId = engine.userId,
+        projectionDriver = engine.projectionDriver,
+        engine = engine,
         dispatcher = dispatcher,
     )
+
+    internal val openRoots: MutableMap<String, LavaRoot> = engine?.openRoots ?: mutableMapOf()
 
     override val expansionStorage: TreeExpansionStorage = projectionDriver?.let {
         SqliteTreeExpansionStorage(it, dispatcher)
@@ -166,15 +177,36 @@ public class LavaTreeRepository(
     override val treeEvents: Flow<TreeChangeEvent> = _treeEvents.asSharedFlow()
 
     private val treeFlows = mutableMapOf<String, MutableStateFlow<List<TreeNodeItemState>>>()
+    internal val titleListeners: MutableList<(docId: String, rootId: String, newTitle: String) -> Unit> = mutableListOf()
+
+    public fun addTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit): AutoCloseable {
+        lavaSynchronized(titleListeners) {
+            titleListeners.add(listener)
+        }
+        return AutoCloseable {
+            lavaSynchronized(titleListeners) {
+                titleListeners.remove(listener)
+            }
+        }
+    }
+
+    internal fun notifyTitleListeners(docId: String, rootId: String, newTitle: String) {
+        val listeners = lavaSynchronized(titleListeners) { titleListeners.toList() }
+        listeners.forEach { it(docId, rootId, newTitle) }
+        engine?.notifyTitleChanged(docId, rootId, newTitle)
+    }
 
     init {
-        engine._treeRepository = this
-        engine.addCloseListener {
-            scope.cancel()
-        }
-        engine.addGlobalTreeChangeListener { rId ->
-            treeFlows[rId]?.let { flow ->
-                updateTreeFlow(rId, flow)
+        val eng = engine
+        if (eng != null) {
+            eng._treeRepository = this
+            eng.addCloseListener {
+                scope.cancel()
+            }
+            eng.addGlobalTreeChangeListener { rId ->
+                treeFlows[rId]?.let { flow ->
+                    updateTreeFlow(rId, flow)
+                }
             }
         }
         scope.launch(dispatcher) {
@@ -182,8 +214,12 @@ public class LavaTreeRepository(
         }
     }
 
+    override fun close() {
+        scope.cancel()
+    }
+
     internal fun getInternalRootForTesting(rootId: String): LavaRoot? {
-        return openRoots[rootId] ?: engine.openRoots[rootId]
+        return openRoots[rootId] ?: engine?.openRoots?.get(rootId)
     }
 
     public fun handleRemoteTreeChange(rootId: String) {
@@ -193,8 +229,31 @@ public class LavaTreeRepository(
                 MutableStateFlow(buildTreeNodesFromRoot(root))
             }
             updateTreeFlow(rootId, flow)
+            refreshRoots()
             val nodes = root.listNodes()
-            _treeEvents.tryEmit(TreeChangeEvent.RootOpened(rootId, root.manifest, nodes))
+            _treeEvents.emit(TreeChangeEvent.RootOpened(rootId, root.manifest, nodes))
+            for (nodeId in root.tree.allNodes()) {
+                val kind = root.tree.getKind(nodeId)
+                val meta = root.tree.getMetadata(nodeId)
+                val docId = when (kind) {
+                    is LavaNodeKind.DocRef -> kind.docId
+                    is LavaNodeKind.DocAlias -> kind.docId
+                    else -> null
+                }
+                if (docId != null && meta != null) {
+                    notifyTitleListeners(docId, rootId, meta.name)
+                }
+                _treeEvents.emit(
+                    TreeChangeEvent.NodeMutated(
+                        rootId = rootId,
+                        nodeId = nodeId,
+                        docId = docId,
+                        title = meta?.name,
+                        causalWatermark = root.tree.lamportClock.toInt(),
+                        isLocal = false,
+                    )
+                )
+            }
         }
     }
 
@@ -457,9 +516,7 @@ public class LavaTreeRepository(
     ): TreeNodeItemState.DocRef = withContext(dispatcher) {
         val root = getOrOpenRoot(rootId) ?: error("Root $rootId not found")
         val docRef = root.createDocRef(name = name, docId = docId, docTypeId = docTypeId, parentFolderId = parentFolderId, sortOrder = sortOrder)
-        val listeners = lavaSynchronized(titleListeners) { titleListeners.toList() }
-        listeners.forEach { it(docId, rootId, name) }
-        engine.notifyTitleChanged(docId, rootId, name)
+        notifyTitleListeners(docId, rootId, name)
         val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
         updateTreeFlow(rootId, flow)
 
@@ -808,9 +865,7 @@ public class LavaTreeRepository(
                 else -> null
             }
             if (docId != null) {
-                val listeners = lavaSynchronized(titleListeners) { titleListeners.toList() }
-                listeners.forEach { it(docId, rootId, newName) }
-                engine.notifyTitleChanged(docId, rootId, newName)
+                notifyTitleListeners(docId, rootId, newName)
             }
             _treeEvents.emit(
                 TreeChangeEvent.NodeMutated(
@@ -887,9 +942,27 @@ public class LavaTreeRepository(
         expansionStorage.saveExpandedNodes(rootId, expandedNodeIds)
     }
 
+    internal fun docIdsForRootSync(rootId: String): Set<String> {
+        val root = getInternalRootForTesting(rootId) ?: return emptySet()
+        return root.docIds()
+    }
+
     override suspend fun docIdsForRoot(rootId: String): Set<String> = withContext(dispatcher) {
         val root = getOrOpenRoot(rootId) ?: return@withContext emptySet()
         root.docIds()
+    }
+
+    internal fun getEagerDocIdsSync(rootId: String): Set<String> {
+        val root = getInternalRootForTesting(rootId) ?: return emptySet()
+        val result = mutableSetOf<String>()
+        for ((_, pinnedNodeId) in pinnedNodes.filter { it.first == rootId }) {
+            if (pinnedNodeId == rootId || pinnedNodeId == ReplicatedTree.ROOT_ID) {
+                result.addAll(root.docIds())
+            } else {
+                collectDocIdsUnder(root, pinnedNodeId, result)
+            }
+        }
+        return result
     }
 
     override suspend fun getEagerDocIds(rootId: String): Set<String> = withContext(dispatcher) {
@@ -1015,7 +1088,8 @@ public class LavaTreeRepository(
 
         val changed = root.tree.piece(remoteState)
         if (changed) {
-            root.persist()
+            root.onRemoteStateMerged()
+            refreshRoots()
             val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
             updateTreeFlow(rootId, flow)
 
@@ -1026,6 +1100,9 @@ public class LavaTreeRepository(
                     is LavaNodeKind.DocRef -> kind.docId
                     is LavaNodeKind.DocAlias -> kind.docId
                     else -> null
+                }
+                if (docId != null && meta != null) {
+                    notifyTitleListeners(docId, rootId, meta.name)
                 }
                 _treeEvents.emit(
                     TreeChangeEvent.NodeMutated(
@@ -1057,19 +1134,5 @@ public class LavaTreeRepository(
         val sanitized = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
         val suffix = Random.nextInt(1000, 9999)
         return if (sanitized.isNotBlank()) "$sanitized-$suffix" else "root-$suffix"
-    }
-
-    public companion object {
-        internal val titleListeners: MutableList<(docId: String, rootId: String, newTitle: String) -> Unit> = mutableListOf()
-        public fun addTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit): AutoCloseable {
-            lavaSynchronized(titleListeners) {
-                titleListeners.add(listener)
-            }
-            return AutoCloseable {
-                lavaSynchronized(titleListeners) {
-                    titleListeners.remove(listener)
-                }
-            }
-        }
     }
 }

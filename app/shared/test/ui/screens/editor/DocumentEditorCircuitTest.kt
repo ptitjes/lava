@@ -515,10 +515,12 @@ val DocumentEditorCircuitTest by testSuite {
             try {
                 val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engineA)
                 val docRepoA = io.github.ptitjes.lava.core.repository.LavaDocumentRepository(engineA)
+                val syncRepoA = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineA)
                 val rootA = treeRepoA.createRoot("SharedRoot", rootId = "root-shared")
                 treeRepoA.createDocRef(rootId = rootA.rootId, docId = "doc-live", name = "LiveDoc.md")
 
                 val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engineB)
+                val syncRepoB = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineB)
                 treeRepoB.createRoot("SharedRoot", rootId = "root-shared")
                 val docSeqB = engineB.openDocument("doc-live", "root-shared")
 
@@ -558,10 +560,10 @@ val DocumentEditorCircuitTest by testSuite {
                             roomKey = "root-shared",
                         )
                     )
-                    engineA.connectDocumentChannel(roomA, "doc-live")
-                    engineB.connectDocumentChannel(roomB, "doc-live")
-                    engineA.connectPresenceChannel(roomA, "doc-live")
-                    val presB = engineB.connectPresenceChannel(roomB, "doc-live")!!
+                    syncRepoA.connectDocumentChannel(roomA, "doc-live")
+                    syncRepoB.connectDocumentChannel(roomB, "doc-live")
+                    syncRepoA.connectPresenceChannel(roomA, "doc-live")
+                    val presB = syncRepoB.connectPresenceChannel(roomB, "doc-live")!!
 
                     try {
                         // Peer B types text and sets cursor

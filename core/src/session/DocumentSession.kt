@@ -92,7 +92,7 @@ public class DocumentSession(
         initialTitle = initialTitle,
         documentSequence = documentSequence,
         store = engine.store,
-        treeRepository = LavaTreeRepository(engine),
+        treeRepository = engine.treeRepository,
         peerId = engine.peerId,
         manager = manager,
         dispatcher = dispatcher,
@@ -136,6 +136,7 @@ public class DocumentSession(
         )
     )
     public val presenceState: StateFlow<PresenceState> = _presenceState.asStateFlow()
+    public val presence: StateFlow<PresenceState> get() = presenceState
 
     /**
      * 16ms frame-paced stream of collaborator presence updates matching 60fps refresh rate.
@@ -144,6 +145,8 @@ public class DocumentSession(
 
     private var replicator: DocumentReplicator? = null
     private var presenceChannel: PresenceChannel? = null
+    private val localPresenceChannelFlow = MutableStateFlow<PresenceChannel?>(null)
+    private var localCaret: Triple<Int, Int?, Int?>? = null
     private var presenceJob: Job? = null
     private var titleListenerCloseable: AutoCloseable? = null
     private var engineTitleCloseable: AutoCloseable? = null
@@ -153,7 +156,7 @@ public class DocumentSession(
         documentSequence.addMutationListener {
             updateContentState()
         }
-        titleListenerCloseable = LavaTreeRepository.addTitleListener { changedDocId, _, newTitle ->
+        titleListenerCloseable = (treeRepository as? LavaTreeRepository)?.addTitleListener { changedDocId, _, newTitle ->
             if (changedDocId == docId) {
                 updateTitle(newTitle)
             }
@@ -163,52 +166,74 @@ public class DocumentSession(
                 updateTitle(newTitle)
             }
         }
-        observeEnginePresenceChannels()
+        observePresenceChannels()
     }
 
-    private fun observeEnginePresenceChannels() {
-        val eng = engine ?: return
+    private fun observePresenceChannels() {
         presenceJob?.cancel()
         presenceJob = sessionScope.launch {
-            eng.observePresenceChannels(docId).collectLatest { channels ->
-                if (channels.isEmpty()) {
-                    _presenceState.value = PresenceState(
-                        docId = docId,
-                        localPeerId = eng.peerId,
-                        remoteCarets = emptyList(),
-                    )
+            combine(manager.syncRepositoryFlow, localPresenceChannelFlow) { syncRepo, localCh ->
+                (syncRepo ?: engine?._syncRepository) to localCh
+            }.collectLatest { (syncRepo, localCh) ->
+                if (syncRepo == null) {
+                    val channels = listOfNotNull(localCh)
+                    collectChannelsPresence(channels)
                 } else {
-                    combine(channels.map { it.presence }) { presenceMaps ->
-                        val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
-                        for (map in presenceMaps) {
-                            for ((peer, p) in map) {
-                                if (peer != eng.peerId) {
-                                    val prev = merged[peer]
-                                    if (prev == null || p.updatedAt >= prev.updatedAt) {
-                                        merged[peer] = p
-                                    }
-                                }
-                            }
-                        }
-                        merged.values.map {
-                            PresenceCaret(
-                                peerId = it.peerId,
-                                displayName = it.peerId,
-                                offset = it.cursor.index,
-                                selectionStart = it.selection?.start,
-                                selectionEnd = it.selection?.end,
-                                colorIndex = it.peerId.hashCode().mod(12),
-                                lastActiveTimestamp = it.updatedAt,
-                            )
-                        }
-                    }.collect { remote ->
-                        _presenceState.value = PresenceState(
-                            docId = docId,
-                            localPeerId = eng.peerId,
-                            remoteCarets = remote,
-                        )
+                    syncRepo.observePresenceChannels(docId).collectLatest { repoChannels ->
+                        val channels = (repoChannels + listOfNotNull(localCh)).distinct()
+                        collectChannelsPresence(channels)
                     }
                 }
+            }
+        }
+    }
+
+    private suspend fun collectChannelsPresence(channels: List<PresenceChannel>) {
+        val savedCaret = localCaret
+        if (savedCaret != null) {
+            for (ch in channels) {
+                ch.setCursor(savedCaret.first)
+                if (savedCaret.second != null && savedCaret.third != null) {
+                    ch.setSelection(savedCaret.second!!, savedCaret.third!!)
+                }
+            }
+        }
+        if (channels.isEmpty()) {
+            _presenceState.value = PresenceState(
+                docId = docId,
+                localPeerId = peerId,
+                remoteCarets = emptyList(),
+            )
+        } else {
+            combine(channels.map { it.presence }) { presenceMaps ->
+                val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
+                for (map in presenceMaps) {
+                    for ((peer, p) in map) {
+                        if (peer != peerId) {
+                            val prev = merged[peer]
+                            if (prev == null || p.updatedAt >= prev.updatedAt) {
+                                merged[peer] = p
+                            }
+                        }
+                    }
+                }
+                merged.values.map {
+                    PresenceCaret(
+                        peerId = it.peerId,
+                        displayName = it.peerId,
+                        offset = it.cursor.index,
+                        selectionStart = it.selection?.start,
+                        selectionEnd = it.selection?.end,
+                        colorIndex = it.peerId.hashCode().mod(12),
+                        lastActiveTimestamp = it.updatedAt,
+                    )
+                }
+            }.collect { remote ->
+                _presenceState.value = PresenceState(
+                    docId = docId,
+                    localPeerId = peerId,
+                    remoteCarets = remote,
+                )
             }
         }
     }
@@ -265,7 +290,7 @@ public class DocumentSession(
         documentSequence.flushActiveGroup()
         documentSequence.save(store, docId)
         engine?.indexDocumentText(docId, rootId, _title)
-        engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         onDocumentEvent?.invoke(
             DocumentChangeEvent.ContentChanged(
@@ -287,7 +312,7 @@ public class DocumentSession(
         documentSequence.flushActiveGroup()
         documentSequence.save(store, docId)
         engine?.indexDocumentText(docId, rootId, _title)
-        engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         onDocumentEvent?.invoke(
             DocumentChangeEvent.ContentChanged(
@@ -307,7 +332,7 @@ public class DocumentSession(
         documentSequence.flushActiveGroup()
         documentSequence.save(store, docId)
         engine?.indexDocumentText(docId, rootId, _title)
-        engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         onDocumentEvent?.invoke(
             DocumentChangeEvent.ContentChanged(
@@ -327,7 +352,7 @@ public class DocumentSession(
         if (success) {
             documentSequence.save(store, docId)
             engine?.indexDocumentText(docId, rootId, _title)
-            engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             onDocumentEvent?.invoke(
                 DocumentChangeEvent.ContentChanged(
@@ -349,7 +374,7 @@ public class DocumentSession(
         if (success) {
             documentSequence.save(store, docId)
             engine?.indexDocumentText(docId, rootId, _title)
-            engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             onDocumentEvent?.invoke(
                 DocumentChangeEvent.ContentChanged(
@@ -371,7 +396,7 @@ public class DocumentSession(
         if (success) {
             documentSequence.save(store, docId)
             engine?.indexDocumentText(docId, rootId, _title)
-            engine?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             onDocumentEvent?.invoke(
                 DocumentChangeEvent.ContentChanged(
@@ -402,7 +427,7 @@ public class DocumentSession(
 
     public fun connectReplicator(room: Room): DocumentReplicator {
         replicator?.let { return it }
-        val rep = engine?.connectDocumentChannel(room, docId)
+        val rep = manager.syncRepository?.connectDocumentChannel(room, docId)
             ?: DocumentReplicator(docId = docId, documentSequence = documentSequence, room = room, scope = sessionScope)
         replicator = rep
         return rep
@@ -411,21 +436,23 @@ public class DocumentSession(
     public fun disconnectReplicator() {
         replicator?.close()
         replicator = null
-        engine?.disconnectDocumentChannel(docId)
+        manager.syncRepository?.disconnectDocumentChannel(docId)
     }
 
     public fun connectPresence(room: Room): PresenceChannel {
         presenceChannel?.let { return it }
-        val channel = engine?.connectPresenceChannel(room, docId)
+        val channel = manager.syncRepository?.connectPresenceChannel(room, docId)
             ?: PresenceChannel(docId = docId, localPeerId = peerId, room = room, scope = sessionScope)
         presenceChannel = channel
+        localPresenceChannelFlow.value = channel
         return channel
     }
 
     public fun disconnectPresence() {
         presenceChannel?.close()
         presenceChannel = null
-        engine?.disconnectPresenceChannel(docId)
+        localPresenceChannelFlow.value = null
+        manager.syncRepository?.disconnectPresenceChannel(docId)
     }
 
     public suspend fun updateLocalCaret(
@@ -433,8 +460,8 @@ public class DocumentSession(
         selectionStart: Int? = null,
         selectionEnd: Int? = null,
     ): Unit = withContext(dispatcher) {
-        val eng = engine
-        val channels = ((eng?.getPresenceChannels(docId).orEmpty()) + listOfNotNull(presenceChannel)).distinct()
+        localCaret = Triple(offset, selectionStart, selectionEnd)
+        val channels = ((manager.syncRepository?.getPresenceChannels(docId).orEmpty()) + listOfNotNull(presenceChannel)).distinct()
         for (channel in channels) {
             channel.setCursor(offset)
             if (selectionStart != null && selectionEnd != null) {
@@ -483,13 +510,10 @@ public class DocumentSession(
         titleListenerCloseable?.close()
         engineTitleCloseable?.close()
         save()
-        val eng = engine
-        if (eng != null && eng.getActiveRootRooms(rootId).isEmpty() && docId !in eng.getEagerDocIds(rootId)) {
-            disconnectReplicator()
-        } else {
-            replicator = null
-        }
-        disconnectPresence()
+        replicator = null
+        presenceChannel?.close()
+        presenceChannel = null
+        localPresenceChannelFlow.value = null
         sessionScope.cancel()
     }
 }

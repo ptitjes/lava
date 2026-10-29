@@ -11,6 +11,7 @@ import io.github.ptitjes.lava.core.LavaNodeKind
 import io.github.ptitjes.lava.core.LavaNodeMetadata
 import io.github.ptitjes.lava.core.LavaTreeNode
 import io.github.ptitjes.lava.core.PresenceChannel
+import io.github.ptitjes.lava.core.RootManifest
 import io.github.ptitjes.lava.core.TreeReplicator
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
@@ -18,6 +19,7 @@ import io.github.ptitjes.lava.core.net.RootInviteState
 import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -31,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.InMemoryTag
@@ -68,15 +71,18 @@ public data class SharedRootConnectionMetadata(
     val inviteUri: String = "",
 )
 
-public interface SyncRepository {
+public interface SyncRepository : AutoCloseable {
     public val syncState: StateFlow<NetworkSyncState>
     public val peerMetrics: StateFlow<Map<String, PeerMetricsState>>
 
     public fun getTreeReplicators(rootId: String): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> = emptyList()
     public fun getDocumentReplicators(docId: String): List<DocumentReplicator> = emptyList()
+    public fun getPresenceChannel(docId: String): PresenceChannel? = getPresenceChannels(docId).lastOrNull()
     public fun getPresenceChannels(docId: String): List<PresenceChannel> = emptyList()
     public fun observePresenceChannels(docId: String): StateFlow<List<PresenceChannel>> = MutableStateFlow(emptyList())
     public fun getActiveRootRooms(rootId: String): List<Room> = emptyList()
+
+    override fun close() {}
 
     public fun connectTreeChannel(
         room: Room,
@@ -249,6 +255,7 @@ public class LavaSyncRepository(
     private val docPresenceFlows = mutableMapOf<String, MutableStateFlow<List<PresenceChannel>>>()
     private val disconnectedRooms = mutableSetOf<String>()
     private val rosterWatcherJobs = mutableMapOf<String, Job>()
+    private val personalRootsJobs = mutableMapOf<String, Job>()
     private val roomJobs = mutableMapOf<String, Job>()
     private val activeRoomKeys = mutableMapOf<String, String>()
 
@@ -263,7 +270,7 @@ public class LavaSyncRepository(
         if (eng != null) {
             eng.syncRepository = this
             eng.addCloseListener {
-                scope.cancel()
+                close()
             }
         }
 
@@ -274,24 +281,28 @@ public class LavaSyncRepository(
         scope.launch(dispatcher) {
             identityRepository.identityState.collect { identity ->
                 if (identity != null) {
-                    ensurePersonalSyncRoomActive()
+                    val hasPersonalSync = store.read(us.tractat.kuilt.ext.tree.StoreKey("identity/personal_sync_secret")) != null ||
+                        identityRepository.enrolledDevices.value.size > 1
+                    if (hasPersonalSync) {
+                        ensurePersonalSyncRoomActive()
+                    }
                 }
             }
         }
 
-        scope.launch(dispatcher) {
+        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             treeRepository.treeEvents.collect { event ->
                 handleTreeEvent(event)
             }
         }
 
-        scope.launch(dispatcher) {
+        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             treeRepository.roots.collect { rootList ->
                 handleRootsChanged(rootList)
             }
         }
 
-        scope.launch(dispatcher) {
+        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             var prevSessions = emptySet<String>()
             documentRepository.activeSessions.collect { sessionsMap ->
                 val currentSessions = sessionsMap.keys
@@ -301,7 +312,7 @@ public class LavaSyncRepository(
 
                 for (docId in acquired) {
                     val rootId = sessionsMap[docId]?.rootId
-                        ?: findRootIdForDoc(docId)
+                        ?: findRootIdForDocSync(docId)
                     val rooms = getActiveRoomsForRoot(rootId)
                     for (room in rooms) {
                         connectDocumentChannel(room, docId)
@@ -310,16 +321,15 @@ public class LavaSyncRepository(
                 }
 
                 for (docId in released) {
-                    val isPinned = treeRepository.roots.value.any { docId in treeRepository.getEagerDocIds(it.rootId) }
-                    if (!isPinned) {
-                        disconnectPresenceChannel(docId)
+                    disconnectPresenceChannel(docId)
+                    if (!isDocPinned(docId)) {
                         disconnectDocumentChannel(docId)
                     }
                 }
             }
         }
 
-        scope.launch(dispatcher) {
+        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             documentRepository.documentEvents.collect { event ->
                 handleDocumentEvent(event)
             }
@@ -330,7 +340,7 @@ public class LavaSyncRepository(
 
     internal fun attachDocumentRepository(repo: DocumentRepository) {
         if (!lavaSynchronized(attachedDocRepos) { attachedDocRepos.add(repo) }) return
-        scope.launch(dispatcher) {
+        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             var prevSessions = emptySet<String>()
             repo.activeSessions.collect { sessionsMap ->
                 val currentSessions = sessionsMap.keys
@@ -340,7 +350,7 @@ public class LavaSyncRepository(
 
                 for (docId in acquired) {
                     val rootId = sessionsMap[docId]?.rootId
-                        ?: findRootIdForDoc(docId)
+                        ?: findRootIdForDocSync(docId)
                     val rooms = getActiveRoomsForRoot(rootId)
                     for (room in rooms) {
                         connectDocumentChannel(room, docId)
@@ -349,74 +359,145 @@ public class LavaSyncRepository(
                 }
 
                 for (docId in released) {
-                    val isPinned = treeRepository.roots.value.any { docId in treeRepository.getEagerDocIds(it.rootId) }
-                    if (!isPinned) {
-                        disconnectPresenceChannel(docId)
+                    disconnectPresenceChannel(docId)
+                    if (!isDocPinned(docId)) {
                         disconnectDocumentChannel(docId)
                     }
                 }
             }
         }
-        scope.launch(dispatcher) {
+        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             repo.documentEvents.collect { event ->
                 handleDocumentEvent(event)
             }
         }
     }
 
-    private suspend fun findRootIdForDoc(docId: String): String {
+    internal fun onSessionAcquiredSync(rootId: String, docId: String) {
+        val effectiveRootId = rootId.ifBlank { findRootIdForDocSync(docId) }
+        val rooms = getActiveRoomsForRoot(effectiveRootId)
+        for (room in rooms) {
+            connectDocumentChannel(room, docId)
+            connectPresenceChannel(room, docId)
+        }
+    }
+
+    internal fun onSessionReleasedSync(docId: String) {
+        disconnectPresenceChannel(docId)
+        val lavaTree = treeRepository as? LavaTreeRepository
+        val isPinnedSync = lavaTree != null && treeRepository.roots.value.any { docId in lavaTree.getEagerDocIdsSync(it.rootId) }
+        if (!isPinnedSync) {
+            scope.launch(dispatcher) {
+                if (!isDocPinned(docId)) {
+                    disconnectDocumentChannel(docId)
+                }
+            }
+        }
+    }
+
+    private fun isSessionActiveForDoc(docId: String): Boolean {
+        if (documentRepository.activeSessions.value.containsKey(docId)) return true
+        val repos = lavaSynchronized(attachedDocRepos) { attachedDocRepos.toList() }
+        return repos.any { it.activeSessions.value.containsKey(docId) }
+    }
+
+    private fun getEagerDocIdsForRootSync(rootId: String): Set<String> {
+        val lavaTree = treeRepository as? LavaTreeRepository
+        return lavaTree?.getEagerDocIdsSync(rootId) ?: emptySet()
+    }
+
+    private fun getDocIdsForRootSync(rootId: String): Set<String> {
+        val lavaTree = treeRepository as? LavaTreeRepository
+        val fromTree = lavaTree?.docIdsForRootSync(rootId) ?: emptySet()
+        val fromObserved = treeRepository.observeTree(rootId).value.mapNotNull { node ->
+            when (node) {
+                is TreeNodeItemState.DocRef -> node.docId
+                is TreeNodeItemState.DocAlias -> node.docId
+                else -> null
+            }
+        }
+        return fromTree + fromObserved
+    }
+
+    private suspend fun isDocPinned(docId: String): Boolean {
+        val lavaTree = treeRepository as? LavaTreeRepository
+        if (lavaTree != null) {
+            val syncMatch = treeRepository.roots.value.any { docId in lavaTree.getEagerDocIdsSync(it.rootId) }
+            if (syncMatch) return true
+        }
+        return treeRepository.roots.value.any { docId in treeRepository.getEagerDocIds(it.rootId) }
+    }
+
+    private fun findRootIdForDocSync(docId: String): String {
         for (root in treeRepository.roots.value) {
-            if (docId in treeRepository.getEagerDocIds(root.rootId)) {
+            if (docId in getDocIdsForRootSync(root.rootId) || docId in getEagerDocIdsForRootSync(root.rootId)) {
                 return root.rootId
             }
         }
-        return "default"
+        return treeRepository.roots.value.firstOrNull()?.rootId ?: "default"
+    }
+
+    private suspend fun findRootIdForDoc(docId: String): String {
+        val syncFound = findRootIdForDocSync(docId)
+        if (syncFound != "default" || treeRepository.roots.value.any { it.rootId == "default" }) {
+            for (root in treeRepository.roots.value) {
+                if (docId in treeRepository.docIdsForRoot(root.rootId) || docId in treeRepository.getEagerDocIds(root.rootId)) {
+                    return root.rootId
+                }
+            }
+        }
+        return syncFound
     }
 
     private fun getActiveRoomsForRoot(rootId: String): List<Room> {
+        val fromRootRooms = getActiveRootRooms(rootId)
         val rootManifest = treeRepository.roots.value.firstOrNull { it.rootId == rootId }
-        return if (rootManifest?.isShared == true) {
+        val fromActiveRooms = if (rootManifest?.isShared == true) {
             listOfNotNull(activeRooms[rootId])
         } else {
             val identity = identityRepository.identityState.value
             if (identity != null) {
                 listOfNotNull(activeRooms["user:${identity.userId}"])
             } else {
-                emptyList()
+                listOfNotNull(activeRooms[rootId])
             }
         }
+        return (fromRootRooms + fromActiveRooms).distinct()
     }
 
     private suspend fun handleTreeEvent(event: TreeChangeEvent) {
         when (event) {
             is TreeChangeEvent.RootOpened -> {
-                (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(event.rootId)
                 val rooms = getActiveRoomsForRoot(event.rootId)
+                val syncEager = getEagerDocIdsForRootSync(event.rootId).toMutableSet()
+                for (node in event.nodes) {
+                    when (node) {
+                        is LavaTreeNode.DocRefNode -> syncEager.add(node.docId)
+                        is LavaTreeNode.DocAliasNode -> syncEager.add(node.docId)
+                        else -> {}
+                    }
+                }
                 for (room in rooms) {
                     connectTreeChannel(room, event.rootId)
-                    val eagerDocIds = mutableSetOf<String>()
-                    eagerDocIds.addAll(treeRepository.getEagerDocIds(event.rootId))
-                    for (node in event.nodes) {
-                        when (node) {
-                            is LavaTreeNode.DocRefNode -> eagerDocIds.add(node.docId)
-                            is LavaTreeNode.DocAliasNode -> eagerDocIds.add(node.docId)
-                            else -> {}
-                        }
-                    }
-                    for (docId in eagerDocIds) {
+                    for (docId in syncEager) {
                         connectDocumentChannel(room, docId)
-                        if (documentRepository.activeSessions.value.containsKey(docId) || docId in treeRepository.getEagerDocIds(event.rootId)) {
+                        if (isSessionActiveForDoc(docId)) {
                             connectPresenceChannel(room, docId)
                         }
                     }
                 }
+                if (!event.manifest.isShared) {
+                    broadcastPersonalRoots()
+                }
             }
             is TreeChangeEvent.DocRefCreated -> {
-                (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(event.rootId)
                 val rooms = getActiveRoomsForRoot(event.rootId)
                 for (room in rooms) {
                     connectTreeChannel(room, event.rootId)
                     connectDocumentChannel(room, event.docId)
+                    if (isSessionActiveForDoc(event.docId)) {
+                        connectPresenceChannel(room, event.docId)
+                    }
                 }
                 for (rep in getTreeReplicators(event.rootId)) {
                     runCatching { rep.broadcastMutation() }
@@ -426,33 +507,38 @@ public class LavaSyncRepository(
                 }
             }
             is TreeChangeEvent.PinChanged -> {
-                (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(event.rootId)
                 val rooms = getActiveRoomsForRoot(event.rootId)
                 if (event.pinned) {
-                    val eagerDocs = treeRepository.getEagerDocIds(event.rootId)
+                    val eagerDocs = getEagerDocIdsForRootSync(event.rootId).ifEmpty {
+                        treeRepository.getEagerDocIds(event.rootId)
+                    }
                     for (docId in eagerDocs) {
                         for (room in rooms) {
                             connectTreeChannel(room, event.rootId)
                             connectDocumentChannel(room, docId)
-                            connectPresenceChannel(room, docId)
+                            if (isSessionActiveForDoc(docId)) {
+                                connectPresenceChannel(room, docId)
+                            }
+                        }
+                        for (rep in getDocumentReplicators(docId)) {
+                            runCatching { rep.broadcastFullState() }
                         }
                     }
                 } else {
-                    val eagerDocs = treeRepository.getEagerDocIds(event.rootId)
-                    val treeNodes = treeRepository.observeTree(event.rootId).value
-                    for (node in treeNodes) {
-                        if (node is TreeNodeItemState.DocRef) {
-                            if (node.docId !in eagerDocs && node.docId !in documentRepository.activeSessions.value) {
-                                disconnectPresenceChannel(node.docId)
-                                disconnectDocumentChannel(node.docId)
-                            }
+                    val eagerDocs = getEagerDocIdsForRootSync(event.rootId)
+                    val allRootDocs = getDocIdsForRootSync(event.rootId).ifEmpty {
+                        treeRepository.docIdsForRoot(event.rootId)
+                    }
+                    for (docId in allRootDocs) {
+                        if (docId !in eagerDocs && !isSessionActiveForDoc(docId)) {
+                            disconnectPresenceChannel(docId)
+                            disconnectDocumentChannel(docId)
                         }
                     }
                 }
             }
             is TreeChangeEvent.NodeMutated -> {
                 if (event.isLocal) {
-                    (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(event.rootId)
                     val rooms = getActiveRoomsForRoot(event.rootId)
                     for (room in rooms) {
                         connectTreeChannel(room, event.rootId)
@@ -463,9 +549,14 @@ public class LavaSyncRepository(
                 }
             }
             is TreeChangeEvent.RootRenamed -> {
+                val rooms = getActiveRoomsForRoot(event.rootId)
+                for (room in rooms) {
+                    connectTreeChannel(room, event.rootId)
+                }
                 for (rep in getTreeReplicators(event.rootId)) {
                     runCatching { rep.broadcastMutation() }
                 }
+                broadcastPersonalRoots()
             }
         }
     }
@@ -496,12 +587,65 @@ public class LavaSyncRepository(
                 (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(root.rootId)
                 connectTreeChannel(personalRoom, root.rootId)
             }
+            broadcastPersonalRoots(personalRoom)
         }
         for (root in rootList.filter { it.isShared }) {
             val sharedRoom = activeRooms[root.rootId]
             if (sharedRoom != null) {
                 (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(root.rootId)
                 connectTreeChannel(sharedRoom, root.rootId)
+            }
+        }
+    }
+
+    private fun broadcastPersonalRoots(room: Room? = null, allowEmpty: Boolean = false) {
+        val identity = identityRepository.identityState.value ?: return
+        val targetRoom = room ?: activeRooms["user:${identity.userId}"] ?: return
+        val personalRoots = treeRepository.roots.value
+            .filter { !it.isShared }
+            .map { RootManifest(rootId = it.rootId, name = it.name, createdAt = it.createdAt, isShared = false) }
+        if (personalRoots.isEmpty() && !allowEmpty) return
+        val payload = json.encodeToString(ListSerializer(RootManifest.serializer()), personalRoots).encodeToByteArray()
+        val ch = targetRoom.channel("lava:user:${identity.userId}:roots")
+        scope.launch(dispatcher) {
+            runCatching { ch.broadcast(payload) }
+        }
+    }
+
+    private fun watchPersonalRootsChannel(roomId: String, userId: String, room: Room) {
+        personalRootsJobs.remove(roomId)?.cancel()
+        val ch = room.channel("lava:user:$userId:roots")
+        personalRootsJobs[roomId] = scope.launch(dispatcher) {
+            launch {
+                broadcastPersonalRoots(room, allowEmpty = true)
+                while (true) {
+                    kotlinx.coroutines.delay(150.milliseconds)
+                    if (room.roster.value.any { it.id != room.selfId }) {
+                        broadcastPersonalRoots(room)
+                    }
+                }
+            }
+            ch.incoming.collect { swatch ->
+                val manifests = runCatching {
+                    json.decodeFromString(ListSerializer(RootManifest.serializer()), swatch.toByteArray().decodeToString())
+                }.getOrNull() ?: return@collect
+                val remoteIds = manifests.map { it.rootId }.toSet()
+                val localMissingOnRemote = treeRepository.roots.value.any { !it.isShared && it.rootId !in remoteIds }
+                if (localMissingOnRemote) {
+                    broadcastPersonalRoots(room)
+                }
+                for (manifest in manifests) {
+                    if (manifest.isShared) continue
+                    val existing = treeRepository.roots.value.firstOrNull { it.rootId == manifest.rootId }
+                    val openRoot = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(manifest.rootId)
+                    if (existing == null && openRoot == null) {
+                        treeRepository.createRoot(name = manifest.name, rootId = manifest.rootId)
+                        connectTreeChannel(room, manifest.rootId)
+                    } else {
+                        (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(manifest.rootId)
+                        connectTreeChannel(room, manifest.rootId)
+                    }
+                }
             }
         }
     }
@@ -543,9 +687,23 @@ public class LavaSyncRepository(
 
         val existingList = replicators.getOrPut(rootId) { mutableListOf() }
         val existing = lavaSynchronized(existingList) {
-            existingList.firstOrNull { it.room == room }
+            existingList.firstOrNull { it.room === room }
         }
         if (existing != null) return existing
+
+        // Eagerly attach DocumentReplicator for existing DocRefs/pinned docs and PresenceChannel for active sessions
+        val initialDocIds = (root.docIds() + getEagerDocIdsForRootSync(rootId)).toMutableSet()
+        for (session in documentRepository.activeSessions.value.values) {
+            if (session.rootId == rootId) {
+                initialDocIds.add(session.docId)
+            }
+        }
+        for (docId in initialDocIds) {
+            connectDocumentChannel(room, docId)
+            if (isSessionActiveForDoc(docId)) {
+                connectPresenceChannel(room, docId)
+            }
+        }
 
         val replicator = TreeReplicator(
             replicatedTree = root.tree,
@@ -563,16 +721,19 @@ public class LavaSyncRepository(
                 onTreeUpdated?.invoke()
 
                 // Connect DocumentReplicator for newly discovered DocRefs
-                val rooms = activeRootRooms[rootId]?.let { lavaSynchronized(it) { it.toList() } }.orEmpty()
+                val rooms = getActiveRoomsForRoot(rootId)
                 for (nodeId in root.tree.allNodes()) {
                     val kind = root.tree.getKind(nodeId)
                     val meta = root.tree.getMetadata(nodeId)
                     if (kind is LavaNodeKind.DocRef) {
                         if (meta != null) {
-                            engine?.notifyTitleChanged(kind.docId, rootId, meta.name)
+                            (treeRepository as? LavaTreeRepository)?.notifyTitleListeners(kind.docId, rootId, meta.name)
                         }
                         for (r in rooms) {
                             connectDocumentChannel(r, kind.docId)
+                            if (isSessionActiveForDoc(kind.docId)) {
+                                connectPresenceChannel(r, kind.docId)
+                            }
                         }
                         getDocumentReplicators(kind.docId).forEach {
                             runCatching { it.broadcast() }
@@ -583,7 +744,7 @@ public class LavaSyncRepository(
         )
 
         lavaSynchronized(existingList) {
-            val secondCheck = existingList.firstOrNull { it.room == room }
+            val secondCheck = existingList.firstOrNull { it.room === room }
             if (secondCheck != null) {
                 replicator.close()
                 return secondCheck
@@ -620,13 +781,15 @@ public class LavaSyncRepository(
             ?: DocumentSequence(replicaId = peerId)
         effectiveDocRepo?.let { repo ->
             lavaSynchronized(repo.openDocuments) {
-                repo.openDocuments.putIfAbsent(docId, docSeq)
+                if (!repo.openDocuments.containsKey(docId)) {
+                    repo.openDocuments[docId] = docSeq
+                }
             }
         }
 
         val existingList = docReplicators.getOrPut(docId) { mutableListOf() }
         val existing = lavaSynchronized(existingList) {
-            existingList.firstOrNull { it.room == room }
+            existingList.firstOrNull { it.room === room }
         }
         if (existing != null) return existing
 
@@ -638,13 +801,19 @@ public class LavaSyncRepository(
             config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyInterval = 250.milliseconds),
             onRemoteMerged = {
                 docSeq.save(store, docId)
-                val rootId = session?.rootId
-                    ?: engine?.docRootIds?.get(docId)
-                    ?: findRootIdForDoc(docId)
                 val currentDocRepo = (engine?._documentRepository as? LavaDocumentRepository)
                     ?: (documentRepository as? LavaDocumentRepository)
+                val currentSession = currentDocRepo?.sessionManager?.getSession(docId)
+                    ?: engine?.sessionManager?.getSession(docId)
+                val rootId = currentSession?.rootId
+                    ?: engine?.docRootIds?.get(docId)
+                    ?: findRootIdForDoc(docId)
                 currentDocRepo?.handleRemoteDocumentMerged(docId, rootId, docSeq)
-                val title = if (rootId.isNotBlank()) engine?.getDocumentTitle(rootId, docId) ?: docId else docId
+                val title = if (rootId.isNotBlank()) {
+                    treeRepository.findDocTitle(docId) ?: engine?.getDocumentTitle(rootId, docId) ?: docId
+                } else {
+                    docId
+                }
                 engine?.indexDocumentText(docId, rootId, title)
                 engine?.indexDocumentQuads(docId)
                 engine?.projectionPipeline?.projectDocument(
@@ -654,12 +823,12 @@ public class LavaSyncRepository(
                     text = docSeq.text(),
                     lamport = docSeq.lamportClock,
                 )
-                session?.updateContentState()
+                currentSession?.updateContentState()
             },
         )
 
         lavaSynchronized(existingList) {
-            val secondCheck = existingList.firstOrNull { it.room == room }
+            val secondCheck = existingList.firstOrNull { it.room === room }
             if (secondCheck != null) {
                 replicator.close()
                 return secondCheck
@@ -671,7 +840,7 @@ public class LavaSyncRepository(
             if (loaded != null) {
                 docSeq.piece(loaded.state)
             }
-            replicator.broadcast()
+            runCatching { replicator.broadcast() }
         }
         return replicator
     }
@@ -684,7 +853,7 @@ public class LavaSyncRepository(
     override fun connectPresenceChannel(room: Room, docId: String): PresenceChannel? {
         val existingList = presenceChannels.getOrPut(docId) { mutableListOf() }
         val existing = lavaSynchronized(existingList) {
-            existingList.firstOrNull { it.room == room }
+            existingList.firstOrNull { it.room === room }
         }
         if (existing != null) return existing
 
@@ -696,7 +865,7 @@ public class LavaSyncRepository(
         )
 
         val snapshot = lavaSynchronized(existingList) {
-            val secondCheck = existingList.firstOrNull { it.room == room }
+            val secondCheck = existingList.firstOrNull { it.room === room }
             if (secondCheck != null) {
                 channel.close()
                 return secondCheck
@@ -1098,10 +1267,13 @@ public class LavaSyncRepository(
     }
 
     private suspend fun connectPersonalSyncRoomInternal(roomId: String, room: Room) {
+        val userId = roomId.removePrefix("user:")
+        watchPersonalRootsChannel(roomId, userId, room)
         watchRoomRoster(roomId, room)
         updateSyncStateFromRooms()
 
         treeRepository.refreshRoots()
+        broadcastPersonalRoots(room)
 
         // Attach all personal (non-shared) roots
         for (rootManifest in treeRepository.roots.value.filter { !it.isShared }) {
@@ -1111,6 +1283,7 @@ public class LavaSyncRepository(
 
             val docIds = mutableSetOf<String>()
             docIds.addAll(treeRepository.getEagerDocIds(rootId))
+            docIds.addAll(treeRepository.docIdsForRoot(rootId))
             val treeNodes = treeRepository.observeTree(rootId).value
             for (node in treeNodes) {
                 if (node is TreeNodeItemState.DocRef) {
@@ -1119,7 +1292,7 @@ public class LavaSyncRepository(
             }
             for (docId in docIds) {
                 connectDocumentChannel(room, docId)
-                if (documentRepository.activeSessions.value.containsKey(docId) || docId in treeRepository.getEagerDocIds(rootId)) {
+                if (isSessionActiveForDoc(docId)) {
                     connectPresenceChannel(room, docId)
                 }
             }
@@ -1146,6 +1319,7 @@ public class LavaSyncRepository(
         // Eagerly attach DocumentReplicator for all DocRefs in the root + pinned/open docs
         val docIds = mutableSetOf<String>()
         docIds.addAll(treeRepository.getEagerDocIds(rootId))
+        docIds.addAll(treeRepository.docIdsForRoot(rootId))
         val treeNodes = treeRepository.observeTree(rootId).value
         for (node in treeNodes) {
             if (node is TreeNodeItemState.DocRef) {
@@ -1154,7 +1328,7 @@ public class LavaSyncRepository(
         }
         for (docId in docIds) {
             connectDocumentChannel(room, docId)
-            if (documentRepository.activeSessions.value.containsKey(docId) || docId in treeRepository.getEagerDocIds(rootId)) {
+            if (isSessionActiveForDoc(docId)) {
                 connectPresenceChannel(room, docId)
             }
         }
@@ -1192,6 +1366,9 @@ public class LavaSyncRepository(
                 updateSyncStateFromRooms()
 
                 if (newPeers.isNotEmpty()) {
+                    if (roomId.startsWith("user:")) {
+                        broadcastPersonalRoots(room)
+                    }
                     // Broadcast local tree and document states to newly admitted collaborator(s)
                     val targetRoots = if (roomId.startsWith("user:")) {
                         treeRepository.roots.value.filter { !it.isShared }.map { it.rootId }
@@ -1202,11 +1379,10 @@ public class LavaSyncRepository(
                         getTreeReplicators(rootId).forEach {
                             runCatching { it.broadcastFullState() }
                         }
-                        val treeNodes = treeRepository.observeTree(rootId).value
-                        for (node in treeNodes) {
-                            if (node is TreeNodeItemState.DocRef) {
-                                runCatching { connectDocumentChannel(room, node.docId)?.broadcast() }
-                            }
+                        val docIds = treeRepository.docIdsForRoot(rootId) +
+                            treeRepository.observeTree(rootId).value.mapNotNull { (it as? TreeNodeItemState.DocRef)?.docId }
+                        for (docId in docIds) {
+                            runCatching { connectDocumentChannel(room, docId)?.broadcast() }
                         }
                     }
                 }
@@ -1240,12 +1416,31 @@ public class LavaSyncRepository(
     }
 
     override suspend fun disconnectRoom(roomId: String): Unit = withContext(dispatcher) {
+        personalRootsJobs.remove(roomId)?.cancel()
         val watcherJob = rosterWatcherJobs.remove(roomId)
         watcherJob?.cancel()
         watcherJob?.join()
         val removed = activeRooms.remove(roomId)
         runCatching { removed?.leave(LeaveReason.Normal) }
         updateSyncStateFromRooms()
+    }
+
+    override fun close() {
+        roomJobs.values.forEach { it.cancel() }
+        roomJobs.clear()
+        personalRootsJobs.values.forEach { it.cancel() }
+        personalRootsJobs.clear()
+        rosterWatcherJobs.values.forEach { it.cancel() }
+        rosterWatcherJobs.clear()
+        replicators.values.flatten().forEach { runCatching { it.close() } }
+        replicators.clear()
+        activeRootRooms.clear()
+        docReplicators.values.flatten().forEach { runCatching { it.close() } }
+        docReplicators.clear()
+        presenceChannels.values.flatten().forEach { runCatching { it.close() } }
+        presenceChannels.clear()
+        docPresenceFlows.clear()
+        scope.cancel()
     }
 
     override suspend fun forceResync(rootId: String): Unit = withContext(dispatcher) {

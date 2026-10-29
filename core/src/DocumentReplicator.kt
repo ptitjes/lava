@@ -112,20 +112,33 @@ public class DocumentReplicator(
      * Broadcast the full document state to all connected peers via [Quilter].
      */
     public suspend fun broadcastFullState() {
-        _quilter.apply(Patch(documentSequence.state))
+        if (replicatorJob.isActive) {
+            try {
+                _quilter.apply(Patch(documentSequence.state))
+            } catch (_: IllegalStateException) {
+                // Ignored if replicator is closing
+            }
+        }
     }
 
     /**
      * Broadcast a minimal delta patch to all connected peers.
      */
     public suspend fun broadcastPatch(patch: Patch<TextCrdt>) {
-        _quilter.apply(patch)
+        if (replicatorJob.isActive) {
+            try {
+                _quilter.apply(patch)
+            } catch (_: IllegalStateException) {
+                // Ignored if replicator is closing
+            }
+        }
     }
 
     /**
      * Broadcast a discrete mutation operation as an incremental delta to all connected peers.
      */
     public suspend fun broadcastOp(op: FugueOp<Char>) {
+        if (!replicatorJob.isActive) return
         val delta = when (op) {
             is FugueOp.Insert -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
             is FugueOp.Remove -> {
@@ -135,7 +148,11 @@ public class DocumentReplicator(
             }
             is FugueOp.Compact -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
         }
-        _quilter.apply(Patch(delta))
+        try {
+            _quilter.apply(Patch(delta))
+        } catch (_: IllegalStateException) {
+            // Ignored if replicator is closing
+        }
     }
 
     /**

@@ -6,8 +6,9 @@ import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
-import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +65,7 @@ public class DocumentSessionManager(
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = engine.store,
-        treeRepository = LavaTreeRepository(engine),
+        treeRepository = engine.treeRepository,
         peerId = engine.peerId,
         evictionTimeoutMs = evictionTimeoutMs,
         engine = engine,
@@ -81,6 +82,41 @@ public class DocumentSessionManager(
     }
 
     public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null
+
+    internal val openDocuments: MutableMap<String, DocumentSequence> = engine?.openDocuments ?: mutableMapOf()
+
+    internal val syncRepositoryFlow: MutableStateFlow<SyncRepository?> = MutableStateFlow(engine?._syncRepository)
+    public var syncRepository: SyncRepository?
+        get() = syncRepositoryFlow.value ?: engine?._syncRepository
+        set(value) {
+            syncRepositoryFlow.value = value
+        }
+
+    internal fun getOrCreateOpenDocumentSequence(docId: String): DocumentSequence {
+        return lavaSynchronized(openDocuments) {
+            openDocuments.getOrPut(docId) { DocumentSequence(replicaId = peerId) }
+        }
+    }
+
+    internal suspend fun getOrLoadDocumentSequence(docId: String): DocumentSequence {
+        lavaSynchronized(openDocuments) {
+            openDocuments[docId]?.let { return it }
+        }
+        val loaded = DocumentSequence.load(store, docId, peerId)
+        return lavaSynchronized(openDocuments) {
+            val existing = openDocuments[docId]
+            if (existing != null) {
+                if (loaded != null) {
+                    existing.piece(loaded.state)
+                }
+                existing
+            } else {
+                val created = loaded ?: DocumentSequence(replicaId = peerId)
+                openDocuments[docId] = created
+                created
+            }
+        }
+    }
 
     private val managerJob = SupervisorJob()
     private val managerScope = CoroutineScope(managerJob + dispatcher)
@@ -115,21 +151,11 @@ public class DocumentSessionManager(
         if (session != null && !session.isDisposed) {
             session.markActive()
             updateActiveSessions()
-            val eng = engine
-            if (eng != null) {
-                for (room in eng.getActiveRootRooms(rootId)) {
-                    eng.connectDocumentChannel(room, docId)
-                    eng.connectPresenceChannel(room, docId)
-                }
-            }
             return session.acquire()
         }
 
         // Load CRDT document sequence from durable store
-        val docSeq = engine?.openDocuments?.get(docId)
-            ?: DocumentSequence.load(store, docId, peerId)
-            ?: DocumentSequence(replicaId = peerId)
-        engine?.openDocuments?.put(docId, docSeq)
+        val docSeq = getOrLoadDocumentSequence(docId)
         val title = treeRepository.findDocTitle(docId) ?: docId
         session = DocumentSession(
             rootId = rootId,
@@ -147,18 +173,6 @@ public class DocumentSessionManager(
         sessions[docId] = session
         updateActiveSessions()
 
-        val eng = engine
-        if (eng != null) {
-            for (room in eng.getActiveRootRooms(rootId)) {
-                val rep = eng.connectDocumentChannel(room, docId)
-                eng.connectPresenceChannel(room, docId)
-                if (docSeq.length() > 0) {
-                    managerScope.launch(dispatcher) {
-                        rep?.broadcast()
-                    }
-                }
-            }
-        }
         return session.acquire()
     }
 
@@ -239,11 +253,13 @@ public class DocumentSessionManager(
     internal fun onSessionAcquired(session: DocumentSession) {
         evictionJobs.remove(session.docId)?.cancel()
         updateActiveSessions()
+        (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionAcquiredSync(session.rootId, session.docId)
     }
 
     internal fun onSessionReleased(session: DocumentSession) {
         val docId = session.docId
         if (evictionTimeoutMs <= 0L) {
+            (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
             managerScope.launch(dispatcher) {
                 mutex.withLock {
                     if (session.refCount.value == 0) {

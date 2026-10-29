@@ -466,13 +466,15 @@ val P2PTreeReplicationTest by testSuite {
                 val storeB = InMemoryDurableStore()
                 val engineA = LavaEngine(store = storeA, peerId = "peer-a")
                 val engineB = LavaEngine(store = storeB, peerId = "peer-b")
+                val syncRepoA = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineA)
+                val syncRepoB = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineB)
 
                 val rootA = engineA.createRoot("Team Workspace", rootId = "team-root")
                 val rootB = engineB.createRoot("Team Workspace", rootId = "team-root")
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val replicatorA = engineA.connectTreeChannel(roomA, "team-root")
-                val replicatorB = engineB.connectTreeChannel(roomB, "team-root")
+                val replicatorA = syncRepoA.connectTreeChannel(roomA, "team-root")
+                val replicatorB = syncRepoB.connectTreeChannel(roomB, "team-root")
                 assertNotNull(replicatorA)
                 assertNotNull(replicatorB)
 

@@ -75,6 +75,10 @@ internal class LavaRoot internal constructor(
 
     internal suspend fun onRemoteStateMerged() {
         mutationMutex.withLock {
+            val remoteRootMeta = tree.getMetadata(ReplicatedTree.ROOT_ID)
+            if (remoteRootMeta != null && remoteRootMeta.name.isNotBlank() && remoteRootMeta.name != manifest.name) {
+                manifest = manifest.copy(name = remoteRootMeta.name)
+            }
             persist()
             for (nodeId in tree.allNodes()) {
                 projectNode(nodeId)
@@ -112,6 +116,7 @@ internal class LavaRoot internal constructor(
     public suspend fun renameRoot(newName: String): Boolean {
         mutationMutex.withLock {
             manifest = manifest.copy(name = newName)
+            tree.updateMetadata(ReplicatedTree.ROOT_ID, LavaNodeMetadata(name = newName))
             persist()
             broadcastTreeChange()
             return true

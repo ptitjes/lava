@@ -278,13 +278,15 @@ val P2PDocumentReplicationTest by testSuite {
                 val storeB = InMemoryDurableStore()
                 val engineA = LavaEngine(store = storeA, peerId = "peer-a")
                 val engineB = LavaEngine(store = storeB, peerId = "peer-b")
+                val syncRepoA = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineA)
+                val syncRepoB = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineB)
 
                 val docA = engineA.openDocument("doc-collab", "team-root")
                 val docB = engineB.openDocument("doc-collab", "team-root")
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val replicatorA = engineA.connectDocumentChannel(roomA, "doc-collab")
-                val replicatorB = engineB.connectDocumentChannel(roomB, "doc-collab")
+                val replicatorA = syncRepoA.connectDocumentChannel(roomA, "doc-collab")
+                val replicatorB = syncRepoB.connectDocumentChannel(roomB, "doc-collab")
                 assertNotNull(replicatorA)
                 assertNotNull(replicatorB)
 

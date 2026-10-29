@@ -145,10 +145,15 @@ public class LavaDocumentRepository(
     )
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    public var syncRepository: SyncRepository? = null
-    private val localOpenDocuments = mutableMapOf<String, DocumentSequence>()
+    private val _syncRepositoryFlow = MutableStateFlow<SyncRepository?>(engine?._syncRepository)
+    public var syncRepository: SyncRepository?
+        get() = _syncRepositoryFlow.value ?: engine?._syncRepository
+        set(value) {
+            _syncRepositoryFlow.value = value
+            sessionManager.syncRepository = value
+        }
     internal val openDocuments: MutableMap<String, DocumentSequence>
-        get() = engine?.openDocuments ?: localOpenDocuments
+        get() = sessionManager.openDocuments
     private val documentFlows = mutableMapOf<String, MutableStateFlow<DocumentState>>()
     private val presenceFlows = mutableMapOf<String, MutableStateFlow<PresenceState>>()
     private val documentSpans = mutableMapOf<String, List<EditorSpan>>()
@@ -164,6 +169,21 @@ public class LavaDocumentRepository(
     override val activeSessions: StateFlow<Map<String, DocumentSession>> = sessionManager.activeSessions
 
     private val documentEventListeners = mutableListOf<(DocumentChangeEvent) -> Unit>()
+    private val localDocMutationListeners = mutableListOf<(docId: String, rootId: String, text: String) -> Unit>()
+    private val docMutationListeners: MutableList<(docId: String, rootId: String, text: String) -> Unit>
+        get() = engine?.docMutationListeners ?: localDocMutationListeners
+
+    public fun addDocMutationListener(listener: (docId: String, rootId: String, text: String) -> Unit): AutoCloseable {
+        val list = docMutationListeners
+        lavaSynchronized(list) {
+            list.add(listener)
+        }
+        return AutoCloseable {
+            lavaSynchronized(list) {
+                list.remove(listener)
+            }
+        }
+    }
 
     public fun addDocumentEventListener(listener: (DocumentChangeEvent) -> Unit): AutoCloseable {
         lavaSynchronized(documentEventListeners) {
@@ -201,7 +221,7 @@ public class LavaDocumentRepository(
             _documentEvents.tryEmit(event)
             notifyDocumentEvent(event)
         }
-        val closeable = addDocMutationListener { dId, rId, text ->
+        val closeable = addDocMutationListener { dId, _, text ->
             val flow = documentFlows[dId]
             if (flow != null && flow.value.text != text) {
                 flow.value = flow.value.copy(
@@ -212,6 +232,12 @@ public class LavaDocumentRepository(
         }
         engine?.addCloseListener {
             closeable.close()
+        }
+        val titleCloseable = (treeRepository as? LavaTreeRepository)?.addTitleListener { docId, rootId, newTitle ->
+            handleTitleChanged(docId, rootId, newTitle)
+        }
+        engine?.addCloseListener {
+            titleCloseable?.close()
         }
         scope.launch(dispatcher) {
             treeRepository.treeEvents.collect { event ->
@@ -609,10 +635,7 @@ public class LavaDocumentRepository(
     }
 
     private suspend fun broadcastDocumentMutation(docId: String) {
-        val reps = syncRepository?.getDocumentReplicators(docId)
-            ?: engine?.syncRepository?.getDocumentReplicators(docId)
-            ?: engine?.getDocumentReplicators(docId)
-            .orEmpty()
+        val reps = syncRepository?.getDocumentReplicators(docId).orEmpty()
         reps.forEach { it.broadcast() }
     }
 
@@ -772,80 +795,75 @@ public class LavaDocumentRepository(
         )
         _documentEvents.tryEmit(event)
         notifyDocumentEvent(event)
-        val listeners = lavaSynchronized(docMutationListeners) { docMutationListeners.toList() }
+        val list = docMutationListeners
+        val listeners = lavaSynchronized(list) { list.toList() }
         listeners.forEach { listener -> listener(docId, rootId, text) }
-    }
-
-    public companion object {
-        private val docMutationListeners = mutableListOf<(docId: String, rootId: String, text: String) -> Unit>()
-        public fun addDocMutationListener(listener: (docId: String, rootId: String, text: String) -> Unit): AutoCloseable {
-            lavaSynchronized(docMutationListeners) {
-                docMutationListeners.add(listener)
-            }
-            return AutoCloseable {
-                lavaSynchronized(docMutationListeners) {
-                    docMutationListeners.remove(listener)
-                }
-            }
-        }
     }
 
     override fun observePresence(docId: String): StateFlow<PresenceState> {
         return presenceFlows.getOrPut(docId) {
             val initial = PresenceState(docId = docId, localPeerId = peerId)
             val flow = MutableStateFlow(initial)
-            val presenceFlowSource = syncRepository?.observePresenceChannels(docId)
-                ?: engine?.observePresenceChannels(docId)
-            if (presenceFlowSource != null) {
-                scope.launch(dispatcher) {
-                    presenceFlowSource.collectLatest { channels ->
-                        val savedCaret = localCarets[docId]
-                        if (savedCaret != null) {
-                            for (ch in channels) {
-                                ch.setCursor(savedCaret.first)
-                                if (savedCaret.second != null && savedCaret.third != null) {
-                                    ch.setSelection(savedCaret.second!!, savedCaret.third!!)
-                                }
-                            }
-                        }
-                        if (channels.isEmpty()) {
-                            flow.value = PresenceState(
-                                docId = docId,
-                                localPeerId = peerId,
-                                remoteCarets = emptyList(),
-                            )
-                        } else {
-                            combine(channels.map { it.presence }) { presenceMaps ->
-                                val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
-                                for (map in presenceMaps) {
-                                    for ((peer, p) in map) {
-                                        if (peer != peerId) {
-                                            val prev = merged[peer]
-                                            if (prev == null || p.updatedAt >= prev.updatedAt) {
-                                                merged[peer] = p
-                                            }
-                                        }
+            scope.launch(dispatcher) {
+                _syncRepositoryFlow.collectLatest { syncRepo ->
+                    val effectiveSync = syncRepo ?: engine?._syncRepository
+                    val presenceFlowSource = effectiveSync?.observePresenceChannels(docId)
+                    if (presenceFlowSource != null) {
+                        presenceFlowSource.collectLatest { channels ->
+                            val savedCaret = localCarets[docId]
+                            if (savedCaret != null) {
+                                for (ch in channels) {
+                                    ch.setCursor(savedCaret.first)
+                                    if (savedCaret.second != null && savedCaret.third != null) {
+                                        ch.setSelection(savedCaret.second!!, savedCaret.third!!)
                                     }
                                 }
-                                merged.values.map {
-                                    PresenceCaret(
-                                        peerId = it.peerId,
-                                        displayName = it.peerId,
-                                        offset = it.cursor.index,
-                                        selectionStart = it.selection?.start,
-                                        selectionEnd = it.selection?.end,
-                                        colorIndex = it.peerId.hashCode().mod(12),
-                                        lastActiveTimestamp = it.updatedAt,
-                                    )
-                                }
-                            }.collect { remote ->
+                            }
+                            if (channels.isEmpty()) {
                                 flow.value = PresenceState(
                                     docId = docId,
                                     localPeerId = peerId,
-                                    remoteCarets = remote,
+                                    remoteCarets = emptyList(),
                                 )
+                            } else {
+                                combine(channels.map { it.presence }) { presenceMaps ->
+                                    val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
+                                    for (map in presenceMaps) {
+                                        for ((peer, p) in map) {
+                                            if (peer != peerId) {
+                                                val prev = merged[peer]
+                                                if (prev == null || p.updatedAt >= prev.updatedAt) {
+                                                    merged[peer] = p
+                                                }
+                                            }
+                                        }
+                                    }
+                                    merged.values.map {
+                                        PresenceCaret(
+                                            peerId = it.peerId,
+                                            displayName = it.peerId,
+                                            offset = it.cursor.index,
+                                            selectionStart = it.selection?.start,
+                                            selectionEnd = it.selection?.end,
+                                            colorIndex = it.peerId.hashCode().mod(12),
+                                            lastActiveTimestamp = it.updatedAt,
+                                        )
+                                    }
+                                }.collect { remote ->
+                                    flow.value = PresenceState(
+                                        docId = docId,
+                                        localPeerId = peerId,
+                                        remoteCarets = remote,
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        flow.value = PresenceState(
+                            docId = docId,
+                            localPeerId = peerId,
+                            remoteCarets = emptyList(),
+                        )
                     }
                 }
             }
@@ -870,9 +888,7 @@ public class LavaDocumentRepository(
             return@withContext
         }
 
-        val channels = syncRepository?.getPresenceChannels(docId)
-            ?: engine?.getPresenceChannels(docId)
-            .orEmpty()
+        val channels = syncRepository?.getPresenceChannels(docId).orEmpty()
         for (channel in channels) {
             channel.setCursor(offset)
             if (selectionStart != null && selectionEnd != null) {
