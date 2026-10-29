@@ -152,7 +152,7 @@ val RootAccessPolicyCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }

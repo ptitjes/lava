@@ -6,12 +6,8 @@ import com.slack.circuit.foundation.CircuitCompositionLocals
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.LavaEngine
+import io.github.ptitjes.lava.core.TestLavaWorkspace
 import io.github.ptitjes.lava.core.navigation.NavPosition
-import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
-import io.github.ptitjes.lava.core.repository.LavaSearchRepository
-import io.github.ptitjes.lava.core.repository.LavaSyncRepository
-import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.workbench.ActivityItem
 import io.github.ptitjes.lava.ui.screens.workbench.CursorPosition
@@ -29,13 +25,13 @@ import kotlin.test.assertTrue
 val WorkbenchCircuitTest by testSuite {
 
     test("bootstraps default workspace and welcome document when workspace is empty") {
-        val engine = LavaEngine.createInMemory()
+        val ws = TestLavaWorkspace()
         try {
             val presenter = WorkbenchPresenter(
-                treeRepository = LavaTreeRepository(engine),
-                documentRepository = LavaDocumentRepository(engine),
-                searchRepository = LavaSearchRepository(engine),
-                syncRepository = LavaSyncRepository(engine),
+                treeRepository = ws.treeRepository,
+                documentRepository = ws.documentRepository,
+                searchRepository = ws.searchRepository,
+                syncRepository = ws.syncRepository,
                 screen = WorkbenchScreen(),
             )
 
@@ -45,22 +41,22 @@ val WorkbenchCircuitTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
-            engine.close()
+            ws.close()
         }
     }
 
     test("manages deep-link navigation history stack with back and forward") {
-        val engine = LavaEngine.createInMemory()
+        val ws = TestLavaWorkspace()
         try {
-            val treeRepo = LavaTreeRepository(engine)
+            val treeRepo = ws.treeRepository
             treeRepo.createRoot("root-1", rootId = "root-1")
             treeRepo.refreshRoots()
 
             val presenter = WorkbenchPresenter(
                 treeRepository = treeRepo,
-                documentRepository = LavaDocumentRepository(engine),
-                searchRepository = LavaSearchRepository(engine),
-                syncRepository = LavaSyncRepository(engine),
+                documentRepository = ws.documentRepository,
+                searchRepository = ws.searchRepository,
+                syncRepository = ws.syncRepository,
                 screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
             )
 
@@ -126,22 +122,22 @@ val WorkbenchCircuitTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
-            engine.close()
+            ws.close()
         }
     }
 
     test("toggles activity bar items, primary sidebar, and secondary inspector panel") {
-        val engine = LavaEngine.createInMemory()
+        val ws = TestLavaWorkspace()
         try {
-            val treeRepo = LavaTreeRepository(engine)
+            val treeRepo = ws.treeRepository
             treeRepo.createRoot("root-1", rootId = "root-1")
             treeRepo.refreshRoots()
 
             val presenter = WorkbenchPresenter(
                 treeRepository = treeRepo,
-                documentRepository = LavaDocumentRepository(engine),
-                searchRepository = LavaSearchRepository(engine),
-                syncRepository = LavaSyncRepository(engine),
+                documentRepository = ws.documentRepository,
+                searchRepository = ws.searchRepository,
+                syncRepository = ws.syncRepository,
                 screen = WorkbenchScreen(),
             )
 
@@ -199,22 +195,22 @@ val WorkbenchCircuitTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
-            engine.close()
+            ws.close()
         }
     }
 
     test("handles modal Quick Switcher, diagnostics drawer, cursor position and word count") {
-        val engine = LavaEngine.createInMemory()
+        val ws = TestLavaWorkspace()
         try {
-            val treeRepo = LavaTreeRepository(engine)
+            val treeRepo = ws.treeRepository
             treeRepo.createRoot("root-1", rootId = "root-1")
             treeRepo.refreshRoots()
 
             val presenter = WorkbenchPresenter(
                 treeRepository = treeRepo,
-                documentRepository = LavaDocumentRepository(engine),
-                searchRepository = LavaSearchRepository(engine),
-                syncRepository = LavaSyncRepository(engine),
+                documentRepository = ws.documentRepository,
+                searchRepository = ws.searchRepository,
+                syncRepository = ws.syncRepository,
                 screen = WorkbenchScreen(),
             )
 
@@ -265,22 +261,22 @@ val WorkbenchCircuitTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
-            engine.close()
+            ws.close()
         }
     }
 
     test("supports interactive splitter resizing for sidebar and inspector") {
-        val engine = LavaEngine.createInMemory()
+        val ws = TestLavaWorkspace()
         try {
-            val treeRepo = LavaTreeRepository(engine)
+            val treeRepo = ws.treeRepository
             treeRepo.createRoot("root-1", rootId = "root-1")
             treeRepo.refreshRoots()
 
             val presenter = WorkbenchPresenter(
                 treeRepository = treeRepo,
-                documentRepository = LavaDocumentRepository(engine),
-                searchRepository = LavaSearchRepository(engine),
-                syncRepository = LavaSyncRepository(engine),
+                documentRepository = ws.documentRepository,
+                searchRepository = ws.searchRepository,
+                syncRepository = ws.syncRepository,
                 screen = WorkbenchScreen(),
             )
 
@@ -306,22 +302,22 @@ val WorkbenchCircuitTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
-            engine.close()
+            ws.close()
         }
     }
 
     test("opens and dismisses share root dialog overlay") {
-        val engine = LavaEngine.createInMemory()
+        val ws = TestLavaWorkspace()
         try {
-            val treeRepo = LavaTreeRepository(engine)
+            val treeRepo = ws.treeRepository
             treeRepo.createRoot("vault-1", rootId = "vault-1")
             treeRepo.refreshRoots()
 
             val presenter = WorkbenchPresenter(
                 treeRepository = treeRepo,
-                documentRepository = LavaDocumentRepository(engine),
-                searchRepository = LavaSearchRepository(engine),
-                syncRepository = LavaSyncRepository(engine),
+                documentRepository = ws.documentRepository,
+                searchRepository = ws.searchRepository,
+                syncRepository = ws.syncRepository,
                 screen = WorkbenchScreen(),
             )
 
@@ -348,7 +344,7 @@ val WorkbenchCircuitTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
-            engine.close()
+            ws.close()
         }
     }
 
@@ -375,7 +371,7 @@ val WorkbenchCircuitTest by testSuite {
                 }
             }
         } finally {
-            graph.engine.close()
+            graph.close()
         }
     }
 }

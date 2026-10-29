@@ -28,8 +28,8 @@ val MetroAppGraphHierarchyTest by testSuite {
         val graph2 = JvmAppGraphs.create(dataDir = dir2)
 
         try {
-            val peerId1 = graph1.engine.peerId
-            val peerId2 = graph2.engine.peerId
+            val peerId1 = graph1.peerId
+            val peerId2 = graph2.peerId
 
             assertTrue(peerId1.isNotBlank(), "PeerId 1 should not be blank")
             assertTrue(peerId2.isNotBlank(), "PeerId 2 should not be blank")
@@ -48,21 +48,21 @@ val MetroAppGraphHierarchyTest by testSuite {
 
             // Modify state in graph1
             graph1.treeRepository.createRoot("AlphaRoot", rootId = "root-alpha")
-            val doc = graph1.engine.openDocument("AlphaDoc.md", "root-alpha")
-            doc.appendText("Content from Graph Alpha")
-            doc.save(graph1.engine.store, "AlphaDoc.md")
+            graph1.documentRepository.insertText("root-alpha", "AlphaDoc.md", 0, "Content from Graph Alpha")
 
             // Verify isolation: graph2 does not see graph1's roots
-            val roots2 = graph2.engine.listRoots()
+            graph2.treeRepository.refreshRoots()
+            val roots2 = graph2.treeRepository.roots.value
             assertTrue(roots2.none { it.rootId == "root-alpha" }, "Graph 2 should not see roots created in Graph 1")
 
             // Create root in graph2
             graph2.treeRepository.createRoot("BetaRoot", rootId = "root-beta")
-            val roots1 = graph1.engine.listRoots()
+            graph1.treeRepository.refreshRoots()
+            val roots1 = graph1.treeRepository.roots.value
             assertTrue(roots1.none { it.rootId == "root-beta" }, "Graph 1 should not see roots created in Graph 2")
         } finally {
-            graph1.engine.close()
-            graph2.engine.close()
+            graph1.close()
+            graph2.close()
         }
     }
 
@@ -72,30 +72,28 @@ val MetroAppGraphHierarchyTest by testSuite {
         val originalPeerId: String
         val initialGraph = JvmAppGraphs.create(dataDir = dir)
         try {
-            originalPeerId = initialGraph.engine.peerId
+            originalPeerId = initialGraph.peerId
             assertTrue(originalPeerId.isNotBlank())
 
             initialGraph.treeRepository.createRoot("PersistentWorkspace", rootId = "root-p1")
-            val doc = initialGraph.engine.openDocument("Note.md", "root-p1")
-            doc.appendText("Persistent Note Content")
-            doc.save(initialGraph.engine.store, "Note.md")
+            initialGraph.documentRepository.insertText("root-p1", "Note.md", 0, "Persistent Note Content")
         } finally {
-            initialGraph.engine.close()
+            initialGraph.close()
         }
 
         // Recreate graph on same profile directory
         val recreatedGraph = JvmAppGraphs.create(dataDir = dir)
         try {
-            assertEquals(originalPeerId, recreatedGraph.engine.peerId, "Persistent peerId must survive graph restart")
+            assertEquals(originalPeerId, recreatedGraph.peerId, "Persistent peerId must survive graph restart")
 
-            val roots = recreatedGraph.engine.listRoots()
+            recreatedGraph.treeRepository.refreshRoots()
+            val roots = recreatedGraph.treeRepository.roots.value
             assertTrue(roots.any { it.rootId == "root-p1" }, "Roots must survive graph restart")
 
-            val reopenedDoc = recreatedGraph.engine.openDocument("Note.md", "root-p1")
-            assertNotNull(reopenedDoc)
-            assertEquals("Persistent Note Content", reopenedDoc.text())
+            val reopenedText = recreatedGraph.documentRepository.readDocumentText("Note.md", "root-p1")
+            assertEquals("Persistent Note Content", reopenedText)
         } finally {
-            recreatedGraph.engine.close()
+            recreatedGraph.close()
         }
     }
 
@@ -135,7 +133,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotNull(pDiag, "NetworkDiagnosticsPresenter")
             assertNotNull(pGrid, "EditorGridPresenter")
         } finally {
-            graph.engine.close()
+            graph.close()
         }
     }
 }

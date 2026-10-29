@@ -32,7 +32,8 @@ import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.ext.tree.StoreKey
 import kotlin.random.Random
 
-public interface AccessRepository {
+public interface AccessRepository : AutoCloseable {
+    override fun close() {}
     public fun observePolicy(rootId: String): StateFlow<RootAccessPolicyState>
     public fun observeAccessPolicy(rootId: String): StateFlow<RootAccessPolicyState> = observePolicy(rootId)
     public suspend fun grantAccess(rootId: String, userId: String, role: AccessRole)
@@ -57,6 +58,19 @@ public class LavaAccessRepository(
 ) : AccessRepository {
 
     @Inject
+    public constructor(
+        store: DurableStore,
+        treeRepository: TreeRepository,
+        identityRepository: IdentityRepository,
+        peerId: String,
+    ) : this(
+        store = store,
+        treeRepository = treeRepository,
+        identityRepository = identityRepository,
+        peerId = peerId,
+        userId = peerId,
+    )
+
     public constructor(
         engine: LavaEngine,
         treeRepository: TreeRepository,
@@ -101,6 +115,10 @@ public class LavaAccessRepository(
                 scope.cancel()
             }
         }
+    }
+
+    override fun close() {
+        scope.cancel()
     }
 
     public suspend fun getAccessPolicy(rootId: String): RootAccessPolicy? = mutationMutex.withLock {

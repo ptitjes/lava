@@ -68,8 +68,10 @@ public object IosAppGraphs {
             peerId = peerId,
             loom = activeLoom,
         )
+        graph.searchRepository
+        graph.syncRepository
         runBlocking {
-            graph.engine.projectionManager?.catchUp()
+            graph.projectionPipeline.catchUp()
         }
         return graph
     }
@@ -87,8 +89,10 @@ public object IosAppGraphs {
             peerId = peerId,
             loom = loom,
         )
+        graph.searchRepository
+        graph.syncRepository
         runBlocking {
-            graph.engine.projectionManager?.catchUp()
+            graph.projectionPipeline.catchUp()
         }
         return graph
     }

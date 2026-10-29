@@ -73,8 +73,10 @@ public object AndroidAppGraphs {
             peerId = peerId,
             loom = activeLoom,
         )
+        graph.searchRepository
+        graph.syncRepository
         runBlocking {
-            graph.engine.projectionManager?.catchUp()
+            graph.projectionPipeline.catchUp()
         }
         return graph
     }
@@ -92,8 +94,10 @@ public object AndroidAppGraphs {
             peerId = peerId,
             loom = loom,
         )
+        graph.searchRepository
+        graph.syncRepository
         runBlocking {
-            graph.engine.projectionManager?.catchUp()
+            graph.projectionPipeline.catchUp()
         }
         return graph
     }

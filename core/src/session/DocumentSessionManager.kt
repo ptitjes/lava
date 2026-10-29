@@ -48,6 +48,17 @@ public class DocumentSessionManager(
 
     @Inject
     public constructor(
+        store: DurableStore,
+        treeRepository: TreeRepository,
+        peerId: String,
+    ) : this(
+        store = store,
+        treeRepository = treeRepository,
+        peerId = peerId,
+        evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
+    )
+
+    public constructor(
         engine: LavaEngine,
         treeRepository: TreeRepository,
     ) : this(

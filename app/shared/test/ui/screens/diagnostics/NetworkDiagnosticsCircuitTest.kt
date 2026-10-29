@@ -38,7 +38,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 val ui = circuit.ui(NetworkDiagnosticsScreen())
                 assertNotNull(ui, "Circuit must resolve NetworkDiagnosticsUi from Metro multibindings")
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }
@@ -95,7 +95,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
 
@@ -119,7 +119,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
 
@@ -143,7 +143,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }

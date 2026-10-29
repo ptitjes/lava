@@ -510,19 +510,20 @@ val DocumentEditorCircuitTest by testSuite {
         }
 
         test("propagates remote DocumentReplicator edits and late-connected PresenceChannel carets to mounted DocumentEditorPresenter") {
-            val engineA = io.github.ptitjes.lava.core.LavaEngine.createInMemory(peerId = "peer-editor-a")
-            val engineB = io.github.ptitjes.lava.core.LavaEngine.createInMemory(peerId = "peer-editor-b")
+            val wsA = io.github.ptitjes.lava.core.TestLavaWorkspace(peerId = "peer-editor-a")
+            val wsB = io.github.ptitjes.lava.core.TestLavaWorkspace(peerId = "peer-editor-b")
             try {
-                val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engineA)
-                val docRepoA = io.github.ptitjes.lava.core.repository.LavaDocumentRepository(engineA)
-                val syncRepoA = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineA)
+                val treeRepoA = wsA.treeRepository
+                val docRepoA = wsA.documentRepository
+                val syncRepoA = wsA.syncRepository
                 val rootA = treeRepoA.createRoot("SharedRoot", rootId = "root-shared")
                 treeRepoA.createDocRef(rootId = rootA.rootId, docId = "doc-live", name = "LiveDoc.md")
 
-                val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(engineB)
-                val syncRepoB = io.github.ptitjes.lava.core.repository.LavaSyncRepository(engineB)
+                val treeRepoB = wsB.treeRepository
+                val docRepoB = wsB.documentRepository
+                val syncRepoB = wsB.syncRepository
                 treeRepoB.createRoot("SharedRoot", rootId = "root-shared")
-                val docSeqB = engineB.openDocument("doc-live", "root-shared")
+                val handleB = docRepoB.acquireSession("root-shared", "doc-live")
 
                 val screen = DocumentEditorScreen(rootId = "root-shared", docId = "doc-live")
                 val navigator = FakeNavigator(screen)
@@ -567,7 +568,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                     try {
                         // Peer B types text and sets cursor
-                        docSeqB.appendText("Synced over CRDT!")
+                        handleB.session.insertText(0, "Synced over CRDT!")
                         presB.setCursor(7)
 
                         while (state.text != "Synced over CRDT!" || state.remoteCarets.none { it.peerId == "peer-editor-b" && it.offset == 7 }) {
@@ -578,6 +579,7 @@ val DocumentEditorCircuitTest by testSuite {
                         assertEquals("peer-editor-b", state.remoteCarets.first().peerId)
                         assertEquals(7, state.remoteCarets.first().offset)
                     } finally {
+                        handleB.close()
                         roomA.leave(us.tractat.kuilt.session.LeaveReason.Normal)
                         roomB.leave(us.tractat.kuilt.session.LeaveReason.Normal)
                     }
@@ -585,8 +587,8 @@ val DocumentEditorCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                engineA.close()
-                engineB.close()
+                wsA.close()
+                wsB.close()
             }
         }
     }

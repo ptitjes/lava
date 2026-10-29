@@ -12,11 +12,9 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.LavaEngine
+import io.github.ptitjes.lava.core.TestLavaWorkspace
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
-import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -155,11 +153,9 @@ val DevicePairingCircuitTest by testSuite {
 
     testSuite("Circuit presenter reactive state flow") {
         test("generates host payload with ephemeral key, 180s countdown, and QR metadata.") {
-            val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-1")
-            val repo = LavaIdentityRepository(engine)
-            val loom = InMemoryMeshLoom(PeerId("peer-test-1"))
-            val syncRepo = LavaSyncRepository(engine = engine, loom = loom, identityRepository = repo)
+            val ws = TestLavaWorkspace(peerId = "peer-test-1")
+            val repo = ws.identityRepository
+            val syncRepo = ws.syncRepository
             repo.getOrCreateIdentity()
 
             val presenter = DevicePairingPresenter(
@@ -215,24 +211,20 @@ val DevicePairingCircuitTest by testSuite {
                 assertEquals(DevicePairingScreen.Mode.DEVICE_MANAGEMENT, mgmtState.mode)
                 cancelAndIgnoreRemainingEvents()
             }
+            ws.close()
         }
 
         test("completes scanner authorization via scanned QR payload.") {
-            val loomHost = InMemoryMeshLoom(PeerId("peer-host-test2"))
-            val loomJoiner = InMemoryMeshLoom(PeerId("peer-joiner-test2"))
-
-            val storeHost = InMemoryDurableStore()
-            val engineHost = LavaEngine(store = storeHost, peerId = "peer-host-test2")
-            val repoHost = LavaIdentityRepository(engineHost)
-            val syncRepoHost = LavaSyncRepository(engine = engineHost, loom = loomHost, identityRepository = repoHost)
+            val wsHost = TestLavaWorkspace(peerId = "peer-host-test2")
+            val repoHost = wsHost.identityRepository
+            val syncRepoHost = wsHost.syncRepository
             repoHost.getOrCreateIdentity()
             val hostPayload = repoHost.generatePairingPayload(ttlSeconds = 180)
             val hostHandle = syncRepoHost.startPairingHost(hostPayload, onEnrollingDeviceDiscovered = { _, _, _ -> }, onPairingCompleted = {})
 
-            val storeJoiner = InMemoryDurableStore()
-            val engineJoiner = LavaEngine(store = storeJoiner, peerId = "peer-joiner-test2")
-            val repoJoiner = LavaIdentityRepository(engineJoiner)
-            val syncRepoJoiner = LavaSyncRepository(engine = engineJoiner, loom = loomJoiner, identityRepository = repoJoiner)
+            val wsJoiner = TestLavaWorkspace(peerId = "peer-joiner-test2")
+            val repoJoiner = wsJoiner.identityRepository
+            val syncRepoJoiner = wsJoiner.syncRepository
             repoJoiner.getOrCreateIdentity()
 
             val presenter = DevicePairingPresenter(
@@ -276,17 +268,15 @@ val DevicePairingCircuitTest by testSuite {
                 }
             } finally {
                 hostHandle.close()
-                engineJoiner.close()
-                engineHost.close()
+                wsJoiner.close()
+                wsHost.close()
             }
         }
 
         test("manages device revocation through repository updates.") {
-            val store = InMemoryDurableStore()
-            val engine = LavaEngine(store = store, peerId = "peer-test-3")
-            val repo = LavaIdentityRepository(engine)
-            val loom = InMemoryMeshLoom(PeerId("peer-test-3"))
-            val syncRepo = LavaSyncRepository(engine = engine, loom = loom, identityRepository = repo)
+            val ws = TestLavaWorkspace(peerId = "peer-test-3")
+            val repo = ws.identityRepository
+            val syncRepo = ws.syncRepository
             repo.getOrCreateIdentity()
             val secondary = repo.enrollDevice("Test iPad", "aabbcc11", "ddeeff22")
 
@@ -316,24 +306,20 @@ val DevicePairingCircuitTest by testSuite {
                 assertTrue(revoked.isRevoked)
                 cancelAndIgnoreRemainingEvents()
             }
+            ws.close()
         }
     }
 
     testSuite("Live multi-instance device pairing handshake over Loom") {
         test("two presenter instances complete live pairing handshake and certificate delegation.") {
-            val loomEnrolling = InMemoryMeshLoom(PeerId("enrolling-peer"))
-            val loomAuthorizing = InMemoryMeshLoom(PeerId("authorizing-peer"))
-
-            val storeAuthorizing = InMemoryDurableStore()
-            val engineAuthorizing = LavaEngine(store = storeAuthorizing, peerId = "authorizing-peer")
-            val repoAuthorizing = LavaIdentityRepository(engineAuthorizing)
-            val syncAuthorizing = LavaSyncRepository(engine = engineAuthorizing, loom = loomAuthorizing, identityRepository = repoAuthorizing)
+            val wsAuthorizing = TestLavaWorkspace(peerId = "authorizing-peer")
+            val repoAuthorizing = wsAuthorizing.identityRepository
+            val syncAuthorizing = wsAuthorizing.syncRepository
             repoAuthorizing.getOrCreateIdentity()
 
-            val storeEnrolling = InMemoryDurableStore()
-            val engineEnrolling = LavaEngine(store = storeEnrolling, peerId = "enrolling-peer")
-            val repoEnrolling = LavaIdentityRepository(engineEnrolling)
-            val syncEnrolling = LavaSyncRepository(engine = engineEnrolling, loom = loomEnrolling, identityRepository = repoEnrolling)
+            val wsEnrolling = TestLavaWorkspace(peerId = "enrolling-peer")
+            val repoEnrolling = wsEnrolling.identityRepository
+            val syncEnrolling = wsEnrolling.syncRepository
             repoEnrolling.getOrCreateIdentity()
 
             val presenterEnrolling = DevicePairingPresenter(
@@ -408,25 +394,20 @@ val DevicePairingCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                engineEnrolling.close()
-                engineAuthorizing.close()
+                wsEnrolling.close()
+                wsAuthorizing.close()
             }
         }
 
         test("two presenter instances complete zero-prompt pairing using autonomously advertised device name.") {
-            val loomEnrolling = InMemoryMeshLoom(PeerId("enrolling-peer-zp"))
-            val loomAuthorizing = InMemoryMeshLoom(PeerId("authorizing-peer-zp"))
-
-            val storeAuthorizing = InMemoryDurableStore()
-            val engineAuthorizing = LavaEngine(store = storeAuthorizing, peerId = "authorizing-peer-zp")
-            val repoAuthorizing = LavaIdentityRepository(engineAuthorizing)
-            val syncAuthorizing = LavaSyncRepository(engine = engineAuthorizing, loom = loomAuthorizing, identityRepository = repoAuthorizing)
+            val wsAuthorizing = TestLavaWorkspace(peerId = "authorizing-peer-zp")
+            val repoAuthorizing = wsAuthorizing.identityRepository
+            val syncAuthorizing = wsAuthorizing.syncRepository
             repoAuthorizing.getOrCreateIdentity()
 
-            val storeEnrolling = InMemoryDurableStore()
-            val engineEnrolling = LavaEngine(store = storeEnrolling, peerId = "enrolling-peer-zp")
-            val repoEnrolling = LavaIdentityRepository(engineEnrolling)
-            val syncEnrolling = LavaSyncRepository(engine = engineEnrolling, loom = loomEnrolling, identityRepository = repoEnrolling)
+            val wsEnrolling = TestLavaWorkspace(peerId = "enrolling-peer-zp")
+            val repoEnrolling = wsEnrolling.identityRepository
+            val syncEnrolling = wsEnrolling.syncRepository
             repoEnrolling.getOrCreateIdentity()
             repoEnrolling.updateCurrentDeviceName("Alice iPad Mini")
 
@@ -490,8 +471,8 @@ val DevicePairingCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                engineEnrolling.close()
-                engineAuthorizing.close()
+                wsEnrolling.close()
+                wsAuthorizing.close()
             }
         }
     }

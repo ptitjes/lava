@@ -188,7 +188,7 @@ val PeerKeyringCircuitTest by testSuite {
                     assertNull(pairingCancelled.pairingPayload)
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }

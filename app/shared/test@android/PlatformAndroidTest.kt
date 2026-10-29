@@ -6,6 +6,6 @@ import kotlin.test.assertTrue
 
 val PlatformAndroidTest by testSuite {
     test("reports a non-blank platform app graph.") {
-        assertTrue(getPlatformAppGraph().engine.peerId.isNotBlank())
+        assertTrue(getPlatformAppGraph().peerId.isNotBlank())
     }
 }

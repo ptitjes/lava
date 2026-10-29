@@ -138,6 +138,17 @@ public class LavaTreeRepository(
 
     @Inject
     public constructor(
+        store: DurableStore,
+        peerId: String,
+        projectionDriver: SqlDriver?,
+    ) : this(
+        store = store,
+        peerId = peerId,
+        userId = peerId,
+        projectionDriver = projectionDriver,
+    )
+
+    public constructor(
         engine: LavaEngine,
     ) : this(
         store = engine.store,
@@ -158,6 +169,10 @@ public class LavaTreeRepository(
         engine = engine,
         dispatcher = dispatcher,
     )
+
+    public fun peekDocumentTitle(rootId: String, docId: String): String {
+        return getInternalRootForTesting(rootId)?.findDocNode(docId)?.name ?: docId
+    }
 
     internal val openRoots: MutableMap<String, LavaRoot> = engine?.openRoots ?: mutableMapOf()
 

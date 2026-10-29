@@ -42,6 +42,20 @@ public interface JvmAppGraph : AppGraph {
     }
 }
 
+private class CloseableCompositeLoom(
+    private val plies: List<Pair<PlyId, Loom>>,
+    private val httpClient: HttpClient,
+) : Loom by CompositeLoom(plies = plies), AutoCloseable {
+    override fun close() {
+        for ((_, ply) in plies) {
+            if (ply is AutoCloseable) {
+                runCatching { ply.close() }
+            }
+        }
+        runCatching { httpClient.close() }
+    }
+}
+
 public object JvmAppGraphs {
     public fun createDefaultLoom(
         peerId: String,
@@ -56,7 +70,7 @@ public object JvmAppGraphs {
         if (NwPlatformLoom.isAvailable()) {
             plies.add(PlyId("nw") to NwPlatformLoom(selfPeerId = selfPeerId))
         }
-        return CompositeLoom(plies = plies)
+        return CloseableCompositeLoom(plies = plies, httpClient = httpClient)
     }
 
     public fun create(
@@ -89,16 +103,13 @@ public object JvmAppGraphs {
             loom = activeLoom,
         )
 
-        // Eagerly initialize search repository to connect reactive projection pipeline
+        // Eagerly initialize search and sync repositories to connect reactive flows
         graph.searchRepository
-
-        if (createdDefaultLoom is AutoCloseable) {
-            graph.engine.addCloseListener { createdDefaultLoom.close() }
-        }
+        graph.syncRepository
 
         // Trigger projection catch-up
         runBlocking {
-            graph.engine.projectionManager?.catchUp()
+            graph.projectionPipeline.catchUp()
         }
 
         return graph
@@ -118,8 +129,9 @@ public object JvmAppGraphs {
             loom = loom,
         )
         graph.searchRepository
+        graph.syncRepository
         runBlocking {
-            graph.engine.projectionManager?.catchUp()
+            graph.projectionPipeline.catchUp()
         }
         return graph
     }

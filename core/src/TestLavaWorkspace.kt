@@ -1,0 +1,112 @@
+package io.github.ptitjes.lava.core
+
+import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.repository.LavaAccessRepository
+import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
+import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.github.ptitjes.lava.core.repository.LavaSearchRepository
+import io.github.ptitjes.lava.core.repository.LavaSyncRepository
+import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.ext.tree.DurableStore
+import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+
+/**
+ * Lightweight composition helper that wires the deep Domain Repositories and [DocumentSessionManager]
+ * over Category 2 infrastructure seams ([DurableStore], optional SQLite [SqlDriver], and [Loom])
+ * for unit and multi-repository integration tests.
+ */
+public class TestLavaWorkspace(
+    public val store: DurableStore = InMemoryDurableStore(),
+    public val peerId: String = "peer-default",
+    public val userId: String = peerId,
+    public val projectionDriver: SqlDriver? = null,
+    public val loom: Loom = InMemoryMeshLoom(PeerId(peerId)),
+    public val evictionTimeoutMs: Long = DocumentSessionManager.DEFAULT_EVICTION_TIMEOUT_MS,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : AutoCloseable {
+
+    public val identityRepository: LavaIdentityRepository = LavaIdentityRepository(
+        store = store,
+        dispatcher = dispatcher,
+    )
+
+    public val treeRepository: LavaTreeRepository = LavaTreeRepository(
+        store = store,
+        peerId = peerId,
+        userId = userId,
+        projectionDriver = projectionDriver,
+        dispatcher = dispatcher,
+    )
+
+    public val accessRepository: LavaAccessRepository = LavaAccessRepository(
+        store = store,
+        treeRepository = treeRepository,
+        identityRepository = identityRepository,
+        peerId = peerId,
+        userId = userId,
+        dispatcher = dispatcher,
+    )
+
+    public val sessionManager: DocumentSessionManager = DocumentSessionManager(
+        store = store,
+        treeRepository = treeRepository,
+        peerId = peerId,
+        evictionTimeoutMs = evictionTimeoutMs,
+        dispatcher = dispatcher,
+    )
+
+    public val documentRepository: LavaDocumentRepository = LavaDocumentRepository(
+        store = store,
+        treeRepository = treeRepository,
+        peerId = peerId,
+        sessionManager = sessionManager,
+        dispatcher = dispatcher,
+    )
+
+    public val projectionPipeline: ProjectionPipeline = ProjectionPipeline(
+        store = store,
+        treeRepository = treeRepository,
+        documentRepository = documentRepository,
+        projectionDriver = projectionDriver,
+        peerId = peerId,
+        userId = userId,
+    )
+
+    public val searchRepository: LavaSearchRepository = LavaSearchRepository(
+        projectionPipeline = projectionPipeline,
+        treeRepository = treeRepository,
+        documentRepository = documentRepository,
+        peerId = peerId,
+        dispatcher = dispatcher,
+    )
+
+    public val syncRepository: LavaSyncRepository = LavaSyncRepository(
+        store = store,
+        treeRepository = treeRepository,
+        documentRepository = documentRepository,
+        accessRepository = accessRepository,
+        identityRepository = identityRepository,
+        loom = loom,
+        peerId = peerId,
+        projectionPipeline = projectionPipeline,
+        dispatcher = dispatcher,
+    )
+
+    override fun close() {
+        runCatching { projectionPipeline.close() }
+        runCatching { syncRepository.close() }
+        runCatching { sessionManager.close() }
+        runCatching { documentRepository.close() }
+        runCatching { accessRepository.close() }
+        runCatching { treeRepository.close() }
+        runCatching { identityRepository.close() }
+        runCatching { store.close() }
+    }
+}

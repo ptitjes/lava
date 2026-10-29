@@ -185,11 +185,34 @@ public class LavaSyncRepository(
     public val identityRepository: IdentityRepository,
     public val loom: Loom = InMemoryMeshLoom(PeerId("peer-default")),
     public val peerId: String = "peer-default",
+    public val projectionPipeline: ProjectionPipeline? = null,
     public var engine: LavaEngine? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SyncRepository {
 
     @Inject
+    public constructor(
+        store: DurableStore,
+        treeRepository: TreeRepository,
+        documentRepository: DocumentRepository,
+        accessRepository: AccessRepository,
+        identityRepository: IdentityRepository,
+        loom: Loom,
+        peerId: String,
+        projectionPipeline: ProjectionPipeline,
+    ) : this(
+        store = store,
+        treeRepository = treeRepository,
+        documentRepository = documentRepository,
+        accessRepository = accessRepository,
+        identityRepository = identityRepository,
+        loom = loom,
+        peerId = peerId,
+        projectionPipeline = projectionPipeline,
+        engine = null,
+        dispatcher = Dispatchers.Default,
+    )
+
     public constructor(
         engine: LavaEngine,
         treeRepository: TreeRepository,
@@ -1464,7 +1487,7 @@ public class LavaSyncRepository(
                 }
             }
         }
-        engine?.projectionManager?.rebuildAll()
+        projectionPipeline?.rebuildAll() ?: engine?.projectionManager?.rebuildAll()
         val current = _syncState.value
         val now = Clock.System.now().toEpochMilliseconds()
         _syncState.value = current.copy(
@@ -1474,7 +1497,7 @@ public class LavaSyncRepository(
     }
 
     override suspend fun rebuildProjections(): Unit = withContext(dispatcher) {
-        engine?.projectionManager?.rebuildAll()
+        projectionPipeline?.rebuildAll() ?: engine?.projectionManager?.rebuildAll()
         val current = _syncState.value
         _syncState.value = current.copy(
             lastProjectionRebuildTimestamp = Clock.System.now().toEpochMilliseconds(),

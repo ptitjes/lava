@@ -53,7 +53,8 @@ public sealed interface DocumentChangeEvent {
     ) : DocumentChangeEvent
 }
 
-public interface DocumentRepository {
+public interface DocumentRepository : AutoCloseable {
+    override fun close() {}
     public val activeSessions: StateFlow<Map<String, DocumentSession>> get() = MutableStateFlow(emptyMap())
     public val documentEvents: Flow<DocumentChangeEvent> get() = emptyFlow()
 
@@ -119,6 +120,20 @@ public class LavaDocumentRepository(
 ) : DocumentRepository {
 
     @Inject
+    public constructor(
+        store: DurableStore,
+        treeRepository: TreeRepository,
+        sessionManager: DocumentSessionManager,
+        peerId: String,
+    ) : this(
+        store = store,
+        treeRepository = treeRepository,
+        peerId = peerId,
+        engine = null,
+        sessionManager = sessionManager,
+        dispatcher = Dispatchers.Default,
+    )
+
     public constructor(
         engine: LavaEngine,
         treeRepository: TreeRepository,
@@ -259,6 +274,10 @@ public class LavaDocumentRepository(
         engine?.addTitleListener { docId, rootId, newTitle ->
             handleTitleChanged(docId, rootId, newTitle)
         }
+    }
+
+    override fun close() {
+        scope.cancel()
     }
 
     public fun peekDocumentText(docId: String): String? {

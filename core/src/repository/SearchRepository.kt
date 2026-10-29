@@ -73,7 +73,7 @@ public interface SearchRepository {
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-public class LavaSearchRepository @Inject constructor(
+public class LavaSearchRepository(
     public val projectionPipeline: ProjectionPipeline,
     public val treeRepository: TreeRepository,
     public val documentRepository: DocumentRepository,
@@ -81,6 +81,20 @@ public class LavaSearchRepository @Inject constructor(
     public val engine: LavaEngine? = null,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SearchRepository {
+
+    @Inject
+    public constructor(
+        projectionPipeline: ProjectionPipeline,
+        treeRepository: TreeRepository,
+        documentRepository: DocumentRepository,
+        peerId: String,
+    ) : this(
+        projectionPipeline = projectionPipeline,
+        treeRepository = treeRepository,
+        documentRepository = documentRepository,
+        peerId = peerId,
+        engine = null,
+    )
 
     public constructor(
         engine: LavaEngine,

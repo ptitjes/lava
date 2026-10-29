@@ -56,7 +56,7 @@ val EditorGridCircuitTest by testSuite {
         test("opens documents, replaces transient previews, and pins tabs via presenter.test.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
+                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
@@ -141,7 +141,7 @@ val EditorGridCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }
@@ -150,7 +150,7 @@ val EditorGridCircuitTest by testSuite {
         test("splits editor pane horizontally and vertically, adjusts ratios, and prunes empty leaves.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
+                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Main.md")
                 val presenter = EditorGridPresenter(
@@ -229,7 +229,7 @@ val EditorGridCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }
@@ -238,7 +238,7 @@ val EditorGridCircuitTest by testSuite {
         test("docks tabs into TOP, BOTTOM, LEFT, RIGHT, and CENTER quadrants.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
+                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "DocA.md")
                 val presenter = EditorGridPresenter(
@@ -300,7 +300,7 @@ val EditorGridCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }
@@ -309,7 +309,7 @@ val EditorGridCircuitTest by testSuite {
         test("tears off tab into detached window, re-docks it, and closes detached windows.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
+                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
@@ -379,7 +379,7 @@ val EditorGridCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }
@@ -433,7 +433,7 @@ val EditorGridCircuitTest by testSuite {
         test("acquires session handles on tab open and releases them when tabs close.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
+                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-sess", initialDocId = "SessionDoc1.md")
                 val presenter = EditorGridPresenter(
@@ -496,7 +496,7 @@ val EditorGridCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }
@@ -541,7 +541,7 @@ val EditorGridCircuitTest by testSuite {
                     assertEquals("tab-2", selectedTabId)
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }
@@ -572,7 +572,7 @@ val EditorGridCircuitTest by testSuite {
                     activeLeafId = "leaf-restored",
                 )
                 val storage = InMemoryWorkspaceGeometryStorage(savedGeometry)
-                val sessionManager = DocumentSessionManager(graph.engine, evictionTimeoutMs = 0L)
+                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val navigator = FakeNavigator(EditorGridScreen(root.rootId, docRef1.docId))
 
                 var currentScreen by mutableStateOf(
@@ -697,7 +697,7 @@ val EditorGridCircuitTest by testSuite {
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                graph.engine.close()
+                graph.close()
             }
         }
     }

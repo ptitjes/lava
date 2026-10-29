@@ -17,7 +17,6 @@ import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
-import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
@@ -44,7 +43,7 @@ public class RootAccessPolicyPresenter(
     ) : this(
         accessRepository = accessRepository,
         identityRepository = identityRepository,
-        syncRepository = (accessRepository as? LavaAccessRepository)?.engine?.let { LavaSyncRepository(it) }
+        syncRepository = (accessRepository as? LavaAccessRepository)?.syncRepository
             ?: io.github.ptitjes.lava.core.repository.NoOpSyncRepository,
         screen = screen,
         navigator = navigator,

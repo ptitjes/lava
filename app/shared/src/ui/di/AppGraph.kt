@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.di
 
+import app.cash.sqldelight.db.SqlDriver
 import com.slack.circuit.foundation.Circuit
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.runtime.ui.Ui
@@ -9,10 +10,10 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.LavaEngine
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
+import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.repository.SearchRepository
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
@@ -47,9 +48,12 @@ import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchPresenter
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchUi
 import us.tractat.kuilt.core.Loom
+import us.tractat.kuilt.ext.tree.DurableStore
 
-public interface AppGraph {
-    public val engine: LavaEngine
+public interface AppGraph : AutoCloseable {
+    public val store: DurableStore
+    public val projectionDriver: SqlDriver?
+    public val peerId: String
     public val treeRepository: TreeRepository
     public val documentRepository: DocumentRepository
     public val searchRepository: SearchRepository
@@ -57,10 +61,23 @@ public interface AppGraph {
     public val accessRepository: AccessRepository
     public val syncRepository: SyncRepository
     public val sessionManager: DocumentSessionManager
+    public val projectionPipeline: ProjectionPipeline
     public val loom: Loom
 
     public val circuit: Circuit
     public val workspaceGeometryStorage: WorkspaceGeometryStorage
+
+    override fun close() {
+        runCatching { projectionPipeline.close() }
+        runCatching { syncRepository.close() }
+        runCatching { sessionManager.close() }
+        runCatching { documentRepository.close() }
+        runCatching { accessRepository.close() }
+        runCatching { treeRepository.close() }
+        runCatching { (identityRepository as? AutoCloseable)?.close() }
+        runCatching { (loom as? AutoCloseable)?.close() }
+        runCatching { store.close() }
+    }
 }
 
 @ContributesTo(AppScope::class)

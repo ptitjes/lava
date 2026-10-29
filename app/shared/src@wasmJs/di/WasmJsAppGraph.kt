@@ -53,6 +53,8 @@ public object WasmJsAppGraphs {
             peerId = peerId,
             loom = activeLoom,
         )
+        graph.searchRepository
+        graph.syncRepository
         return graph
     }
 }

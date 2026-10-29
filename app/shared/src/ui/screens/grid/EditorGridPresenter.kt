@@ -91,7 +91,7 @@ public class EditorGridPresenter(
 
         val initialTab = if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
             val initialTitle = sessionManager.getSession(screen.initialDocId)?.title
-                ?: sessionManager.engine?.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
+                ?: (treeRepository as? LavaTreeRepository)?.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
                 ?: screen.initialDocId
             EditorTab(
                 id = "tab-init",
@@ -156,8 +156,8 @@ public class EditorGridPresenter(
             }
             val sessionTitle = sessionManager.getSession(docId)?.title
             if (!sessionTitle.isNullOrBlank() && sessionTitle != docId) return sessionTitle
-            val engineTitle = sessionManager.engine?.peekDocumentTitle(rootId, docId)
-            if (!engineTitle.isNullOrBlank() && engineTitle != docId) return engineTitle
+            val treeTitle = (treeRepository as? LavaTreeRepository)?.peekDocumentTitle(rootId, docId)
+            if (!treeTitle.isNullOrBlank() && treeTitle != docId) return treeTitle
             return fallback
         }
 
@@ -416,14 +416,10 @@ public class EditorGridPresenter(
                     )
                 }
             }
-            val eng = sessionManager.engine
-            if (eng != null) {
-                eng.addTitleListener(listener)
-                onDispose {
-                    eng.removeTitleListener(listener)
-                }
-            } else {
-                onDispose {}
+            val treeRepo = treeRepository as? LavaTreeRepository
+            val closeable = treeRepo?.addTitleListener(listener)
+            onDispose {
+                closeable?.close()
             }
         }
 

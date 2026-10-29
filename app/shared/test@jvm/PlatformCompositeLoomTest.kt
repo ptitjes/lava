@@ -274,8 +274,8 @@ val PlatformCompositeLoomTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
-            graphEnrolling.engine.close()
-            graphAuthorizing.engine.close()
+            graphEnrolling.close()
+            graphAuthorizing.close()
         }
 
         // 8. Verify restart survival: recreate both instances with their durable stores
@@ -301,8 +301,8 @@ val PlatformCompositeLoomTest by testSuite {
             assertTrue(enrollingDevices.any { it.isCurrentDevice })
             assertTrue(enrollingDevices.any { it.deviceName == "Primary Workstation" && !it.isCurrentDevice })
         } finally {
-            restartedEnrolling.engine.close()
-            restartedAuthorizing.engine.close()
+            restartedEnrolling.close()
+            restartedAuthorizing.close()
         }
     }
 
@@ -389,8 +389,8 @@ val PlatformCompositeLoomTest by testSuite {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
-            graphEnrolling.engine.close()
-            graphAuthorizing.engine.close()
+            graphEnrolling.close()
+            graphAuthorizing.close()
             loomEnrolling.close()
             loomAuthorizing.close()
         }
@@ -476,7 +476,7 @@ val PlatformCompositeLoomTest by testSuite {
             // Verify Host observes Joiner's live remote caret over PresenceChannel
             waitUntil(message = "Step 6 Host observes Joiner caret") {
                 hostPresenceFlow.value.remoteCarets.any {
-                    it.peerId == graphJoiner.engine.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
+                    it.peerId == graphJoiner.peerId && it.offset == 11 && it.selectionStart == 6 && it.selectionEnd == 11
                 }
             }
 
@@ -487,7 +487,7 @@ val PlatformCompositeLoomTest by testSuite {
             )
             waitUntil(message = "Step 7 Joiner observes Host caret") {
                 joinerPresenceFlow.value.remoteCarets.any {
-                    it.peerId == graphHost.engine.peerId && it.offset == 5
+                    it.peerId == graphHost.peerId && it.offset == 5
                 }
             }
 
@@ -514,8 +514,8 @@ val PlatformCompositeLoomTest by testSuite {
             handleHost.close()
             handleJoiner.close()
         } finally {
-            graphJoiner.engine.close()
-            graphHost.engine.close()
+            graphJoiner.close()
+            graphHost.close()
         }
     }
 }

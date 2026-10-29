@@ -35,7 +35,6 @@ import us.tractat.kuilt.ext.tree.ReplicatedTree
  * Incremental event projection and [rebuildAll] share the exact same projection code paths.
  */
 @SingleIn(AppScope::class)
-@Inject
 public class ProjectionPipeline(
     public val store: DurableStore,
     public val treeRepository: TreeRepository,
@@ -45,6 +44,22 @@ public class ProjectionPipeline(
     public val userId: String = peerId,
     public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : AutoCloseable {
+
+    @Inject
+    public constructor(
+        store: DurableStore,
+        treeRepository: TreeRepository,
+        documentRepository: DocumentRepository,
+        projectionDriver: SqlDriver?,
+        peerId: String,
+    ) : this(
+        store = store,
+        treeRepository = treeRepository,
+        documentRepository = documentRepository,
+        projectionDriver = projectionDriver,
+        peerId = peerId,
+        userId = peerId,
+    )
 
     private val parser = MDLDParser()
     private val serializer = MDLDSerializer()
@@ -435,6 +450,13 @@ public class ProjectionPipeline(
             val tree = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.tree
                 ?: ReplicatedTree.load(
                     store = store,
+                    keyPrefix = "roots/$rootId",
+                    replicaId = peerId,
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+                ?: ReplicatedTree.load(
+                    store = store,
                     keyPrefix = "roots/$rootId/tree",
                     replicaId = peerId,
                     kindSerializer = LavaNodeKind.serializer(),
@@ -508,6 +530,70 @@ public class ProjectionPipeline(
 
         ftsProjection?.rebuildFromDocuments(ftsDocuments)
         quadStore?.rebuildFromDocuments(quadDocuments)
+    }
+
+    /**
+     * Incrementally catch up derived SQLite tables from authoritative CRDT snapshots in [store].
+     */
+    public suspend fun catchUp() {
+        val driver = projectionDriver ?: return
+        TreeProjection.createTables(driver)
+        FTS5SearchProjection.createTables(driver)
+        QuadStoreProjection.createTables(driver)
+
+        val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
+        val roots = treeRepository.roots.value.map { RootInfo(it.rootId, it.name) }.ifEmpty {
+            listRootsFromStore()
+        }
+
+        for (root in roots) {
+            val rootId = root.rootId
+            val tree = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.tree
+                ?: ReplicatedTree.load(
+                    store = store,
+                    keyPrefix = "roots/$rootId",
+                    replicaId = peerId,
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+                ?: ReplicatedTree.load(
+                    store = store,
+                    keyPrefix = "roots/$rootId/tree",
+                    replicaId = peerId,
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
+                ?: continue
+
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            treeProj.rebuildFromTree(tree)
+            collectDocMetaFromTree(rootId, tree, docMetaMap)
+        }
+
+        val allDocIds = scanAllDocIds(docMetaMap.keys)
+        for (docId in allDocIds) {
+            val docSeq = DocumentSequence.load(store, docId, peerId) ?: continue
+            val meta = docMetaMap[docId]
+            val rootId = meta?.rootId ?: ""
+            val title = meta?.title ?: docId
+            val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
+
+            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
+            if (treeProj.isAlreadyProjected(docId, docSeq.lamportClock)) {
+                continue
+            }
+
+            val text = docSeq.text()
+            projectDocument(
+                docId = docId,
+                rootId = rootId,
+                title = title,
+                text = text,
+                lamport = docSeq.lamportClock,
+                docTypeId = docTypeId,
+            )
+        }
+        flush()
     }
 
     /**
