@@ -24,6 +24,10 @@ _Avoid_: File leaf, document pointer, item
 A non-canonical leaf Tree Node referencing an existing Document located elsewhere, preserving single-parent tree invariants without DAG cycles.
 _Avoid_: Symlink, shortcut, soft link
 
+**Document**:
+A reactive, undo-managed collaborative sequence entity (`Document<S>`) wrapping a `Quilted` sequence CRDT (`TextCrdt` or `RichTextCrdt<T>`), exposing `StateFlow<S>` state, `SharedFlow<Patch<S>>` delta patches, and `SharedFlow<S>` mutations for replication and session observation.
+_Avoid_: DocumentSequence, text buffer, file content
+
 **DocId**:
 The globally unique, immutable identifier for a Document, serving as its permanent link target across reorganizations.
 _Avoid_: Document UUID, doc key

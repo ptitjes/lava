@@ -60,7 +60,6 @@ public class Text(
         private set
 
     public val sequence: Fugue<Char> get() = state.sequence
-    public val fullSequence: Fugue<Char> get() = state.fullSequence
     public val deletions: ReversibleDeletions<FugueId> get() = state.deletions
 
     public var lamportClock: Long = initialLamportClock

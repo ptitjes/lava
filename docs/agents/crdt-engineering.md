@@ -11,22 +11,24 @@ Invariants for implementing `kuilt-ext-*` modules, `Quilted` / `OpLogCrdt` state
 
 ## Kuilt CRDT Invariants
 
-### 1. Delta-Mutator Law (`Patch<S>`)
-- **Minimal Deltas**: Every CRDT mutator must return a minimal delta `Patch<S>` alongside the updated state `S` such that `priorState.piece(patch.delta) == newState`.
-- **Replicator Broadcasts**: Pass the mutator's delta `Patch<S>` directly to `Quilter.apply(patch)` — never wrap a full state snapshot in `Patch(state)`.
+### 1. Delta-Mutator Law (`Patch<S>` & `EditResult<S, R>`)
+- **Minimal Deltas (`EditResult<S, R>`)**: Every pure CRDT mutator on `TextCrdt`, `RichTextCrdt<T>`, and `TreeState<K, M>` must return `EditResult<S, R>(val state: S, val patch: Patch<S>, val value: R)` containing a minimal delta `Patch<S>` alongside the updated state `S` such that `priorState.piece(patch.delta) == newState`.
+- **Reactive Stateful Containers (`Document<S>` & `ReplicatedTree<K, M>`)**: Stateful editing wrappers (`Text : Document<TextCrdt>`, `RichText<T> : Document<RichTextCrdt<T>>`, and `ReplicatedTree<K, M>`) manage their state via `stateFlow: StateFlow<S>` and expose `patches: SharedFlow<Patch<S>>` (emitted only on local edits/undo/redo) and `mutations: SharedFlow<S>` (emitted on both local edits and remote `piece`/`applyPatch` merges).
+- **Replicator Broadcasts**: `DocumentReplicator<S : Quilted<S>>` and `TreeReplicator` subscribe directly to `Document<S>.patches` and `ReplicatedTree.patches` to pass each minimal delta `Patch<S>` once to `Quilter.apply(patch)` — never wrap a full state snapshot in `Patch(state)` or trigger redundant full-state broadcasts on local edits.
+- **Monotonic Tree Kinds & Tombstone Deletion**: `TreeState<K, M>` stores node kinds in an `LWWMap<String, K>` and deletes nodes by moving them to `MovableTree.TRASH_ID` via `ReplicatedTree.deleteNode`, ensuring kind updates (`DocRef` -> `DocAlias`) and deletions converge monotonically under `Quilted.piece`.
 
 ### 2. Causality, Identity & Logical Time
 - **Value-Typed Identity**: Use Kuilt's `ReplicaId` for peer identity and `@JvmInline value class SpanId` for span identity rather than raw `String` aliases.
 - **Unified Internal Lamport Clock**: Derive the next Lamport timestamp inside the CRDT state (`maxLamport + 1L`) on each mutation rather than accepting external `lamport: Long` parameters or reading wall clocks.
 - **Single Causal Dot-Space**: On composite `OpLogCrdt` types (`TextCrdt`, `RichTextCrdt`), `causalDots()` and `causalFloor()` must delegate exclusively to the underlying `Fugue` or `Rga` op-log so `Quilter`'s `CutFrontier` never mixes sequence numbers from auxiliary `ORMap`/`ORSet` dot contexts.
 
-### 3. Reversible Deletions & `UndoableFugue`
+### 3. Reversible Deletions, `UndoableFugue`, & Generic `UndoManager<S, E>`
 - **Multi-Peer Deletion Map**: Track deletions in `ReversibleDeletions<FugueId>` keyed by element ID and `ReplicaId` with $O(1)$ lookups. An element is deleted while at least one peer marks it deleted, and revives only when all deleting peers undelete it.
 - **Visible-Origin Insertion**: Resolve `leftOrigin` and `rightOrigin` against the active (tombstone-aware) `Fugue` view while storing only `FugueOp.Insert` and `FugueOp.Compact` in the base sequence, so uncompacted deletions remain reversible and insertions after deletions land at the exact visible offset.
-- **Forward-Moving Undo/Redo**: Synthesize inverse CRDT delta patches (`deleteById` / `undeleteById`) in stateful editing sessions (`Text`, `RichText`) rather than rolling back state history.
+- **Forward-Moving Undo/Redo via `UndoManager<S, E>`**: Synthesize inverse CRDT delta patches (`deleteById` / `undeleteById` / `deleteAnchorPair`) in `Document<S>` subclasses (`Text`, `RichText<T>`) using the shared `UndoManager<S, E>` in `kuilt-ext-rich-text` (750ms keystroke burst coalescing, punctuation boundaries, 200-group cap) rather than rolling back state history or duplicating undo stacks in `core`.
 
-### 4. Paired Anchors & `Quilted` Span Payloads
-- **Pure Character Coordinates**: Expose only visible character indices (`0..length`) and stable identifiers (`FugueId`, `SpanId`) on public rich-text APIs. Keep raw `Fugue` entity offsets (`rawIndex` including zero-length anchors) private.
+### 4. Paired Anchors, `Quilted` Span Payloads, & `FugueId` Encapsulation
+- **Pure Character Coordinates at the `Document<S>` Boundary**: Expose only visible character indices (`0..length`) and `SpanId` on `Document<S>`, `Text`, and `RichText<T>`. Keep `FugueId` and raw `Fugue` entity offsets (`rawIndex` including zero-length anchors) strictly encapsulated inside the pure CRDT layer (`TextCrdt`, `RichTextCrdt<T>`) and `UndoManager` entries. Mutators on `Text` and `RichText<T>` return `Unit` unless a boolean status (`undo`, `redo`, `piece`, `applyPatch`, `removeAnchorPair`, `updateAnchorPayload`) is consumed by callers.
 - **Paired Zero-Length Anchors**: Bound spans with `Start` and `End` anchors sharing a `SpanId`. Report `SpanRange<T>` only when both anchors are present, non-deleted, and well-ordered (`start <= end`).
 - **Peritext Boundary Resolution**: When inserting text at character `index`, resolve the contiguous run of anchors between `index - 1` and `index` across all four `ExpandBehavior` modes (`None`, `Before`, `After`, `Both`) at both `Start` and `End` boundaries. Use `ExpandBehavior.None` for semantic Linked Data spans.
 - **Lattice-Merged Attributes (`T : Quilted<T>`)**: Constrain `RichTextCrdt<T : Quilted<T>>` payloads to `Quilted<T>` and store span attributes in a lattice-merging map so concurrent updates to the same `SpanId` join via `T.piece` (wrap scalar LWW styles in `LWWRegister<V>`).

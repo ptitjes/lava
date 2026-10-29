@@ -27,12 +27,15 @@ To maximize net architectural utility, enhance reusability across Kuilt applicat
    - **Secondary Projection Sinks**: Retained in `core`. Concrete database engines (SQLite/SQLDelight, FTS5 virtual tables, MD-LD quad store) implement `kuilt-ext-projector`'s `ProjectionSink` interface without polluting generic modules with relational dependencies.
    - **Markdown-LD Syntactic Translation**: Retained in `core`. Translates between CommonMark MD-LD text syntax and `kuilt-ext-rich-text` element sequences.
 
-3. **Dual-CRDT Architecture for `kuilt-ext-rich-text` (`RichText<T>`)**:
-   - `RichText<T>` is generic over payload type `T`.
-   - The sequence is structured as `Fugue<RichTextItem<T>>` containing `Text(Char)` and zero-length `Anchor<T>` tokens.
-   - **Fugue Sequence Layer**: Manages text characters, topological anchor positions, Peritext boundary expansion rules (`ExpandBehavior.None` for entities vs `ExpandBehavior.Both` for formatting), and selective local inverse operations for undo/redo.
-   - **Payload CRDT Layer**: When `T` is a CRDT datatype (or provides a CRDT merge function), concurrent edits to an anchor's payload merge deterministically using `T`'s native CRDT mechanics rather than losing attributes through simple Last-Write-Wins overwrites.
-   - Lava leverages this extensibility to attach typed Linked Data annotations as CRDT payloads on anchors.
+3. **Unified `Document<S>`, `EditResult<S, R>`, and Dual-CRDT Architecture for `kuilt-ext-rich-text` (`Text` & `RichText<T>`)**:
+   - Pure CRDT mutators on `TextCrdt`, `RichTextCrdt<T>`, and `TreeState<K, M>` return a unified `EditResult<S, R>(val state: S, val patch: Patch<S>, val value: R)` satisfying the Delta-Mutator Law (`priorState.piece(patch.delta) == state`).
+   - Stateful collaborative sequences `Text` (`Document<TextCrdt>`) and `RichText<T>` (`Document<RichTextCrdt<T>>`) extend a shared `Document<S : Quilted<S>>` base class in `kuilt-ext-rich-text` that manages `stateFlow: StateFlow<S>`, `patches: SharedFlow<Patch<S>>` (for local delta replication), `mutations: SharedFlow<S>` (for both local edits and remote `piece`/`applyPatch` merges), and a shared `UndoManager<S, E>`.
+   - `Document<S>`, `Text`, and `RichText<T>` expose only visible character coordinates (`0..length`) and `SpanId` at the document editing boundary, keeping `FugueId` strictly encapsulated inside the pure CRDT layer (`TextCrdt` / `RichTextCrdt<T>`) and `UndoManager` entries.
+   - `ReplicatedTree<K, M>` in `kuilt-ext-tree` mirrors `Document<S>` by exposing the same reactive triple (`stateFlow: StateFlow<TreeState<K, M>>`, `patches: SharedFlow<Patch<TreeState<K, M>>>`, `mutations: SharedFlow<TreeState<K, M>>`).
+   - `RichText<T>` is generic over payload type `T : Quilted<T>`:
+     - **Fugue Sequence Layer**: Manages text characters, topological anchor positions, Peritext boundary expansion rules (`ExpandBehavior.None` for entities vs `ExpandBehavior.Both` for formatting), and selective local inverse operations for undo/redo.
+     - **Payload CRDT Layer**: Concurrent edits to an anchor's payload merge deterministically using `T`'s native `Quilted.piece` mechanics rather than losing attributes through simple Last-Write-Wins overwrites.
+     - Lava leverages this extensibility to attach typed Linked Data annotations as CRDT payloads on anchors.
 
 4. **Deep Module Interfaces & Decoupling**:
    Each `kuilt-ext-*` module exposes a minimal, cohesive public API while encapsulating high internal distributed complexity (Lamport sequencing, cryptographic handshakes, Merkle anti-entropy, and causal watermark tracking). None of the extension modules have dependencies on `core` or Lava domain concepts.

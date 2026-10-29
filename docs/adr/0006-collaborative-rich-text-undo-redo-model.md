@@ -28,6 +28,7 @@ Collaborative editing across peer-to-peer networks invalidates traditional state
    - All Linked Data annotations maintain strict `ExpandBehavior.None`, ensuring adjacent characters inserted concurrently never expand the semantic entity.
    - Reverting an entity annotation tombstones its semantic anchors while leaving the underlying text carrier intact, retracting emitted RDF quads without corrupting prose.
    - Compound actions (e.g. pasting or inserting an annotated entity) are bound into an atomic `UndoGroup`, ensuring prose and bounding anchors revert together. Empty zero-length semantic spans emit no RDF quads to the Quad Store.
-6. **Transactional Keystroke Coalescing & Stack Pruning**:
-   - Keystrokes coalesce into an `UndoGroup` based on a 750ms inactivity window, operation type transitions (typing vs deleting vs formatting), punctuation boundaries, and caret jumps.
+6. **Generic `UndoManager<S, E>`, Transactional Keystroke Coalescing & Stack Pruning**:
+   - Undo/redo state management is factored into a generic `UndoManager<S, E>` in `kuilt-ext-rich-text` shared by both `Text` (`Document<TextCrdt>`) and `RichText<T>` (`Document<RichTextCrdt<T>>`).
+   - Keystrokes coalesce into an `UndoGroup` based on a 750ms inactivity window (`coalesceWindowMs`), operation type transitions (typing vs deleting vs formatting), punctuation boundaries, and caret jumps.
    - The `UndoStack` is capped at a maximum of 200 groups to prevent unbounded memory growth on mobile peers. Local non-undo edits clear the `RedoStack`.
