@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.LavaTreeNode
 import io.github.ptitjes.lava.core.PathAliasResolution
 import io.github.ptitjes.lava.core.RootManifest
 import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -177,10 +178,22 @@ public class LavaTreeRepository(
     }
 
     internal fun getInternalRootForTesting(rootId: String): LavaRoot? {
-        return openRoots[rootId]
+        return openRoots[rootId] ?: engine.openRoots[rootId]
     }
 
-    private suspend fun getOrOpenRoot(rootId: String): LavaRoot? = rootsMutex.withLock {
+    public fun handleRemoteTreeChange(rootId: String) {
+        scope.launch(dispatcher) {
+            val root = getOrOpenRoot(rootId) ?: getInternalRootForTesting(rootId) ?: return@launch
+            val flow = treeFlows.getOrPut(rootId) {
+                MutableStateFlow(buildTreeNodesFromRoot(root))
+            }
+            updateTreeFlow(rootId, flow)
+            val nodes = root.listNodes()
+            _treeEvents.tryEmit(TreeChangeEvent.RootOpened(rootId, root.manifest, nodes))
+        }
+    }
+
+    internal suspend fun getOrOpenRoot(rootId: String): LavaRoot? = rootsMutex.withLock {
         openRoots[rootId]?.let { return it }
 
         val manifestBytes = store.read(DurableStoreKeys.rootManifest(rootId)) ?: return null
@@ -439,7 +452,8 @@ public class LavaTreeRepository(
     ): TreeNodeItemState.DocRef = withContext(dispatcher) {
         val root = getOrOpenRoot(rootId) ?: error("Root $rootId not found")
         val docRef = root.createDocRef(name = name, docId = docId, docTypeId = docTypeId, parentFolderId = parentFolderId, sortOrder = sortOrder)
-        titleListeners.toList().forEach { it(docId, rootId, name) }
+        val listeners = lavaSynchronized(titleListeners) { titleListeners.toList() }
+        listeners.forEach { it(docId, rootId, name) }
         engine.notifyTitleChanged(docId, rootId, name)
         val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
         updateTreeFlow(rootId, flow)
@@ -789,7 +803,8 @@ public class LavaTreeRepository(
                 else -> null
             }
             if (docId != null) {
-                titleListeners.toList().forEach { it(docId, rootId, newName) }
+                val listeners = lavaSynchronized(titleListeners) { titleListeners.toList() }
+                listeners.forEach { it(docId, rootId, newName) }
                 engine.notifyTitleChanged(docId, rootId, newName)
             }
             _treeEvents.emit(
@@ -1041,5 +1056,15 @@ public class LavaTreeRepository(
 
     public companion object {
         internal val titleListeners: MutableList<(docId: String, rootId: String, newTitle: String) -> Unit> = mutableListOf()
+        public fun addTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit): AutoCloseable {
+            lavaSynchronized(titleListeners) {
+                titleListeners.add(listener)
+            }
+            return AutoCloseable {
+                lavaSynchronized(titleListeners) {
+                    titleListeners.remove(listener)
+                }
+            }
+        }
     }
 }

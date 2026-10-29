@@ -21,6 +21,9 @@ test-settings:
     compilerPlugins:
       - $libs.testBalloon.compiler.plugin
   jvm:
+    test:
+      freeJvmArgs:
+        - "-Xmx4g"
     environmentVariables:
       TESTBALLOON_INCLUDE_PATTERNS: "*"
 ```

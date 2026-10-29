@@ -15,7 +15,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private fun createInMemorySqliteDriver(): SqlDriver {
-    return JdbcSqliteDriver("jdbc:sqlite:file:proj_pipeline_test_${System.nanoTime()}?mode=memory&cache=shared")
+    val id = kotlin.math.abs(kotlin.random.Random.nextLong()).toString(16)
+    return JdbcSqliteDriver("jdbc:sqlite:file:mem_$id?mode=memory&cache=shared")
 }
 
 val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {

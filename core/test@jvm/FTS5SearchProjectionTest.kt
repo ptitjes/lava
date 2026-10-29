@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
  * This creates a fresh in-memory database with all required tables.
  */
 private fun createSqliteDriver(): SqlDriver {
-    return JdbcSqliteDriver("jdbc:sqlite:file:fts_test_${System.nanoTime()}?mode=memory&cache=shared")
+    return JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
 }
 
 val FTS5SearchProjectionTest by testSuite {

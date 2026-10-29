@@ -4,7 +4,7 @@
 
 **Blocked by:** 04: Reactive ProjectionPipeline and Deepened SearchRepository for FTS5, Quad Store, and Watermarks
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `SyncRepository` owns all `TreeReplicator`, `DocumentReplicator`, and `PresenceChannel` bindings across active **Personal Sync Rooms** and **Shared Root Sync Rooms**, removing all channel maps (`activeRootRooms`, `replicators`, `docReplicators`, `presenceChannels`, `docPresenceFlows`) and channel connect/disconnect methods from `LavaEngine`.
 - [ ] When a **Personal Sync Room** or **Shared Root Sync Room** is active, `SyncRepository` reacts to `TreeRepository.roots` and `TreeRepository.treeEvents` (`RootOpened`, `DocRefCreated`, `PinChanged`, `NodeMutated`) by automatically attaching `TreeReplicator`s and eager `DocumentReplicator`s for enclosed or **Pinned Node** documents (`TreeRepository.getEagerDocIds(rootId)`) and broadcasting local tree mutations.

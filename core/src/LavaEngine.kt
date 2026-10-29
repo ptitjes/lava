@@ -79,8 +79,15 @@ public class LavaEngine(
         globalTreeChangeListeners.toList().forEach { it.invoke(rootId) }
     }
 
-    public fun addTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit) {
-        titleListeners.add(listener)
+    public fun addTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit): AutoCloseable {
+        lavaSynchronized(titleListeners) {
+            titleListeners.add(listener)
+        }
+        return AutoCloseable {
+            lavaSynchronized(titleListeners) {
+                titleListeners.remove(listener)
+            }
+        }
     }
 
     public fun removeTitleListener(listener: (docId: String, rootId: String, newTitle: String) -> Unit) {
@@ -151,10 +158,14 @@ public class LavaEngine(
 
     // Centralized reference-counted DocumentSessionManager
     public var sessionManager: DocumentSessionManager = DocumentSessionManager(this, scope = engineScope)
+    public var syncRepository: io.github.ptitjes.lava.core.repository.SyncRepository? = null
 
     init {
-        io.github.ptitjes.lava.core.repository.LavaTreeRepository.titleListeners.add { docId, rootId, newTitle ->
+        val closeable = io.github.ptitjes.lava.core.repository.LavaTreeRepository.addTitleListener { docId, rootId, newTitle ->
             notifyTitleChanged(docId, rootId, newTitle)
+        }
+        addCloseListener {
+            closeable.close()
         }
         projectionDriver?.let { driver ->
             TreeProjection.createTables(driver)
@@ -180,6 +191,10 @@ public class LavaEngine(
         rootId: String,
         onTreeUpdated: (suspend () -> Unit)? = null,
     ): TreeReplicator<LavaNodeKind, LavaNodeMetadata>? {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.connectTreeChannel(room, rootId, onTreeUpdated)
+        }
         val root = openRoots[rootId] ?: return null
         val roomsForRoot = activeRootRooms.getOrPut(rootId) { mutableListOf() }
         lavaSynchronized(roomsForRoot) {
@@ -252,19 +267,34 @@ public class LavaEngine(
     /**
      * Get all active rooms connected for a root.
      */
-    public fun getActiveRootRooms(rootId: String): List<Room> =
-        activeRootRooms[rootId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+    public fun getActiveRootRooms(rootId: String): List<Room> {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.getActiveRootRooms(rootId)
+        }
+        return activeRootRooms[rootId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+    }
 
     /**
      * Get all active tree replicators for a root.
      */
-    public fun getTreeReplicators(rootId: String): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> =
-        replicators[rootId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+    public fun getTreeReplicators(rootId: String): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.getTreeReplicators(rootId)
+        }
+        return replicators[rootId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+    }
 
     /**
      * Disconnect the tree replication channel for the specified root.
      */
     public fun disconnectTreeChannel(rootId: String) {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            syncRepo.disconnectTreeChannel(rootId)
+            return
+        }
         val reps = replicators.remove(rootId)?.let { lavaSynchronized(it) { it.toList() } }
         reps?.forEach { it.close() }
         openRoots[rootId]?.clearReplicator()
@@ -597,6 +627,10 @@ public class LavaEngine(
      * @return the [DocumentReplicator] for the specified document, or null if the document is not open
      */
     public fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator? {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.connectDocumentChannel(room, docId)
+        }
         val docSeq = openDocuments[docId]
             ?: sessionManager.getSession(docId)?.documentSequence
             ?: return null
@@ -640,13 +674,23 @@ public class LavaEngine(
     /**
      * Get all active document replicators for a document.
      */
-    public fun getDocumentReplicators(docId: String): List<DocumentReplicator> =
-        docReplicators[docId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+    public fun getDocumentReplicators(docId: String): List<DocumentReplicator> {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.getDocumentReplicators(docId)
+        }
+        return docReplicators[docId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
+    }
 
     /**
      * Disconnect the document replication channel for the specified document.
      */
     public fun disconnectDocumentChannel(docId: String) {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            syncRepo.disconnectDocumentChannel(docId)
+            return
+        }
         val reps = docReplicators.remove(docId)?.let { lavaSynchronized(it) { it.toList() } }
         reps?.forEach { it.close() }
     }
@@ -663,6 +707,10 @@ public class LavaEngine(
      * @return the [PresenceChannel] for the specified document, or null if the document is not open
      */
     public fun connectPresenceChannel(room: Room, docId: String): PresenceChannel? {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.connectPresenceChannel(room, docId)
+        }
         val list = presenceChannels.getOrPut(docId) { mutableListOf() }
         val existingForRoom = lavaSynchronized(list) { list.firstOrNull { it.room === room } }
         if (existingForRoom != null) return existingForRoom
@@ -687,6 +735,11 @@ public class LavaEngine(
      * Disconnect the presence channel for the specified document.
      */
     public fun disconnectPresenceChannel(docId: String) {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            syncRepo.disconnectPresenceChannel(docId)
+            return
+        }
         val channels = presenceChannels.remove(docId)?.let { lavaSynchronized(it) { it.toList() } }
         channels?.forEach { it.close() }
         docPresenceFlows[docId]?.value = emptyList()
@@ -699,6 +752,10 @@ public class LavaEngine(
      * @return the active [PresenceChannel], or null if not connected
      */
     public fun getPresenceChannel(docId: String): PresenceChannel? {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.getPresenceChannels(docId).lastOrNull()
+        }
         return presenceChannels[docId]?.let { lavaSynchronized(it) { it.lastOrNull() } }
     }
 
@@ -706,6 +763,10 @@ public class LavaEngine(
      * Get all active presence channels for a document.
      */
     public fun getPresenceChannels(docId: String): List<PresenceChannel> {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.getPresenceChannels(docId)
+        }
         return presenceChannels[docId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
     }
 
@@ -713,6 +774,10 @@ public class LavaEngine(
      * Observe the active presence channels for a document reactively.
      */
     public fun observePresenceChannels(docId: String): StateFlow<List<PresenceChannel>> {
+        val syncRepo = syncRepository
+        if (syncRepo != null) {
+            return syncRepo.observePresenceChannels(docId)
+        }
         val initial = presenceChannels[docId]?.let { lavaSynchronized(it) { it.toList() } } ?: emptyList()
         return docPresenceFlows.getOrPut(docId) {
             MutableStateFlow(initial)

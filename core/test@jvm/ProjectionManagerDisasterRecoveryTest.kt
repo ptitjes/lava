@@ -15,7 +15,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private fun createInMemorySqliteDriver(): SqlDriver {
-    return JdbcSqliteDriver("jdbc:sqlite:file:proj_test_${System.nanoTime()}?mode=memory&cache=shared")
+    return JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
 }
 
 private fun createDiskSqliteDriver(file: File): SqlDriver {

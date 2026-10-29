@@ -145,13 +145,20 @@ public class DocumentSession(
     private var replicator: DocumentReplicator? = null
     private var presenceChannel: PresenceChannel? = null
     private var presenceJob: Job? = null
+    private var titleListenerCloseable: AutoCloseable? = null
+    private var engineTitleCloseable: AutoCloseable? = null
 
     init {
         // Observe mutations from remote peers or local compactions
         documentSequence.addMutationListener {
             updateContentState()
         }
-        engine?.addTitleListener { changedDocId, _, newTitle ->
+        titleListenerCloseable = LavaTreeRepository.addTitleListener { changedDocId, _, newTitle ->
+            if (changedDocId == docId) {
+                updateContentState(newTitle)
+            }
+        }
+        engineTitleCloseable = engine?.addTitleListener { changedDocId, _, newTitle ->
             if (changedDocId == docId) {
                 updateContentState(newTitle)
             }
@@ -468,6 +475,8 @@ public class DocumentSession(
     internal suspend fun dispose(): Unit = withContext(dispatcher) {
         if (_status.value == DocumentSessionStatus.DISPOSED) return@withContext
         _status.value = DocumentSessionStatus.DISPOSED
+        titleListenerCloseable?.close()
+        engineTitleCloseable?.close()
         save()
         val eng = engine
         if (eng != null && eng.getActiveRootRooms(rootId).isEmpty() && docId !in eng.getEagerDocIds(rootId)) {

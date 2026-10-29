@@ -185,7 +185,11 @@ val DocumentRepositoryTest by testSuite {
             val job = Job()
             val scope = CoroutineScope(Dispatchers.Default + job)
             scope.launch {
-                docRepo.documentEvents.collect { events.add(it) }
+                docRepo.documentEvents.collect {
+                    synchronized(events) {
+                        events.add(it)
+                    }
+                }
             }
 
             val handle = docRepo.acquireSession("root-w", "doc-rename")
@@ -195,10 +199,14 @@ val DocumentRepositoryTest by testSuite {
             assertTrue(renamed)
 
             waitUntil {
-                events.filterIsInstance<DocumentChangeEvent.TitleChanged>().isNotEmpty()
+                synchronized(events) {
+                    events.filterIsInstance<DocumentChangeEvent.TitleChanged>().isNotEmpty()
+                }
             }
 
-            val titleEvent = events.filterIsInstance<DocumentChangeEvent.TitleChanged>().last()
+            val titleEvent = synchronized(events) {
+                events.filterIsInstance<DocumentChangeEvent.TitleChanged>().last()
+            }
             assertEquals("doc-rename", titleEvent.docId)
             assertEquals("New Title", titleEvent.newTitle)
             assertEquals("Document content", titleEvent.markdownText)

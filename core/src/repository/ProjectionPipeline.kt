@@ -60,6 +60,7 @@ public class ProjectionPipeline(
 
     private var treeEventsJob: Job? = null
     private var docEventsJob: Job? = null
+    private var docEventListenerCloseable: AutoCloseable? = null
 
     init {
         projectionDriver?.let { driver ->
@@ -79,6 +80,29 @@ public class ProjectionPipeline(
         docEventsJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             documentRepository.documentEvents.collect { event ->
                 handleDocumentEvent(event)
+            }
+        }
+
+        docEventListenerCloseable = (documentRepository as? LavaDocumentRepository)?.addDocumentEventListener { event ->
+            when (event) {
+                is DocumentChangeEvent.ContentChanged -> {
+                    projectDocument(
+                        docId = event.docId,
+                        rootId = event.rootId ?: "",
+                        title = event.title,
+                        text = event.markdownText,
+                        lamport = event.causalWatermark.toLong(),
+                    )
+                }
+                is DocumentChangeEvent.TitleChanged -> {
+                    projectDocument(
+                        docId = event.docId,
+                        rootId = event.rootId ?: "",
+                        title = event.newTitle,
+                        text = event.markdownText,
+                        lamport = 0L,
+                    )
+                }
             }
         }
     }
@@ -389,13 +413,14 @@ public class ProjectionPipeline(
 
         for (root in roots) {
             val rootId = root.rootId
-            val tree = ReplicatedTree.load(
-                store = store,
-                keyPrefix = "roots/$rootId",
-                replicaId = peerId,
-                kindSerializer = LavaNodeKind.serializer(),
-                metadataSerializer = LavaNodeMetadata.serializer(),
-            )
+            val tree = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.tree
+                ?: ReplicatedTree.load(
+                    store = store,
+                    keyPrefix = "roots/$rootId/tree",
+                    replicaId = peerId,
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                )
             if (tree != null) {
                 val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId)
                 treeProj.rebuildFromTree(tree)
@@ -473,7 +498,7 @@ public class ProjectionPipeline(
         val tables = listOf("tree_nodes", "documents", "projection_watermarks", "fts_documents", "ld_quads")
         for (table in tables) {
             try {
-                driver.execute(identifier = 0, sql = "DELETE FROM $table", parameters = 0)
+                driver.execute(identifier = null, sql = "DELETE FROM $table", parameters = 0)
             } catch (_: Exception) {
             }
         }
@@ -529,6 +554,7 @@ public class ProjectionPipeline(
     }
 
     override fun close() {
+        docEventListenerCloseable?.close()
         treeEventsJob?.cancel()
         docEventsJob?.cancel()
         ftsProjection?.close()
@@ -556,16 +582,7 @@ public class ProjectionPipeline(
         tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
         metaMap: MutableMap<String, ProjectedDocMeta>,
     ) {
-        val allNodeIds = mutableSetOf<String>()
-        fun collectChildren(parent: String) {
-            for (childId in tree.childrenOf(parent)) {
-                allNodeIds.add(childId)
-                collectChildren(childId)
-            }
-        }
-        collectChildren(ReplicatedTree.ROOT_ID)
-
-        for (nodeId in allNodeIds) {
+        for (nodeId in tree.allNodes()) {
             val kind = tree.getKind(nodeId) ?: continue
             val meta = tree.getMetadata(nodeId) ?: continue
             when (kind) {

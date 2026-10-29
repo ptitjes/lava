@@ -80,5 +80,7 @@ test-settings:
         dependency: $libs.testBalloon.compiler.plugin
   jvm:
     test:
+      freeJvmArgs:
+        - "-Xmx4g"
       extraEnvironment:
         TESTBALLOON_INCLUDE_PATTERNS: "*"
