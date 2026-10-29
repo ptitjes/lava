@@ -259,7 +259,6 @@ public class LavaAccessRepository(
         loadMemberMappings(rootId)
         loadedPolicies.load()[rootId]?.let { return it }
         val policyBytes = store.read(DurableStoreKeys.rootPolicy(rootId))
-            ?: store.read(StoreKey("roots/$rootId/policy.crdt"))
             ?: return null
         return runCatching {
             val policy = RootAccessPolicy.deserialize(policyBytes)

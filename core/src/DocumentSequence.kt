@@ -536,7 +536,6 @@ public class DocumentSequence(
             replicaId: String,
         ): DocumentSequence? {
             val crdtBytes = store.read(DurableStoreKeys.docContent(docId))
-                ?: store.read(StoreKey("docs/$docId/content.crdt"))
             if (crdtBytes != null) {
                 return DocumentSequence(
                     replicaId = replicaId,
@@ -545,7 +544,6 @@ public class DocumentSequence(
             }
 
             val textBytes = store.read(DurableStoreKeys.docText(docId))
-                ?: store.read(StoreKey("docs/$docId/content.txt"))
                 ?: return null
 
             val doc = DocumentSequence(replicaId = replicaId)
