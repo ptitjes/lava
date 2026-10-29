@@ -190,13 +190,14 @@ public class LavaSyncRepository(
         documentRepository: DocumentRepository,
         accessRepository: AccessRepository,
         identityRepository: IdentityRepository,
+        loom: Loom = InMemoryMeshLoom(PeerId(engine.peerId)),
     ) : this(
         store = engine.store,
         treeRepository = treeRepository,
         documentRepository = documentRepository,
         accessRepository = accessRepository,
         identityRepository = identityRepository,
-        loom = InMemoryMeshLoom(PeerId(engine.peerId)),
+        loom = loom,
         peerId = engine.peerId,
         engine = engine,
     )
@@ -205,13 +206,14 @@ public class LavaSyncRepository(
         engine: LavaEngine,
         loom: Loom = InMemoryMeshLoom(PeerId(engine.peerId)),
         accessRepository: AccessRepository = LavaAccessRepository(engine),
-        treeRepository: TreeRepository = LavaTreeRepository(engine),
+        treeRepository: TreeRepository = engine.treeRepository,
         identityRepository: IdentityRepository = LavaIdentityRepository(engine),
+        documentRepository: DocumentRepository = engine.documentRepository,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = engine.store,
         treeRepository = treeRepository,
-        documentRepository = LavaDocumentRepository(engine),
+        documentRepository = documentRepository,
         accessRepository = accessRepository,
         identityRepository = identityRepository,
         loom = loom,
@@ -223,6 +225,7 @@ public class LavaSyncRepository(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
+    private val roomStartMutex = Mutex()
 
     private val _syncState = MutableStateFlow(
         NetworkSyncState(
@@ -543,7 +546,10 @@ public class LavaSyncRepository(
 
         lavaSynchronized(existingList) {
             val secondCheck = existingList.firstOrNull { it.room == room }
-            if (secondCheck != null) return secondCheck
+            if (secondCheck != null) {
+                replicator.close()
+                return secondCheck
+            }
             existingList.add(replicator)
         }
         root.addReplicator(replicator)
@@ -565,9 +571,10 @@ public class LavaSyncRepository(
         val session = (documentRepository as? LavaDocumentRepository)?.sessionManager?.getSession(docId)
             ?: engine?.sessionManager?.getSession(docId)
         val docSeq = session?.documentSequence
-            ?: (documentRepository as? LavaDocumentRepository)?.sessionManager?.getSession(docId)?.documentSequence
+            ?: (documentRepository as? LavaDocumentRepository)?.openDocuments?.get(docId)
             ?: engine?.openDocuments?.get(docId)
             ?: DocumentSequence(replicaId = peerId)
+        (documentRepository as? LavaDocumentRepository)?.openDocuments?.put(docId, docSeq)
         engine?.openDocuments?.put(docId, docSeq)
 
         val existingList = docReplicators.getOrPut(docId) { mutableListOf() }
@@ -604,7 +611,10 @@ public class LavaSyncRepository(
 
         lavaSynchronized(existingList) {
             val secondCheck = existingList.firstOrNull { it.room == room }
-            if (secondCheck != null) return secondCheck
+            if (secondCheck != null) {
+                replicator.close()
+                return secondCheck
+            }
             existingList.add(replicator)
         }
         scope.launch(dispatcher) {
@@ -634,7 +644,10 @@ public class LavaSyncRepository(
 
         val snapshot = lavaSynchronized(existingList) {
             val secondCheck = existingList.firstOrNull { it.room == room }
-            if (secondCheck != null) return secondCheck
+            if (secondCheck != null) {
+                channel.close()
+                return secondCheck
+            }
             existingList.add(channel)
             existingList.toList()
         }
@@ -803,26 +816,69 @@ public class LavaSyncRepository(
         role: SharedRootRole = SharedRootRole.HOST,
         hostPeerId: String = "",
     ) {
-        val sessionName = if (rootId.startsWith("lava:")) rootId else "lava:root:$rootId"
-        if (activeRoomKeys[rootId] == roomKey && activeRooms[rootId] != null) return
-
-        val prevRoom = activeRooms.remove(rootId)
-        if (prevRoom != null) {
-            runCatching { prevRoom.leave(LeaveReason.Normal) }
+        val existingJob = roomJobs[rootId]
+        if (existingJob != null && existingJob.isActive && activeRoomKeys[rootId] == roomKey) {
+            return
         }
-
+        existingJob?.cancel()
         activeRoomKeys[rootId] = roomKey
-        val roomFactory = SeamRoomFactory.systemClock(loom = loom, scope = scope)
-        val room = if (role == SharedRootRole.HOST) {
-            val pattern = Pattern(sessionName = sessionName, maxPeers = 16, roomKey = roomKey)
-            roomFactory.host(pattern = pattern, memberName = peerId)
-        } else {
-            val tag = LavaTag(sessionName = sessionName, peerKey = hostPeerId, roomKey = roomKey)
-            roomFactory.join(tag = tag, memberName = peerId)
-        }
 
-        activeRooms[rootId] = room
-        connectSharedRootRoomInternal(rootId, room)
+        val sessionName = if (rootId.startsWith("lava:")) rootId else "lava:root:$rootId"
+
+        roomJobs[rootId] = scope.launch(dispatcher) {
+            val pattern = Pattern(
+                sessionName = sessionName,
+                maxPeers = 16,
+                roomKey = roomKey,
+            )
+            val rawSeam = loom.weave(Rendezvous.New(pattern))
+            val seamView = NonClosingSeamView(rawSeam)
+
+            var currentRoom: Room? = null
+            var currentRole: String? = null
+
+            val singleLoom = object : Loom {
+                override fun capability() = rawSeam.capability.value
+                override suspend fun weave(rendezvous: Rendezvous) = seamView
+            }
+            val roomFactory = SeamRoomFactory.systemClock(loom = singleLoom, scope = scope)
+
+            try {
+                rawSeam.peers.collect { peerSet ->
+                    val sortedPeers = peerSet.toList().sortedBy { it.value }
+                    val electedHost = sortedPeers.firstOrNull() ?: rawSeam.selfId
+                    val targetRole = if (electedHost == rawSeam.selfId) "HOST" else "JOINER"
+
+                    if (currentRoom == null || currentRole != targetRole) {
+                        currentRoom?.let { prevRoom ->
+                            disconnectTreeChannel(rootId)
+                            runCatching { prevRoom.leave(LeaveReason.Normal) }
+                        }
+                        currentRole = targetRole
+
+                        val room = if (targetRole == "HOST") {
+                            roomFactory.host(pattern = pattern, memberName = peerId)
+                        } else {
+                            val tag = LavaTag(
+                                sessionName = pattern.sessionName,
+                                peerKey = electedHost.value,
+                                roomKey = roomKey,
+                            )
+                            roomFactory.join(tag = tag, memberName = peerId)
+                        }
+
+                        currentRoom = room
+                        activeRooms[rootId] = room
+                        connectSharedRootRoomInternal(rootId, room)
+                    }
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    currentRoom?.let { runCatching { it.leave(LeaveReason.Normal) } }
+                    runCatching { rawSeam.close(CloseReason.Normal) }
+                }
+            }
+        }
     }
 
     public fun createPairingHoster(): DevicePairingHoster = DevicePairingHoster(
@@ -909,26 +965,71 @@ public class LavaSyncRepository(
 
         val sessionName = "lava:user:$userId"
         val roomId = "user:$userId"
-        if (activeRoomKeys[roomId] == roomKey && activeRooms[roomId] != null) return@withContext
+        roomStartMutex.withLock {
+            val existingJob = roomJobs[roomId]
+            if (existingJob != null && existingJob.isActive && activeRoomKeys[roomId] == roomKey) {
+                return@withContext
+            }
+            existingJob?.cancel()
+            activeRoomKeys[roomId] = roomKey
 
-        val prevRoom = activeRooms.remove(roomId)
-        if (prevRoom != null) {
-            runCatching { prevRoom.leave(LeaveReason.Normal) }
+            roomJobs[roomId] = scope.launch(dispatcher) {
+                val pattern = Pattern(
+                    sessionName = sessionName,
+                    maxPeers = 16,
+                    roomKey = roomKey,
+                )
+                val rawSeam = loom.weave(Rendezvous.New(pattern))
+                val seamView = NonClosingSeamView(rawSeam)
+
+                var currentRoom: Room? = null
+                var currentRole: String? = null
+
+                val singleLoom = object : Loom {
+                    override fun capability() = rawSeam.capability.value
+                    override suspend fun weave(rendezvous: Rendezvous) = seamView
+                }
+                val roomFactory = SeamRoomFactory.systemClock(loom = singleLoom, scope = scope)
+
+                try {
+                    rawSeam.peers.collect { peerSet ->
+                        val sortedPeers = peerSet.toList().sortedBy { it.value }
+                        val electedHost = sortedPeers.firstOrNull() ?: rawSeam.selfId
+                        val targetRole = if (electedHost == rawSeam.selfId) "HOST" else "JOINER"
+
+                        if (currentRoom == null || currentRole != targetRole) {
+                            currentRoom?.let { prevRoom ->
+                                for (rootManifest in treeRepository.roots.value.filter { !it.isShared }) {
+                                    disconnectTreeChannel(rootManifest.rootId)
+                                }
+                                runCatching { prevRoom.leave(LeaveReason.Normal) }
+                            }
+                            currentRole = targetRole
+
+                            val room = if (targetRole == "HOST") {
+                                roomFactory.host(pattern = pattern, memberName = peerId)
+                            } else {
+                                val tag = LavaTag(
+                                    sessionName = pattern.sessionName,
+                                    peerKey = electedHost.value,
+                                    roomKey = roomKey,
+                                )
+                                roomFactory.join(tag = tag, memberName = peerId)
+                            }
+
+                            currentRoom = room
+                            activeRooms[roomId] = room
+                            connectPersonalSyncRoomInternal(roomId, room)
+                        }
+                    }
+                } finally {
+                    withContext(NonCancellable) {
+                        currentRoom?.let { runCatching { it.leave(LeaveReason.Normal) } }
+                        runCatching { rawSeam.close(CloseReason.Normal) }
+                    }
+                }
+            }
         }
-
-        activeRoomKeys[roomId] = roomKey
-        val isPrimary = identity.deviceSigningPublicKeyHex == null || identity.masterPublicKeyHex == identity.deviceSigningPublicKeyHex
-        val roomFactory = SeamRoomFactory.systemClock(loom = loom, scope = scope)
-        val room = if (isPrimary) {
-            val pattern = Pattern(sessionName = sessionName, maxPeers = 16, roomKey = roomKey)
-            roomFactory.host(pattern = pattern, memberName = peerId)
-        } else {
-            val tag = LavaTag(sessionName = sessionName, peerKey = "", roomKey = roomKey)
-            roomFactory.join(tag = tag, memberName = peerId)
-        }
-
-        activeRooms[roomId] = room
-        connectPersonalSyncRoomInternal(roomId, room)
     }
 
     private suspend fun connectPersonalSyncRoomInternal(roomId: String, room: Room) {
@@ -941,7 +1042,6 @@ public class LavaSyncRepository(
         for (rootManifest in treeRepository.roots.value.filter { !it.isShared }) {
             val rootId = rootManifest.rootId
             (treeRepository as? LavaTreeRepository)?.getOrOpenRoot(rootId)
-            disconnectTreeChannel(rootId)
             connectTreeChannel(room, rootId)
 
             val docIds = mutableSetOf<String>()
@@ -976,7 +1076,6 @@ public class LavaSyncRepository(
         watchRoomRoster(rootId, room)
         updateSyncStateFromRooms()
 
-        disconnectTreeChannel(rootId)
         connectTreeChannel(room, rootId)
 
         // Eagerly attach DocumentReplicator for all DocRefs in the root + pinned/open docs

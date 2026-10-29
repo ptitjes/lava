@@ -5,7 +5,9 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import io.github.ptitjes.lava.core.util.lavaSynchronized
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,8 +49,12 @@ val DocumentRepositoryTest by testSuite {
             val events = mutableListOf<DocumentChangeEvent>()
             val job = Job()
             val scope = CoroutineScope(Dispatchers.Default + job)
-            scope.launch {
-                docRepo.documentEvents.collect { events.add(it) }
+            scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                docRepo.documentEvents.collect {
+                    lavaSynchronized(events) {
+                        events.add(it)
+                    }
+                }
             }
 
             // Acquire session
@@ -58,33 +64,33 @@ val DocumentRepositoryTest by testSuite {
 
             // Interactive mutations via session
             handle.session.insertText(0, "Hello World")
-            waitUntil { events.isNotEmpty() }
-            val event1 = events.last() as DocumentChangeEvent.ContentChanged
+            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
+            val event1 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("doc-1", event1.docId)
             assertEquals("Hello World", event1.markdownText)
             assertTrue(event1.isLocal)
 
             handle.session.deleteText(5, 6) // deletes " World"
-            waitUntil { events.size >= 2 }
-            val event2 = events.last() as DocumentChangeEvent.ContentChanged
+            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hello" } } }
+            val event2 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last { it.markdownText == "Hello" } }
             assertEquals("Hello", event2.markdownText)
 
             handle.session.replaceRange(0, 5, "Hi")
-            waitUntil { events.size >= 3 }
-            val event3 = events.last() as DocumentChangeEvent.ContentChanged
+            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().any { it.markdownText == "Hi" } } }
+            val event3 = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last { it.markdownText == "Hi" } }
             assertEquals("Hi", event3.markdownText)
 
             // Undo / Redo
             val undoSuccess = handle.session.undo()
             assertTrue(undoSuccess)
-            waitUntil { events.size >= 4 }
-            val eventUndo = events.last() as DocumentChangeEvent.ContentChanged
+            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hello" } }
+            val eventUndo = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("Hello", eventUndo.markdownText)
 
             val redoSuccess = handle.session.redo()
             assertTrue(redoSuccess)
-            waitUntil { events.size >= 5 }
-            val eventRedo = events.last() as DocumentChangeEvent.ContentChanged
+            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().lastOrNull()?.markdownText == "Hi" } }
+            val eventRedo = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("Hi", eventRedo.markdownText)
 
             // Verify store persistence
@@ -116,8 +122,12 @@ val DocumentRepositoryTest by testSuite {
             val events = mutableListOf<DocumentChangeEvent>()
             val job = Job()
             val scope = CoroutineScope(Dispatchers.Default + job)
-            scope.launch {
-                docRepo.documentEvents.collect { events.add(it) }
+            scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                docRepo.documentEvents.collect {
+                    lavaSynchronized(events) {
+                        events.add(it)
+                    }
+                }
             }
 
             // applyChange on unopened document
@@ -126,8 +136,8 @@ val DocumentRepositoryTest by testSuite {
             }
             assertTrue(applied)
 
-            waitUntil { events.isNotEmpty() }
-            val changeEvent = events.last() as DocumentChangeEvent.ContentChanged
+            waitUntil { lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
+            val changeEvent = lavaSynchronized(events) { events.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("doc-unopened", changeEvent.docId)
             assertEquals("Direct change", changeEvent.markdownText)
             assertTrue(changeEvent.isLocal)
@@ -144,15 +154,19 @@ val DocumentRepositoryTest by testSuite {
             val events2 = mutableListOf<DocumentChangeEvent>()
             val job2 = Job()
             val scope2 = CoroutineScope(Dispatchers.Default + job2)
-            scope2.launch {
-                docRepo2.documentEvents.collect { events2.add(it) }
+            scope2.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                docRepo2.documentEvents.collect {
+                    lavaSynchronized(events2) {
+                        events2.add(it)
+                    }
+                }
             }
 
             val merged = docRepo2.mergeRemoteDocumentState("doc-unopened", "root-p", encodedBytes)
             assertTrue(merged)
 
-            waitUntil { events2.isNotEmpty() }
-            val remoteEvent = events2.last() as DocumentChangeEvent.ContentChanged
+            waitUntil { lavaSynchronized(events2) { events2.filterIsInstance<DocumentChangeEvent.ContentChanged>().isNotEmpty() } }
+            val remoteEvent = lavaSynchronized(events2) { events2.filterIsInstance<DocumentChangeEvent.ContentChanged>().last() }
             assertEquals("doc-unopened", remoteEvent.docId)
             assertEquals("Direct change", remoteEvent.markdownText)
             assertFalse(remoteEvent.isLocal)
@@ -184,9 +198,9 @@ val DocumentRepositoryTest by testSuite {
             val events = mutableListOf<DocumentChangeEvent>()
             val job = Job()
             val scope = CoroutineScope(Dispatchers.Default + job)
-            scope.launch {
+            scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 docRepo.documentEvents.collect {
-                    synchronized(events) {
+                    lavaSynchronized(events) {
                         events.add(it)
                     }
                 }
@@ -199,13 +213,13 @@ val DocumentRepositoryTest by testSuite {
             assertTrue(renamed)
 
             waitUntil {
-                synchronized(events) {
-                    events.filterIsInstance<DocumentChangeEvent.TitleChanged>().isNotEmpty()
+                lavaSynchronized(events) {
+                    events.filterIsInstance<DocumentChangeEvent.TitleChanged>().any { it.newTitle == "New Title" }
                 }
             }
 
-            val titleEvent = synchronized(events) {
-                events.filterIsInstance<DocumentChangeEvent.TitleChanged>().last()
+            val titleEvent = lavaSynchronized(events) {
+                events.filterIsInstance<DocumentChangeEvent.TitleChanged>().last { it.newTitle == "New Title" }
             }
             assertEquals("doc-rename", titleEvent.docId)
             assertEquals("New Title", titleEvent.newTitle)

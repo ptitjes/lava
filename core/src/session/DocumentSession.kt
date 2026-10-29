@@ -155,12 +155,12 @@ public class DocumentSession(
         }
         titleListenerCloseable = LavaTreeRepository.addTitleListener { changedDocId, _, newTitle ->
             if (changedDocId == docId) {
-                updateContentState(newTitle)
+                updateTitle(newTitle)
             }
         }
         engineTitleCloseable = engine?.addTitleListener { changedDocId, _, newTitle ->
             if (changedDocId == docId) {
-                updateContentState(newTitle)
+                updateTitle(newTitle)
             }
         }
         observeEnginePresenceChannels()
@@ -443,6 +443,11 @@ public class DocumentSession(
                 channel.clearSelection()
             }
         }
+    }
+
+    internal fun updateTitle(newTitle: String) {
+        _title = newTitle
+        _contentState.value = _contentState.value.copy(title = newTitle)
     }
 
     internal fun updateContentState(newTitle: String? = null) {

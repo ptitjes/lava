@@ -86,7 +86,11 @@ public class LavaIdentityRepository @Inject constructor(
     public constructor(
         engine: io.github.ptitjes.lava.core.LavaEngine,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    ) : this(engine.store, dispatcher)
+    ) : this(engine.store, dispatcher) {
+        engine.addCloseListener {
+            close()
+        }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val json = Json { ignoreUnknownKeys = true }
@@ -487,40 +491,42 @@ public class LavaIdentityRepository @Inject constructor(
         if (!isValid) return@withContext false
 
         val (_, localDevice) = getOrLoadIdentity()
-        val peerId = localPeerId ?: "peer-${deviceCertificate.payload.userId.take(8)}-sec"
+        identityMutex.withLock {
+            val peerId = localPeerId ?: "peer-${deviceCertificate.payload.userId.take(8)}-sec"
 
-        val stored = StoredProfileIdentity(
-            peerId = peerId,
-            masterPrivateKeyHex = "",
-            masterPublicKeyHex = masterPublicKeyHex,
-            deviceSigningPrivateKeyHex = localDevice.signingPrivateKeyBytes.toHexString(),
-            deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
-            deviceEncryptionPrivateKeyHex = localDevice.encryptionPrivateKeyBytes.toHexString(),
-            deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
-            deviceCertificate = deviceCertificate,
-        )
+            val stored = StoredProfileIdentity(
+                peerId = peerId,
+                masterPrivateKeyHex = "",
+                masterPublicKeyHex = masterPublicKeyHex,
+                deviceSigningPrivateKeyHex = localDevice.signingPrivateKeyBytes.toHexString(),
+                deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
+                deviceEncryptionPrivateKeyHex = localDevice.encryptionPrivateKeyBytes.toHexString(),
+                deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
+                deviceCertificate = deviceCertificate,
+            )
 
-        store.writeAtomically(
-            StoreKey("identity/self.json"),
-            json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray(),
-        )
+            store.writeAtomically(
+                StoreKey("identity/self.json"),
+                json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray(),
+            )
 
-        val dummyPrivateKey = ByteArray(32)
-        val userIdentity = UserIdentity.fromKeyBytes(
-            privateKeyBytes = dummyPrivateKey,
-            publicKeyBytes = masterPubKeyBytes,
-        )
+            val dummyPrivateKey = ByteArray(32)
+            val userIdentity = UserIdentity.fromKeyBytes(
+                privateKeyBytes = dummyPrivateKey,
+                publicKeyBytes = masterPubKeyBytes,
+            )
 
-        localUserIdentity = userIdentity
-        localDeviceCertificate = deviceCertificate
-        localPeerId = peerId
+            localUserIdentity = userIdentity
+            localDeviceCertificate = deviceCertificate
+            localPeerId = peerId
 
-        _identityState.value = UserIdentityState(
-            userId = deviceCertificate.payload.userId,
-            masterPublicKeyHex = masterPublicKeyHex,
-            deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
-            deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
-        )
+            _identityState.value = UserIdentityState(
+                userId = deviceCertificate.payload.userId,
+                masterPublicKeyHex = masterPublicKeyHex,
+                deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
+                deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
+            )
+        }
 
         val localDeviceId = localDevice.signingPublicKeyBytes.toHexString().take(16)
         val currentDevice = EnrolledDeviceState(

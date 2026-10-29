@@ -1,13 +1,13 @@
 package io.github.ptitjes.lava.core.net
 
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
@@ -42,6 +42,7 @@ public class InMemoryMeshLoom(
     )
 
     override suspend fun weave(rendezvous: Rendezvous): Seam {
+        currentCoroutineContext().ensureActive()
         val (sessionName, roomKey) = when (rendezvous) {
             is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
             is Rendezvous.Existing -> rendezvous.tag.sessionName to rendezvous.tag.roomKey
@@ -58,22 +59,16 @@ public class InMemoryMeshLoom(
     private class VirtualMeshHub(val key: HubKey) {
         val mutex = Mutex()
         val seams = mutableMapOf<PeerId, InMemoryMeshSeam>()
-        val pendingBroadcasts = mutableListOf<Pair<PeerId, ByteArray>>()
 
         suspend fun register(selfId: PeerId, policy: DeliveryPolicy): InMemoryMeshSeam = mutex.withLock {
             val existing = seams[selfId]
             if (existing != null && !existing.closed) {
                 existing.closed = true
+                existing.channel.close()
             }
             val newSeam = InMemoryMeshSeam(selfId, this, policy)
             seams[selfId] = newSeam
             updatePeerSets()
-
-            val toDeliver = pendingBroadcasts.filter { it.first != selfId }
-            pendingBroadcasts.removeAll(toDeliver.toSet())
-            for ((sender, payload) in toDeliver) {
-                newSeam.deliver(sender, payload)
-            }
             newSeam
         }
 
@@ -92,19 +87,14 @@ public class InMemoryMeshLoom(
         }
 
         suspend fun dispatch(sender: PeerId, target: PeerId?, payload: ByteArray) {
-            val isWildcard = target == null || target.value.isEmpty() || target.value == "null" || target.value == "*"
             val targets = mutex.withLock {
-                val found = if (isWildcard) {
+                if (target == null) {
                     seams.filterKeys { it != sender }.values.toList()
                 } else {
                     listOfNotNull(seams[target])
                 }
-                if (found.isEmpty() && isWildcard) {
-                    pendingBroadcasts.add(sender to payload)
-                }
-                found
             }
-            if (!isWildcard && targets.isEmpty()) {
+            if (target != null && targets.isEmpty()) {
                 throw PeerNotConnected(target)
             }
             for (dest in targets) {
@@ -121,14 +111,14 @@ public class InMemoryMeshLoom(
         private val mutex = Mutex()
         var closed: Boolean = false
         private var seq: Long = 0L
-        private val _incoming = MutableSharedFlow<Swatch>(replay = 16, extraBufferCapacity = 2048, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        val channel = Channel<Swatch>(Channel.UNLIMITED)
         private val _peers = MutableStateFlow(setOf(selfId))
         override val peers: StateFlow<Set<PeerId>> = _peers.asStateFlow()
 
         private val _state = MutableStateFlow<SeamState>(SeamState.Woven)
         override val state: StateFlow<SeamState> = _state.asStateFlow()
 
-        override val incoming: Flow<Swatch> = _incoming.asSharedFlow()
+        override val incoming: Flow<Swatch> = channel.receiveAsFlow()
 
         fun updatePeers(newPeers: Set<PeerId>) {
             _peers.value = newPeers
@@ -141,7 +131,7 @@ public class InMemoryMeshLoom(
                 payload = payload,
                 sequence = ++seq,
             )
-            _incoming.tryEmit(swatch)
+            channel.trySend(swatch)
         }
 
         override suspend fun sendTo(peer: PeerId, payload: ByteArray) {
@@ -169,6 +159,7 @@ public class InMemoryMeshLoom(
             }
             if (shouldClose) {
                 _state.value = SeamState.Torn(reason)
+                channel.close()
                 hub.unregister(this)
             }
         }

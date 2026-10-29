@@ -85,6 +85,7 @@ public class EditorGridPresenter(
     override fun present(): EditorGridScreen.State {
         val scope = rememberStableCoroutineScope()
         val sessionHandles = retain { mutableMapOf<String, DocumentSessionHandle>() }
+        val sessionSyncMutex = retain { kotlinx.coroutines.sync.Mutex() }
 
         val roots by treeRepository.roots.collectAsRetainedState(initial = emptyList())
 
@@ -118,6 +119,7 @@ public class EditorGridPresenter(
         var detachedWindows by retain { mutableStateOf<List<DetachedWindow>>(emptyList()) }
         var isLoaded by retain { mutableStateOf(false) }
         var lastAppliedScreenDoc by retain { mutableStateOf(screen.initialRootId to screen.initialDocId) }
+        var lastSeenScreenProps by retain { mutableStateOf(screen.initialRootId to screen.initialDocId) }
 
         val observedRootIds = remember(roots, rootPane, detachedWindows, screen.initialRootId) {
             (roots.map { it.rootId } +
@@ -167,17 +169,22 @@ public class EditorGridPresenter(
 
         suspend fun syncSessionHandles(currentRoot: PaneNode, currentDetached: List<DetachedWindow>) {
             val allDocKeys = extractAllDocKeys(currentRoot, currentDetached)
-            for ((rootId, docId) in allDocKeys) {
-                val key = "$rootId:$docId"
-                if (!sessionHandles.containsKey(key)) {
-                    val handle = sessionManager.acquireSession(rootId, docId)
-                    sessionHandles[key] = handle
-                }
-            }
             val currentKeys = allDocKeys.map { "${it.first}:${it.second}" }.toSet()
             val toRemove = sessionHandles.keys.filter { it !in currentKeys }
             for (key in toRemove) {
                 sessionHandles.remove(key)?.close()
+            }
+            sessionSyncMutex.lock()
+            try {
+                for ((rootId, docId) in allDocKeys) {
+                    val key = "$rootId:$docId"
+                    if (!sessionHandles.containsKey(key)) {
+                        val handle = sessionManager.acquireSession(rootId, docId)
+                        sessionHandles[key] = handle
+                    }
+                }
+            } finally {
+                sessionSyncMutex.unlock()
             }
         }
 
@@ -317,16 +324,18 @@ public class EditorGridPresenter(
                     rootPane = rootPane.updateTabTitle(initialTab.rootId, initialTab.docId, resolved)
                     activeTab = rootPane.findLeaf(activeLeafId ?: "")?.activeTab
                 }
-                syncSessionHandles(rootPane, emptyList())
+                syncSessionHandles(rootPane, detachedWindows)
             }
             isLoaded = true
         }
 
-        LaunchedEffect(isLoaded, screen.initialRootId, screen.initialDocId) {
-            if (!isLoaded) return@LaunchedEffect
+        LaunchedEffect(screen.initialRootId, screen.initialDocId) {
             val targetRootId = screen.initialRootId
             val targetDocId = screen.initialDocId
             val nextScreenDoc = targetRootId to targetDocId
+            if (nextScreenDoc == lastSeenScreenProps && nextScreenDoc == lastAppliedScreenDoc) return@LaunchedEffect
+            if (!isLoaded && nextScreenDoc == lastSeenScreenProps) return@LaunchedEffect
+            lastSeenScreenProps = nextScreenDoc
             if (nextScreenDoc == lastAppliedScreenDoc) return@LaunchedEffect
             lastAppliedScreenDoc = nextScreenDoc
 

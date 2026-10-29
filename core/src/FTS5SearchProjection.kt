@@ -211,6 +211,10 @@ public class FTS5SearchProjection(
      * Clears the existing index and repopulates it.
      */
     public fun rebuildFromDocuments(documents: List<DocumentContent>) {
+        debounceJob?.cancel()
+        lavaSynchronized(pendingUpdates) {
+            pendingUpdates.clear()
+        }
         driver.execute(identifier = null, sql = "DELETE FROM fts_documents", parameters = 0)
         if (documents.isEmpty()) return
 

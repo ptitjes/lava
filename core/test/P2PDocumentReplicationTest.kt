@@ -102,7 +102,7 @@ val P2PDocumentReplicationTest by testSuite {
                     }
                 }
                 assertTrue(deltas.isNotEmpty(), "Broadcast frame must include QuiltMessage.Delta")
-                val lastDelta = deltas.last()
+                val lastDelta = deltas.maxBy { it.seq }
                 assertEquals("o", lastDelta.delta.text())
 
                 // Peer A deletes character at index 1 ("Hllo")

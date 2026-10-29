@@ -145,6 +145,7 @@ public class LavaDocumentRepository(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     public var syncRepository: SyncRepository? = null
+    internal val openDocuments = mutableMapOf<String, DocumentSequence>()
     private val documentFlows = mutableMapOf<String, MutableStateFlow<DocumentState>>()
     private val presenceFlows = mutableMapOf<String, MutableStateFlow<PresenceState>>()
     private val documentSpans = mutableMapOf<String, List<EditorSpan>>()
@@ -152,8 +153,9 @@ public class LavaDocumentRepository(
     private val localCarets = mutableMapOf<String, Triple<Int, Int?, Int?>>()
 
     private val _documentEvents = MutableSharedFlow<DocumentChangeEvent>(
+        replay = 16,
         extraBufferCapacity = 256,
-        onBufferOverflow = BufferOverflow.SUSPEND,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     override val documentEvents: Flow<DocumentChangeEvent> = _documentEvents.asSharedFlow()
     override val activeSessions: StateFlow<Map<String, DocumentSession>> = sessionManager.activeSessions
@@ -219,25 +221,48 @@ public class LavaDocumentRepository(
         }
     }
 
+    public fun peekDocumentText(docId: String): String? {
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            return existingSession.documentSequence.text()
+        }
+        openDocuments[docId]?.let { return it.text() }
+        engine?.openDocuments?.get(docId)?.let { return it.text() }
+        documentFlows[docId]?.value?.takeIf { it.isLoaded }?.let { return it.text }
+        return null
+    }
+
     private fun handleTitleChanged(docId: String, rootId: String, newTitle: String) {
         val session = sessionManager.getSession(docId)
-        session?.updateContentState(newTitle)
+        session?.updateTitle(newTitle)
         val flow = documentFlows[docId]
         if (flow != null) {
             flow.value = flow.value.copy(title = newTitle)
         }
-        scope.launch(dispatcher) {
-            val text = session?.documentSequence?.text()
-                ?: DocumentSequence.load(store, docId, peerId)?.text()
-                ?: ""
+        val syncText = peekDocumentText(docId)
+        if (syncText != null) {
             val event = DocumentChangeEvent.TitleChanged(
                 docId = docId,
                 rootId = rootId,
                 newTitle = newTitle,
-                markdownText = text,
+                markdownText = syncText,
             )
-            _documentEvents.emit(event)
+            _documentEvents.tryEmit(event)
             notifyDocumentEvent(event)
+        } else {
+            scope.launch(dispatcher) {
+                val text = peekDocumentText(docId)
+                    ?: DocumentSequence.load(store, docId, peerId)?.text()
+                    ?: ""
+                val event = DocumentChangeEvent.TitleChanged(
+                    docId = docId,
+                    rootId = rootId,
+                    newTitle = newTitle,
+                    markdownText = text,
+                )
+                _documentEvents.emit(event)
+                notifyDocumentEvent(event)
+            }
         }
     }
 
@@ -530,9 +555,11 @@ public class LavaDocumentRepository(
             updateDocumentFlow(docId, rootId ?: existingSession.rootId, existingSession.contentState.value)
             true
         } else {
-            val docSeq = engine?.openDocuments?.get(docId)
+            val docSeq = openDocuments[docId]
+                ?: engine?.openDocuments?.get(docId)
                 ?: DocumentSequence.load(store, docId, peerId)
                 ?: DocumentSequence(replicaId = peerId)
+            openDocuments[docId] = docSeq
             engine?.openDocuments?.put(docId, docSeq)
             mutation(docSeq)
             docSeq.flushActiveGroup()
@@ -613,16 +640,16 @@ public class LavaDocumentRepository(
                 val effectiveRootId = rootId ?: ""
                 val title = treeRepository.findDocTitle(docId) ?: docId
                 val text = docSeq.text()
-                _documentEvents.emit(
-                    DocumentChangeEvent.ContentChanged(
-                        docId = docId,
-                        rootId = effectiveRootId,
-                        title = title,
-                        markdownText = text,
-                        causalWatermark = docSeq.lamportClock.toInt(),
-                        isLocal = false,
-                    )
+                val event = DocumentChangeEvent.ContentChanged(
+                    docId = docId,
+                    rootId = effectiveRootId,
+                    title = title,
+                    markdownText = text,
+                    causalWatermark = docSeq.lamportClock.toInt(),
+                    isLocal = false,
                 )
+                _documentEvents.emit(event)
+                notifyDocumentEvent(event)
                 val flow = getDocumentFlow(docId, effectiveRootId, isLoaded = true)
                 flow.value = DocumentState(
                     docId = docId,

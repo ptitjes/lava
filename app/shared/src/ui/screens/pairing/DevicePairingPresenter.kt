@@ -67,6 +67,7 @@ public class DevicePairingPresenter(
         var hostSessionCollectorJob by retain { mutableStateOf<Job?>(null) }
         var joinerSession by retain { mutableStateOf<DevicePairingSession?>(null) }
         var joinerSessionCollectorJob by retain { mutableStateOf<Job?>(null) }
+        var pendingConfirmDeviceName by retain { mutableStateOf<String?>(null) }
 
         val localUser by identityRepository.identityState.collectAsRetainedState(null)
         val enrolledDevices by identityRepository.enrolledDevices.collectAsRetainedState(emptyList())
@@ -123,33 +124,38 @@ public class DevicePairingPresenter(
         fun startJoinerSession(payload: PairingPayloadState) {
             joinerSessionCollectorJob?.cancel()
             joinerSession?.close()
-            scope.launch {
+            joinerSession = null
+            joinerSessionCollectorJob = scope.launch {
                 val session = syncRepository.createPairingJoinerSession(payload)
                 joinerSession = session
-                joinerSessionCollectorJob = scope.launch {
-                    session.state.collect { sessionState: DevicePairingState ->
-                        when (sessionState) {
-                            is DevicePairingState.WaitingForConfirmation -> {
-                                targetDeviceFingerprint = sessionState.deviceFingerprint
-                                targetDeviceName = sessionState.deviceName
+                val pendingName = pendingConfirmDeviceName
+                if (pendingName != null) {
+                    session.confirmDelegation(pendingName.takeIf { it.isNotBlank() })
+                }
+                session.state.collect { sessionState: DevicePairingState ->
+                    when (sessionState) {
+                        is DevicePairingState.WaitingForConfirmation -> {
+                            targetDeviceFingerprint = sessionState.deviceFingerprint
+                            targetDeviceName = sessionState.deviceName
+                            if (pendingConfirmDeviceName == null) {
                                 deviceNameInput = sessionState.deviceName
-                                isSasValid = true
                             }
-                            is DevicePairingState.Delegating -> {
-                                isAuthorizing = true
-                            }
-                            is DevicePairingState.Completed -> {
-                                timerJob?.cancel()
-                                isAuthorizing = false
-                                isPairingSuccessful = true
-                                errorMessage = null
-                            }
-                            is DevicePairingState.Failed -> {
-                                isAuthorizing = false
-                                errorMessage = sessionState.message
-                            }
-                            else -> {
-                            }
+                            isSasValid = true
+                        }
+                        is DevicePairingState.Delegating -> {
+                            isAuthorizing = true
+                        }
+                        is DevicePairingState.Completed -> {
+                            timerJob?.cancel()
+                            isAuthorizing = false
+                            isPairingSuccessful = true
+                            errorMessage = null
+                        }
+                        is DevicePairingState.Failed -> {
+                            isAuthorizing = false
+                            errorMessage = sessionState.message
+                        }
+                        else -> {
                         }
                     }
                 }
@@ -224,6 +230,7 @@ public class DevicePairingPresenter(
                         val uri = event.uri.trim()
                         val payload = LavaRendezvous.parsePairingUri(uri)
                         if (payload != null) {
+                            pendingConfirmDeviceName = null
                             scannedPayload = payload
                             isSasValid = true
                             targetDeviceFingerprint = payload.deviceFingerprint
@@ -245,18 +252,16 @@ public class DevicePairingPresenter(
                         deviceNameInput = event.name
                     }
                     is DevicePairingScreen.Event.ConfirmAuthorization -> {
+                        pendingConfirmDeviceName = event.deviceName
                         val session = joinerSession
                         if (session != null) {
                             scope.launch {
                                 session.confirmDelegation(event.deviceName.takeIf { it.isNotBlank() })
                             }
-                        } else {
+                        } else if (joinerSessionCollectorJob?.isActive != true) {
                             val payload = scannedPayload
                             if (payload != null) {
                                 startJoinerSession(payload)
-                                scope.launch {
-                                    joinerSession?.confirmDelegation(event.deviceName.takeIf { it.isNotBlank() })
-                                }
                             }
                         }
                     }

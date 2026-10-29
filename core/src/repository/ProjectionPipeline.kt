@@ -95,13 +95,19 @@ public class ProjectionPipeline(
                     )
                 }
                 is DocumentChangeEvent.TitleChanged -> {
-                    projectDocument(
-                        docId = event.docId,
-                        rootId = event.rootId ?: "",
-                        title = event.newTitle,
-                        text = event.markdownText,
-                        lamport = 0L,
-                    )
+                    val liveText = documentRepository.peekDocumentText(event.docId)
+                        ?: event.markdownText
+                    if (liveText.isNotEmpty()) {
+                        projectDocument(
+                            docId = event.docId,
+                            rootId = event.rootId ?: "",
+                            title = event.newTitle,
+                            text = liveText,
+                            lamport = 0L,
+                        )
+                    } else {
+                        ftsProjection?.queueTitleUpdate(event.docId, event.newTitle)
+                    }
                 }
             }
         }
@@ -159,13 +165,22 @@ public class ProjectionPipeline(
                 )
             }
             is DocumentChangeEvent.TitleChanged -> {
-                projectDocument(
-                    docId = event.docId,
-                    rootId = event.rootId ?: "",
-                    title = event.newTitle,
-                    text = event.markdownText,
-                    lamport = 0L,
-                )
+                val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId)
+                    ?: event.markdownText.ifEmpty {
+                        documentRepository.readDocumentText(event.docId, event.rootId ?: "")
+                    }
+                val finalText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId) ?: text
+                if (finalText.isNotEmpty()) {
+                    projectDocument(
+                        docId = event.docId,
+                        rootId = event.rootId ?: "",
+                        title = event.newTitle,
+                        text = finalText,
+                        lamport = 0L,
+                    )
+                } else {
+                    ftsProjection?.queueTitleUpdate(event.docId, event.newTitle)
+                }
             }
         }
     }
@@ -264,7 +279,9 @@ public class ProjectionPipeline(
         }
 
         if (docId != null && title != null) {
-            val text = documentRepository.readDocumentText(docId, rootId)
+            val loadedText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId)
+                ?: documentRepository.readDocumentText(docId, rootId)
+            val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId) ?: loadedText
             projectDocument(
                 docId = docId,
                 rootId = rootId,
@@ -304,7 +321,9 @@ public class ProjectionPipeline(
             )
         }
 
-        val text = documentRepository.readDocumentText(docId, rootId)
+        val loadedText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId)
+            ?: documentRepository.readDocumentText(docId, rootId)
+        val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId) ?: loadedText
         projectDocument(
             docId = docId,
             rootId = rootId,

@@ -282,6 +282,11 @@ public class QuadStoreProjection(
      * Clears the existing store and repopulates it.
      */
     public fun rebuildFromDocuments(documents: List<DocumentQuads>) {
+        debounceJob?.cancel()
+        lavaSynchronized(pendingQuads) {
+            pendingQuads.clear()
+            pendingDocDeletions.clear()
+        }
         driver.execute(identifier = null, sql = "DELETE FROM ld_quads", parameters = 0)
         if (documents.isEmpty()) return
 

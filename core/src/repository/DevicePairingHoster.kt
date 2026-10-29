@@ -132,17 +132,17 @@ public class DevicePairingHoster(
                     when (msg) {
                         is PairingMessage.AuthorizeDelegation -> {
                             _sessionState.value = DevicePairingState.Delegating(payload.rendezvousToken)
+                            if (!msg.personalSyncSecretHex.isNullOrBlank()) {
+                                identityRepository.setPersonalSyncSecret(
+                                    msg.personalSyncSecretHex.hexToByteArray()
+                                )
+                            }
                             val imported = identityRepository.importDelegatedIdentity(
                                 masterPublicKeyHex = msg.masterPublicKeyHex,
                                 deviceCertificate = msg.deviceCertificate,
                                 deviceName = msg.deviceName,
                                 enrolledDevices = msg.enrolledDevices,
                             )
-                            if (!msg.personalSyncSecretHex.isNullOrBlank()) {
-                                identityRepository.setPersonalSyncSecret(
-                                    msg.personalSyncSecretHex.hexToByteArray()
-                                )
-                            }
                             if (imported) {
                                 onEnsurePersonalSyncRoomActive?.invoke()
                                 _sessionState.value = DevicePairingState.Completed

@@ -585,7 +585,7 @@ private fun wireFakeRooms(
     fScope.launch {
         roomA.incoming.collect { frame ->
             if (!paused.load()) {
-                roomB.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
+                roomA.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
             } else if (bufferOnPartition) {
                 mutexA.withLock {
                     bufferA.add(frame.sender to frame.payload)
@@ -596,7 +596,7 @@ private fun wireFakeRooms(
     fScope.launch {
         roomB.incoming.collect { frame ->
             if (!paused.load()) {
-                roomA.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
+                roomB.channelOrNull(channelId)?.deliver(frame.sender, frame.payload)
             } else if (bufferOnPartition) {
                 mutexB.withLock {
                     bufferB.add(frame.sender to frame.payload)
@@ -616,7 +616,7 @@ private fun wireFakeRooms(
                         items
                     }
                     for ((sender, payload) in toFlushA) {
-                        roomB.channelOrNull(channelId)?.deliver(sender, payload)
+                        roomA.channelOrNull(channelId)?.deliver(sender, payload)
                     }
 
                     val toFlushB = mutexB.withLock {
@@ -625,7 +625,7 @@ private fun wireFakeRooms(
                         items
                     }
                     for ((sender, payload) in toFlushB) {
-                        roomA.channelOrNull(channelId)?.deliver(sender, payload)
+                        roomB.channelOrNull(channelId)?.deliver(sender, payload)
                     }
                 }
             }
