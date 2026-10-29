@@ -1,0 +1,161 @@
+package us.tractat.kuilt.ext.richtext
+
+import de.infix.testBalloon.framework.core.testSuite
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import us.tractat.kuilt.crdt.Quilted
+import us.tractat.kuilt.crdt.ReplicaId
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+private data class DummyPayload(val value: String) : Quilted<DummyPayload> {
+    override fun piece(other: DummyPayload): DummyPayload =
+        if (value >= other.value) this else other
+}
+
+val DocumentTest by testSuite {
+    testSuite("Document Reactive Flows and Visibility Invariants") {
+        test("Text updates stateFlow, patches on local edits/undo/redo, and mutations on local and remote edits.") {
+            val docA = Text("peer-a")
+            val docB = Text("peer-b")
+
+            val patchesEmitted = mutableListOf<String>()
+            val mutationsEmitted = mutableListOf<String>()
+
+            val jobPatches = launch {
+                docA.patches.collect { patch ->
+                    patchesEmitted.add(patch.delta.text())
+                }
+            }
+
+            val jobMutations = launch {
+                docA.mutations.collect { state ->
+                    mutationsEmitted.add(state.text())
+                }
+            }
+
+            yield()
+
+            assertEquals("", docA.stateFlow.value.text())
+            assertEquals("", docA.text())
+            assertEquals(0, docA.length)
+
+            // Local insert
+            docA.insertText(0, "Hi")
+            docA.flushActiveGroup()
+
+            assertEquals("Hi", docA.stateFlow.value.text())
+            assertEquals("Hi", docA.text())
+            assertEquals(2, docA.length)
+
+            // Undo
+            assertTrue(docA.undo())
+            assertEquals("", docA.stateFlow.value.text())
+
+            // Redo
+            assertTrue(docA.redo())
+            assertEquals("Hi", docA.stateFlow.value.text())
+
+            // Remote edit merge via piece
+            docB.insertText(0, "Yo")
+            docA.piece(docB.state)
+            assertEquals(true, docA.text().contains("Yo"))
+
+            yield()
+
+            jobPatches.cancel()
+            jobMutations.cancel()
+
+            assertTrue(patchesEmitted.isNotEmpty())
+            assertTrue(mutationsEmitted.isNotEmpty())
+        }
+
+        test("RichText updates stateFlow, patches, and mutations, encapsulating FugueId.") {
+            val doc = RichText<DummyPayload>("peer-rt")
+
+            assertEquals("", doc.stateFlow.value.text())
+            assertEquals(0, doc.length)
+
+            doc.insertText(0, "Hello")
+            assertEquals("Hello", doc.text())
+            assertEquals(5, doc.length)
+
+            doc.insertAnchorPair(
+                spanId = "span-1",
+                start = 0,
+                end = 5,
+                payload = DummyPayload("bold"),
+                expand = ExpandBehavior.Both,
+            )
+
+            // Spans are queryable via SpanId and visible character coordinates only
+            val span = doc.span("span-1")
+            assertEquals(0, span?.start)
+            assertEquals(5, span?.end)
+            assertEquals(DummyPayload("bold"), span?.payload)
+
+            // Update span payload
+            val updated = doc.updateSpanPayload("span-1", DummyPayload("bold-italic"))
+            assertTrue(updated)
+            assertEquals(DummyPayload("bold-italic"), doc.getPayload("span-1"))
+
+            // Remove anchor pair
+            val removed = doc.removeAnchorPair("span-1")
+            assertTrue(removed)
+            assertEquals(null, doc.span("span-1"))
+
+            // Undo restores the span
+            assertTrue(doc.undo())
+            assertEquals(0, doc.span("span-1")?.start)
+            assertEquals(5, doc.span("span-1")?.end)
+        }
+
+        test("Transact groups multiple edits into a single atomic undo unit.") {
+            val doc = Text("peer-tx")
+            doc.transact {
+                doc.insertText(0, "First ")
+                doc.insertText(6, "Second ")
+                doc.insertText(13, "Third")
+            }
+
+            assertEquals("First Second Third", doc.text())
+            assertEquals(1, doc.undoStackDepth())
+
+            assertTrue(doc.undo())
+            assertEquals("", doc.text())
+
+            assertTrue(doc.redo())
+            assertEquals("First Second Third", doc.text())
+        }
+
+        test("UndoManager respects 200-group cap and breaks on punctuation boundaries.") {
+            var time = 1000L
+            val doc = Text(ReplicaId("peer-cap"), clock = { time })
+
+            // Word 1: "abc"
+            doc.insertChar(0, 'a')
+            doc.insertChar(1, 'b')
+            doc.insertChar(2, 'c')
+            assertEquals(1, doc.undoStackDepth())
+
+            // Punctuation space breaks boundary and flushes previous group into undo stack
+            doc.insertChar(3, ' ')
+            assertEquals(1, doc.undoStackDepth())
+
+            // Word 2: "def"
+            doc.insertChar(4, 'd')
+            assertEquals(2, doc.undoStackDepth())
+
+            // Test 200-group cap
+            for (i in 0 until 250) {
+                time += 1000L // Exceed 750ms so each edit is a separate group
+                doc.insertChar(doc.length, (('a'.code + (i % 26)).toChar()))
+            }
+            doc.flushActiveGroup()
+
+            assertEquals(200, doc.undoStackDepth())
+        }
+    }
+}

@@ -224,13 +224,12 @@ val TextCrdtTest by testSuite {
 
             // Undo typing 'l'
             val undoRes = session.undo()
-            assertNotNull(undoRes)
+            assertTrue(undoRes)
             assertEquals("Helo", session.text())
-            assertEquals(session.state, session.state.piece(undoRes.patch.delta))
 
             // Redo typing 'l'
             val redoRes = session.redo()
-            assertNotNull(redoRes)
+            assertTrue(redoRes)
             assertEquals("Hello", session.text())
         }
 
@@ -324,11 +323,11 @@ val TextCrdtTest by testSuite {
 
             // Peer B undos their deletion -> "hello world"
             val undoB = docB.undo()
-            assertNotNull(undoB)
+            assertTrue(undoB)
             assertEquals("hello world", docB.text())
 
-            // Sync undo patch to A
-            docA.applyPatch(undoB.patch)
+            // Sync docB into docA
+            docA.piece(docB.state)
             assertEquals("hello world", docA.text())
         }
 
@@ -336,42 +335,40 @@ val TextCrdtTest by testSuite {
             val peerA = ReplicaId("peer-a")
             val peerB = ReplicaId("peer-b")
 
-            val docA = Text(peerA)
-            docA.insertText(0, "ABC")
-            docA.flushActiveGroup()
+            var crdtA = TextCrdt.empty()
+            val insRes = crdtA.insertText(peerA, 0, "ABC")
+            crdtA = insRes.state
+            var crdtB = crdtA
+            val charId = insRes.value[1] // 'B'
 
-            val docB = Text(peerB, initialState = docA.state)
+            // Both peers delete 'B' concurrently on TextCrdt directly
+            val delA = crdtA.deleteById(peerA, charId)
+            crdtA = delA.state
+            val delB = crdtB.deleteById(peerB, charId)
+            crdtB = delB.state
 
-            // Both peers delete 'B' at index 1 concurrently
-            val resDelA = docA.removeAt(1)
-            val resDelB = docB.removeAt(1)
-            docA.flushActiveGroup()
-            docB.flushActiveGroup()
-
-            docA.piece(docB.state)
-            docB.piece(docA.state)
-            assertEquals("AC", docA.text())
-            assertEquals("AC", docB.text())
-
-            val charId = resDelA.value!!
-            assertEquals(setOf(peerA, peerB), docA.deletingPeers(charId))
+            crdtA = crdtA.piece(crdtB)
+            crdtB = crdtB.piece(crdtA)
+            assertEquals("AC", crdtA.text())
+            assertEquals("AC", crdtB.text())
+            assertEquals(setOf(peerA, peerB), crdtA.deletingPeers(charId))
 
             // Peer A undos deletion -> still deleted because Peer B still deleted it
-            val undoA = docA.undo()
-            assertNotNull(undoA)
-            assertEquals("AC", docA.text())
-            assertEquals(setOf(peerB), docA.deletingPeers(charId))
+            val undelA = crdtA.undeleteById(peerA, charId)
+            crdtA = undelA.state
+            assertEquals("AC", crdtA.text())
+            assertEquals(setOf(peerB), crdtA.deletingPeers(charId))
 
-            docB.applyPatch(undoA.patch)
-            assertEquals("AC", docB.text())
+            crdtB = crdtB.piece(undelA.patch.delta)
+            assertEquals("AC", crdtB.text())
 
             // Peer B undos deletion -> restored to "ABC"
-            val undoB = docB.undo()
-            assertNotNull(undoB)
-            assertEquals("ABC", docB.text())
+            val undelB = crdtB.undeleteById(peerB, charId)
+            crdtB = undelB.state
+            assertEquals("ABC", crdtB.text())
 
-            docA.applyPatch(undoB.patch)
-            assertEquals("ABC", docA.text())
+            crdtA = crdtA.piece(undelB.patch.delta)
+            assertEquals("ABC", crdtA.text())
         }
     }
 
@@ -432,12 +429,12 @@ val TextCrdtTest by testSuite {
 
             // Uncompacted deletion is undoable
             val undoRes = session.undo()
-            assertNotNull(undoRes)
+            assertTrue(undoRes)
             assertEquals("StableUnstable", session.text())
 
             // Redo deletion
             val redoRes = session.redo()
-            assertNotNull(redoRes)
+            assertTrue(redoRes)
             assertEquals("Stable", session.text())
         }
 

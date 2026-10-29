@@ -37,10 +37,10 @@ public abstract class Document<S : Quilted<S>>(
 
 **Blocked by:** None (can start immediately)
 
-**Status:** open
+**Status:** closed
 
-- [ ] `EditResult<S, R>(val state: S, val patch: Patch<S>, val value: R)` replaces `TextEditResult` and `RichTextEditResult` across `TextCrdt` and `RichTextCrdt<T>`, with all pure CRDT mutators satisfying `priorState.piece(patch.delta) == state`.
-- [ ] `UndoManager<S, E>` in `kuilt-ext-rich-text` encapsulates undo/redo stacks, 750ms keystroke burst coalescing (`coalesceWindowMs`), punctuation boundary breaks, `transact { ... }` grouping, and the 200-group cap (`maxGroups = 200`) for both `Text` and `RichText<T>`.
-- [ ] `Text` extends `Document<TextCrdt>` and `RichText<T>` extends `Document<RichTextCrdt<T>>`, updating `stateFlow: StateFlow<S>`, emitting minimal delta `Patch<S>` to `patches: SharedFlow<Patch<S>>` on local edits/undo/redo, and emitting `S` to `mutations: SharedFlow<S>` on both local edits and remote `piece`/`applyPatch` merges.
-- [ ] `Text` and `RichText<T>` expose only visible character coordinates (`0..length`) and `SpanId` (`FugueId` does not appear on any public signature of `Document<S>`, `Text`, or `RichText<T>`), and mutators return `Unit` unless a `Boolean` status (`undo`, `redo`, `piece`, `applyPatch`, `removeAnchorPair`, `updateAnchorPayload`) is consumed by callers.
-- [ ] `TextCrdtTest` and `RichTextTest` are updated so `FugueId`-level assertions test `TextCrdt` / `RichTextCrdt<T>` directly while `Text` / `RichText<T>` tests verify visible coordinates, `stateFlow`, `patches`, `mutations`, and `UndoManager` behavior with `./kotlin test -p jvm -m kuilt-ext-rich-text` passing.
+- [x] `EditResult<S, R>(val state: S, val patch: Patch<S>, val value: R)` replaces `TextEditResult` and `RichTextEditResult` across `TextCrdt` and `RichTextCrdt<T>`, with all pure CRDT mutators satisfying `priorState.piece(patch.delta) == state`.
+- [x] `UndoManager<S, E>` in `kuilt-ext-rich-text` encapsulates undo/redo stacks, 750ms keystroke burst coalescing (`coalesceWindowMs`), punctuation boundary breaks, `transact { ... }` grouping, and the 200-group cap (`maxGroups = 200`) for both `Text` and `RichText<T>`.
+- [x] `Text` extends `Document<TextCrdt>` and `RichText<T>` extends `Document<RichTextCrdt<T>>`, updating `stateFlow: StateFlow<S>`, emitting minimal delta `Patch<S>` to `patches: SharedFlow<Patch<S>>` on local edits/undo/redo, and emitting `S` to `mutations: SharedFlow<S>` on both local edits and remote `piece`/`applyPatch` merges.
+- [x] `Text` and `RichText<T>` expose only visible character coordinates (`0..length`) and `SpanId` (`FugueId` does not appear on any public signature of `Document<S>`, `Text`, or `RichText<T>`), and mutators return `Unit` unless a `Boolean` status (`undo`, `redo`, `piece`, `applyPatch`, `removeAnchorPair`, `updateAnchorPayload`) is consumed by callers.
+- [x] `TextCrdtTest` and `RichTextTest` are updated so `FugueId`-level assertions test `TextCrdt` / `RichTextCrdt<T>` directly while `Text` / `RichText<T>` tests verify visible coordinates, `stateFlow`, `patches`, `mutations`, and `UndoManager` behavior with `./kotlin test -p jvm -m kuilt-ext-rich-text` passing.

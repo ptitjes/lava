@@ -185,27 +185,25 @@ val RichTextTest by testSuite {
         }
 
         test("RichTextCrdt peerDeletions satisfies semilattice invariants under concurrent deletions.") {
-            val rt1 = RichText<QuiltedPayload>(replicaId = "peer1")
-            rt1.insertChar(0, 'X')
-            val id = rt1.state.sequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().first().id
+            var crdt1 = RichTextCrdt.empty<QuiltedPayload>()
+            val insRes = crdt1.insertChar(ReplicaId("peer1"), 0, 'X')
+            crdt1 = insRes.state
+            val id = insRes.value
 
-            val rt2 = RichText<QuiltedPayload>(replicaId = "peer2")
-            rt2.piece(rt1.state)
-
-            val rt3 = RichText<QuiltedPayload>(replicaId = "peer3")
-            rt3.piece(rt1.state)
+            var crdt2 = crdt1
+            var crdt3 = crdt1
 
             // Peer 1 deletes X
-            rt1.deleteText(id, "peer1")
+            crdt1 = crdt1.deleteText(ReplicaId("peer1"), id).state
             // Peer 2 deletes X
-            rt2.deleteText(id, "peer2")
+            crdt2 = crdt2.deleteText(ReplicaId("peer2"), id).state
             // Peer 3 deletes and undeletes X
-            rt3.deleteText(id, "peer3")
-            rt3.undeleteText(id, "peer3")
+            crdt3 = crdt3.deleteText(ReplicaId("peer3"), id).state
+            crdt3 = crdt3.undeleteText(ReplicaId("peer3"), id).state
 
-            val s1 = rt1.state
-            val s2 = rt2.state
-            val s3 = rt3.state
+            val s1 = crdt1
+            val s2 = crdt2
+            val s3 = crdt3
 
             // Commutativity of states with peerDeletions
             assertEquals(s1.piece(s2), s2.piece(s1))
@@ -216,7 +214,7 @@ val RichTextTest by testSuite {
 
             // Both peer1 and peer2 deleting peers are preserved
             val merged = (s1.piece(s2)).piece(s3)
-            assertEquals(setOf("peer1", "peer2"), merged.deletingPeers(id))
+            assertEquals(setOf(ReplicaId("peer1"), ReplicaId("peer2")), merged.deletingReplicas(id))
             assertTrue(merged.isDeleted(id))
         }
 
@@ -410,11 +408,11 @@ val RichTextTest by testSuite {
             assertEquals(2, rt.unicodeLength())
         }
 
-        test("removeAt returns null for out-of-bounds index.") {
+        test("removeAt for out-of-bounds index leaves text unchanged.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
             rt.insertChar(0, 'x')
-            val result = rt.removeChar(5)
-            assertEquals(null, result)
+            rt.removeChar(5)
+            assertEquals("x", rt.text())
         }
 
         test("deleting character and inserting does not misplace characters.") {
@@ -517,7 +515,7 @@ val RichTextTest by testSuite {
             rt.insertChar(3, 'l')
             rt.insertChar(4, 'o')
 
-            val (startId, endId) = rt.insertAnchorPair(
+            rt.insertAnchorPair(
                 spanId = "bold-1",
                 startUnicode = 0,
                 endUnicode = 5,
@@ -525,8 +523,6 @@ val RichTextTest by testSuite {
                 expand = ExpandBehavior.Both,
             )
 
-            assertNotNull(startId)
-            assertNotNull(endId)
             assertEquals(7, rt.entityLength()) // 5 chars + 2 anchors
             assertEquals(5, rt.unicodeLength()) // text unchanged
             assertEquals("Hello", rt.text())
@@ -1135,17 +1131,12 @@ val RichTextTest by testSuite {
             assertEquals(0, rt.length)
             assertEquals(0, rt.length())
 
-            val idH = rt.insertChar(0, 'H')
-            val idI = rt.insertChar(1, 'i')
+            rt.insertChar(0, 'H')
+            rt.insertChar(1, 'i')
 
             assertEquals("Hi", rt.text())
             assertEquals(2, rt.length)
             assertEquals(2, rt.length())
-
-            assertEquals(idH, rt.charIdAt(0))
-            assertEquals(idI, rt.charIdAt(1))
-            assertEquals(0, rt.indexOf(idH))
-            assertEquals(1, rt.indexOf(idI))
 
             // Add span around "Hi" (0..2)
             rt.insertAnchorPair(
@@ -1159,8 +1150,6 @@ val RichTextTest by testSuite {
             // Length and character coordinates remain 2 despite internal anchors
             assertEquals("Hi", rt.text())
             assertEquals(2, rt.length)
-            assertEquals(0, rt.indexOf(idH))
-            assertEquals(1, rt.indexOf(idI))
 
             val spans = rt.spans()
             assertEquals(1, spans.size)
@@ -1362,8 +1351,7 @@ val RichTextTest by testSuite {
             assertEquals(11, rt.length)
 
             // Remove character 'W' at index 6 (immediately preceded by space and span-world start anchor)
-            val removedId = rt.removeChar(6)
-            assertNotNull(removedId)
+            rt.removeChar(6)
             assertEquals("Hello orld", rt.text())
             assertEquals(10, rt.length)
 

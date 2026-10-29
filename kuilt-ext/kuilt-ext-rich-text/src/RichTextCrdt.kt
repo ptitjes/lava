@@ -283,14 +283,14 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
     }
 
     // -------------------------------------------------------------------------
-    // Mutators returning RichTextEditResult
+    // Mutators returning EditResult
     // -------------------------------------------------------------------------
 
     public fun insertChar(
         replicaId: ReplicaId,
         index: Int,
         ch: Char,
-    ): RichTextEditResult<T, FugueId> {
+    ): EditResult<RichTextCrdt<T>, FugueId> {
         val entityIdx = resolveInsertEntityIndex(index)
         val (newFugue, insertOp) = fugue.insertAt(replicaId, entityIdx, RichTextItem.Text(ch))
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
@@ -300,14 +300,14 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = SpanAttributeMap.empty(),
             deletions = ReversibleDeletions.empty(),
         )
-        return RichTextEditResult(newState, Patch(delta), insertOp.id)
+        return EditResult(newState, Patch(delta), insertOp.id)
     }
 
     public fun insertText(
         replicaId: ReplicaId,
         index: Int,
         text: String,
-    ): RichTextEditResult<T, List<FugueId>> {
+    ): EditResult<RichTextCrdt<T>, List<FugueId>> {
         var currentState = this
         val opIds = mutableListOf<FugueId>()
         var accumulatedFugueDelta = Fugue.empty<RichTextItem>()
@@ -324,32 +324,32 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = SpanAttributeMap.empty(),
             deletions = ReversibleDeletions.empty(),
         )
-        return RichTextEditResult(currentState, Patch(delta), opIds)
+        return EditResult(currentState, Patch(delta), opIds)
     }
 
     public fun removeChar(
         replicaId: ReplicaId,
         index: Int,
-    ): RichTextEditResult<T, FugueId?> {
+    ): EditResult<RichTextCrdt<T>, FugueId?> {
         val totalChars = length()
         if (index < 0 || index >= totalChars) {
-            return RichTextEditResult(this, Patch(RichTextCrdt.empty<T>()), null)
+            return EditResult(this, Patch(RichTextCrdt.empty<T>()), null)
         }
         val id = charIdAt(index)
         val result = deleteText(replicaId, id)
-        return RichTextEditResult(result.state, result.patch, if (result.value) id else null)
+        return EditResult(result.state, result.patch, if (result.value) id else null)
     }
 
     public fun deleteRange(
         replicaId: ReplicaId,
         start: Int,
         end: Int,
-    ): RichTextEditResult<T, List<FugueId>> {
+    ): EditResult<RichTextCrdt<T>, List<FugueId>> {
         val totalChars = length()
         val s = start.coerceIn(0, totalChars)
         val e = end.coerceIn(s, totalChars)
         if (s == e) {
-            return RichTextEditResult(this, Patch(RichTextCrdt.empty<T>()), emptyList())
+            return EditResult(this, Patch(RichTextCrdt.empty<T>()), emptyList())
         }
 
         val deletedIds = mutableListOf<FugueId>()
@@ -370,13 +370,13 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = SpanAttributeMap.empty(),
             deletions = accumulatedDeletions,
         )
-        return RichTextEditResult(currentState, Patch(delta), deletedIds)
+        return EditResult(currentState, Patch(delta), deletedIds)
     }
 
     public fun deleteText(
         replicaId: ReplicaId,
         id: FugueId,
-    ): RichTextEditResult<T, Boolean> {
+    ): EditResult<RichTextCrdt<T>, Boolean> {
         val (newFugue, patch) = fugue.delete(replicaId, nextLamport(), id)
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val delta = RichTextCrdt<T>(
@@ -384,13 +384,13 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = SpanAttributeMap.empty(),
             deletions = patch.delta,
         )
-        return RichTextEditResult(newState, Patch(delta), true)
+        return EditResult(newState, Patch(delta), true)
     }
 
     public fun undeleteText(
         replicaId: ReplicaId,
         id: FugueId,
-    ): RichTextEditResult<T, Boolean> {
+    ): EditResult<RichTextCrdt<T>, Boolean> {
         val (newFugue, patch) = fugue.undelete(replicaId, nextLamport(), id)
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val delta = RichTextCrdt<T>(
@@ -398,7 +398,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = SpanAttributeMap.empty(),
             deletions = patch.delta,
         )
-        return RichTextEditResult(newState, Patch(delta), true)
+        return EditResult(newState, Patch(delta), true)
     }
 
     public fun insertAnchorPair(
@@ -408,7 +408,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         endIndex: Int,
         payload: T,
         expand: ExpandBehavior = ExpandBehavior.Both,
-    ): RichTextEditResult<T, Pair<FugueId, FugueId>> {
+    ): EditResult<RichTextCrdt<T>, Pair<FugueId, FugueId>> {
         val totalChars = length()
         val s = startIndex.coerceIn(0, totalChars)
         val e = endIndex.coerceIn(s, totalChars)
@@ -437,7 +437,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = deltaAttributes,
             deletions = ReversibleDeletions.empty(),
         )
-        return RichTextEditResult(newState, Patch(delta), startOp.id to endOp.id)
+        return EditResult(newState, Patch(delta), startOp.id to endOp.id)
     }
 
     public fun insertAnchorPair(
@@ -447,17 +447,17 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         endIndex: Int,
         payload: T,
         expand: ExpandBehavior = ExpandBehavior.Both,
-    ): RichTextEditResult<T, Pair<FugueId, FugueId>> =
+    ): EditResult<RichTextCrdt<T>, Pair<FugueId, FugueId>> =
         insertAnchorPair(replicaId, SpanId(spanId), startIndex, endIndex, payload, expand)
 
     public fun deleteAnchorPair(
         replicaId: ReplicaId,
         spanId: SpanId,
-    ): RichTextEditResult<T, Boolean> {
+    ): EditResult<RichTextCrdt<T>, Boolean> {
         val items = fullSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
         val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
         if (anchors.isEmpty() && attributes[spanId] == null) {
-            return RichTextEditResult(this, Patch(RichTextCrdt.empty<T>()), false)
+            return EditResult(this, Patch(RichTextCrdt.empty<T>()), false)
         }
 
         var currentFugue = fugue
@@ -475,24 +475,24 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = SpanAttributeMap.empty(),
             deletions = accumulatedDeletions,
         )
-        return RichTextEditResult(newState, Patch(delta), true)
+        return EditResult(newState, Patch(delta), true)
     }
 
     public fun deleteAnchorPair(
         replicaId: ReplicaId,
         spanId: String,
-    ): RichTextEditResult<T, Boolean> =
+    ): EditResult<RichTextCrdt<T>, Boolean> =
         deleteAnchorPair(replicaId, SpanId(spanId))
 
     public fun reviveAnchorPair(
         replicaId: ReplicaId,
         spanId: SpanId,
         payload: T? = null,
-    ): RichTextEditResult<T, Boolean> {
+    ): EditResult<RichTextCrdt<T>, Boolean> {
         val items = fullSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
         val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
         if (anchors.isEmpty() && payload == null) {
-            return RichTextEditResult(this, Patch(RichTextCrdt.empty<T>()), false)
+            return EditResult(this, Patch(RichTextCrdt.empty<T>()), false)
         }
 
         var currentFugue = fugue
@@ -519,25 +519,25 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = deltaAttributes,
             deletions = accumulatedDeletions,
         )
-        return RichTextEditResult(newState, Patch(delta), true)
+        return EditResult(newState, Patch(delta), true)
     }
 
     public fun reviveAnchorPair(
         replicaId: ReplicaId,
         spanId: String,
         payload: T? = null,
-    ): RichTextEditResult<T, Boolean> =
+    ): EditResult<RichTextCrdt<T>, Boolean> =
         reviveAnchorPair(replicaId, SpanId(spanId), payload)
 
     public fun updateSpanPayload(
         replicaId: ReplicaId,
         spanId: SpanId,
         newPayload: T,
-    ): RichTextEditResult<T, Boolean> {
+    ): EditResult<RichTextCrdt<T>, Boolean> {
         val spanExists = attributes[spanId] != null ||
             allItems().any { it is RichTextItem.Anchor && it.spanId == spanId }
         if (!spanExists) {
-            return RichTextEditResult(this, Patch(RichTextCrdt.empty<T>()), false)
+            return EditResult(this, Patch(RichTextCrdt.empty<T>()), false)
         }
 
         val (newAttributes, deltaAttributes) = attributes.put(spanId, newPayload)
@@ -547,31 +547,31 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             attributes = deltaAttributes,
             deletions = ReversibleDeletions.empty(),
         )
-        return RichTextEditResult(newState, Patch(delta), true)
+        return EditResult(newState, Patch(delta), true)
     }
 
     public fun updateSpanPayload(
         replicaId: ReplicaId,
         spanId: String,
         newPayload: T,
-    ): RichTextEditResult<T, Boolean> =
+    ): EditResult<RichTextCrdt<T>, Boolean> =
         updateSpanPayload(replicaId, SpanId(spanId), newPayload)
 
     public fun updateAnchorPayload(
         replicaId: ReplicaId,
         spanId: SpanId,
         newPayload: T,
-    ): RichTextEditResult<T, Boolean> =
+    ): EditResult<RichTextCrdt<T>, Boolean> =
         updateSpanPayload(replicaId, spanId, newPayload)
 
     public fun updateAnchorPayload(
         replicaId: ReplicaId,
         spanId: String,
         newPayload: T,
-    ): RichTextEditResult<T, Boolean> =
+    ): EditResult<RichTextCrdt<T>, Boolean> =
         updateSpanPayload(replicaId, SpanId(spanId), newPayload)
 
-    public fun apply(op: FugueOp<RichTextItem>): RichTextEditResult<T, Boolean> {
+    public fun apply(op: FugueOp<RichTextItem>): EditResult<RichTextCrdt<T>, Boolean> {
         val (newFugue, applied) = fugue.apply(op)
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val delta = if (applied) {
@@ -583,10 +583,10 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         } else {
             RichTextCrdt.empty<T>()
         }
-        return RichTextEditResult(newState, Patch(delta), applied)
+        return EditResult(newState, Patch(delta), applied)
     }
 
-    public fun piece(other: Fugue<RichTextItem>): RichTextEditResult<T, Boolean> {
+    public fun piece(other: Fugue<RichTextItem>): EditResult<RichTextCrdt<T>, Boolean> {
         val (newFugue, changed) = fugue.piece(other)
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val delta = if (changed) {
@@ -598,7 +598,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         } else {
             RichTextCrdt.empty<T>()
         }
-        return RichTextEditResult(newState, Patch(delta), changed)
+        return EditResult(newState, Patch(delta), changed)
     }
 
     /**
