@@ -40,9 +40,9 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             val handleTab2 = sessionManager.acquireSession("root-1", "doc-1")
             val session2 = handleTab2.session
 
-            // Verify both handles share the exact same underlying DocumentSession and CRDT DocumentSequence
+            // Verify both handles share the exact same underlying DocumentSession and CRDT Text
             assertSame(session1, session2, "Both tabs must share the identical DocumentSession instance")
-            assertSame(session1.documentSequence, session2.documentSequence, "Both tabs must share the identical CRDT DocumentSequence")
+            assertSame(session1.document, session2.document, "Both tabs must share the identical CRDT Text")
             assertEquals(2, session1.refCount.value)
             assertEquals(1, sessionManager.activeSessionCount())
 
@@ -350,7 +350,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             )
             wsB.treeRepository.createRoot("Collab Workspace", rootId = "root-collab")
             val handleB = wsB.documentRepository.acquireSession("root-collab", "doc-late-room")
-            val docSeqB = handleB.session.documentSequence
+            val docB = handleB.session.document
 
             // Subscribe to observeDocument and observePresence on Peer A BEFORE any Sync Room connects
             // and BEFORE any DocumentSession is acquired
@@ -387,7 +387,9 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             }
 
             // Remote Peer B types text and moves cursor
-            docSeqB.appendText("Hello from remote Peer B!")
+            for (ch in "Hello from remote Peer B!") {
+                docB.insertAt(docB.length, ch)
+            }
             presB.setCursor(12)
             presB.setSelection(6, 17)
 
@@ -395,7 +397,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             until(5.seconds) { docStateFlowA.value.text == "Hello from remote Peer B!" }
             assertEquals("Hello from remote Peer B!", docStateFlowA.value.text)
             until(5.seconds) {
-                val persisted = DocumentSequence.load(storeA, "doc-late-room", "peer-a")
+                val persisted = io.github.ptitjes.lava.core.persistence.loadTextDocument(storeA, "doc-late-room", "peer-a")
                 persisted?.text() == "Hello from remote Peer B!"
             }
 

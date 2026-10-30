@@ -3,7 +3,9 @@ package io.github.ptitjes.lava.core.session
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.DocumentSequence
+import io.github.ptitjes.lava.core.persistence.getOrLoadTextDocument
+import io.github.ptitjes.lava.core.persistence.loadTextDocument
+import io.github.ptitjes.lava.core.persistence.save
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
@@ -28,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import us.tractat.kuilt.ext.richtext.Text
 import us.tractat.kuilt.ext.tree.DurableStore
 
 /**
@@ -74,11 +77,34 @@ public class DocumentSessionManager(
         public const val DEFAULT_EVICTION_TIMEOUT_MS: Long = 30_000L
     }
 
-    public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null
-
-    internal val openDocumentsRef = AtomicReference<Map<String, DocumentSequence>>(emptyMap())
-    internal val openDocuments: Map<String, DocumentSequence>
+    internal val openDocumentsRef = AtomicReference<Map<String, Text>>(emptyMap())
+    internal val openDocuments: Map<String, Text>
         get() = openDocumentsRef.load()
+
+    internal fun getOrCreateOpenDocument(docId: String): Text {
+        openDocumentsRef.load()[docId]?.let { return it }
+        val candidate = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId(peerId))
+        var won = false
+        while (true) {
+            val current = openDocumentsRef.load()
+            current[docId]?.let { return it }
+            if (openDocumentsRef.compareAndSet(current, current + (docId to candidate))) {
+                won = true
+                break
+            }
+        }
+        if (won) {
+            managerScope.launch(dispatcher) {
+                val loaded = loadTextDocument(store, docId, peerId)
+                if (loaded != null) {
+                    candidate.piece(loaded.state)
+                }
+            }
+        }
+        return candidate
+    }
+
+    public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null
 
     internal val syncRepositoryFlow: MutableStateFlow<SyncRepository?> = MutableStateFlow(null)
     public var syncRepository: SyncRepository?
@@ -86,37 +112,6 @@ public class DocumentSessionManager(
         set(value) {
             syncRepositoryFlow.update { value }
         }
-
-    internal fun getOrCreateOpenDocumentSequence(docId: String): DocumentSequence {
-        openDocumentsRef.load()[docId]?.let { return it }
-        val candidate = DocumentSequence(replicaId = peerId)
-        while (true) {
-            val current = openDocumentsRef.load()
-            current[docId]?.let { return it }
-            if (openDocumentsRef.compareAndSet(current, current + (docId to candidate))) {
-                return candidate
-            }
-        }
-    }
-
-    internal suspend fun getOrLoadDocumentSequence(docId: String): DocumentSequence {
-        openDocumentsRef.load()[docId]?.let { return it }
-        val loaded = DocumentSequence.load(store, docId, peerId)
-        while (true) {
-            val current = openDocumentsRef.load()
-            val existing = current[docId]
-            if (existing != null) {
-                if (loaded != null) {
-                    existing.piece(loaded.state)
-                }
-                return existing
-            }
-            val created = loaded ?: DocumentSequence(replicaId = peerId)
-            if (openDocumentsRef.compareAndSet(current, current + (docId to created))) {
-                return created
-            }
-        }
-    }
 
     private val managerJob = SupervisorJob(scope.coroutineContext[Job])
     private val managerScope = CoroutineScope(scope.coroutineContext + dispatcher + managerJob)
@@ -158,14 +153,17 @@ public class DocumentSessionManager(
                 return@withLock session.acquire()
             }
 
-            // Load CRDT document sequence from durable store
-            val docSeq = getOrLoadDocumentSequence(docId)
+            // Load CRDT document from active replicator, open documents, durable store, or initialize empty
+            val doc = syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document
+                ?: openDocumentsRef.load()[docId]
+                ?: getOrLoadTextDocument(store, docId, peerId)
+            openDocumentsRef.update { it + (docId to doc) }
             val title = treeRepository.findDocTitle(docId) ?: docId
             session = DocumentSession(
                 rootId = rootId,
                 docId = docId,
                 initialTitle = title,
-                documentSequence = docSeq,
+                document = doc,
                 store = store,
                 treeRepository = treeRepository,
                 peerId = peerId,
@@ -198,6 +196,94 @@ public class DocumentSessionManager(
      */
     public fun getSession(docId: String): DocumentSession? {
         return sessionsRef.load()[docId]?.takeIf { !it.isDisposed }
+    }
+
+    /**
+     * Get or create a [DocumentSession] synchronously. If newly created, begins asynchronous
+     * loading from [store] while immediately returning the active session.
+     */
+    public fun getOrCreateSessionSync(rootId: String, docId: String): DocumentSession {
+        cancelEvictionJob(docId)
+        val existing = sessionsRef.load()[docId]
+        if (existing != null && !existing.isDisposed) {
+            existing.markActive()
+            updateActiveSessions()
+            return existing
+        }
+        val doc = syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document
+            ?: openDocumentsRef.load()[docId]
+            ?: Text(replicaId = us.tractat.kuilt.crdt.ReplicaId(peerId))
+        openDocumentsRef.update { it + (docId to doc) }
+        val session = DocumentSession(
+            rootId = rootId,
+            docId = docId,
+            initialTitle = docId,
+            document = doc,
+            store = store,
+            treeRepository = treeRepository,
+            peerId = peerId,
+            manager = this@DocumentSessionManager,
+            dispatcher = dispatcher,
+            parentJob = managerJob,
+            onDocumentEvent = onDocumentEvent,
+        )
+        var winner = session
+        sessionsRef.update { current ->
+            val found = current[docId]
+            if (found != null && !found.isDisposed) {
+                winner = found
+                current
+            } else {
+                winner = session
+                current + (docId to session)
+            }
+        }
+        updateActiveSessions()
+        onSessionAcquired(winner)
+        if (winner === session) {
+            managerScope.launch(dispatcher) {
+                val title = treeRepository.findDocTitle(docId)
+                if (title != null) {
+                    session.updateTitle(title)
+                }
+                val loaded = loadTextDocument(store, docId, peerId)
+                if (loaded != null) {
+                    doc.piece(loaded.state)
+                    session.updateContentState()
+                }
+            }
+        } else {
+            managerScope.launch(dispatcher) {
+                val loaded = loadTextDocument(store, docId, peerId)
+                if (loaded != null) {
+                    winner.document.piece(loaded.state)
+                    winner.updateContentState()
+                }
+            }
+        }
+        return winner
+    }
+
+    /**
+     * Observe a document's content state reactively through its managed [DocumentSession].
+     */
+    public fun observeDocument(rootId: String, docId: String): StateFlow<io.github.ptitjes.lava.core.repository.DocumentState> {
+        return getOrCreateSessionSync(rootId, docId).contentState
+    }
+
+    /**
+     * Observe a document's presence state reactively through its managed [DocumentSession].
+     */
+    public fun observePresence(rootId: String, docId: String): StateFlow<io.github.ptitjes.lava.core.repository.PresenceState> {
+        return getOrCreateSessionSync(rootId, docId).presenceState
+    }
+
+    public fun updateSessionContentFromRemote(docId: String, remoteState: us.tractat.kuilt.ext.richtext.TextCrdt) {
+        val session = sessionsRef.load()[docId]
+        if (session != null && !session.isDisposed) {
+            session.document.piece(remoteState)
+            session.updateContentState()
+        }
     }
 
     /**
@@ -282,6 +368,14 @@ public class DocumentSessionManager(
         cancelEvictionJob(session.docId)
         updateActiveSessions()
         (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionAcquiredSync(session.rootId, session.docId)
+        // If replicators already exist for docId, sync state between replicator and session
+        val reps = syncRepository?.getDocumentReplicators(session.docId).orEmpty()
+        for (rep in reps) {
+            if (rep.document !== session.document) {
+                rep.document.piece(session.document.state)
+                session.document.piece(rep.document.state)
+            }
+        }
     }
 
     internal fun onSessionReleased(session: DocumentSession) {
@@ -290,8 +384,8 @@ public class DocumentSessionManager(
             updateActiveSessions()
             (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
             managerScope.launch(dispatcher) {
-                session.documentSequence.flushActiveGroup()
-                runSuspendCatching { session.documentSequence.save(store, docId) }
+                session.document.flushActiveGroup()
+                runSuspendCatching { session.document.save(store, docId) }
                 mutex.withLock {
                     if (session.refCount.value == 0) {
                         session.dispose()
@@ -308,8 +402,8 @@ public class DocumentSessionManager(
         updateActiveSessions()
         (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
         managerScope.launch(dispatcher) {
-            session.documentSequence.flushActiveGroup()
-            runSuspendCatching { session.documentSequence.save(store, docId) }
+            session.document.flushActiveGroup()
+            runSuspendCatching { session.document.save(store, docId) }
         }
         val newEvictionJob = managerScope.launch(dispatcher) {
             delay(evictionTimeoutMs)

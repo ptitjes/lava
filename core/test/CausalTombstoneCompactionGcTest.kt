@@ -1,6 +1,9 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.persistence.loadTextDocument
+import io.github.ptitjes.lava.core.persistence.save
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +17,7 @@ import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.SpanId
+import us.tractat.kuilt.ext.richtext.Text
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.quilter.CutFrontier
@@ -22,7 +26,6 @@ import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -39,8 +42,8 @@ val CausalTombstoneCompactionGcTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val seqA = DocumentSequence(replicaId = "peer-a")
-                val seqB = DocumentSequence(replicaId = "peer-b")
+                val seqA = Text(replicaId = ReplicaId("peer-a"))
+                val seqB = Text(replicaId = ReplicaId("peer-b"))
 
                 val repA = DocumentReplicator("doc-gc-1", seqA, roomA, scope)
                 val repB = DocumentReplicator("doc-gc-1", seqB, roomB, scope)
@@ -51,7 +54,9 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 assertNotNull(repB.gcCoordinator)
 
                 // Peer A writes initial text
-                seqA.appendText("Hello World!")
+                for (ch in "Hello World!") {
+                    seqA.insertAt(seqA.length, ch)
+                }
 
                 until(15.seconds) { seqB.text() == "Hello World!" }
                 assertEquals("Hello World!", seqB.text())
@@ -70,10 +75,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 repB.broadcastFullState()
 
                 until(15.seconds) {
-                    // Both replicas should have compacted tombstones
-                    // A fresh Fugue("Hello") with 7 tombstones would have 12 ops total without GC.
-                    // After GC, compacted ids are tracked and tombstone ops are pruned.
-                    seqA.fugue.size == 5 && seqB.fugue.size == 5
+                    seqA.state.sequence.size == 5 && seqB.state.sequence.size == 5
                 }
 
                 assertEquals("Hello", seqA.text())
@@ -262,18 +264,20 @@ val CausalTombstoneCompactionGcTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 // Initialize sequence with shared content
-                val seqA = DocumentSequence(replicaId = "peer-a")
-                seqA.appendText("Base text for collaborative editing.")
+                val seqA = Text(replicaId = ReplicaId("peer-a"))
+                for (ch in "Base text for collaborative editing.") {
+                    seqA.insertAt(seqA.length, ch)
+                }
 
-                val seqB = DocumentSequence(replicaId = "peer-b")
-                seqB.merge(seqA.fugue)
+                val seqB = Text(replicaId = ReplicaId("peer-b"))
+                seqB.piece(seqA.state)
 
-                val seqC = DocumentSequence(replicaId = "peer-c")
-                seqC.merge(seqA.fugue)
+                val seqC = Text(replicaId = ReplicaId("peer-c"))
+                seqC.piece(seqA.state)
 
                 // Peer A and B edit and compact tombstones
                 seqA.removeAt(0) // Remove 'B' -> "ase text for collaborative editing."
-                seqB.merge(seqA.fugue)
+                seqB.piece(seqA.state)
 
                 // Compact on A and B
                 val cut = CutFrontier(
@@ -281,19 +285,16 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     frontierMax = VersionVector(mapOf(ReplicaId("peer-a") to 1L, ReplicaId("peer-b") to 0L)),
                 )
                 val delivered = VersionVector(mapOf(ReplicaId("peer-a") to 1L, ReplicaId("peer-b") to 0L))
-                val compactedA = seqA.fugue.compact(cut.stableCut, cut.frontierMax, delivered)
-                if (compactedA != null) {
-                    seqA.merge(compactedA.first)
-                    seqB.merge(compactedA.first)
-                }
+                seqA.compact(cut.stableCut, cut.frontierMax, delivered)
+                seqB.piece(seqA.state)
 
                 // Peer C was lagging and makes a concurrent edit at index 5
                 seqC.insertAt(4, '-') // "Base- text for collaborative editing."
 
                 // Merge C's edit into compacted sequence A and B
-                seqA.merge(seqC.fugue)
-                seqB.merge(seqC.fugue)
-                seqC.merge(seqA.fugue)
+                seqA.piece(seqC.state)
+                seqB.piece(seqC.state)
+                seqC.piece(seqA.state)
 
                 assertEquals(seqA.text(), seqB.text())
                 assertEquals(seqB.text(), seqC.text())
@@ -307,16 +308,16 @@ val CausalTombstoneCompactionGcTest by testSuite {
     testSuite("Compacted snapshots persisted to DurableStore") {
         test("persisting compacted states bounds on-disk storage size and restores accurately.") {
             val store = InMemoryDurableStore()
-            val seq = DocumentSequence(replicaId = "peer-a")
+            val seq = Text(replicaId = ReplicaId("peer-a"))
 
             // Write 100 characters and delete 90 of them
             for (i in 0 until 100) {
-                seq.appendText("X")
+                seq.insertAt(seq.length, 'X')
             }
             for (i in 0 until 90) {
                 seq.removeAt(0)
             }
-            assertEquals(10, seq.length())
+            assertEquals(10, seq.length)
 
             // Compact tombstones
             val cut = CutFrontier(
@@ -324,19 +325,16 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 frontierMax = VersionVector(mapOf(ReplicaId("peer-a") to 190L)),
             )
             val delivered = VersionVector(mapOf(ReplicaId("peer-a") to 190L))
-            val compactedResult = seq.fugue.compact(cut.stableCut, cut.frontierMax, delivered)
-            if (compactedResult != null) {
-                seq.merge(compactedResult.first)
-            }
+            seq.compact(cut.stableCut, cut.frontierMax, delivered)
 
             // Save compacted sequence to DurableStore
             seq.save(store, "doc-compact-1")
 
             // Load back from DurableStore
-            val loaded = DocumentSequence.load(store, "doc-compact-1", "peer-b")
+            val loaded = loadTextDocument(store, "doc-compact-1", "peer-b")
             assertNotNull(loaded)
             assertEquals("XXXXXXXXXX", loaded.text())
-            assertEquals(10, loaded.length())
+            assertEquals(10, loaded.length)
 
             // Save tree with multiple superseded moves
             val tree = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
@@ -390,15 +388,17 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 )
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val seqA = DocumentSequence(replicaId = "peer-a")
-                val seqB = DocumentSequence(replicaId = "peer-b")
+                val seqA = Text(replicaId = ReplicaId("peer-a"))
+                val seqB = Text(replicaId = ReplicaId("peer-b"))
 
                 val repA = DocumentReplicator("doc-depart-1", seqA, roomA, scope, config)
                 val repB = DocumentReplicator("doc-depart-1", seqB, roomB, scope, config)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
-                seqA.appendText("Initial Text")
+                for (ch in "Initial Text") {
+                    seqA.insertAt(seqA.length, ch)
+                }
                 until(15.seconds) { seqB.text() == "Initial Text" }
 
                 // Disconnect Peer B
@@ -408,7 +408,9 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 delay(300)
 
                 // Peer A continues editing and deleting text
-                seqA.appendText(" - More Text")
+                for (ch in " - More Text") {
+                    seqA.insertAt(seqA.length, ch)
+                }
                 for (i in 0 until 5) {
                     seqA.removeAt(0)
                 }
@@ -435,7 +437,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
             try {
                 val numPeers = 3
                 val peers = (1..numPeers).map { "peer-$it" }
-                val seqs = peers.map { DocumentSequence(replicaId = it) }
+                val seqs = peers.map { Text(replicaId = ReplicaId(it)) }
                 val trees = peers.map {
                     ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
                         replicaId = it,
@@ -461,8 +463,8 @@ val CausalTombstoneCompactionGcTest by testSuite {
                         val tree = trees[i]
 
                         // Text insertions and deletions
-                        seq.insertAt(seq.length(), ('a' + (round + i) % 26))
-                        if (seq.length() > 5) {
+                        seq.insertAt(seq.length, ('a' + (round + i) % 26))
+                        if (seq.length > 5) {
                             seq.removeAt(0)
                         }
 
@@ -479,7 +481,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     for (i in 0 until numPeers) {
                         for (j in 0 until numPeers) {
                             if (i != j) {
-                                seqs[i].merge(seqs[j].fugue)
+                                seqs[i].piece(seqs[j].state)
                                 trees[i].piece(trees[j].state)
                             }
                         }
@@ -498,10 +500,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                         val delivered = VersionVector(maxSeqs)
 
                         for (seq in seqs) {
-                            val compacted = seq.fugue.compact(cut.stableCut, cut.frontierMax, delivered)
-                            if (compacted != null) {
-                                seq.merge(compacted.first)
-                            }
+                            seq.compact(cut.stableCut, cut.frontierMax, delivered)
                         }
 
                         for (tree in trees) {
@@ -517,7 +516,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 for (i in 0 until numPeers) {
                     for (j in 0 until numPeers) {
                         if (i != j) {
-                            seqs[i].merge(seqs[j].fugue)
+                            seqs[i].piece(seqs[j].state)
                             trees[i].piece(trees[j].state)
                         }
                     }

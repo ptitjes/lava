@@ -206,12 +206,12 @@ val SharedRootSyncRepositoryTest by testSuite {
             // Verify durable persistence on B and C
             withClue("Store B has LateNote") {
                 until(10.seconds) {
-                    DocumentSequence.load(storeB, "doc-late-1", "peer-b")?.text() == "Written by A before B and C opened tab"
+                    io.github.ptitjes.lava.core.persistence.loadTextDocument(storeB, "doc-late-1", "peer-b")?.text() == "Written by A before B and C opened tab"
                 }
             }
             withClue("Store C has LateNote") {
                 until(10.seconds) {
-                    DocumentSequence.load(storeC, "doc-late-1", "peer-c")?.text() == "Written by A before B and C opened tab"
+                    io.github.ptitjes.lava.core.persistence.loadTextDocument(storeC, "doc-late-1", "peer-c")?.text() == "Written by A before B and C opened tab"
                 }
             }
 

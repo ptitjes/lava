@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.SqliteTreeExpansionStorage
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import us.tractat.kuilt.ext.tree.FileSystemDurableStore
@@ -13,6 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 private fun createInMemorySqliteDriver(): SqlDriver {
     return JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
@@ -321,6 +323,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
 
                 ws.treeRepository.getOrOpenRoot("root-research")
                 val treeFlow = ws.treeRepository.observeTree("root-research")
+                until(5.seconds) { treeFlow.value.any { it.parentId == folder.nodeId } }
                 val treeNodes = treeFlow.value.filter { it.parentId == folder.nodeId }
                 assertEquals(1, treeNodes.size)
                 assertEquals("CRDT Deep Dive", treeNodes[0].name)

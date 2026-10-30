@@ -6,7 +6,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.DocumentContent
 import io.github.ptitjes.lava.core.DocumentQuads
-import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.FTS5SearchProjection
 import io.github.ptitjes.lava.core.LavaNodeKind
 import io.github.ptitjes.lava.core.LavaNodeMetadata
@@ -18,6 +17,7 @@ import io.github.ptitjes.lava.core.QuadStoreProjection
 import io.github.ptitjes.lava.core.RootManifest
 import io.github.ptitjes.lava.core.SearchResult
 import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.persistence.loadTextDocument
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
@@ -200,7 +200,7 @@ public class ProjectionPipeline(
     public suspend fun handleDocumentEvent(event: DocumentChangeEvent) {
         when (event) {
             is DocumentChangeEvent.ContentChanged -> {
-                projectDocument(
+                queueDocumentProjection(
                     docId = event.docId,
                     rootId = event.rootId ?: "",
                     title = event.title,
@@ -209,17 +209,14 @@ public class ProjectionPipeline(
                 )
             }
             is DocumentChangeEvent.TitleChanged -> {
-                val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId)
-                    ?: event.markdownText.ifEmpty {
-                        runSuspendCatching { documentRepository.readDocumentText(event.docId, event.rootId ?: "") }.getOrDefault("")
-                    }
-                val finalText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId) ?: text
-                if (finalText.isNotEmpty()) {
-                    projectDocument(
+                val liveText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId)
+                    ?: event.markdownText
+                if (liveText.isNotEmpty()) {
+                    queueDocumentProjection(
                         docId = event.docId,
                         rootId = event.rootId ?: "",
                         title = event.newTitle,
-                        text = finalText,
+                        text = liveText,
                         lamport = 0L,
                     )
                 } else {
@@ -621,11 +618,11 @@ public class ProjectionPipeline(
         for (docId in allDocIds) {
             val meta = docMetaMap[docId]
             val rootId = meta?.rootId ?: ""
-            val docSeq = DocumentSequence.load(store, docId, peerId)
+            val doc = loadTextDocument(store, docId, peerId)
             val text = documentRepository.readDocumentText(docId, rootId).ifEmpty {
-                docSeq?.text() ?: ""
+                doc?.text() ?: ""
             }
-            val lamport = docSeq?.lamportClock ?: 0L
+            val lamport = doc?.lamportClock ?: 0L
             docTexts[docId] = text to lamport
         }
 
@@ -739,25 +736,25 @@ public class ProjectionPipeline(
 
         val allDocIds = scanAllDocIds(docMetaMap.keys)
         for (docId in allDocIds) {
-            val docSeq = DocumentSequence.load(store, docId, peerId) ?: continue
+            val doc = loadTextDocument(store, docId, peerId) ?: continue
             val meta = docMetaMap[docId]
             val rootId = meta?.rootId ?: ""
             val title = meta?.title ?: docId
             val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
 
             val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
-            val alreadyProjected = treeProj.isAlreadyProjected(docId, docSeq.lamportClock)
+            val alreadyProjected = treeProj.isAlreadyProjected(docId, doc.lamportClock)
             if (alreadyProjected) {
                 continue
             }
 
-            val text = docSeq.text()
+            val text = doc.text()
             projectDocument(
                 docId = docId,
                 rootId = rootId,
                 title = title,
                 text = text,
-                lamport = docSeq.lamportClock,
+                lamport = doc.lamportClock,
                 docTypeId = docTypeId,
             )
         }
@@ -831,10 +828,14 @@ public class ProjectionPipeline(
     }
 
     override fun close() {
+        if (isClosed) return
         isClosed = true
         docEventListenerCloseable?.close()
+        docEventListenerCloseable = null
         treeEventsJob?.cancel()
+        treeEventsJob = null
         docEventsJob?.cancel()
+        docEventsJob = null
         ftsProjection?.close()
         quadStore?.close()
         scope.cancel()

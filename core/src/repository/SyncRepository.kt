@@ -5,7 +5,6 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.DocumentReplicator
-import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.LavaNodeKind
 import io.github.ptitjes.lava.core.LavaNodeMetadata
 import io.github.ptitjes.lava.core.LavaTreeNode
@@ -15,6 +14,9 @@ import io.github.ptitjes.lava.core.TreeReplicator
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.RootInviteState
+import io.github.ptitjes.lava.core.persistence.getOrLoadTextDocument
+import io.github.ptitjes.lava.core.persistence.loadTextDocument
+import io.github.ptitjes.lava.core.persistence.save
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -49,7 +51,9 @@ import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.CloseReason
 import io.github.ptitjes.lava.core.net.LavaTag
 import io.github.ptitjes.lava.core.net.NonClosingSeamView
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.ext.access.AccessRole
+import us.tractat.kuilt.ext.richtext.Text
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.DurableStoreKeys
 import us.tractat.kuilt.session.LeaveReason
@@ -764,36 +768,40 @@ public class LavaSyncRepository(
     override fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator? {
         val effectiveDocRepo = documentRepository as? LavaDocumentRepository
         val session = effectiveDocRepo?.sessionManager?.getSession(docId)
-        val docSeq = session?.documentSequence
-            ?: effectiveDocRepo?.sessionManager?.getOrCreateOpenDocumentSequence(docId)
-            ?: DocumentSequence(replicaId = peerId)
+        val doc = session?.document
+            ?: effectiveDocRepo?.sessionManager?.getOrCreateOpenDocument(docId)
+            ?: Text(replicaId = ReplicaId(peerId))
 
         val existing = docReplicators.load()[docId]?.firstOrNull { it.room === room }
         if (existing != null) return existing
 
         val replicator = DocumentReplicator(
             docId = docId,
-            documentSequence = docSeq,
+            document = doc,
             room = room,
             scope = scope,
-            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyInterval = 250.milliseconds),
+            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
             onRemoteMerged = {
-                docSeq.save(store, docId)
+                doc.save(store, docId)
                 val currentDocRepo = documentRepository as? LavaDocumentRepository
                 val currentSession = currentDocRepo?.sessionManager?.getSession(docId)
+                if (currentSession != null && currentSession.document !== doc) {
+                    currentSession.document.piece(doc.state)
+                }
+                currentDocRepo?.sessionManager?.updateSessionContentFromRemote(docId, doc.state)
                 val rootId = currentSession?.rootId ?: findRootIdForDoc(docId)
-                currentDocRepo?.handleRemoteDocumentMerged(docId, rootId, docSeq)
                 val title = if (rootId.isNotBlank()) {
                     treeRepository.findDocTitle(docId) ?: docId
                 } else {
                     docId
                 }
+                currentDocRepo?.handleRemoteDocumentMerged(docId, rootId, doc.text(), doc.lamportClock)
                 projectionPipeline?.projectDocument(
                     docId = docId,
                     rootId = rootId,
                     title = title,
-                    text = docSeq.text(),
-                    lamport = docSeq.lamportClock,
+                    text = doc.text(),
+                    lamport = doc.lamportClock,
                 )
                 currentSession?.updateContentState()
             },
@@ -817,9 +825,9 @@ public class LavaSyncRepository(
         }
 
         scope.launch(dispatcher) {
-            val loaded = DocumentSequence.load(store, docId, peerId)
+            val loaded = loadTextDocument(store, docId, peerId)
             if (loaded != null) {
-                docSeq.piece(loaded.state)
+                doc.piece(loaded.state)
             }
             runSuspendCatching { replicator.broadcast() }
         }

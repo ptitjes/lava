@@ -120,8 +120,10 @@ val DocumentRepositoryTest by testSuite {
             }
 
             // applyChange on unopened document
-            val applied = docRepo.applyChange("doc-unopened", "root-p") { docSeq ->
-                docSeq.appendText("Direct change")
+            val applied = docRepo.applyChange("doc-unopened", "root-p") { doc ->
+                for (ch in "Direct change") {
+                    doc.insertAt(doc.length, ch)
+                }
             }
             assertTrue(applied)
 

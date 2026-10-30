@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import us.tractat.kuilt.ext.richtext.Text
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import kotlin.test.assertEquals
@@ -8,7 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-private fun DocumentSequence.insertTextAt(index: Int, text: String) {
+private fun Text.insertTextAt(index: Int, text: String) {
     var pos = index
     for (char in text) {
         insertAt(pos, char)

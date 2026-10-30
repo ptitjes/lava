@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.XDH
+import io.github.ptitjes.lava.core.persistence.save
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.access.AccessRole
@@ -29,17 +30,22 @@ val CrashSimulationPersistenceTest by testSuite {
             ws.treeRepository.createRoot("Project Alpha", "root-alpha")
             ws.treeRepository.createDocRef("root-alpha", "doc-1", "Notes", "markdown")
             val handle = ws.documentRepository.acquireSession("root-alpha", "doc-1")
-            val doc = handle.session.documentSequence
-            doc.appendText("Initial stable content")
+            val doc = handle.session.document
+            for (ch in "Initial stable content") {
+                doc.insertAt(doc.length, ch)
+            }
             doc.save(crashStore, "doc-1")
 
             // Verify initial save
-            val loadedInitial = DocumentSequence.load(crashStore, "doc-1", "peer-a")
+            val loadedInitial = io.github.ptitjes.lava.core.persistence.loadTextDocument(crashStore, "doc-1", "peer-a")
             assertNotNull(loadedInitial)
             assertEquals("Initial stable content", loadedInitial.text())
 
             // Step 2: Attempt to save updated content with a simulated crash during write
-            doc.appendText(" - Uncommitted work in progress")
+            for (ch in " - Uncommitted work in progress") {
+                doc.insertAt(doc.length, ch)
+            }
+
             crashStore.failNextWrite(atByteOffset = 5)
 
             assertFailsWith<IllegalStateException> {
@@ -200,12 +206,16 @@ val CrashSimulationPersistenceTest by testSuite {
 
             // 2. Setup document with multiple edits and deletions
             val handle = ws.documentRepository.acquireSession("root-compact", "doc-c")
-            val doc = handle.session.documentSequence
-            doc.appendText("Hello World")
+            val doc = handle.session.document
+            for (ch in "Hello World") {
+                doc.insertAt(doc.length, ch)
+            }
             for (i in 0 until 6) {
                 doc.removeAt(5) // Remove " World"
             }
-            doc.appendText(" Universe!")
+            for (ch in " Universe!") {
+                doc.insertAt(doc.length, ch)
+            }
             doc.save(store, "doc-c")
             assertEquals("Hello Universe!", doc.text())
 

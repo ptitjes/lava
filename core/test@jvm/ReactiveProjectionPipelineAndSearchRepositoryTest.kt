@@ -3,10 +3,12 @@ package io.github.ptitjes.lava.core
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.FragmentType
 import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.LavaSearchRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -16,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 private fun createInMemorySqliteDriver(): SqlDriver {
     return JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
@@ -275,6 +278,10 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
                 }
 
                 ws.searchRepository.flush()
+
+                until(15.seconds) {
+                    ws.searchRepository.getBacklinks("http://example.org/Target").size == docCount
+                }
 
                 // Verify all 12 documents are indexed in FTS5 and QuadStore
                 for (idx in 1..docCount) {

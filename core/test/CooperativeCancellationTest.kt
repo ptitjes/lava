@@ -137,22 +137,22 @@ val CooperativeCancellationTest by testSuite {
             val session = handle.session
             assertEquals(DocumentSessionStatus.ACTIVE, session.status.value)
 
-            // Perform direct unpersisted mutation on documentSequence to verify close() flushes and saves it
-            session.documentSequence.insertAt(0, 'X')
-            session.documentSequence.insertAt(1, 'Y')
-            session.documentSequence.insertAt(2, 'Z')
+            // Perform direct unpersisted mutation on document to verify close() flushes and saves it
+            session.document.insertAt(0, 'X')
+            session.document.insertAt(1, 'Y')
+            session.document.insertAt(2, 'Z')
 
             sessionManager.close()
 
             assertTrue(session.isDisposed, "Open DocumentSession must be marked DISPOSED when DocumentSessionManager closes")
             assertEquals(DocumentSessionStatus.DISPOSED, session.status.value)
             assertTrue(sessionManager.activeSessions.value.isEmpty(), "activeSessions must be empty after close()")
-            assertEquals(1, session.documentSequence.undoManager.undoStackDepth(), "Active undo group must be flushed on close()")
+            assertEquals(1, session.document.undoStackDepth(), "Active undo group must be flushed on close()")
 
             until(5.seconds) {
-                DocumentSequence.load(store, "doc-teardown", "peer-teardown")?.text() == "XYZ"
+                io.github.ptitjes.lava.core.persistence.loadTextDocument(store, "doc-teardown", "peer-teardown")?.text() == "XYZ"
             }
-            val loaded = DocumentSequence.load(store, "doc-teardown", "peer-teardown")
+            val loaded = io.github.ptitjes.lava.core.persistence.loadTextDocument(store, "doc-teardown", "peer-teardown")
             assertEquals("XYZ", loaded?.text())
 
             ws.close()

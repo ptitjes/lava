@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,11 +13,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.crdt.Fugue
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.ext.richtext.Text
+import us.tractat.kuilt.ext.richtext.TextCrdt
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
-import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -36,10 +38,10 @@ val P2PDocumentReplicationTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, _) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val seq = DocumentSequence(replicaId = "peer-a")
+                val doc = Text(replicaId = ReplicaId("peer-a"))
                 val replicator = DocumentReplicator(
                     docId = "spec-doc",
-                    documentSequence = seq,
+                    document = doc,
                     room = roomA,
                     scope = scope,
                 )
@@ -59,31 +61,33 @@ val P2PDocumentReplicationTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val seqA = DocumentSequence(replicaId = "peer-a")
-                val seqB = DocumentSequence(replicaId = "peer-b")
+                val docA = Text(replicaId = ReplicaId("peer-a"))
+                val docB = Text(replicaId = ReplicaId("peer-b"))
 
-                val repA = DocumentReplicator("doc-1", seqA, roomA, scope)
-                val repB = DocumentReplicator("doc-1", seqB, roomB, scope)
+                val repA = DocumentReplicator("doc-1", docA, roomA, scope)
+                val repB = DocumentReplicator("doc-1", docB, roomB, scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
                 // Peer A writes "Hello"
-                seqA.appendText("Hello")
+                for (ch in "Hello") {
+                    docA.insertAt(docA.length, ch)
+                }
 
                 // Verify that Peer B converges to have "Hello"
-                until(15.seconds) { seqB.text() == "Hello" }
-                assertEquals("Hello", seqB.text())
+                until(15.seconds) { docB.text() == "Hello" }
+                assertEquals("Hello", docB.text())
 
                 // Verify that roomA broadcasted QuiltMessage.Delta frames
                 until(15.seconds) {
                     val count = roomA.broadcasts.mapNotNull { bytes ->
                         try {
                             val decoded = Cbor.decodeFromByteArray(
-                                QuiltMessage.serializer(DocumentSequence.serializer()),
-                                bytes
+                                QuiltMessage.serializer(TextCrdt.serializer()),
+                                bytes,
                             )
                             @Suppress("UNCHECKED_CAST")
-                            decoded as? QuiltMessage.Delta<us.tractat.kuilt.ext.richtext.TextCrdt>
+                            decoded as? QuiltMessage.Delta<TextCrdt>
                         } catch (_: Exception) {
                             null
                         }
@@ -93,11 +97,11 @@ val P2PDocumentReplicationTest by testSuite {
                 val deltas = roomA.broadcasts.mapNotNull { bytes ->
                     try {
                         val decoded = Cbor.decodeFromByteArray(
-                            QuiltMessage.serializer(DocumentSequence.serializer()),
-                            bytes
+                            QuiltMessage.serializer(TextCrdt.serializer()),
+                            bytes,
                         )
                         @Suppress("UNCHECKED_CAST")
-                        decoded as? QuiltMessage.Delta<us.tractat.kuilt.ext.richtext.TextCrdt>
+                        decoded as? QuiltMessage.Delta<TextCrdt>
                     } catch (_: Exception) {
                         null
                     }
@@ -107,10 +111,10 @@ val P2PDocumentReplicationTest by testSuite {
                 assertEquals("o", lastDelta.delta.text())
 
                 // Peer A deletes character at index 1 ("Hllo")
-                seqA.removeAt(1)
+                docA.removeAt(1)
 
-                until(15.seconds) { seqB.text() == "Hllo" }
-                assertEquals("Hllo", seqB.text())
+                until(15.seconds) { docB.text() == "Hllo" }
+                assertEquals("Hllo", docB.text())
 
                 repA.close()
                 repB.close()
@@ -126,11 +130,11 @@ val P2PDocumentReplicationTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val seqA = DocumentSequence(replicaId = "peer-a")
-                val seqB = DocumentSequence(replicaId = "peer-b")
+                val docA = Text(replicaId = ReplicaId("peer-a"))
+                val docB = Text(replicaId = ReplicaId("peer-b"))
 
-                val repA = DocumentReplicator("doc-1", seqA, roomA, scope)
-                val repB = DocumentReplicator("doc-1", seqB, roomB, scope)
+                val repA = DocumentReplicator("doc-1", docA, roomA, scope)
+                val repB = DocumentReplicator("doc-1", docB, roomB, scope)
 
                 // Wire B -> A normally
                 scope.launch {
@@ -140,7 +144,7 @@ val P2PDocumentReplicationTest by testSuite {
                 }
 
                 // Intercept A -> B: capture delta frames to reorder them
-                val serializer = QuiltMessage.serializer(DocumentSequence.serializer())
+                val serializer = QuiltMessage.serializer(TextCrdt.serializer())
                 val capturedDeltas = mutableListOf<Pair<Long, ByteArray>>()
                 val captureMutex = Mutex()
 
@@ -162,8 +166,8 @@ val P2PDocumentReplicationTest by testSuite {
                 }
 
                 // Peer A inserts 'A' (seq 1) and 'B' (seq 2)
-                seqA.insertAt(0, 'A')
-                seqA.insertAt(1, 'B')
+                docA.insertAt(0, 'A')
+                docA.insertAt(1, 'B')
 
                 // Wait until both deltas are captured
                 until(15.seconds) {
@@ -189,14 +193,14 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // Verify that seq 2 is causally buffered: Peer B does NOT yet have "AB"
                 delay(100)
-                assertTrue(seqB.text() != "AB", "Out-of-order delta must be causally buffered")
+                assertTrue(docB.text() != "AB", "Out-of-order delta must be causally buffered")
 
                 // Now deliver seq 1 to Peer B (fills gap)
                 roomB.channelOrNull(repB.channelId)?.deliver(PeerId("peer-a"), seq1Bytes)
 
                 // Peer B must now process buffered seq 2 and converge to "AB"
-                until(15.seconds) { seqB.text() == "AB" }
-                assertEquals("AB", seqB.text())
+                until(15.seconds) { docB.text() == "AB" }
+                assertEquals("AB", docB.text())
 
                 repA.close()
                 repB.close()
@@ -212,8 +216,8 @@ val P2PDocumentReplicationTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val seqA = DocumentSequence(replicaId = "peer-a")
-                val seqB = DocumentSequence(replicaId = "peer-b")
+                val docA = Text(replicaId = ReplicaId("peer-a"))
+                val docB = Text(replicaId = ReplicaId("peer-b"))
 
                 // Fast anti-entropy config for test
                 val fastConfig = QuilterConfig(
@@ -221,8 +225,8 @@ val P2PDocumentReplicationTest by testSuite {
                     resendRetryInterval = 100.milliseconds,
                 )
 
-                val repA = DocumentReplicator("doc-1", seqA, roomA, scope, fastConfig)
-                val repB = DocumentReplicator("doc-1", seqB, roomB, scope, fastConfig)
+                val repA = DocumentReplicator("doc-1", docA, roomA, scope, fastConfig)
+                val repB = DocumentReplicator("doc-1", docB, roomB, scope, fastConfig)
 
                 // Wire with pause switch (starts unpaused = initial sync)
                 val partitionActive = AtomicBoolean(false)
@@ -230,21 +234,27 @@ val P2PDocumentReplicationTest by testSuite {
                 wireFakeRooms(roomA, roomB, repA.channelId, scope, partitionActive, bufferOnPartition)
 
                 // Base sync before partition over the channel
-                seqA.appendText("Lava CRDT")
-                until(15.seconds) { seqB.text() == "Lava CRDT" }
+                for (ch in "Lava CRDT") {
+                    docA.insertAt(docA.length, ch)
+                }
+                until(15.seconds) { docB.text() == "Lava CRDT" }
                 delay(50)
 
                 // Enable partition (drop frames)
                 partitionActive.store(true)
 
                 // Concurrent edits during network partition
-                seqA.appendText(" Engine")
-                seqB.appendText(" Protocol")
+                for (ch in " Engine") {
+                    docA.insertAt(docA.length, ch)
+                }
+                for (ch in " Protocol") {
+                    docB.insertAt(docB.length, ch)
+                }
 
                 // During partition, neither peer sees the other's edit
                 delay(100)
-                assertEquals("Lava CRDT Engine", seqA.text())
-                assertEquals("Lava CRDT Protocol", seqB.text())
+                assertEquals("Lava CRDT Engine", docA.text())
+                assertEquals("Lava CRDT Protocol", docB.text())
 
                 // Heal the partition
                 partitionActive.store(false)
@@ -254,13 +264,13 @@ val P2PDocumentReplicationTest by testSuite {
                 repB.broadcastFullState()
 
                 until(5.seconds) {
-                    seqA.text() == seqB.text()
+                    docA.text() == docB.text()
                 }
 
-                assertEquals(seqA.text(), seqB.text())
-                assertTrue(seqA.text().contains("Lava CRDT"))
-                assertTrue(seqA.text().contains("Engine"))
-                assertTrue(seqA.text().contains("Protocol"))
+                assertEquals(docA.text(), docB.text())
+                assertTrue(docA.text().contains("Lava CRDT"))
+                assertTrue(docA.text().contains("Engine"))
+                assertTrue(docA.text().contains("Protocol"))
 
                 repA.close()
                 repB.close()
@@ -284,8 +294,8 @@ val P2PDocumentReplicationTest by testSuite {
 
                 val handleA = wsA.documentRepository.acquireSession("team-root", "doc-collab")
                 val handleB = wsB.documentRepository.acquireSession("team-root", "doc-collab")
-                val docA = handleA.session.documentSequence
-                val docB = handleB.session.documentSequence
+                val docA = handleA.session.document
+                val docB = handleB.session.document
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val replicatorA = syncRepoA.connectDocumentChannel(roomA, "doc-collab")
@@ -299,14 +309,18 @@ val P2PDocumentReplicationTest by testSuite {
                 wireFakeRooms(roomA, roomB, replicatorA.channelId, scope)
 
                 // Peer A types in the document
-                docA.appendText("Live collaboration")
+                for (ch in "Live collaboration") {
+                    docA.insertAt(docA.length, ch)
+                }
 
                 // Peer B observes the replicated content
                 until(15.seconds) { docB.text() == "Live collaboration" }
                 assertEquals("Live collaboration", docB.text())
 
                 // Peer B appends text
-                docB.appendText(" works!")
+                for (ch in " works!") {
+                    docB.insertAt(docB.length, ch)
+                }
 
                 // Peer A observes the remote edit
                 until(15.seconds) { docA.text() == "Live collaboration works!" }
@@ -323,17 +337,18 @@ val P2PDocumentReplicationTest by testSuite {
     }
 
     testSuite("CRDT merge and serialization round-trip") {
-        test("document fugue state serializes and deserializes correctly via wireSerializer.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            seq.appendText("Deterministic CRDT serialization")
-            seq.removeAt(0) // tombstone 'D'
+        test("document text state serializes and deserializes correctly via TextCrdt.") {
+            val doc = Text(replicaId = ReplicaId("peer-a"))
+            for (ch in "Deterministic CRDT serialization") {
+                doc.insertAt(doc.length, ch)
+            }
+            doc.removeAt(0) // tombstone 'D'
 
-            val serializer = DocumentSequence.wireSerializer()
-            val cborBytes = Cbor.encodeToByteArray(serializer, seq.fugue)
-            val deserialized = Cbor.decodeFromByteArray(serializer, cborBytes)
+            val cborBytes = TextCrdt.encode(doc.state)
+            val deserialized = TextCrdt.decode(cborBytes)
 
-            assertEquals(seq.fugue.toList(), deserialized.toList())
-            assertEquals(seq.text(), deserialized.toList().joinToString(""))
+            assertEquals(doc.state, deserialized)
+            assertEquals(doc.text(), deserialized.text())
         }
     }
 }
@@ -377,27 +392,20 @@ private fun wireFakeRooms(
         }
     }
 
-    if (bufferOnPartition) {
-        fScope.launch {
-            while (true) {
-                delay(20)
-                if (!paused.load()) {
-                    val toFlushA = mutexA.withLock {
-                        val items = bufferA.toList()
+    fScope.launch {
+        while (true) {
+            delay(10)
+            if (!paused.load()) {
+                mutexA.withLock {
+                    if (bufferA.isNotEmpty()) {
+                        bufferA.forEach { roomA.channelOrNull(channelId)?.deliver(it.first, it.second) }
                         bufferA.clear()
-                        items
                     }
-                    for ((sender, payload) in toFlushA) {
-                        roomA.channelOrNull(channelId)?.deliver(sender, payload)
-                    }
-
-                    val toFlushB = mutexB.withLock {
-                        val items = bufferB.toList()
+                }
+                mutexB.withLock {
+                    if (bufferB.isNotEmpty()) {
+                        bufferB.forEach { roomB.channelOrNull(channelId)?.deliver(it.first, it.second) }
                         bufferB.clear()
-                        items
-                    }
-                    for ((sender, payload) in toFlushB) {
-                        roomB.channelOrNull(channelId)?.deliver(sender, payload)
                     }
                 }
             }

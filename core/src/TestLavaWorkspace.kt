@@ -104,6 +104,10 @@ public class TestLavaWorkspace(
         dispatcher = dispatcher,
     )
 
+    init {
+        documentRepository.syncRepository = syncRepository
+    }
+
     override fun close() {
         runCatching { projectionPipeline.close() }
         runCatching { syncRepository.close() }

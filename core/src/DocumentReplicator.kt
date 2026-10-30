@@ -6,6 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
@@ -13,6 +14,7 @@ import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.ext.richtext.ReversibleDeletions
+import us.tractat.kuilt.ext.richtext.Text
 import us.tractat.kuilt.ext.richtext.TextCrdt
 import us.tractat.kuilt.ext.richtext.TextGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
@@ -21,7 +23,7 @@ import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.RoomReplicator
 
 /**
- * Replicates a [DocumentSequence] (TextCrdt) over a [Room] using the dedicated
+ * Replicates a [Text] (TextCrdt) over a [Room] using the dedicated
  * Content Channel `"lava:doc:<docId>:content"`.
  *
  * Uses Kuilt's [RoomReplicator] and [Quilter] to replicate causal CRDT deltas,
@@ -33,20 +35,20 @@ import us.tractat.kuilt.session.RoomReplicator
  */
 public class DocumentReplicator(
     public val docId: String = "",
-    private val documentSequence: DocumentSequence,
+    public val document: Text,
     public val room: Room,
     scope: CoroutineScope,
     config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
     private val onRemoteMerged: (suspend () -> Unit)? = null,
 ) {
     public constructor(
-        documentSequence: DocumentSequence,
+        document: Text,
         room: Room,
         scope: CoroutineScope,
         config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
     ) : this(
         docId = "",
-        documentSequence = documentSequence,
+        document = document,
         room = room,
         scope = scope,
         config = config,
@@ -61,7 +63,7 @@ public class DocumentReplicator(
     private val _quilter: Quilter<TextCrdt> = RoomReplicator(
         room = room,
         id = channelId,
-        initial = documentSequence.state,
+        initial = document.state,
         stateSerializer = TextCrdt.serializer(),
         scope = replicatorScope,
         config = config,
@@ -76,21 +78,11 @@ public class DocumentReplicator(
 
     public val gcCoordinator: TextGcCoordinator get() = _gcCoordinator
 
-    private val patchListener: (Patch<TextCrdt>) -> Unit = { patch ->
-        if (replicatorJob.isActive) {
-            try {
-                _quilter.apply(patch)
-            } catch (_: IllegalStateException) {
-                // Ignored if replicator is closing
-            }
-        }
-    }
-
     init {
-        // Observe Quilter state updates (applied from remote peers or local compaction) and piece into documentSequence
+        // Observe Quilter state updates (applied from remote peers or local compaction) and piece into document
         _quilter.state
             .onEach { remoteTextCrdt ->
-                val changed = documentSequence.piece(remoteTextCrdt)
+                val changed = document.piece(remoteTextCrdt)
                 if (changed) {
                     onRemoteMerged?.invoke()
                 }
@@ -98,7 +90,17 @@ public class DocumentReplicator(
             .launchIn(replicatorScope)
 
         // Automatically transmit local mutations as minimal delta patches
-        documentSequence.addPatchListener(patchListener)
+        document.patches
+            .onEach { patch ->
+                if (replicatorJob.isActive) {
+                    try {
+                        _quilter.apply(patch)
+                    } catch (_: IllegalStateException) {
+                        // Ignored if replicator is closing
+                    }
+                }
+            }
+            .launchIn(replicatorScope)
     }
 
     /**
@@ -114,7 +116,7 @@ public class DocumentReplicator(
     public suspend fun broadcastFullState() {
         if (replicatorJob.isActive) {
             try {
-                _quilter.apply(Patch(documentSequence.state))
+                _quilter.apply(Patch(document.state))
             } catch (_: IllegalStateException) {
                 // Ignored if replicator is closing
             }
@@ -143,7 +145,7 @@ public class DocumentReplicator(
             is FugueOp.Insert -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
             is FugueOp.Remove -> {
                 val (deletions, patch) = ReversibleDeletions.empty<FugueId>()
-                    .delete(ReplicaId(documentSequence.replicaId), documentSequence.lamportClock, op.id)
+                    .delete(document.replicaId, document.lamportClock, op.id)
                 TextCrdt(fullSequence = Fugue.empty(), deletions = patch.delta)
             }
             is FugueOp.Compact -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
@@ -168,7 +170,6 @@ public class DocumentReplicator(
     }
 
     public fun close() {
-        documentSequence.removePatchListener(patchListener)
         _gcCoordinator.close()
         replicatorJob.cancel()
         _quilter.close()

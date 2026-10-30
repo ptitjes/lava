@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.core.session
 
 import io.github.ptitjes.lava.core.DocumentReplicator
-import io.github.ptitjes.lava.core.DocumentSequence
 import io.github.ptitjes.lava.core.PresenceChannel
 import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.persistence.save
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.ext.richtext.Text
+import us.tractat.kuilt.ext.richtext.TextCrdt
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.session.Room
 
@@ -72,7 +75,7 @@ public class DocumentSession(
     public val rootId: String,
     public val docId: String,
     initialTitle: String = docId,
-    public val documentSequence: DocumentSequence,
+    public val document: Text,
     public val store: DurableStore,
     public val treeRepository: TreeRepository,
     public val peerId: String = "peer-default",
@@ -101,11 +104,11 @@ public class DocumentSession(
             docId = docId,
             rootId = rootId,
             title = _title,
-            text = documentSequence.text(),
-            lamportClock = documentSequence.lamportClock,
+            text = document.text(),
+            lamportClock = document.lamportClock,
             isLoaded = true,
-            canUndo = documentSequence.undoManager.canUndo(),
-            canRedo = documentSequence.undoManager.canRedo(),
+            canUndo = document.canUndo(),
+            canRedo = document.canRedo(),
         )
     )
     public val contentState: StateFlow<DocumentState> = _contentState.asStateFlow()
@@ -132,9 +135,11 @@ public class DocumentSession(
     private var treeEventsJob: Job? = null
 
     init {
-        // Observe mutations from remote peers or local compactions
-        documentSequence.addMutationListener {
-            updateContentState()
+        // Observe mutations from remote peers, local edits, or compactions
+        sessionScope.launch {
+            document.stateFlow.collect {
+                updateContentState()
+            }
         }
         treeEventsJob = sessionScope.launch(dispatcher) {
             treeRepository.treeEvents.collect { event ->
@@ -153,6 +158,7 @@ public class DocumentSession(
                 }
             }
         }
+        // Observe presence channels
         observePresenceChannels()
     }
 
@@ -253,7 +259,7 @@ public class DocumentSession(
             _refCount.value -= 1
         }
         if (_refCount.value == 0 && !isDisposed) {
-            documentSequence.flushActiveGroup()
+            document.flushActiveGroup()
             _status.value = DocumentSessionStatus.EVICTING
             manager.onSessionReleased(this)
         }
@@ -273,11 +279,13 @@ public class DocumentSession(
 
     public suspend fun insertText(offset: Int, text: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
-        for (i in text.indices) {
-            documentSequence.insertAt(offset + i, text[i])
+        document.transact {
+            for (i in text.indices) {
+                document.insertAt(offset + i, text[i])
+            }
         }
-        documentSequence.flushActiveGroup()
-        documentSequence.save(store, docId)
+        document.flushActiveGroup()
+        document.save(store, docId)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
@@ -285,8 +293,8 @@ public class DocumentSession(
                 docId = docId,
                 rootId = rootId,
                 title = _title,
-                markdownText = documentSequence.text(),
-                causalWatermark = documentSequence.lamportClock.toInt(),
+                markdownText = document.text(),
+                causalWatermark = document.lamportClock.toInt(),
                 isLocal = true,
             )
         )
@@ -294,11 +302,13 @@ public class DocumentSession(
 
     public suspend fun deleteText(offset: Int, length: Int): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
-        repeat(length) {
-            documentSequence.removeAt(offset)
+        document.transact {
+            repeat(length) {
+                document.removeAt(offset)
+            }
         }
-        documentSequence.flushActiveGroup()
-        documentSequence.save(store, docId)
+        document.flushActiveGroup()
+        document.save(store, docId)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
@@ -306,8 +316,8 @@ public class DocumentSession(
                 docId = docId,
                 rootId = rootId,
                 title = _title,
-                markdownText = documentSequence.text(),
-                causalWatermark = documentSequence.lamportClock.toInt(),
+                markdownText = document.text(),
+                causalWatermark = document.lamportClock.toInt(),
                 isLocal = true,
             )
         )
@@ -315,9 +325,14 @@ public class DocumentSession(
 
     public suspend fun replaceRange(offset: Int, length: Int, replacement: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
-        documentSequence.replaceRange(offset, length, replacement)
-        documentSequence.flushActiveGroup()
-        documentSequence.save(store, docId)
+        document.transact {
+            document.deleteRange(offset, offset + length)
+            for (i in replacement.indices) {
+                document.insertAt(offset + i, replacement[i])
+            }
+        }
+        document.flushActiveGroup()
+        document.save(store, docId)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
@@ -325,8 +340,8 @@ public class DocumentSession(
                 docId = docId,
                 rootId = rootId,
                 title = _title,
-                markdownText = documentSequence.text(),
-                causalWatermark = documentSequence.lamportClock.toInt(),
+                markdownText = document.text(),
+                causalWatermark = document.lamportClock.toInt(),
                 isLocal = true,
             )
         )
@@ -334,9 +349,14 @@ public class DocumentSession(
 
     public suspend fun replaceText(newText: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
-        documentSequence.replaceRange(0, documentSequence.length(), newText)
-        documentSequence.flushActiveGroup()
-        documentSequence.save(store, docId)
+        document.transact {
+            document.deleteRange(0, document.length)
+            for (i in newText.indices) {
+                document.insertAt(i, newText[i])
+            }
+        }
+        document.flushActiveGroup()
+        document.save(store, docId)
         manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
@@ -344,18 +364,38 @@ public class DocumentSession(
                 docId = docId,
                 rootId = rootId,
                 title = _title,
-                markdownText = documentSequence.text(),
-                causalWatermark = documentSequence.lamportClock.toInt(),
+                markdownText = document.text(),
+                causalWatermark = document.lamportClock.toInt(),
                 isLocal = true,
             )
         )
     }.await()
 
-    public suspend fun undo(): Boolean = sessionScope.async {
-        check(!isDisposed) { "Cannot undo disposed DocumentSession($docId)" }
-        val success = documentSequence.undo()
+    public suspend fun applyChange(mutation: (Text) -> Unit): Boolean = sessionScope.async {
+        check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+        mutation(document)
+        document.flushActiveGroup()
+        document.save(store, docId)
+        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+        updateContentState()
+        emitDocumentEvent(
+            DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = rootId,
+                title = _title,
+                markdownText = document.text(),
+                causalWatermark = document.lamportClock.toInt(),
+                isLocal = true,
+            )
+        )
+        true
+    }.await()
+
+    public suspend fun applyPatch(patch: Patch<TextCrdt>): Boolean = sessionScope.async {
+        check(!isDisposed) { "Cannot apply patch to disposed DocumentSession($docId)" }
+        val success = document.applyPatch(patch)
         if (success) {
-            documentSequence.save(store, docId)
+            document.save(store, docId)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             emitDocumentEvent(
@@ -363,8 +403,29 @@ public class DocumentSession(
                     docId = docId,
                     rootId = rootId,
                     title = _title,
-                    markdownText = documentSequence.text(),
-                    causalWatermark = documentSequence.lamportClock.toInt(),
+                    markdownText = document.text(),
+                    causalWatermark = document.lamportClock.toInt(),
+                    isLocal = false,
+                )
+            )
+        }
+        success
+    }.await()
+
+    public suspend fun undo(): Boolean = sessionScope.async {
+        check(!isDisposed) { "Cannot undo disposed DocumentSession($docId)" }
+        val success = document.undo()
+        if (success) {
+            document.save(store, docId)
+            manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            updateContentState()
+            emitDocumentEvent(
+                DocumentChangeEvent.ContentChanged(
+                    docId = docId,
+                    rootId = rootId,
+                    title = _title,
+                    markdownText = document.text(),
+                    causalWatermark = document.lamportClock.toInt(),
                     isLocal = true,
                 )
             )
@@ -374,9 +435,9 @@ public class DocumentSession(
 
     public suspend fun redo(): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot redo disposed DocumentSession($docId)" }
-        val success = documentSequence.redo()
+        val success = document.redo()
         if (success) {
-            documentSequence.save(store, docId)
+            document.save(store, docId)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             emitDocumentEvent(
@@ -384,8 +445,8 @@ public class DocumentSession(
                     docId = docId,
                     rootId = rootId,
                     title = _title,
-                    markdownText = documentSequence.text(),
-                    causalWatermark = documentSequence.lamportClock.toInt(),
+                    markdownText = document.text(),
+                    causalWatermark = document.lamportClock.toInt(),
                     isLocal = true,
                 )
             )
@@ -395,9 +456,10 @@ public class DocumentSession(
 
     public suspend fun mergeRemoteState(remoteBytes: ByteArray): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot merge into disposed DocumentSession($docId)" }
-        val success = documentSequence.merge(remoteBytes)
+        val remoteCrdt = TextCrdt.decode(remoteBytes)
+        val success = document.piece(remoteCrdt)
         if (success) {
-            documentSequence.save(store, docId)
+            document.save(store, docId)
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
             emitDocumentEvent(
@@ -405,8 +467,8 @@ public class DocumentSession(
                     docId = docId,
                     rootId = rootId,
                     title = _title,
-                    markdownText = documentSequence.text(),
-                    causalWatermark = documentSequence.lamportClock.toInt(),
+                    markdownText = document.text(),
+                    causalWatermark = document.lamportClock.toInt(),
                     isLocal = false,
                 )
             )
@@ -423,14 +485,14 @@ public class DocumentSession(
     }.await()
 
     public suspend fun save(): Unit = sessionScope.async {
-        documentSequence.flushActiveGroup()
-        documentSequence.save(store, docId)
+        document.flushActiveGroup()
+        document.save(store, docId)
     }.await()
 
     public fun connectReplicator(room: Room): DocumentReplicator {
         replicator?.let { return it }
         val rep = manager.syncRepository?.connectDocumentChannel(room, docId)
-            ?: DocumentReplicator(docId = docId, documentSequence = documentSequence, room = room, scope = sessionScope)
+            ?: DocumentReplicator(docId = docId, document = document, room = room, scope = sessionScope)
         replicator = rep
         return rep
     }
@@ -483,16 +545,16 @@ public class DocumentSession(
         if (newTitle != null) {
             _title = newTitle
         }
-        val text = documentSequence.text()
+        val text = document.text()
         _contentState.value = DocumentState(
             docId = docId,
             rootId = rootId,
             title = _title,
             text = text,
-            lamportClock = documentSequence.lamportClock,
+            lamportClock = document.lamportClock,
             isLoaded = true,
-            canUndo = documentSequence.undoManager.canUndo(),
-            canRedo = documentSequence.undoManager.canRedo(),
+            canUndo = document.canUndo(),
+            canRedo = document.canRedo(),
         )
     }
 
@@ -501,8 +563,8 @@ public class DocumentSession(
         _status.value = DocumentSessionStatus.DISPOSED
         treeEventsJob?.cancel()
         treeEventsJob = null
-        documentSequence.flushActiveGroup()
-        runSuspendCatching { documentSequence.save(store, docId) }
+        document.flushActiveGroup()
+        runSuspendCatching { document.save(store, docId) }
         replicator = null
         presenceChannel?.close()
         presenceChannel = null
@@ -515,10 +577,10 @@ public class DocumentSession(
         _status.value = DocumentSessionStatus.DISPOSED
         treeEventsJob?.cancel()
         treeEventsJob = null
-        documentSequence.flushActiveGroup()
+        document.flushActiveGroup()
         sessionScope.launch(dispatcher, start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
-                runSuspendCatching { documentSequence.save(store, docId) }
+                runSuspendCatching { document.save(store, docId) }
             }
         }
         replicator = null

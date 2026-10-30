@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.persistence.loadTextDocument
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -82,8 +83,8 @@ public class ProjectionManager(
         val quadDocuments = mutableListOf<DocumentQuads>()
 
         for (docId in allDocIds) {
-            val docSeq = DocumentSequence.load(store, docId, peerId) ?: continue
-            val text = docSeq.text()
+            val doc = loadTextDocument(store, docId, peerId) ?: continue
+            val text = doc.text()
             val meta = docMetaMap[docId]
             val rootId = meta?.rootId ?: ""
             val title = meta?.title ?: docId
@@ -125,7 +126,7 @@ public class ProjectionManager(
                 primaryType = primaryType,
                 primaryLabel = primaryLabel,
                 primaryComment = primaryComment,
-                versionLamport = docSeq.lamportClock,
+                versionLamport = doc.lamportClock,
                 updatedAt = 0L,
             )
 
@@ -148,7 +149,7 @@ public class ProjectionManager(
             val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
             treeProj.upsertWatermark(
                 entityId = docId,
-                lamportTimestamp = docSeq.lamportClock,
+                lamportTimestamp = doc.lamportClock,
                 stateHash = docStateHash,
             )
         }
@@ -194,18 +195,18 @@ public class ProjectionManager(
         val quadStore = QuadStoreProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
 
         for (docId in allDocIds) {
-            val docSeq = DocumentSequence.load(store, docId, peerId) ?: continue
+            val doc = loadTextDocument(store, docId, peerId) ?: continue
             val meta = docMetaMap[docId]
             val rootId = meta?.rootId ?: ""
             val title = meta?.title ?: docId
             val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
 
             val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
-            if (treeProj.isAlreadyProjected(docId, docSeq.lamportClock)) {
+            if (treeProj.isAlreadyProjected(docId, doc.lamportClock)) {
                 continue
             }
 
-            val text = docSeq.text()
+            val text = doc.text()
             val richText = parser.parse(peerId, text)
             val quads = serializer.extractQuads(richText, docId)
 
@@ -238,7 +239,7 @@ public class ProjectionManager(
                 primaryType = primaryType,
                 primaryLabel = primaryLabel,
                 primaryComment = primaryComment,
-                versionLamport = docSeq.lamportClock,
+                versionLamport = doc.lamportClock,
                 updatedAt = 0L,
             )
 
@@ -257,7 +258,7 @@ public class ProjectionManager(
             val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
             treeProj.upsertWatermark(
                 entityId = docId,
-                lamportTimestamp = docSeq.lamportClock,
+                lamportTimestamp = doc.lamportClock,
                 stateHash = docStateHash,
             )
         }

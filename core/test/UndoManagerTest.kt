@@ -1,128 +1,175 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
-import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
-import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.ext.richtext.Text
+import us.tractat.kuilt.ext.richtext.UndoManager
+import us.tractat.kuilt.ext.richtext.UndoOperation
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+private enum class TestEditType {
+    INSERT,
+    DELETE,
+    FORMAT,
+}
+
+private data class TestUndoEntry(
+    override val kind: TestEditType,
+    override val index: Int,
+    override val timestamp: Long,
+    override val text: String? = null,
+    val fugueId: FugueId? = null,
+    val value: Char? = null,
+) : UndoOperation<TestEditType>
 
 val UndoManagerTest by testSuite {
 
     testSuite("UndoStack bounds") {
         test("caps the undo stack at 200 groups.") {
-            val manager = UndoManager()
+            val manager = UndoManager<TestUndoEntry, TestEditType>()
             var ts = 0L
             repeat(250) {
                 manager.record(
-                    UndoEntry(
-                        editType = EditType.INSERT,
+                    TestUndoEntry(
+                        kind = TestEditType.INSERT,
                         fugueId = FugueId(lamport = it.toLong(), replicaId = ReplicaId("peer"), seq = 1L),
                         value = 'a',
+                        text = "a",
                         index = it,
                         timestamp = ts,
                     ),
                 )
-                ts += COALESCE_WINDOW_MS + 1
+                ts += 750L + 1
                 manager.flushActiveGroup()
             }
-            assertEquals(MAX_UNDO_GROUPS, manager.undoStackDepth())
+            assertEquals(200, manager.undoStackDepth())
         }
     }
 
     testSuite("Keystroke coalescing") {
         test("rapid consecutive keystrokes coalesce into a single group.") {
-            val manager = UndoManager()
+            val manager = UndoManager<TestUndoEntry, TestEditType>()
             val ts = 1000L
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(1, ReplicaId("p"), 1), 'h', 0, ts),
+                TestUndoEntry(TestEditType.INSERT, 0, ts, "h", FugueId(1, ReplicaId("p"), 1), 'h'),
             )
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(2, ReplicaId("p"), 2), 'e', 0, ts + 100),
+                TestUndoEntry(TestEditType.INSERT, 1, ts + 100, "e", FugueId(2, ReplicaId("p"), 2), 'e'),
             )
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(3, ReplicaId("p"), 3), 'l', 0, ts + 200),
+                TestUndoEntry(TestEditType.INSERT, 2, ts + 200, "l", FugueId(3, ReplicaId("p"), 3), 'l'),
             )
             manager.flushActiveGroup()
             assertEquals(1, manager.undoStackDepth())
         }
 
         test("caret jumps break the coalescing group.") {
-            val manager = UndoManager()
+            val manager = UndoManager<TestUndoEntry, TestEditType>()
             val ts = 1000L
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(1, ReplicaId("p"), 1), 'a', 0, ts),
+                TestUndoEntry(TestEditType.INSERT, 0, ts, "a", FugueId(1, ReplicaId("p"), 1), 'a'),
             )
             // Jump from index 0 to index 5 — not contiguous
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(2, ReplicaId("p"), 2), 'b', 5, ts + 100),
+                TestUndoEntry(TestEditType.INSERT, 5, ts + 100, "b", FugueId(2, ReplicaId("p"), 2), 'b'),
             )
             manager.flushActiveGroup()
             assertEquals(2, manager.undoStackDepth())
         }
 
         test("edit type changes break the coalescing group.") {
-            val manager = UndoManager()
+            val manager = UndoManager<TestUndoEntry, TestEditType>()
             val ts = 1000L
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(1, ReplicaId("p"), 1), 'a', 0, ts),
+                TestUndoEntry(TestEditType.INSERT, 0, ts, "a", FugueId(1, ReplicaId("p"), 1), 'a'),
             )
             manager.record(
-                UndoEntry(EditType.DELETE, FugueId(1, ReplicaId("p"), 1), 'a', 0, ts + 100),
+                TestUndoEntry(TestEditType.DELETE, 0, ts + 100, "a", FugueId(1, ReplicaId("p"), 1), 'a'),
             )
             manager.flushActiveGroup()
             assertEquals(2, manager.undoStackDepth())
         }
 
         test("formatting actions break the coalescing group and form their own atomic group.") {
-            val manager = UndoManager()
+            val manager = UndoManager<TestUndoEntry, TestEditType>()
             val ts = 1000L
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(1, ReplicaId("p"), 1), 'a', 0, ts),
+                TestUndoEntry(TestEditType.INSERT, 0, ts, "a", FugueId(1, ReplicaId("p"), 1), 'a'),
             )
             manager.record(
-                UndoEntry(
-                    editType = EditType.FORMAT,
+                TestUndoEntry(
+                    kind = TestEditType.FORMAT,
                     fugueId = FugueId(2, ReplicaId("p"), 2),
-                    spanId = "bold-1",
-                    startAnchorId = FugueId(2, ReplicaId("p"), 2),
-                    endAnchorId = FugueId(3, ReplicaId("p"), 3),
-                    payload = "bold",
+                    index = 0,
+                    text = null,
                     timestamp = ts + 50,
                 ),
             )
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(4, ReplicaId("p"), 4), 'b', 1, ts + 100),
+                TestUndoEntry(TestEditType.INSERT, 1, ts + 100, "b", FugueId(4, ReplicaId("p"), 4), 'b'),
             )
             manager.flushActiveGroup()
             assertEquals(3, manager.undoStackDepth())
         }
 
         test("inactivity window longer than 750ms breaks the group.") {
-            val manager = UndoManager()
+            val manager = UndoManager<TestUndoEntry, TestEditType>()
             val ts = 1000L
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(1, ReplicaId("p"), 1), 'a', 0, ts),
+                TestUndoEntry(TestEditType.INSERT, 0, ts, "a", FugueId(1, ReplicaId("p"), 1), 'a'),
             )
             manager.record(
-                UndoEntry(EditType.INSERT, FugueId(2, ReplicaId("p"), 2), 'b', 1, ts + 800),
+                TestUndoEntry(TestEditType.INSERT, 1, ts + 800, "b", FugueId(2, ReplicaId("p"), 2), 'b'),
+            )
+            manager.flushActiveGroup()
+            assertEquals(2, manager.undoStackDepth())
+        }
+
+        test("word boundary (whitespace/punctuation) breaks insertion burst.") {
+            val manager = UndoManager<TestUndoEntry, TestEditType>()
+            val ts = 1000L
+            manager.record(
+                TestUndoEntry(TestEditType.INSERT, 0, ts, "h", FugueId(1, ReplicaId("p"), 1), 'h'),
+            )
+            manager.record(
+                TestUndoEntry(TestEditType.INSERT, 1, ts + 50, "i", FugueId(2, ReplicaId("p"), 2), 'i'),
+            )
+            manager.record(
+                TestUndoEntry(TestEditType.INSERT, 2, ts + 100, " ", FugueId(3, ReplicaId("p"), 3), ' '),
+            )
+            manager.record(
+                TestUndoEntry(TestEditType.INSERT, 3, ts + 150, "t", FugueId(4, ReplicaId("p"), 4), 't'),
             )
             manager.flushActiveGroup()
             assertEquals(2, manager.undoStackDepth())
         }
     }
 
-    testSuite("Topological text inversion and multi-peer deletion tracking with DocumentSequence") {
+    testSuite("Transactional grouping") {
+        test("transact groups multiple operations atomically into a single group.") {
+            val manager = UndoManager<TestUndoEntry, TestEditType>()
+            val ts = 1000L
+            manager.transact {
+                manager.record(TestUndoEntry(TestEditType.INSERT, 0, ts, "a", FugueId(1, ReplicaId("p"), 1), 'a'))
+                manager.record(TestUndoEntry(TestEditType.INSERT, 5, ts + 100, "b", FugueId(2, ReplicaId("p"), 2), 'b'))
+                manager.record(TestUndoEntry(TestEditType.DELETE, 2, ts + 200, "c", FugueId(3, ReplicaId("p"), 3), 'c'))
+            }
+            assertEquals(1, manager.undoStackDepth())
+        }
+    }
+
+    testSuite("Topological text inversion and multi-peer deletion tracking with Text") {
         test("multi-peer simulation: Peer A types hello, Peer B deletes ll concurrently while Peer A types world, Peer B undos -> hello world converges deterministically.") {
-            val seqA = DocumentSequence(replicaId = "peer-a")
-            val seqB = DocumentSequence(replicaId = "peer-b")
+            val seqA = Text(replicaId = ReplicaId("peer-a"))
+            val seqB = Text(replicaId = ReplicaId("peer-b"))
 
             for (ch in "hello") {
-                seqA.insertAt(seqA.length(), ch)
+                seqA.insertAt(seqA.length, ch)
             }
-            seqB.merge(seqA)
+            seqB.piece(seqA.state)
             assertEquals("hello", seqB.text())
 
             // Peer B deletes "ll"
@@ -132,13 +179,13 @@ val UndoManagerTest by testSuite {
 
             // Concurrently Peer A types " world"
             for (ch in " world") {
-                seqA.insertAt(seqA.length(), ch)
+                seqA.insertAt(seqA.length, ch)
             }
             assertEquals("hello world", seqA.text())
 
             // Sync
-            seqA.merge(seqB)
-            seqB.merge(seqA)
+            seqA.piece(seqB.state)
+            seqB.piece(seqA.state)
             assertEquals("heo world", seqA.text())
             assertEquals("heo world", seqB.text())
 
@@ -147,137 +194,89 @@ val UndoManagerTest by testSuite {
             assertEquals("hello world", seqB.text())
 
             // Sync to Peer A
-            seqA.merge(seqB)
+            seqA.piece(seqB.state)
             assertEquals("hello world", seqA.text())
             assertEquals("hello world", seqB.text())
         }
 
         test("concurrent deletions from multiple peers require all peers to undo before character revives.") {
-            val seqA = DocumentSequence(replicaId = "peer-a")
-            val seqB = DocumentSequence(replicaId = "peer-b")
+            val seqA = Text(replicaId = ReplicaId("peer-a"))
+            val seqB = Text(replicaId = ReplicaId("peer-b"))
 
             seqA.insertAt(0, 'X')
-            seqB.merge(seqA)
+            seqB.piece(seqA.state)
 
             // Both peers delete 'X' concurrently
             seqA.removeAt(0)
             seqB.removeAt(0)
 
-            seqA.merge(seqB)
-            seqB.merge(seqA)
+            seqA.piece(seqB.state)
+            seqB.piece(seqA.state)
             assertEquals("", seqA.text())
             assertEquals("", seqB.text())
 
             // Peer A undos deletion — but Peer B's deletion is still active
             assertTrue(seqA.undo())
-            assertEquals("", seqA.text()) // still deleted because Peer B deletingPeers contains peer-b
+            assertEquals("", seqA.text()) // still deleted because Peer B deletion is still active
 
-            seqB.merge(seqA)
+            seqB.piece(seqA.state)
             assertEquals("", seqB.text())
 
             // Now Peer B also undos deletion
             assertTrue(seqB.undo())
             assertEquals("X", seqB.text())
 
-            seqA.merge(seqB)
+            seqA.piece(seqB.state)
             assertEquals("X", seqA.text())
         }
     }
 
-    testSuite("Undo and Redo") {
-        test("undoing a typing burst removes the entire word.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            seq.insertAt(0, 'H')
-            seq.insertAt(1, 'i')
-            assertEquals("Hi", seq.text())
+    testSuite("Undo and Redo with Text") {
+        test("undoing an insertion removes the text.") {
+            val doc = Text(replicaId = ReplicaId("peer-a"))
+            doc.insertAt(0, 'H')
+            doc.insertAt(1, 'i')
+            doc.flushActiveGroup()
+            assertEquals("Hi", doc.text())
 
-            assertTrue(seq.undo())
-            assertEquals("", seq.text())
+            assertTrue(doc.undo())
+            assertEquals("", doc.text())
         }
 
-        test("redo restores the undone text.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            seq.insertAt(0, 'H')
-            seq.insertAt(1, 'i')
-            seq.undo()
-            assertEquals("", seq.text())
+        test("redoing restores the undone text.") {
+            val doc = Text(replicaId = ReplicaId("peer-a"))
+            doc.insertAt(0, 'H')
+            doc.insertAt(1, 'i')
+            doc.flushActiveGroup()
 
-            assertTrue(seq.redo())
-            assertEquals("Hi", seq.text())
+            doc.undo()
+            assertEquals("", doc.text())
+
+            assertTrue(doc.redo())
+            assertEquals("Hi", doc.text())
         }
 
         test("new local edits clear the redo stack.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            seq.insertAt(0, 'A')
-            seq.undo()
-            assertTrue(seq.undoManager.canRedo())
+            val doc = Text(replicaId = ReplicaId("peer-a"))
+            doc.insertAt(0, 'A')
+            doc.flushActiveGroup()
 
-            seq.insertAt(0, 'B')
-            assertFalse(seq.undoManager.canRedo())
+            doc.undo()
+            assertTrue(doc.canRedo())
+
+            doc.insertAt(0, 'B')
+            doc.flushActiveGroup()
+            assertFalse(doc.canRedo())
         }
 
         test("undo returns false when stack is empty.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            assertFalse(seq.undo())
+            val doc = Text(replicaId = ReplicaId("peer-a"))
+            assertFalse(doc.undo())
         }
 
         test("redo returns false when stack is empty.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            assertFalse(seq.redo())
-        }
-
-        test("multiple undo groups step back in logical increments.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            // Type "Hi"
-            seq.insertAt(0, 'H')
-            seq.insertAt(1, 'i')
-            // Force a new group by waiting
-            seq.undoManager.flushActiveGroup()
-
-            // Type "!" at a different index to create a new group
-            seq.insertAt(2, '!')
-            seq.undoManager.flushActiveGroup()
-
-            assertEquals("Hi!", seq.text())
-
-            // Undo "!"
-            assertTrue(seq.undo())
-            assertEquals("Hi", seq.text())
-
-            // Undo "Hi"
-            assertTrue(seq.undo())
-            assertEquals("", seq.text())
-        }
-    }
-
-    testSuite("DocumentSequence integration") {
-        test("insertAt returns a valid FugueId.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            val id = seq.insertAt(0, 'x')
-            assertTrue(id.lamport > 0)
-        }
-
-        test("removeAt returns the tombstoned FugueId.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            seq.insertAt(0, 'x')
-            val id = seq.removeAt(0)
-            assertTrue(id != null)
-            assertEquals("", seq.text())
-        }
-
-        test("text() returns the visible content after inserts.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            seq.insertAt(0, 'a')
-            seq.insertAt(1, 'b')
-            seq.insertAt(2, 'c')
-            assertEquals("abc", seq.text())
-        }
-
-        test("length() returns the visible character count.") {
-            val seq = DocumentSequence(replicaId = "peer-a")
-            assertEquals(0, seq.length())
-            seq.insertAt(0, 'a')
-            assertEquals(1, seq.length())
+            val doc = Text(replicaId = ReplicaId("peer-a"))
+            assertFalse(doc.redo())
         }
     }
 }

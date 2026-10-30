@@ -256,10 +256,10 @@ val EphemeralPresenceChannelsTest by testSuite {
             val handle = ws.documentRepository.acquireSession(root.rootId, "doc-1")
 
             // Document editing works regardless of presence channel state
-            val docSeq = handle.session.documentSequence
-            docSeq.insertAt(0, 'H')
-            docSeq.insertAt(1, 'i')
-            assertEquals("Hi", docSeq.text())
+            val doc = handle.session.document
+            doc.insertAt(0, 'H')
+            doc.insertAt(1, 'i')
+            assertEquals("Hi", doc.text())
 
             // Presence channel queries return null when not connected
             assertNull(syncRepo.getPresenceChannel("doc-1"))
