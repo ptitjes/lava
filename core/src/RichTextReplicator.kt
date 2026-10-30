@@ -12,20 +12,13 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextCrdt
 import us.tractat.kuilt.ext.richtext.RichTextGcCoordinator
-import us.tractat.kuilt.ext.richtext.SpanAttributeMap
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.RoomReplicator
 
 /**
- * Replicates a [RichText] composite document state (Fugue sequence topology + companion
- * [SpanAttributeMap] span attributes) over a [Room] using the dedicated Content Channel
- * `"lava:doc:<docId>:content"`.
- *
- * Uses Kuilt's [RoomReplicator] and [Quilter] to replicate causal CRDT deltas,
- * buffer out-of-order frames, handle gap resends, and reconcile diverging partitions
- * via Merkle anti-entropy digests.
+ * Backward-compatible adapter for [RichText] replication.
  */
 public class RichTextReplicator<T : Quilted<T>>(
     public val docId: String = "",
@@ -82,23 +75,14 @@ public class RichTextReplicator<T : Quilted<T>>(
             .launchIn(replicatorScope)
     }
 
-    /**
-     * Broadcast the full composite rich text state to all connected peers via [Quilter].
-     */
     public suspend fun broadcastFullState() {
         _quilter.apply(Patch(richText.state))
     }
 
-    /**
-     * Broadcast a minimal delta patch after a local mutation.
-     */
     public suspend fun broadcastMutation(patch: Patch<RichTextCrdt<T>>) {
         _quilter.apply(patch)
     }
 
-    /**
-     * Broadcast the current composite rich text state after a local mutation.
-     */
     public suspend fun broadcastMutation() {
         _quilter.apply(Patch(richText.state))
     }

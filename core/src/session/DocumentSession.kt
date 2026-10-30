@@ -127,9 +127,6 @@ public class DocumentSession(
      */
     public val framePacedPresence: Flow<PresenceState> = _presenceState.framePaced(16L)
 
-    private var replicator: DocumentReplicator? = null
-    private var presenceChannel: PresenceChannel? = null
-    private val localPresenceChannelFlow = MutableStateFlow<PresenceChannel?>(null)
     private var localCaret: Triple<Int, Int?, Int?>? = null
     private var presenceJob: Job? = null
     private var treeEventsJob: Job? = null
@@ -165,16 +162,12 @@ public class DocumentSession(
     private fun observePresenceChannels() {
         presenceJob?.cancel()
         presenceJob = sessionScope.launch {
-            combine(manager.syncRepositoryFlow, localPresenceChannelFlow) { syncRepo, localCh ->
-                syncRepo to localCh
-            }.collectLatest { (syncRepo, localCh) ->
+            manager.syncRepositoryFlow.collectLatest { syncRepo ->
                 if (syncRepo == null) {
-                    val channels = listOfNotNull(localCh)
-                    collectChannelsPresence(channels)
+                    collectChannelsPresence(emptyList())
                 } else {
                     syncRepo.observePresenceChannels(docId).collectLatest { repoChannels ->
-                        val channels = (repoChannels + listOfNotNull(localCh)).distinct()
-                        collectChannelsPresence(channels)
+                        collectChannelsPresence(repoChannels)
                     }
                 }
             }
@@ -286,7 +279,6 @@ public class DocumentSession(
         }
         document.flushActiveGroup()
         document.save(store, docId)
-        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
             DocumentChangeEvent.ContentChanged(
@@ -309,7 +301,6 @@ public class DocumentSession(
         }
         document.flushActiveGroup()
         document.save(store, docId)
-        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
             DocumentChangeEvent.ContentChanged(
@@ -333,7 +324,6 @@ public class DocumentSession(
         }
         document.flushActiveGroup()
         document.save(store, docId)
-        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
             DocumentChangeEvent.ContentChanged(
@@ -357,7 +347,6 @@ public class DocumentSession(
         }
         document.flushActiveGroup()
         document.save(store, docId)
-        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
             DocumentChangeEvent.ContentChanged(
@@ -376,7 +365,6 @@ public class DocumentSession(
         mutation(document)
         document.flushActiveGroup()
         document.save(store, docId)
-        manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
         updateContentState()
         emitDocumentEvent(
             DocumentChangeEvent.ContentChanged(
@@ -489,33 +477,12 @@ public class DocumentSession(
         document.save(store, docId)
     }.await()
 
-    public fun connectReplicator(room: Room): DocumentReplicator {
-        replicator?.let { return it }
-        val rep = manager.syncRepository?.connectDocumentChannel(room, docId)
-            ?: DocumentReplicator(docId = docId, document = document, room = room, scope = sessionScope)
-        replicator = rep
-        return rep
-    }
-
-    public fun disconnectReplicator() {
-        replicator?.close()
-        replicator = null
-        manager.syncRepository?.disconnectDocumentChannel(docId)
-    }
-
     public fun connectPresence(room: Room): PresenceChannel {
-        presenceChannel?.let { return it }
-        val channel = manager.syncRepository?.connectPresenceChannel(room, docId)
+        return manager.syncRepository?.connectPresenceChannel(room, docId)
             ?: PresenceChannel(docId = docId, localPeerId = peerId, room = room, scope = sessionScope)
-        presenceChannel = channel
-        localPresenceChannelFlow.value = channel
-        return channel
     }
 
     public fun disconnectPresence() {
-        presenceChannel?.close()
-        presenceChannel = null
-        localPresenceChannelFlow.value = null
         manager.syncRepository?.disconnectPresenceChannel(docId)
     }
 
@@ -525,7 +492,7 @@ public class DocumentSession(
         selectionEnd: Int? = null,
     ): Unit = withContext(dispatcher) {
         localCaret = Triple(offset, selectionStart, selectionEnd)
-        val channels = ((manager.syncRepository?.getPresenceChannels(docId).orEmpty()) + listOfNotNull(presenceChannel)).distinct()
+        val channels = manager.syncRepository?.getPresenceChannels(docId).orEmpty()
         for (channel in channels) {
             channel.setCursor(offset)
             if (selectionStart != null && selectionEnd != null) {
@@ -565,10 +532,6 @@ public class DocumentSession(
         treeEventsJob = null
         document.flushActiveGroup()
         runSuspendCatching { document.save(store, docId) }
-        replicator = null
-        presenceChannel?.close()
-        presenceChannel = null
-        localPresenceChannelFlow.value = null
         sessionScope.cancel()
     }
 
@@ -583,10 +546,6 @@ public class DocumentSession(
                 runSuspendCatching { document.save(store, docId) }
             }
         }
-        replicator = null
-        presenceChannel?.close()
-        presenceChannel = null
-        localPresenceChannelFlow.value = null
         sessionScope.cancel()
     }
 }

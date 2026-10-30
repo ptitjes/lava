@@ -154,7 +154,7 @@ public class DocumentSessionManager(
             }
 
             // Load CRDT document from active replicator, open documents, durable store, or initialize empty
-            val doc = syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document
+            val doc = (syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document as? Text)
                 ?: openDocumentsRef.load()[docId]
                 ?: getOrLoadTextDocument(store, docId, peerId)
             openDocumentsRef.update { it + (docId to doc) }
@@ -210,7 +210,7 @@ public class DocumentSessionManager(
             updateActiveSessions()
             return existing
         }
-        val doc = syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document
+        val doc = (syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document as? Text)
             ?: openDocumentsRef.load()[docId]
             ?: Text(replicaId = us.tractat.kuilt.crdt.ReplicaId(peerId))
         openDocumentsRef.update { it + (docId to doc) }
@@ -371,9 +371,10 @@ public class DocumentSessionManager(
         // If replicators already exist for docId, sync state between replicator and session
         val reps = syncRepository?.getDocumentReplicators(session.docId).orEmpty()
         for (rep in reps) {
-            if (rep.document !== session.document) {
-                rep.document.piece(session.document.state)
-                session.document.piece(rep.document.state)
+            val repDoc = rep.document
+            if (repDoc !== session.document && repDoc is Text) {
+                repDoc.piece(session.document.state)
+                session.document.piece(repDoc.state)
             }
         }
     }

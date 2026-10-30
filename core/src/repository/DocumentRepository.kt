@@ -363,10 +363,6 @@ public class LavaDocumentRepository(
         }
     }.await()
 
-    private suspend fun broadcastDocumentMutation(docId: String) {
-        val reps = syncRepository?.getDocumentReplicators(docId).orEmpty()
-        reps.forEach { it.broadcast() }
-    }
 
     override suspend fun readDocumentText(docId: String, rootId: String?): String = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)

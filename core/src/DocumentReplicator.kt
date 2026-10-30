@@ -6,14 +6,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.serialization.KSerializer
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.Patch
-import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.Quilted
+import us.tractat.kuilt.ext.richtext.Document
 import us.tractat.kuilt.ext.richtext.ReversibleDeletions
+import us.tractat.kuilt.ext.richtext.RichText
+import us.tractat.kuilt.ext.richtext.RichTextCrdt
+import us.tractat.kuilt.ext.richtext.RichTextGcCoordinator
 import us.tractat.kuilt.ext.richtext.Text
 import us.tractat.kuilt.ext.richtext.TextCrdt
 import us.tractat.kuilt.ext.richtext.TextGcCoordinator
@@ -23,66 +27,66 @@ import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.RoomReplicator
 
 /**
- * Replicates a [Text] (TextCrdt) over a [Room] using the dedicated
+ * Replicates a [Document] managing [S] over a [Room] using the dedicated
  * Content Channel `"lava:doc:<docId>:content"`.
  *
  * Uses Kuilt's [RoomReplicator] and [Quilter] to replicate causal CRDT deltas,
  * buffer out-of-order frames, handle gap resends, and reconcile diverging partitions
  * via Merkle anti-entropy digests.
  *
- * Local text mutations produce minimal delta patches transmitted across the channel,
- * and remote delta frames apply directly to the local document sequence.
+ * Automatically collects [Document.patches] to transmit minimal delta patches across the channel,
+ * and merges remote [Quilter.state] emissions back into the document via [Document.piece].
  */
-public class DocumentReplicator(
+public class DocumentReplicator<S : Quilted<S>>(
     public val docId: String = "",
-    public val document: Text,
+    public val document: Document<S>,
     public val room: Room,
+    public val stateSerializer: KSerializer<S>,
     scope: CoroutineScope,
     config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
     private val onRemoteMerged: (suspend () -> Unit)? = null,
 ) {
-    public constructor(
-        document: Text,
-        room: Room,
-        scope: CoroutineScope,
-        config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
-    ) : this(
-        docId = "",
-        document = document,
-        room = room,
-        scope = scope,
-        config = config,
-        onRemoteMerged = null,
-    )
-
     public val channelId: String = "lava:doc:$docId:content"
 
     private val replicatorJob = SupervisorJob(scope.coroutineContext[Job])
     private val replicatorScope = scope + replicatorJob
 
-    private val _quilter: Quilter<TextCrdt> = RoomReplicator(
+    private val _quilter: Quilter<S> = RoomReplicator(
         room = room,
         id = channelId,
         initial = document.state,
-        stateSerializer = TextCrdt.serializer(),
+        stateSerializer = stateSerializer,
         scope = replicatorScope,
         config = config,
     )
 
-    public val quilter: Quilter<TextCrdt> get() = _quilter
+    public val quilter: Quilter<S> get() = _quilter
 
-    private val _gcCoordinator: TextGcCoordinator = TextGcCoordinator(
-        quilter = _quilter,
-        scope = replicatorScope,
-    )
+    @Suppress("UNCHECKED_CAST")
+    private val _gcCoordinator: Any? = when {
+        document is Text -> TextGcCoordinator(
+            quilter = _quilter as Quilter<TextCrdt>,
+            scope = replicatorScope,
+        )
+        document is RichText<*> -> {
+            fun <T : Quilted<T>> createGc(q: Quilter<*>): RichTextGcCoordinator<T> {
+                return RichTextGcCoordinator(
+                    quilter = q as Quilter<RichTextCrdt<T>>,
+                    scope = replicatorScope,
+                )
+            }
+            createGc<Nothing>(_quilter)
+        }
+        else -> null
+    }
 
-    public val gcCoordinator: TextGcCoordinator get() = _gcCoordinator
+    public val gcCoordinator: Any? get() = _gcCoordinator
 
     init {
         // Observe Quilter state updates (applied from remote peers or local compaction) and piece into document
         _quilter.state
-            .onEach { remoteTextCrdt ->
-                val changed = document.piece(remoteTextCrdt)
+            .onEach { remoteState ->
+                val changed = document.piece(remoteState)
                 if (changed) {
                     onRemoteMerged?.invoke()
                 }
@@ -90,6 +94,7 @@ public class DocumentReplicator(
             .launchIn(replicatorScope)
 
         // Automatically transmit local mutations as minimal delta patches
+        // Document<S>.patches feeds minimal delta patches to Quilter.apply(patch)
         document.patches
             .onEach { patch ->
                 if (replicatorJob.isActive) {
@@ -126,7 +131,7 @@ public class DocumentReplicator(
     /**
      * Broadcast a minimal delta patch to all connected peers.
      */
-    public suspend fun broadcastPatch(patch: Patch<TextCrdt>) {
+    public suspend fun broadcastPatch(patch: Patch<S>) {
         if (replicatorJob.isActive) {
             try {
                 _quilter.apply(patch)
@@ -141,17 +146,19 @@ public class DocumentReplicator(
      */
     public suspend fun broadcastOp(op: FugueOp<Char>) {
         if (!replicatorJob.isActive) return
+        val textDoc = document as? Text ?: return
         val delta = when (op) {
             is FugueOp.Insert -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
             is FugueOp.Remove -> {
                 val (deletions, patch) = ReversibleDeletions.empty<FugueId>()
-                    .delete(document.replicaId, document.lamportClock, op.id)
+                    .delete(textDoc.replicaId, textDoc.lamportClock, op.id)
                 TextCrdt(fullSequence = Fugue.empty(), deletions = patch.delta)
             }
             is FugueOp.Compact -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
         }
         try {
-            _quilter.apply(Patch(delta))
+            @Suppress("UNCHECKED_CAST")
+            (_quilter as Quilter<TextCrdt>).apply(Patch(delta))
         } catch (_: IllegalStateException) {
             // Ignored if replicator is closing
         }
@@ -169,9 +176,82 @@ public class DocumentReplicator(
         }
     }
 
+    public suspend fun broadcastMutation(patch: Patch<S>) {
+        broadcastPatch(patch)
+    }
+
     public fun close() {
-        _gcCoordinator.close()
+        (_gcCoordinator as? TextGcCoordinator)?.close()
+        (_gcCoordinator as? RichTextGcCoordinator<*>)?.close()
         replicatorJob.cancel()
         _quilter.close()
     }
+
+    public companion object {
+        public fun forText(
+            docId: String = "",
+            document: Text,
+            room: Room,
+            scope: CoroutineScope,
+            config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
+            onRemoteMerged: (suspend () -> Unit)? = null,
+        ): DocumentReplicator<TextCrdt> = DocumentReplicator(
+            docId = docId,
+            document = document,
+            room = room,
+            stateSerializer = TextCrdt.serializer(),
+            scope = scope,
+            config = config,
+            onRemoteMerged = onRemoteMerged,
+        )
+
+        public fun <T : Quilted<T>> forRichText(
+            docId: String = "",
+            richText: RichText<T>,
+            room: Room,
+            payloadSerializer: KSerializer<T>,
+            scope: CoroutineScope,
+            config: QuilterConfig = QuilterConfig(),
+        ): DocumentReplicator<RichTextCrdt<T>> = DocumentReplicator(
+            docId = docId,
+            document = richText,
+            room = room,
+            stateSerializer = RichTextCrdt.serializer(payloadSerializer),
+            scope = scope,
+            config = config,
+        )
+    }
 }
+
+/**
+ * Top-level convenience constructor for creating a [DocumentReplicator] for a [Text] document.
+ */
+public fun DocumentReplicator(
+    docId: String = "",
+    document: Text,
+    room: Room,
+    scope: CoroutineScope,
+    config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
+    onRemoteMerged: (suspend () -> Unit)? = null,
+): DocumentReplicator<TextCrdt> = DocumentReplicator.forText(
+    docId = docId,
+    document = document,
+    room = room,
+    scope = scope,
+    config = config,
+    onRemoteMerged = onRemoteMerged,
+)
+
+public fun DocumentReplicator(
+    document: Text,
+    room: Room,
+    scope: CoroutineScope,
+    config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
+): DocumentReplicator<TextCrdt> = DocumentReplicator.forText(
+    docId = "",
+    document = document,
+    room = room,
+    scope = scope,
+    config = config,
+    onRemoteMerged = null,
+)
