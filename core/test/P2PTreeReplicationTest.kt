@@ -485,7 +485,7 @@ val P2PTreeReplicationTest by testSuite {
                 wireFakeRooms(roomA, roomB, replicatorA.channelId, scope)
 
                 // Root A creates a folder
-                val folderA = rootA.createFolder("Shared Docs", sortOrder = 0.0)
+                val folderA = wsA.treeRepository.createFolder("team-root", "Shared Docs", sortOrder = 0.0)
 
                 // Root B observes the replicated folder
                 until(15.seconds) { rootB.tree.contains(folderA.nodeId) }
@@ -493,7 +493,7 @@ val P2PTreeReplicationTest by testSuite {
                 assertTrue(childrenB.any { it.name == "Shared Docs" })
 
                 // Root B renames the folder
-                rootB.rename(folderA.nodeId, "Archived Docs")
+                wsB.treeRepository.renameNode("team-root", folderA.nodeId, "Archived Docs")
 
                 // Root A observes the rename
                 until(15.seconds) { rootA.listChildren().any { it.name == "Archived Docs" } }

@@ -457,8 +457,8 @@ public class LavaSyncRepository(
                 val syncEager = getEagerDocIdsForRootSync(event.rootId).toMutableSet()
                 for (node in event.nodes) {
                     when (node) {
-                        is LavaTreeNode.DocRefNode -> syncEager.add(node.docId)
-                        is LavaTreeNode.DocAliasNode -> syncEager.add(node.docId)
+                        is TreeNodeItemState.DocRef -> syncEager.add(node.docId)
+                        is TreeNodeItemState.DocAlias -> syncEager.add(node.docId)
                         else -> {}
                     }
                 }
@@ -714,9 +714,6 @@ public class LavaSyncRepository(
                     val kind = root.tree.getKind(nodeId)
                     val meta = root.tree.getMetadata(nodeId)
                     if (kind is LavaNodeKind.DocRef) {
-                        if (meta != null) {
-                            lavaTreeRepo.notifyTitleListeners(kind.docId, rootId, meta.name)
-                        }
                         for (r in rooms) {
                             connectDocumentChannel(r, kind.docId)
                             if (isSessionActiveForDoc(kind.docId)) {
@@ -748,7 +745,6 @@ public class LavaSyncRepository(
             return duplicate
         }
 
-        root.addReplicator(replicator)
         scope.launch(dispatcher) {
             runSuspendCatching { replicator.broadcastFullState() }
         }
@@ -762,7 +758,6 @@ public class LavaSyncRepository(
             if (reps != null) current - rootId else current
         }
         reps?.forEach { it.close() }
-        (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.clearReplicator()
         activeRootRooms.update { it - rootId }
     }
 

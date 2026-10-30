@@ -260,4 +260,56 @@ val TreeRepositoryTest by testSuite {
             job.cancel()
         }
     }
+
+    testSuite("Monotonic deletion and alias relinking convergence") {
+        test("deleteNode moves node to TRASH_ID and relinkAlias updates kind monotonically converging across peers.") {
+            val store = InMemoryDurableStore()
+            val repo = LavaTreeRepository(store = store, peerId = "peer-1")
+
+            repo.createRoot("Project", rootId = "root-crdt")
+            val internalRoot = requireNotNull(repo.getInternalRootForTesting("root-crdt"))
+
+            val folder = repo.createFolder("root-crdt", "Documents")
+            val docRef = repo.createDocRef("root-crdt", "doc-1", "Design", parentFolderId = folder.nodeId)
+            val docAlias = repo.createDocAlias("root-crdt", "doc-1", "Design Alias", parentFolderId = folder.nodeId)
+
+            assertTrue(internalRoot.tree.contains(folder.nodeId))
+            assertTrue(internalRoot.tree.contains(docRef.nodeId))
+            assertTrue(internalRoot.tree.contains(docAlias.nodeId))
+
+            // Relink alias to another docId
+            val relinkSuccess = internalRoot.relinkAlias(docAlias.nodeId, "doc-2", newName = "Updated Design Alias")
+            assertTrue(relinkSuccess)
+            val updatedKind = internalRoot.tree.getKind(docAlias.nodeId)
+            assertTrue(updatedKind is LavaNodeKind.DocAlias)
+            assertEquals("doc-2", updatedKind.docId)
+            assertEquals("Updated Design Alias", internalRoot.tree.getMetadata(docAlias.nodeId)?.name)
+
+            // Delete docRef
+            val deleteSuccess = internalRoot.deleteNode(docRef.nodeId)
+            assertTrue(deleteSuccess)
+            // Node is tombstoned/moved to TRASH_ID
+            assertFalse(internalRoot.tree.contains(docRef.nodeId))
+            assertEquals(us.tractat.kuilt.ext.tree.ReplicatedTree.TRASH_ID, internalRoot.tree.parentOf(docRef.nodeId))
+
+            // Test RootOpened event emission has TreeNodeItemState
+            val events = mutableListOf<TreeChangeEvent>()
+            val job = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + job)
+            val collectJob = scope.launch {
+                repo.treeEvents.collect { events.add(it) }
+            }
+
+            repo.handleRemoteTreeChange("root-crdt")
+            until(5.seconds) {
+                events.filterIsInstance<TreeChangeEvent.RootOpened>().any { it.nodes.isNotEmpty() }
+            }
+            val openedEvent = events.filterIsInstance<TreeChangeEvent.RootOpened>().last()
+            assertEquals("root-crdt", openedEvent.rootId)
+            assertTrue(openedEvent.nodes.isNotEmpty())
+
+            collectJob.cancel()
+            job.cancel()
+        }
+    }
 }

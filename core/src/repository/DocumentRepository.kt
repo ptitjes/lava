@@ -191,9 +191,6 @@ public class LavaDocumentRepository(
                 }
             }
         }
-        (treeRepository as? LavaTreeRepository)?.addTitleListener { docId, rootId, newTitle ->
-            handleTitleChanged(docId, rootId, newTitle)
-        }
         scope.launch(dispatcher) {
             treeRepository.treeEvents.collect { event ->
                 when (event) {

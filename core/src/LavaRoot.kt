@@ -64,32 +64,8 @@ internal class LavaRoot internal constructor(
 
     public val name: String get() = manifest.name
 
-    internal var projection: TreeProjection? = null
-
-    internal var onDocRefCreated: (suspend (String) -> Unit)? = null
-
-    private val replicators = AtomicReference<List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>>(emptyList())
-
     internal val mutationMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
-
-    internal fun addReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
-        replicators.update { it + rep }
-    }
-
-    internal fun setReplicator(rep: TreeReplicator<LavaNodeKind, LavaNodeMetadata>) {
-        replicators.store(listOf(rep))
-    }
-
-    internal fun clearReplicator() {
-        replicators.store(emptyList())
-    }
-
-    private suspend fun broadcastTreeChange() {
-        for (rep in replicators.load()) {
-            rep.broadcastFullState()
-        }
-    }
 
     internal suspend fun onRemoteStateMerged() {
         mutationMutex.withLock {
@@ -98,36 +74,6 @@ internal class LavaRoot internal constructor(
                 manifest = manifest.copy(name = remoteRootMeta.name)
             }
             persist()
-            for (nodeId in tree.allNodes()) {
-                projectNode(nodeId)
-            }
-        }
-    }
-
-    private suspend fun projectNode(nodeId: String) {
-        val proj = projection ?: return
-        val kind = tree.getKind(nodeId) ?: return
-        val meta = tree.getMetadata(nodeId) ?: return
-        val parent = tree.parentOf(nodeId)
-        val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
-
-        val stateContent = "${parent}:${meta.name}:${meta.sortOrder}:${kind}"
-        val stateHash = stateContent.hashCode().toString()
-        val lamportTimestamp = tree.lamportClock
-
-        if (!proj.isAlreadyProjected(nodeId, lamportTimestamp)) {
-            when (kind) {
-                is LavaNodeKind.Folder -> {
-                    proj.upsertNode(nodeId, parentForDb, meta.name, "Folder", null, null, meta.sortOrder, meta.updatedAt)
-                }
-                is LavaNodeKind.DocRef -> {
-                    proj.upsertNode(nodeId, parentForDb, meta.name, "DocRef", kind.docId, kind.docTypeId, meta.sortOrder, meta.updatedAt)
-                }
-                is LavaNodeKind.DocAlias -> {
-                    proj.upsertNode(nodeId, parentForDb, meta.name, "DocAlias", kind.docId, kind.docTypeId, meta.sortOrder, meta.updatedAt)
-                }
-            }
-            proj.upsertWatermark(nodeId, lamportTimestamp, stateHash)
         }
     }
 
@@ -136,7 +82,6 @@ internal class LavaRoot internal constructor(
             manifest = manifest.copy(name = newName)
             tree.updateMetadata(ReplicatedTree.ROOT_ID, LavaNodeMetadata(name = newName))
             persist()
-            broadcastTreeChange()
             return true
         }
     }
@@ -145,7 +90,6 @@ internal class LavaRoot internal constructor(
         mutationMutex.withLock {
             manifest = manifest.copy(isShared = isShared)
             persist()
-            broadcastTreeChange()
         }
     }
 
@@ -159,8 +103,6 @@ internal class LavaRoot internal constructor(
             val meta = LavaNodeMetadata(name = name, sortOrder = sortOrder)
             val nodeId = tree.addNode(parent = parent, kind = LavaNodeKind.Folder, metadata = meta)
             persist()
-            projectNode(nodeId)
-            broadcastTreeChange()
             return LavaTreeNode.Folder(
                 nodeId = nodeId,
                 name = name,
@@ -183,9 +125,6 @@ internal class LavaRoot internal constructor(
             val kind = LavaNodeKind.DocRef(docId = docId, docTypeId = docTypeId)
             val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
             persist()
-            projectNode(nodeId)
-            broadcastTreeChange()
-            onDocRefCreated?.invoke(docId)
             return LavaTreeNode.DocRefNode(
                 nodeId = nodeId,
                 name = name,
@@ -210,8 +149,6 @@ internal class LavaRoot internal constructor(
             val kind = LavaNodeKind.DocAlias(docId = docId, docTypeId = docTypeId)
             val nodeId = tree.addNode(parent = parent, kind = kind, metadata = meta)
             persist()
-            projectNode(nodeId)
-            broadcastTreeChange()
             return LavaTreeNode.DocAliasNode(
                 nodeId = nodeId,
                 name = name,
@@ -237,8 +174,6 @@ internal class LavaRoot internal constructor(
                     tree.updateMetadata(nodeId, currentMeta.copy(sortOrder = sortOrder))
                 }
                 persist()
-                projectNode(nodeId)
-                broadcastTreeChange()
             }
             return success
         }
@@ -257,8 +192,6 @@ internal class LavaRoot internal constructor(
             val currentMeta = tree.getMetadata(nodeId) ?: return false
             tree.updateMetadata(nodeId, currentMeta.copy(name = newName))
             persist()
-            projectNode(nodeId)
-            broadcastTreeChange()
             return true
         }
     }
@@ -292,8 +225,6 @@ internal class LavaRoot internal constructor(
                 tree.updateMetadata(nodeId, currentMeta.copy(name = newName))
             }
             persist()
-            projectNode(nodeId)
-            broadcastTreeChange()
             return true
         }
     }
@@ -304,8 +235,6 @@ internal class LavaRoot internal constructor(
             val deleted = tree.deleteNode(nodeId)
             if (!deleted) return false
             persist()
-            projection?.rebuildFromTree(tree)
-            broadcastTreeChange()
             return true
         }
     }

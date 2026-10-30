@@ -4,9 +4,9 @@
 
 **Blocked by:** 02: Enforce Delta-Mutator Law, LWW Node Kinds, and Tombstone Deletion in TreeState and ReplicatedTree
 
-**Status:** open
+**Status:** resolved
 
-- [ ] `LavaRoot` is stripped of `projection: TreeProjection?`, `replicators: MutableList<TreeReplicator>`, `addReplicator`, `removeReplicator`, `broadcastTreeChange`, and `onDocRefCreated`.
-- [ ] `LavaRoot.deleteNode` delegates to `ReplicatedTree.deleteNode` (moving deleted nodes to `MovableTree.TRASH_ID`) and `LavaRoot.relinkAlias` delegates to `ReplicatedTree.updateKind` + `updateMetadata` without non-monotonic map key removal (`kinds - nodeId`).
-- [ ] `LavaTreeNode` is marked `internal` to `core`, `TreeChangeEvent.RootOpened` carries `List<TreeNodeItemState>`, and `LavaTreeRepository.titleListeners` is removed in favor of `TreeRepository.treeEvents`.
-- [ ] Multiplatform tests in `core` verify that tree node deletion and alias relinking converge monotonically across peers and that `ProjectionPipeline` and `LavaTreeRepository` operate without duplicate projection calls with `./kotlin test -p jvm -m core` passing.
+- [x] `LavaRoot` is stripped of `projection: TreeProjection?`, `replicators: MutableList<TreeReplicator>`, `addReplicator`, `removeReplicator`, `broadcastTreeChange`, and `onDocRefCreated`.
+- [x] `LavaRoot.deleteNode` delegates to `ReplicatedTree.deleteNode` (moving deleted nodes to `MovableTree.TRASH_ID`) and `LavaRoot.relinkAlias` delegates to `ReplicatedTree.updateKind` + `updateMetadata` without non-monotonic map key removal (`kinds - nodeId`).
+- [x] `LavaTreeNode` is marked `internal` to `core`, `TreeChangeEvent.RootOpened` carries `List<TreeNodeItemState>`, and `LavaTreeRepository.titleListeners` is removed in favor of `TreeRepository.treeEvents`.
+- [x] Multiplatform tests in `core` verify that tree node deletion and alias relinking converge monotonically across peers and that `ProjectionPipeline` and `LavaTreeRepository` operate without duplicate projection calls with `./kotlin test -p jvm -m core` passing.

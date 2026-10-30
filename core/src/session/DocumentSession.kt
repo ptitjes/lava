@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
+import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
@@ -128,16 +129,28 @@ public class DocumentSession(
     private val localPresenceChannelFlow = MutableStateFlow<PresenceChannel?>(null)
     private var localCaret: Triple<Int, Int?, Int?>? = null
     private var presenceJob: Job? = null
-    private var titleListenerCloseable: AutoCloseable? = null
+    private var treeEventsJob: Job? = null
 
     init {
         // Observe mutations from remote peers or local compactions
         documentSequence.addMutationListener {
             updateContentState()
         }
-        titleListenerCloseable = (treeRepository as? LavaTreeRepository)?.addTitleListener { changedDocId, _, newTitle ->
-            if (changedDocId == docId) {
-                updateTitle(newTitle)
+        treeEventsJob = sessionScope.launch(dispatcher) {
+            treeRepository.treeEvents.collect { event ->
+                when (event) {
+                    is TreeChangeEvent.NodeMutated -> {
+                        if (event.docId == docId && event.title != null) {
+                            updateTitle(event.title)
+                        }
+                    }
+                    is TreeChangeEvent.DocRefCreated -> {
+                        if (event.docId == docId) {
+                            updateTitle(event.title)
+                        }
+                    }
+                    else -> {}
+                }
             }
         }
         observePresenceChannels()
@@ -486,7 +499,8 @@ public class DocumentSession(
     internal suspend fun dispose(): Unit = withContext(dispatcher + NonCancellable) {
         if (_status.value == DocumentSessionStatus.DISPOSED) return@withContext
         _status.value = DocumentSessionStatus.DISPOSED
-        titleListenerCloseable?.close()
+        treeEventsJob?.cancel()
+        treeEventsJob = null
         documentSequence.flushActiveGroup()
         runSuspendCatching { documentSequence.save(store, docId) }
         replicator = null
@@ -499,7 +513,8 @@ public class DocumentSession(
     internal fun disposeSync() {
         if (_status.value == DocumentSessionStatus.DISPOSED) return
         _status.value = DocumentSessionStatus.DISPOSED
-        titleListenerCloseable?.close()
+        treeEventsJob?.cancel()
+        treeEventsJob = null
         documentSequence.flushActiveGroup()
         sessionScope.launch(dispatcher, start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {

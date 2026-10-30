@@ -7,9 +7,11 @@ import app.cash.sqldelight.db.SqlPreparedStatement
 import de.infix.testBalloon.framework.core.testSuite
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
+import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 // -----------------------------------------------------------------------
 // Test helpers
@@ -426,6 +428,7 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
             val folder = ws.treeRepository.createFolder(root.rootId, "Test Folder", sortOrder = 0.0)
 
+            until(5.seconds) { driver.readWatermark(folder.nodeId) != null }
             val watermark = driver.readWatermark(folder.nodeId)
             assertNotNull(watermark, "Watermark should be recorded after projection")
             assertTrue(watermark.lamport > 0, "Lamport timestamp should be positive")
@@ -447,6 +450,7 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
             val folder = ws.treeRepository.createFolder(root.rootId, "Test Folder", sortOrder = 0.0)
 
+            until(5.seconds) { driver.readWatermark(folder.nodeId) != null }
             val initialWatermark = driver.readWatermark(folder.nodeId)
             assertNotNull(initialWatermark)
 
@@ -478,11 +482,16 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
             val folder = ws.treeRepository.createFolder(root.rootId, "Original", sortOrder = 0.0)
 
+            until(5.seconds) { driver.readWatermark(folder.nodeId) != null }
             val initialWatermark = driver.readWatermark(folder.nodeId)
             assertNotNull(initialWatermark)
 
             ws.treeRepository.renameNode(root.rootId, folder.nodeId, "Renamed")
 
+            until(5.seconds) {
+                val wm = driver.readWatermark(folder.nodeId)
+                wm != null && wm.lamport > initialWatermark.lamport
+            }
             val afterWatermark = driver.readWatermark(folder.nodeId)
             assertNotNull(afterWatermark)
             assertTrue(

@@ -27,7 +27,7 @@ public data class LavaNodeMetadata(
     public val updatedAt: Long = 0L,
 )
 
-public sealed interface LavaTreeNode {
+internal sealed interface LavaTreeNode {
     public val nodeId: String
     public val name: String
     public val sortOrder: Double

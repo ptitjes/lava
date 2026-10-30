@@ -234,14 +234,14 @@ public class ProjectionPipeline(
      */
     public suspend fun projectNode(
         rootId: String,
-        node: LavaTreeNode,
+        node: TreeNodeItemState,
         causalWatermark: Long = 1L,
     ): Unit = withContext(sqliteDispatcher) {
         if (isClosed) return@withContext
         val driver = projectionDriver ?: return@withContext
         val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
         when (node) {
-            is LavaTreeNode.Folder -> {
+            is TreeNodeItemState.Folder -> {
                 treeProj.upsertNodeOnDispatcher(
                     nodeId = node.nodeId,
                     parentNodeId = node.parentId,
@@ -258,7 +258,7 @@ public class ProjectionPipeline(
                     stateHash = "node:${node.nodeId}:${node.name}".hashCode().toString(),
                 )
             }
-            is LavaTreeNode.DocRefNode -> {
+            is TreeNodeItemState.DocRef -> {
                 treeProj.upsertNodeOnDispatcher(
                     nodeId = node.nodeId,
                     parentNodeId = node.parentId,
@@ -275,7 +275,7 @@ public class ProjectionPipeline(
                     stateHash = "node:${node.nodeId}:${node.name}".hashCode().toString(),
                 )
             }
-            is LavaTreeNode.DocAliasNode -> {
+            is TreeNodeItemState.DocAlias -> {
                 treeProj.upsertNodeOnDispatcher(
                     nodeId = node.nodeId,
                     parentNodeId = node.parentId,
@@ -308,8 +308,8 @@ public class ProjectionPipeline(
         val driver = projectionDriver
         val name = title ?: ""
         if (driver != null) {
-            val liveNode = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
-                ?.listNodes()?.firstOrNull { it.nodeId == nodeId }
+            val root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
+            val liveNode = root?.let { treeRepository.buildTreeNodesFromRoot(it).firstOrNull { n -> n.nodeId == nodeId } }
             if (liveNode != null) {
                 projectNode(rootId, liveNode, causalWatermark.toLong())
             } else {
@@ -364,8 +364,8 @@ public class ProjectionPipeline(
     ) {
         val driver = projectionDriver
         if (driver != null) {
-            val liveNode = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
-                ?.listNodes()?.firstOrNull { it.nodeId == nodeId }
+            val root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
+            val liveNode = root?.let { treeRepository.buildTreeNodesFromRoot(it).firstOrNull { n -> n.nodeId == nodeId } }
             if (liveNode != null) {
                 projectNode(rootId, liveNode, 1L)
             } else {

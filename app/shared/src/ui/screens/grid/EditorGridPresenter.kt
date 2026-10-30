@@ -16,6 +16,7 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
@@ -394,8 +395,22 @@ public class EditorGridPresenter(
             }
         }
 
-        DisposableEffect(sessionManager) {
-            val listener: (String, String, String) -> Unit = { docId, rootId, newTitle ->
+        LaunchedEffect(treeRepository) {
+            treeRepository.treeEvents.collect { event ->
+                val (docId, rootId, newTitle) = when (event) {
+                    is TreeChangeEvent.NodeMutated -> {
+                        val dId = event.docId
+                        val title = event.title
+                        if (dId != null && title != null) {
+                            Triple(dId, event.rootId, title)
+                        } else null
+                    }
+                    is TreeChangeEvent.DocRefCreated -> {
+                        Triple(event.docId, event.rootId, event.title)
+                    }
+                    else -> null
+                } ?: return@collect
+
                 val updatedGrid = rootPane.updateTabTitle(rootId, docId, newTitle)
                 val updatedDetached = detachedWindows.map { win ->
                     val newWinPane = win.rootPane.updateTabTitle(rootId, docId, newTitle)
@@ -415,11 +430,6 @@ public class EditorGridPresenter(
                         newHoveredLeafId = hoveredLeafId,
                     )
                 }
-            }
-            val treeRepo = treeRepository as? LavaTreeRepository
-            val closeable = treeRepo?.addTitleListener(listener)
-            onDispose {
-                closeable?.close()
             }
         }
 
