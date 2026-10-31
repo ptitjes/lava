@@ -7,8 +7,8 @@ import io.github.ptitjes.lava.core.repository.SqliteTreeExpansionStorage
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import us.tractat.kuilt.ext.tree.FileSystemDurableStore
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.FileSystemDurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

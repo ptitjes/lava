@@ -17,9 +17,9 @@ import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.FugueSide
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.ext.richtext.Text
-import us.tractat.kuilt.ext.richtext.TextCrdt
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.richtext.Text
+import io.github.ptitjes.lava.core.richtext.TextCrdt
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals

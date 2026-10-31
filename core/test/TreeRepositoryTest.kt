@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -290,7 +290,7 @@ val TreeRepositoryTest by testSuite {
             assertTrue(deleteSuccess)
             // Node is tombstoned/moved to TRASH_ID
             assertFalse(internalRoot.tree.contains(docRef.nodeId))
-            assertEquals(us.tractat.kuilt.ext.tree.ReplicatedTree.TRASH_ID, internalRoot.tree.parentOf(docRef.nodeId))
+            assertEquals(io.github.ptitjes.lava.core.tree.ReplicatedTree.TRASH_ID, internalRoot.tree.parentOf(docRef.nodeId))
 
             // Test RootOpened event emission has TreeNodeItemState
             val events = mutableListOf<TreeChangeEvent>()

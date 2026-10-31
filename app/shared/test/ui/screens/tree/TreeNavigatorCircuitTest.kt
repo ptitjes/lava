@@ -35,7 +35,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import us.tractat.kuilt.ext.access.AccessRole
+import io.github.ptitjes.lava.core.access.AccessRole
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs

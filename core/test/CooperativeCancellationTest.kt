@@ -12,7 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse

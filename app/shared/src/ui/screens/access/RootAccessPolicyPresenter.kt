@@ -24,7 +24,7 @@ import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.launch
-import us.tractat.kuilt.ext.access.AccessRole
+import io.github.ptitjes.lava.core.access.AccessRole
 
 @AssistedInject
 public class RootAccessPolicyPresenter(

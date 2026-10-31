@@ -8,10 +8,6 @@ apply:
 
 dependencies:
   - //core
-  - //kuilt-ext/kuilt-ext-access
-  - //kuilt-ext/kuilt-ext-identity
-  - //kuilt-ext/kuilt-ext-rich-text
-  - //kuilt-ext/kuilt-ext-tree
   - $libs.kuilt.core
   - $libs.kuilt.session
   - $libs.kuilt.websocket

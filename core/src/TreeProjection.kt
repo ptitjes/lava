@@ -6,7 +6,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
-import us.tractat.kuilt.ext.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
 
 /**
  * SQLite-derived projection of a Root's tree hierarchy.

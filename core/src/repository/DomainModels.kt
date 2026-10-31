@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.repository
 
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.ext.access.AccessRole
+import io.github.ptitjes.lava.core.access.AccessRole
 
 @Serializable
 public data class DocumentState(

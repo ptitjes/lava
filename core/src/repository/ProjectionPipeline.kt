@@ -33,8 +33,8 @@ import kotlinx.serialization.json.Json
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
 
 /**
  * Reactive unified projection pipeline that processes [TreeChangeEvent] and [DocumentChangeEvent]

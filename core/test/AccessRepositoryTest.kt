@@ -5,9 +5,9 @@ import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
-import us.tractat.kuilt.ext.access.AccessRole
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

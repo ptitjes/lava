@@ -5,7 +5,3 @@ modules:
   - app/shared
   - app/webApp
   - core
-  - kuilt-ext/kuilt-ext-access
-  - kuilt-ext/kuilt-ext-identity
-  - kuilt-ext/kuilt-ext-rich-text
-  - kuilt-ext/kuilt-ext-tree

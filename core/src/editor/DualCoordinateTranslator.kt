@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.editor
 
-import us.tractat.kuilt.ext.richtext.ExpandBehavior
+import io.github.ptitjes.lava.core.richtext.ExpandBehavior
 
 /**
  * Coordinate pointing to a specific character offset within a specific block.

@@ -13,11 +13,11 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
-import us.tractat.kuilt.ext.access.AccessRole
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
-import us.tractat.kuilt.ext.tree.FileSystemDurableStore
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
-import us.tractat.kuilt.ext.tree.StoreKey
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.tree.FileSystemDurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.StoreKey
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -184,7 +184,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             val testDispatcher = StandardTestDispatcher(scheduler)
             var docContentWrites = 0
             val delegateStore = InMemoryDurableStore()
-            val store = object : us.tractat.kuilt.ext.tree.DurableStore by delegateStore {
+            val store = object : io.github.ptitjes.lava.core.tree.DurableStore by delegateStore {
                 override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
                     if (key == DurableStoreKeys.docContent("doc-move-1")) {
                         docContentWrites++
@@ -304,7 +304,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             var docReads = 0
             var policyReads = 0
             val delegate = InMemoryDurableStore()
-            val countingStore = object : us.tractat.kuilt.ext.tree.DurableStore by delegate {
+            val countingStore = object : io.github.ptitjes.lava.core.tree.DurableStore by delegate {
                 override suspend fun read(key: StoreKey): ByteArray? {
                     if (key == DurableStoreKeys.rootManifest("root-idem")) manifestReads++
                     if (key == DurableStoreKeys.docContent("doc-idem")) docReads++

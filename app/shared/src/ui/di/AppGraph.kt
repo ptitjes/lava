@@ -48,7 +48,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchPresenter
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchUi
 import us.tractat.kuilt.core.Loom
-import us.tractat.kuilt.ext.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.DurableStore
 import kotlinx.coroutines.CoroutineDispatcher
 
 public interface AppGraph : AutoCloseable {

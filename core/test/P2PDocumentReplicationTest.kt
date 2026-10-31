@@ -14,9 +14,9 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.ext.richtext.Text
-import us.tractat.kuilt.ext.richtext.TextCrdt
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.richtext.Text
+import io.github.ptitjes.lava.core.richtext.TextCrdt
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.test.FakeRoom

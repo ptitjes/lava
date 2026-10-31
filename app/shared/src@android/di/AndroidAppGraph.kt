@@ -18,9 +18,9 @@ import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.FileSystemDurableStore
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.FileSystemDurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import us.tractat.kuilt.nearby.NearbyLoom
 
 @SingleIn(AppScope::class)

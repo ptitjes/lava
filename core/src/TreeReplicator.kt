@@ -13,8 +13,8 @@ import kotlinx.coroutines.plus
 import kotlinx.serialization.KSerializer
 import us.tractat.kuilt.crdt.MovableTree
 import us.tractat.kuilt.crdt.Patch
-import us.tractat.kuilt.ext.tree.ReplicatedTree
-import us.tractat.kuilt.ext.tree.TreeState
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.TreeState
 import us.tractat.kuilt.quilter.MovableTreeGcCoordinator
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig

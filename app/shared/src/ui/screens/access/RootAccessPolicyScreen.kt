@@ -7,7 +7,7 @@ import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.ext.access.AccessRole
+import io.github.ptitjes.lava.core.access.AccessRole
 
 @Serializable
 public data class RootAccessPolicyScreen(

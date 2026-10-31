@@ -12,9 +12,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
-import us.tractat.kuilt.ext.tree.ReplicatedTree
-import us.tractat.kuilt.ext.tree.TreeState
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.TreeState
 import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
 import io.kotest.assertions.nondeterministic.until

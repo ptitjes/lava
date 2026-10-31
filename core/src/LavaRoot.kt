@@ -8,10 +8,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.VersionVector
-import us.tractat.kuilt.ext.access.RootAccessPolicy
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
-import us.tractat.kuilt.ext.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.access.RootAccessPolicy
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
 
 /**
  * Summary metadata for a Root discovered in the DurableStore.

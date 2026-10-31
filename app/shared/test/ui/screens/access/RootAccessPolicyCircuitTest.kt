@@ -18,7 +18,7 @@ import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.*
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import us.tractat.kuilt.ext.access.AccessRole
+import io.github.ptitjes.lava.core.access.AccessRole
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

@@ -34,10 +34,10 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import us.tractat.kuilt.ext.richtext.Text
-import us.tractat.kuilt.ext.richtext.TextCrdt
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.richtext.Text
+import io.github.ptitjes.lava.core.richtext.TextCrdt
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
 
 public sealed interface DocumentChangeEvent {
     public val docId: String
@@ -95,7 +95,7 @@ public interface DocumentRepository : AutoCloseable {
     public suspend fun applyChange(
         docId: String,
         rootId: String? = null,
-        mutation: (us.tractat.kuilt.ext.richtext.Text) -> Unit,
+        mutation: (io.github.ptitjes.lava.core.richtext.Text) -> Unit,
     ): Boolean = false
 
     public suspend fun readDocumentText(docId: String, rootId: String? = null): String = ""

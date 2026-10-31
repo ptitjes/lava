@@ -30,8 +30,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import us.tractat.kuilt.ext.richtext.Text
-import us.tractat.kuilt.ext.tree.DurableStore
+import io.github.ptitjes.lava.core.richtext.Text
+import io.github.ptitjes.lava.core.tree.DurableStore
 
 /**
  * Centralized reference-counted lifecycle manager for [DocumentSession] instances.
@@ -286,7 +286,7 @@ public class DocumentSessionManager(
         return getOrCreateSessionSync(rootId, docId).presenceState
     }
 
-    public fun updateSessionContentFromRemote(docId: String, remoteState: us.tractat.kuilt.ext.richtext.TextCrdt) {
+    public fun updateSessionContentFromRemote(docId: String, remoteState: io.github.ptitjes.lava.core.richtext.TextCrdt) {
         val session = sessionsRef.load()[docId]
         if (session != null && !session.isDisposed) {
             session.document.piece(remoteState)

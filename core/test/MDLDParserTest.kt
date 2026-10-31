@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
-import us.tractat.kuilt.ext.richtext.AnchorType
-import us.tractat.kuilt.ext.richtext.ExpandBehavior
-import us.tractat.kuilt.ext.richtext.RichTextItem
+import io.github.ptitjes.lava.core.richtext.AnchorType
+import io.github.ptitjes.lava.core.richtext.ExpandBehavior
+import io.github.ptitjes.lava.core.richtext.RichTextItem
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -192,14 +192,14 @@ val MDLDParserTest by testSuite {
 
         test("empty spans emit zero quads.") {
             val serializer = MDLDSerializer()
-            val rt = us.tractat.kuilt.ext.richtext.RichText<MDLDPayload>(replicaId = "peer1")
+            val rt = io.github.ptitjes.lava.core.richtext.RichText<MDLDPayload>(replicaId = "peer1")
             // Insert anchor pair with no text carrier
             rt.insertAnchorPair(
-                spanId = us.tractat.kuilt.ext.richtext.SpanId("empty-span"),
+                spanId = io.github.ptitjes.lava.core.richtext.SpanId("empty-span"),
                 start = 0,
                 end = 0,
                 payload = MDLDPayload(iri = "http://example.org/Empty"),
-                expand = us.tractat.kuilt.ext.richtext.ExpandBehavior.None,
+                expand = io.github.ptitjes.lava.core.richtext.ExpandBehavior.None,
             )
 
             val quads = serializer.extractQuads(rt, "doc-1")

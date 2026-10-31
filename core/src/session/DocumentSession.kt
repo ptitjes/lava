@@ -30,9 +30,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.tractat.kuilt.crdt.Patch
-import us.tractat.kuilt.ext.richtext.Text
-import us.tractat.kuilt.ext.richtext.TextCrdt
-import us.tractat.kuilt.ext.tree.DurableStore
+import io.github.ptitjes.lava.core.richtext.Text
+import io.github.ptitjes.lava.core.richtext.TextCrdt
+import io.github.ptitjes.lava.core.tree.DurableStore
 import us.tractat.kuilt.session.Room
 
 /**

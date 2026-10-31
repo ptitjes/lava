@@ -4,7 +4,7 @@ Invariants for implementing `kuilt-ext-*` modules, `Quilted` / `OpLogCrdt` state
 
 ## Domain Isolation
 
-1. **Domain-Agnostic Extensions (`kuilt-ext/*`)**: Build `kuilt-ext-*` modules as standalone Kuilt libraries under `us.tractat.kuilt.ext.*`. Keep them free of `core` imports, Lava domain vocabulary, canonical URIs (`lava:doc:...`), and UI dependencies.
+1. **Domain-Agnostic Extensions (`kuilt-ext/*`)**: Build `kuilt-ext-*` modules as standalone Kuilt libraries under `io.github.ptitjes.lava.core.*`. Keep them free of `core` imports, Lava domain vocabulary, canonical URIs (`lava:doc:...`), and UI dependencies.
 2. **Headless Engine (`core`)**: Place all Lava session routing, `Room` channel naming, Markdown-LD translation, and SQLDelight projections in `core`.
 
 ---

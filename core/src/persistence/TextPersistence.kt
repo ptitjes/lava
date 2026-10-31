@@ -4,10 +4,10 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import us.tractat.kuilt.ext.richtext.Text
-import us.tractat.kuilt.ext.richtext.TextCrdt
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.richtext.Text
+import io.github.ptitjes.lava.core.richtext.TextCrdt
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
 
 /**
  * Save [Text] document state, rendered text, and causal frontier to [DurableStore].

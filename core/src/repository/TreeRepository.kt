@@ -41,12 +41,12 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import us.tractat.kuilt.ext.access.AccessRole
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
-import us.tractat.kuilt.ext.tree.ReplicatedTree
-import us.tractat.kuilt.ext.tree.StoreKey
-import us.tractat.kuilt.ext.tree.TreeState
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.StoreKey
+import io.github.ptitjes.lava.core.tree.TreeState
 import kotlin.random.Random
 
 /**

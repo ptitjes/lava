@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.core
 
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.ext.richtext.AnchorType
-import us.tractat.kuilt.ext.richtext.RichText
-import us.tractat.kuilt.ext.richtext.RichTextItem
+import io.github.ptitjes.lava.core.richtext.AnchorType
+import io.github.ptitjes.lava.core.richtext.RichText
+import io.github.ptitjes.lava.core.richtext.RichTextItem
 
 /**
  * The result of resolving a fragment identifier within a document.

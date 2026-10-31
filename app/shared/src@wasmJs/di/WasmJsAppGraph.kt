@@ -14,9 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.ext.identity.KuiltCryptoProviderInitializer
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 
 @SingleIn(AppScope::class)
 @DependencyGraph(AppScope::class)

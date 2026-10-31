@@ -6,11 +6,11 @@ import dev.whyoleg.cryptography.algorithms.XDH
 import io.github.ptitjes.lava.core.persistence.save
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import us.tractat.kuilt.ext.access.AccessRole
-import us.tractat.kuilt.ext.access.RootAccessPolicy
-import us.tractat.kuilt.ext.tree.CrashSimulatedDurableStore
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.RootAccessPolicy
+import io.github.ptitjes.lava.core.tree.CrashSimulatedDurableStore
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse

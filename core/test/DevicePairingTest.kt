@@ -9,7 +9,7 @@ import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs

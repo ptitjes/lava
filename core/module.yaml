@@ -7,10 +7,6 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - //kuilt-ext/kuilt-ext-tree
-  - //kuilt-ext/kuilt-ext-rich-text
-  - //kuilt-ext/kuilt-ext-access
-  - //kuilt-ext/kuilt-ext-identity
   - $libs.kuilt.core
   - $libs.kuilt.crdt
   - $libs.kuilt.quilter

@@ -8,8 +8,8 @@ import kotlinx.io.files.FileSystem
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
-import us.tractat.kuilt.ext.tree.FileSystemDurableStore
-import us.tractat.kuilt.ext.tree.StoreKey
+import io.github.ptitjes.lava.core.tree.FileSystemDurableStore
+import io.github.ptitjes.lava.core.tree.StoreKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

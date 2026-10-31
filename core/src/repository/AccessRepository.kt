@@ -26,14 +26,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import us.tractat.kuilt.ext.access.AccessRole
-import us.tractat.kuilt.ext.access.CommitAuthorizationResult
-import us.tractat.kuilt.ext.access.RootAccessPolicy
-import us.tractat.kuilt.ext.identity.DeviceKeyPair
-import us.tractat.kuilt.ext.identity.UserIdentity
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
-import us.tractat.kuilt.ext.tree.StoreKey
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.CommitAuthorizationResult
+import io.github.ptitjes.lava.core.access.RootAccessPolicy
+import io.github.ptitjes.lava.core.identity.DeviceKeyPair
+import io.github.ptitjes.lava.core.identity.UserIdentity
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.tree.StoreKey
 import kotlin.random.Random
 
 public interface AccessRepository : AutoCloseable {

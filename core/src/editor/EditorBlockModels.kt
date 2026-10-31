@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.editor
 
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.ext.richtext.ExpandBehavior
+import io.github.ptitjes.lava.core.richtext.ExpandBehavior
 
 /**
  * Type of a structured block within a rich-text document.

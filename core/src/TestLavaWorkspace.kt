@@ -15,8 +15,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 
 /**
  * Lightweight composition helper that wires the deep Domain Repositories and [DocumentSessionManager]

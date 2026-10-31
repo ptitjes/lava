@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import io.kotest.assertions.nondeterministic.until

@@ -53,11 +53,11 @@ import us.tractat.kuilt.core.CloseReason
 import io.github.ptitjes.lava.core.net.LavaTag
 import io.github.ptitjes.lava.core.net.NonClosingSeamView
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.ext.access.AccessRole
-import us.tractat.kuilt.ext.richtext.Text
-import us.tractat.kuilt.ext.richtext.TextCrdt
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.DurableStoreKeys
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.richtext.Text
+import io.github.ptitjes.lava.core.richtext.TextCrdt
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.DurableStoreKeys
 import us.tractat.kuilt.session.LeaveReason
 import us.tractat.kuilt.session.MembershipEvent
 import us.tractat.kuilt.session.Room
@@ -270,7 +270,7 @@ public class LavaSyncRepository(
             identityRepository.identityState.collect { identity ->
                 if (identity != null) {
                     runSuspendCatching {
-                        val hasPersonalSync = store.read(us.tractat.kuilt.ext.tree.StoreKey("identity/personal_sync_secret")) != null ||
+                        val hasPersonalSync = store.read(io.github.ptitjes.lava.core.tree.StoreKey("identity/personal_sync_secret")) != null ||
                             identityRepository.enrolledDevices.value.size > 1
                         if (hasPersonalSync) {
                             ensurePersonalSyncRoomActive()

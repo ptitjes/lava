@@ -233,7 +233,7 @@ public object LavaRendezvous {
     }
 
     private fun sha256(data: ByteArray): ByteArray {
-        us.tractat.kuilt.ext.identity.KuiltCryptoProviderInitializer.init()
+        io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer.init()
         val hasher = CryptographyProvider.Default.get(SHA256).hasher()
         return hasher.hashBlocking(data)
     }

@@ -3,9 +3,9 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.ext.richtext.Text
-import us.tractat.kuilt.ext.richtext.UndoManager
-import us.tractat.kuilt.ext.richtext.UndoOperation
+import io.github.ptitjes.lava.core.richtext.Text
+import io.github.ptitjes.lava.core.richtext.UndoManager
+import io.github.ptitjes.lava.core.richtext.UndoOperation
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

@@ -5,8 +5,8 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import de.infix.testBalloon.framework.core.testSuite
-import us.tractat.kuilt.ext.tree.InMemoryDurableStore
-import us.tractat.kuilt.ext.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull

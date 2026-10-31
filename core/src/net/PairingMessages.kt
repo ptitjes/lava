@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.net
 
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.ext.identity.DeviceCertificate
+import io.github.ptitjes.lava.core.identity.DeviceCertificate
 
 /**
  * Live pairing frames exchanged over the Kuilt pairing Seam/Room between enrolling and authorizing devices.

@@ -28,13 +28,13 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
-import us.tractat.kuilt.ext.identity.DeviceCertificate
-import us.tractat.kuilt.ext.identity.DeviceKeyPair
-import us.tractat.kuilt.ext.identity.PairingQRCode
-import us.tractat.kuilt.ext.identity.ShortAuthenticationCode
-import us.tractat.kuilt.ext.identity.UserIdentity
-import us.tractat.kuilt.ext.tree.DurableStore
-import us.tractat.kuilt.ext.tree.StoreKey
+import io.github.ptitjes.lava.core.identity.DeviceCertificate
+import io.github.ptitjes.lava.core.identity.DeviceKeyPair
+import io.github.ptitjes.lava.core.identity.PairingQRCode
+import io.github.ptitjes.lava.core.identity.ShortAuthenticationCode
+import io.github.ptitjes.lava.core.identity.UserIdentity
+import io.github.ptitjes.lava.core.tree.DurableStore
+import io.github.ptitjes.lava.core.tree.StoreKey
 import kotlin.time.Clock
 
 @Serializable
@@ -144,7 +144,7 @@ public class LavaIdentityRepository(
         encryptionPubKeyHex: String,
     ): DeviceCertificate {
         val (userIdentity, _) = getOrLoadIdentity()
-        us.tractat.kuilt.ext.identity.KuiltCryptoProviderInitializer.init()
+        io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer.init()
         val eddsa = CryptographyProvider.Default.get(EdDSA)
         val deviceSigningKey = eddsa.publicKeyDecoder(EdDSA.Curve.Ed25519)
             .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, signingPubKeyHex.hexToByteArray())

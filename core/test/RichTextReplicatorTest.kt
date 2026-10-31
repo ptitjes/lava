@@ -8,11 +8,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
-import us.tractat.kuilt.ext.richtext.AnchorType
-import us.tractat.kuilt.ext.richtext.ExpandBehavior
-import us.tractat.kuilt.ext.richtext.RichText
-import us.tractat.kuilt.ext.richtext.RichTextItem
-import us.tractat.kuilt.ext.richtext.SpanId
+import io.github.ptitjes.lava.core.richtext.AnchorType
+import io.github.ptitjes.lava.core.richtext.ExpandBehavior
+import io.github.ptitjes.lava.core.richtext.RichText
+import io.github.ptitjes.lava.core.richtext.RichTextItem
+import io.github.ptitjes.lava.core.richtext.SpanId
 import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair

@@ -4,10 +4,10 @@ import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.VersionVector
-import us.tractat.kuilt.ext.richtext.ExpandBehavior
-import us.tractat.kuilt.ext.richtext.RichText
-import us.tractat.kuilt.ext.richtext.RichTextItem
-import us.tractat.kuilt.ext.richtext.SpanId
+import io.github.ptitjes.lava.core.richtext.ExpandBehavior
+import io.github.ptitjes.lava.core.richtext.RichText
+import io.github.ptitjes.lava.core.richtext.RichTextItem
+import io.github.ptitjes.lava.core.richtext.SpanId
 
 /**
  * Anchor payload for MD-LD (Markdown Linked Data) semantic annotations.

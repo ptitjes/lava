@@ -1,11 +1,11 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
-import us.tractat.kuilt.ext.richtext.ExpandBehavior
-import us.tractat.kuilt.ext.richtext.RichText
-import us.tractat.kuilt.ext.richtext.SpanId
-import us.tractat.kuilt.ext.tree.ReplicatedTree
-import us.tractat.kuilt.ext.tree.TreeState
+import io.github.ptitjes.lava.core.richtext.ExpandBehavior
+import io.github.ptitjes.lava.core.richtext.RichText
+import io.github.ptitjes.lava.core.richtext.SpanId
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.TreeState
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
