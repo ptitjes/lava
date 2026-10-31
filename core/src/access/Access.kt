@@ -4,16 +4,15 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.ChaCha20Poly1305
 import dev.whyoleg.cryptography.algorithms.XDH
+import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
-import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
-import kotlinx.serialization.builtins.ListSerializer
 import kotlin.random.Random
 
 /**

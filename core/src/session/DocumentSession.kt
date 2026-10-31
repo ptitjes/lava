@@ -1,9 +1,8 @@
 package io.github.ptitjes.lava.core.session
 
-import io.github.ptitjes.lava.core.DocumentReplicator
-import io.github.ptitjes.lava.core.PresenceChannel
 import io.github.ptitjes.lava.core.coalescing.framePaced
-import io.github.ptitjes.lava.core.persistence.save
+import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
@@ -11,6 +10,10 @@ import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.save
+import io.github.ptitjes.lava.core.sync.PeerPresence
+import io.github.ptitjes.lava.core.sync.PresenceChannel
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -30,9 +33,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.tractat.kuilt.crdt.Patch
-import io.github.ptitjes.lava.core.richtext.Text
-import io.github.ptitjes.lava.core.richtext.TextCrdt
-import io.github.ptitjes.lava.core.tree.DurableStore
 import us.tractat.kuilt.session.Room
 
 /**
@@ -192,7 +192,7 @@ public class DocumentSession(
             )
         } else {
             combine(channels.map { it.presence }) { presenceMaps ->
-                val merged = linkedMapOf<String, io.github.ptitjes.lava.core.PeerPresence>()
+                val merged = linkedMapOf<String, PeerPresence>()
                 for (map in presenceMaps) {
                     for ((peer, p) in map) {
                         if (peer != peerId) {

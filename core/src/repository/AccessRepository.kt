@@ -4,11 +4,15 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.RootManifest
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.CommitAuthorizationResult
+import io.github.ptitjes.lava.core.access.RootAccessPolicy
+import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.net.LavaRendezvous
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.StoreKey
+import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,14 +30,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.access.CommitAuthorizationResult
-import io.github.ptitjes.lava.core.access.RootAccessPolicy
-import io.github.ptitjes.lava.core.identity.DeviceKeyPair
-import io.github.ptitjes.lava.core.identity.UserIdentity
-import io.github.ptitjes.lava.core.tree.DurableStore
-import io.github.ptitjes.lava.core.tree.DurableStoreKeys
-import io.github.ptitjes.lava.core.tree.StoreKey
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlin.random.Random
 
 public interface AccessRepository : AutoCloseable {

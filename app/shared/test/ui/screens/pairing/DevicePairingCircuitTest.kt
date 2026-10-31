@@ -13,13 +13,10 @@ import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.TestLavaWorkspace
-import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import us.tractat.kuilt.core.PeerId
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

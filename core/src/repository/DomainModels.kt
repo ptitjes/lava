@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.repository
 
-import kotlinx.serialization.Serializable
 import io.github.ptitjes.lava.core.access.AccessRole
+import kotlinx.serialization.Serializable
 
 @Serializable
 public data class DocumentState(

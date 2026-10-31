@@ -3,21 +3,19 @@ package io.github.ptitjes.lava.core.session
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.persistence.getOrLoadTextDocument
-import io.github.ptitjes.lava.core.persistence.loadTextDocument
-import io.github.ptitjes.lava.core.persistence.save
+import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.getOrLoadTextDocument
+import io.github.ptitjes.lava.core.storage.loadTextDocument
+import io.github.ptitjes.lava.core.storage.save
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -29,9 +27,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import io.github.ptitjes.lava.core.richtext.Text
-import io.github.ptitjes.lava.core.tree.DurableStore
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 
 /**
  * Centralized reference-counted lifecycle manager for [DocumentSession] instances.
@@ -286,7 +284,7 @@ public class DocumentSessionManager(
         return getOrCreateSessionSync(rootId, docId).presenceState
     }
 
-    public fun updateSessionContentFromRemote(docId: String, remoteState: io.github.ptitjes.lava.core.richtext.TextCrdt) {
+    public fun updateSessionContentFromRemote(docId: String, remoteState: io.github.ptitjes.lava.core.crdt.TextCrdt) {
         val session = sessionsRef.load()[docId]
         if (session != null && !session.isDisposed) {
             session.document.piece(remoteState)

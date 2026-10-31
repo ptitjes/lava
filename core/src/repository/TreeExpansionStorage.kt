@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.repository
 
 import app.cash.sqldelight.db.SqlDriver
-import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.projection.TreeProjection
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext

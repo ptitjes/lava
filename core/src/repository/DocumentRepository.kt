@@ -5,21 +5,21 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.coalescing.framePaced
-import io.github.ptitjes.lava.core.editor.EditorSpan
-import io.github.ptitjes.lava.core.persistence.getOrLoadTextDocument
-import io.github.ptitjes.lava.core.persistence.loadTextDocument
-import io.github.ptitjes.lava.core.persistence.save
+import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.TextCrdt
+import io.github.ptitjes.lava.core.editor.model.EditorSpan
 import io.github.ptitjes.lava.core.session.DocumentSession
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.getOrLoadTextDocument
+import io.github.ptitjes.lava.core.storage.loadTextDocument
+import io.github.ptitjes.lava.core.storage.save
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -29,15 +29,13 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import io.github.ptitjes.lava.core.richtext.Text
-import io.github.ptitjes.lava.core.richtext.TextCrdt
-import io.github.ptitjes.lava.core.tree.DurableStore
-import io.github.ptitjes.lava.core.tree.DurableStoreKeys
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 
 public sealed interface DocumentChangeEvent {
     public val docId: String
@@ -95,7 +93,7 @@ public interface DocumentRepository : AutoCloseable {
     public suspend fun applyChange(
         docId: String,
         rootId: String? = null,
-        mutation: (io.github.ptitjes.lava.core.richtext.Text) -> Unit,
+        mutation: (io.github.ptitjes.lava.core.crdt.Text) -> Unit,
     ): Boolean = false
 
     public suspend fun readDocumentText(docId: String, rootId: String? = null): String = ""

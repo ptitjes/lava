@@ -27,9 +27,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.editor.BlockType
-import io.github.ptitjes.lava.core.editor.SpanStyleType
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
+import io.github.ptitjes.lava.core.editor.model.BlockType
+import io.github.ptitjes.lava.core.editor.model.SpanStyleType
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ChangeBlockType
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ClearFormatting
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleFormat
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**

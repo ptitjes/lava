@@ -1,0 +1,326 @@
+package io.github.ptitjes.lava.core.projection
+
+import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
+import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
+
+/**
+ * SQLite FTS5 full-text search projection for document content.
+ *
+ * Document text updates are queued and debounced with a 300ms trailing-edge window
+ * before committing to SQLite, coalescing rapid typing bursts into single transactions.
+ *
+ * Acts as a read-optimized cache — fully reconstructible from authoritative CRDT snapshots.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+public class FTS5SearchProjection(
+    private val driver: SqlDriver,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val debounceMs: Long = 300L,
+    private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+) : AutoCloseable {
+    public companion object {
+        private val CREATE_FTS_DOCUMENTS: String = """
+            CREATE VIRTUAL TABLE IF NOT EXISTS fts_documents USING fts5(
+                doc_id UNINDEXED,
+                root_id UNINDEXED,
+                title,
+                content,
+                tokenize = 'unicode61'
+            )
+        """
+
+        public suspend fun createTables(
+            driver: SqlDriver,
+            sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
+        ): Unit = withContext(sqliteDispatcher) {
+            createTablesOnDispatcher(driver)
+        }
+
+        internal fun createTablesOnDispatcher(driver: SqlDriver) {
+            driver.execute(identifier = null, sql = CREATE_FTS_DOCUMENTS, parameters = 0)
+        }
+    }
+
+    // Pending document updates waiting for debounce flush
+    private val pendingUpdates = AtomicReference<Map<String, PendingDocUpdate>>(emptyMap())
+    private val debounceJobRef = AtomicReference<Job?>(null)
+
+    /**
+     * A pending document update waiting to be flushed to the FTS5 index.
+     */
+    private data class PendingDocUpdate(
+        val docId: String,
+        val rootId: String,
+        val title: String,
+        val content: String,
+    )
+
+    init {
+        scope.launch(sqliteDispatcher) {
+            runSuspendCatching {
+                createTablesOnDispatcher(driver)
+            }
+        }
+    }
+
+    /**
+     * Queue a document text update for debounced projection into the FTS5 index.
+     *
+     * Rapid calls for the same [docId] will coalesce — only the latest values
+     * are retained until the debounce window fires.
+     *
+     * @param docId the immutable document identifier
+     * @param rootId the root that owns this document
+     * @param title the document title for search indexing
+     * @param content the full text content for search indexing
+     */
+    public fun queueUpdate(docId: String, rootId: String, title: String, content: String) {
+        pendingUpdates.update { current ->
+            current + (docId to PendingDocUpdate(docId, rootId, title, content))
+        }
+
+        // Cancel any pending debounce and schedule a new one (trailing-edge)
+        debounceJobRef.exchange(null)?.cancel()
+        val newJob = scope.launch {
+            delay(debounceMs.coerceAtLeast(1L))
+            flushPendingFromDebounce()
+        }
+        debounceJobRef.exchange(newJob)?.cancel()
+    }
+
+    /**
+     * Queue a document title update for debounced projection into the FTS5 index.
+     */
+    public suspend fun queueTitleUpdate(docId: String, title: String) {
+        val existing = pendingUpdates.load()[docId]
+        if (existing != null) {
+            pendingUpdates.update { current ->
+                val cur = current[docId]
+                if (cur != null) {
+                    current + (docId to cur.copy(title = title))
+                } else {
+                    current
+                }
+            }
+        } else {
+            var existingContent = ""
+            var existingRootId = ""
+            val sql = "SELECT root_id, content FROM fts_documents WHERE doc_id = '${esc(docId)}'"
+            withContext(sqliteDispatcher) {
+                runSuspendCatching {
+                    createTablesOnDispatcher(driver)
+                    driver.executeQuery(
+                        identifier = null,
+                        sql = sql,
+                        mapper = { cursor ->
+                            if (cursor.next().value) {
+                                existingRootId = cursor.getString(0) ?: ""
+                                existingContent = cursor.getString(1) ?: ""
+                            }
+                            app.cash.sqldelight.db.QueryResult.Value(Unit)
+                        },
+                        parameters = 0,
+                    )
+                }
+            }
+            queueUpdate(docId, existingRootId, title, existingContent)
+        }
+    }
+
+    /**
+     * Immediately flush all pending updates to the FTS5 index.
+     * Used for testing and explicit synchronization.
+     */
+    public suspend fun flush() {
+        debounceJobRef.exchange(null)?.cancel()
+        withContext(sqliteDispatcher) {
+            val updates = pendingUpdates.exchange(emptyMap())
+            if (updates.isNotEmpty()) {
+                flushUpdatesOnDispatcher(updates)
+            }
+        }
+    }
+
+    private suspend fun flushPendingFromDebounce() {
+        withContext(sqliteDispatcher) {
+            val updates = pendingUpdates.exchange(emptyMap())
+            if (updates.isNotEmpty()) {
+                flushUpdatesOnDispatcher(updates)
+            }
+        }
+    }
+
+    internal fun flushPendingOnDispatcher() {
+        debounceJobRef.exchange(null)?.cancel()
+        val updates = pendingUpdates.exchange(emptyMap())
+        if (updates.isEmpty()) return
+        flushUpdatesOnDispatcher(updates)
+    }
+
+    private fun flushUpdatesOnDispatcher(updates: Map<String, PendingDocUpdate>) {
+        for ((_, update) in updates) {
+            val delSql = "DELETE FROM fts_documents WHERE doc_id = '${esc(update.docId)}'"
+            val insSql = """
+                INSERT INTO fts_documents (doc_id, root_id, title, content)
+                VALUES ('${esc(update.docId)}', '${esc(update.rootId)}', '${esc(update.title)}', '${esc(update.content)}')
+            """.trimIndent()
+            try {
+                createTablesOnDispatcher(driver)
+                driver.execute(identifier = null, sql = delSql, parameters = 0)
+                driver.execute(identifier = null, sql = insSql, parameters = 0)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Immediately insert or update a document in the FTS5 index without debouncing.
+     */
+    public suspend fun upsertDocument(
+        docId: String,
+        rootId: String,
+        title: String,
+        content: String,
+    ): Unit = withContext(sqliteDispatcher) {
+        upsertDocumentOnDispatcher(docId, rootId, title, content)
+    }
+
+    internal fun upsertDocumentOnDispatcher(docId: String, rootId: String, title: String, content: String) {
+        pendingUpdates.update { it - docId }
+        val delSql = "DELETE FROM fts_documents WHERE doc_id = '${esc(docId)}'"
+        val insSql = """
+            INSERT INTO fts_documents (doc_id, root_id, title, content)
+            VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(title)}', '${esc(content)}')
+        """.trimIndent()
+        createTablesOnDispatcher(driver)
+        driver.execute(identifier = null, sql = delSql, parameters = 0)
+        driver.execute(identifier = null, sql = insSql, parameters = 0)
+    }
+
+    /**
+     * Remove a document from the FTS5 index.
+     */
+    public suspend fun removeDocument(docId: String): Unit = withContext(sqliteDispatcher) {
+        pendingUpdates.update { it - docId }
+        val sql = "DELETE FROM fts_documents WHERE doc_id = '${esc(docId)}'"
+        createTablesOnDispatcher(driver)
+        driver.execute(identifier = null, sql = sql, parameters = 0)
+    }
+
+    /**
+     * Search across all indexed documents using FTS5 full-text query syntax.
+     *
+     * Returns matching documents ranked by relevance, with context snippets.
+     *
+     * @param query the FTS5 query string (e.g., "hello", "hello AND world", "hello NEAR world")
+     * @return list of search results ranked by relevance
+     */
+    public suspend fun search(query: String): List<SearchResult> = withContext(sqliteDispatcher) {
+        searchOnDispatcher(query)
+    }
+
+    internal fun searchOnDispatcher(query: String): List<SearchResult> {
+        val results = mutableListOf<SearchResult>()
+        val sql = """
+            SELECT doc_id, root_id, rank,
+                   snippet(fts_documents, 2, '[HIGHLIGHT]', '[/HIGHLIGHT]', '...', 10) as title_snippet,
+                   snippet(fts_documents, 3, '[HIGHLIGHT]', '[/HIGHLIGHT]', '...', 10) as content_snippet
+            FROM fts_documents
+            WHERE fts_documents MATCH '${escFts(query)}'
+            ORDER BY rank
+        """.trimIndent()
+
+        createTablesOnDispatcher(driver)
+        driver.executeQuery(
+            identifier = null,
+            sql = sql,
+            mapper = { cursor ->
+                while (cursor.next().value) {
+                    val docId = cursor.getString(0) ?: continue
+                    val rootId = cursor.getString(1)
+                    val rank = cursor.getDouble(2) ?: 0.0
+                    val titleSnippet = cursor.getString(3) ?: ""
+                    val contentSnippet = cursor.getString(4) ?: ""
+                    val snippet = if (contentSnippet.isNotBlank()) contentSnippet else titleSnippet
+                    results.add(SearchResult(docId = docId, rootId = rootId, rank = rank, snippet = snippet))
+                }
+                app.cash.sqldelight.db.QueryResult.Value(Unit)
+            },
+            parameters = 0,
+        )
+        return results
+    }
+
+    /**
+     * Rebuild the FTS5 index from a set of authoritative document states.
+     * Clears the existing index and repopulates it.
+     */
+    public suspend fun rebuildFromDocuments(
+        documents: List<DocumentContent>,
+    ): Unit = withContext(sqliteDispatcher) {
+        rebuildFromDocumentsOnDispatcher(documents)
+    }
+
+    internal fun rebuildFromDocumentsOnDispatcher(documents: List<DocumentContent>) {
+        debounceJobRef.exchange(null)?.cancel()
+        pendingUpdates.store(emptyMap())
+        createTablesOnDispatcher(driver)
+        driver.execute(identifier = null, sql = "DELETE FROM fts_documents", parameters = 0)
+        if (documents.isEmpty()) return
+
+        for (doc in documents) {
+            val sql = """
+                INSERT INTO fts_documents (doc_id, root_id, title, content)
+                VALUES ('${esc(doc.docId)}', '${esc(doc.rootId)}', '${esc(doc.title)}', '${esc(doc.content)}')
+            """.trimIndent()
+            driver.execute(identifier = null, sql = sql, parameters = 0)
+        }
+    }
+
+    override fun close() {
+        debounceJobRef.exchange(null)?.cancel()
+        pendingUpdates.store(emptyMap())
+    }
+
+    private fun esc(s: String): String = s.replace("'", "''")
+
+    /**
+     * Escape for FTS5 queries — prevents SQL injection in MATCH expressions.
+     */
+    private fun escFts(s: String): String = s.replace("'", "''")
+}
+
+/**
+ * Authoritative document content for rebuilding the FTS5 index.
+ */
+@Serializable
+public data class DocumentContent(
+    public val docId: String,
+    public val rootId: String,
+    public val title: String,
+    public val content: String,
+)
+
+/**
+ * A single full-text search result.
+ */
+@Serializable
+public data class SearchResult(
+    public val docId: String,
+    public val rootId: String?,
+    public val rank: Double,
+    public val snippet: String,
+)

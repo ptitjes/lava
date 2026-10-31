@@ -37,7 +37,10 @@ import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.FollowCollaborator
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.JumpToCollaborator
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.StopFollowingCollaborator
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleRosterPopover
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 

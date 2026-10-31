@@ -43,8 +43,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @Composable
 public fun TreeItemRowView(

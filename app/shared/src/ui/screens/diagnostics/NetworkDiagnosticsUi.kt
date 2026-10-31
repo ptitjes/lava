@@ -38,7 +38,6 @@ import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.ui.components.AvatarCircle
-import io.github.ptitjes.lava.ui.components.DrawerCard
 import io.github.ptitjes.lava.ui.components.DrawerCardHeader
 import io.github.ptitjes.lava.ui.components.SectionCard
 import io.github.ptitjes.lava.ui.components.SectionCardItem

@@ -1,24 +1,23 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.RichText
+import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
+import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
+import io.github.ptitjes.lava.core.format.mdld.MDLDPredicate
+import io.github.ptitjes.lava.core.sync.DocumentReplicator
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
-import io.github.ptitjes.lava.core.richtext.AnchorType
-import io.github.ptitjes.lava.core.richtext.ExpandBehavior
-import io.github.ptitjes.lava.core.richtext.RichText
-import io.github.ptitjes.lava.core.richtext.RichTextItem
-import io.github.ptitjes.lava.core.richtext.SpanId
-import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 val RichTextReplicatorTest by testSuite {

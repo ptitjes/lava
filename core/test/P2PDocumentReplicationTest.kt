@@ -1,6 +1,10 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.TextCrdt
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,9 +18,6 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.ReplicaId
-import io.github.ptitjes.lava.core.richtext.Text
-import io.github.ptitjes.lava.core.richtext.TextCrdt
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.test.FakeRoom

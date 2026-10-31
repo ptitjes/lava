@@ -9,6 +9,8 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
+import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.repository.SearchRepository
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
@@ -16,7 +18,13 @@ import io.github.ptitjes.lava.ui.screens.search.CommandPaletteCatalog
 import io.github.ptitjes.lava.ui.screens.search.CommandPaletteItem
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchPresenter
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
-import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.*
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.ClearQuery
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.Dismiss
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.ExecuteCommand
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.ExecuteSelected
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.MoveSelection
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.SelectResult
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.UpdateQuery
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.Flow
@@ -99,9 +107,9 @@ private class TestSearchRepository(
         objectIri: String?,
         graph: String?,
         docId: String?,
-    ): List<io.github.ptitjes.lava.core.Quad> = emptyList()
+    ): List<Quad> = emptyList()
 
-    override suspend fun resolveFragment(docId: String, fragment: String): io.github.ptitjes.lava.core.FragmentResolution? = null
+    override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? = null
     override suspend fun rebuildProjections() {}
     override suspend fun flush() {}
 

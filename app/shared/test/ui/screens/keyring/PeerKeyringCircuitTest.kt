@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
-import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
@@ -15,7 +14,17 @@ import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.*
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.CancelPairing
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.DismissImportDialog
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.DismissShareDialog
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.ImportContact
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.OpenImportDialog
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.OpenShareDialog
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.RemoveContact
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.SelectContact
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.StartPairing
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.UpdateImportInput
+import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.UpdateSearchQuery
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUi
 import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.screens.keyring.generateContactCardUri

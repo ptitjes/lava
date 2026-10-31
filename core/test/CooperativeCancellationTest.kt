@@ -6,16 +6,15 @@ import io.github.ptitjes.lava.core.repository.DevicePairingHoster
 import io.github.ptitjes.lava.core.repository.DevicePairingJoiner
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionStatus
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -150,9 +149,9 @@ val CooperativeCancellationTest by testSuite {
             assertEquals(1, session.document.undoStackDepth(), "Active undo group must be flushed on close()")
 
             until(5.seconds) {
-                io.github.ptitjes.lava.core.persistence.loadTextDocument(store, "doc-teardown", "peer-teardown")?.text() == "XYZ"
+                io.github.ptitjes.lava.core.storage.loadTextDocument(store, "doc-teardown", "peer-teardown")?.text() == "XYZ"
             }
-            val loaded = io.github.ptitjes.lava.core.persistence.loadTextDocument(store, "doc-teardown", "peer-teardown")
+            val loaded = io.github.ptitjes.lava.core.storage.loadTextDocument(store, "doc-teardown", "peer-teardown")
             assertEquals("XYZ", loaded?.text())
 
             ws.close()

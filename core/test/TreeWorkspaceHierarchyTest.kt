@@ -3,8 +3,8 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

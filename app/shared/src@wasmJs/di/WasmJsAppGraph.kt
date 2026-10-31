@@ -6,17 +6,16 @@ import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.ui.di.AppGraph
-import io.ktor.client.HttpClient
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
-import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
-import io.github.ptitjes.lava.core.tree.DurableStore
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 
 @SingleIn(AppScope::class)
 @DependencyGraph(AppScope::class)

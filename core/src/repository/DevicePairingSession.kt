@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.repository
 
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.flow.StateFlow
 
 public sealed interface DevicePairingState {
     public data object Idle : DevicePairingState

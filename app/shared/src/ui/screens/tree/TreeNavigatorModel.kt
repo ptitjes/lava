@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.ui.screens.tree
 
+import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import kotlinx.serialization.Serializable
-import io.github.ptitjes.lava.core.access.AccessRole
 
 @Serializable
 public sealed class TreeItemRow {

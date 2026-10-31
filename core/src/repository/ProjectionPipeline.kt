@@ -1,23 +1,25 @@
 package io.github.ptitjes.lava.core.repository
 
+
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.DocumentContent
-import io.github.ptitjes.lava.core.DocumentQuads
-import io.github.ptitjes.lava.core.FTS5SearchProjection
-import io.github.ptitjes.lava.core.LavaNodeKind
-import io.github.ptitjes.lava.core.LavaNodeMetadata
-import io.github.ptitjes.lava.core.LavaTreeNode
-import io.github.ptitjes.lava.core.MDLDParser
-import io.github.ptitjes.lava.core.MDLDSerializer
-import io.github.ptitjes.lava.core.Quad
-import io.github.ptitjes.lava.core.QuadStoreProjection
-import io.github.ptitjes.lava.core.RootManifest
-import io.github.ptitjes.lava.core.SearchResult
-import io.github.ptitjes.lava.core.TreeProjection
-import io.github.ptitjes.lava.core.persistence.loadTextDocument
+import io.github.ptitjes.lava.core.format.mdld.MDLDParser
+import io.github.ptitjes.lava.core.format.mdld.MDLDSerializer
+import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.projection.DocumentContent
+import io.github.ptitjes.lava.core.projection.DocumentQuads
+import io.github.ptitjes.lava.core.projection.FTS5SearchProjection
+import io.github.ptitjes.lava.core.projection.QuadStoreProjection
+import io.github.ptitjes.lava.core.projection.SearchResult
+import io.github.ptitjes.lava.core.projection.TreeProjection
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.loadTextDocument
+import io.github.ptitjes.lava.core.tree.LavaNodeKind
+import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
@@ -33,8 +35,6 @@ import kotlinx.serialization.json.Json
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
-import io.github.ptitjes.lava.core.tree.DurableStore
-import io.github.ptitjes.lava.core.tree.ReplicatedTree
 
 /**
  * Reactive unified projection pipeline that processes [TreeChangeEvent] and [DocumentChangeEvent]

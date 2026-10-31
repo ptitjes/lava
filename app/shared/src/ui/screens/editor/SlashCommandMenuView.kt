@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,9 +23,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.editor.SlashMenuItem
-import io.github.ptitjes.lava.core.editor.SlashMenuState
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
+import io.github.ptitjes.lava.core.editor.command.SlashMenuItem
+import io.github.ptitjes.lava.core.editor.command.SlashMenuState
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SelectSlashItem
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**

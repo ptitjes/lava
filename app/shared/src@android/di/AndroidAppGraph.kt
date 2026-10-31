@@ -8,6 +8,9 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -18,9 +21,6 @@ import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.composite.CompositeLoom
-import io.github.ptitjes.lava.core.tree.DurableStore
-import io.github.ptitjes.lava.core.tree.FileSystemDurableStore
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import us.tractat.kuilt.nearby.NearbyLoom
 
 @SingleIn(AppScope::class)

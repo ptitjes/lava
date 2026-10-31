@@ -1,7 +1,5 @@
 package io.github.ptitjes.lava.core.navigation
 
-import kotlinx.serialization.Serializable
-
 /**
  * Parsed representation of a Lava URI.
  */

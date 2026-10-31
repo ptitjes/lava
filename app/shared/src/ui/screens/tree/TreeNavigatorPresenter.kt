@@ -17,7 +17,6 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
-import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.TreeRepository

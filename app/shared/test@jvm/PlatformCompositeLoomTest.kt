@@ -9,8 +9,9 @@ import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingPresenter
 import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
+import io.kotest.assertions.nondeterministic.until
+import io.kotest.assertions.withClue
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import us.tractat.kuilt.core.CloseReason
@@ -19,8 +20,6 @@ import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.PlyId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.composite.CompositeLoom
-import io.kotest.assertions.nondeterministic.until
-import io.kotest.assertions.withClue
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -190,8 +189,8 @@ val PlatformCompositeLoomTest by testSuite {
         val hostLoom = InMemoryMeshLoom(PeerId("enrolling-peer"))
         val joinerLoom = InMemoryMeshLoom(PeerId("authorizing-peer"))
 
-        val storeEnrolling = io.github.ptitjes.lava.core.tree.InMemoryDurableStore()
-        val storeAuthorizing = io.github.ptitjes.lava.core.tree.InMemoryDurableStore()
+        val storeEnrolling = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
+        val storeAuthorizing = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
 
         val graphEnrolling = JvmAppGraphs.createInMemory(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling)
         val graphAuthorizing = JvmAppGraphs.createInMemory(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
@@ -305,8 +304,8 @@ val PlatformCompositeLoomTest by testSuite {
         val loomEnrolling = MdnsWebSocketMeshLoom(selfPeerId = PeerId("mdns-enrolling-peer"))
         val loomAuthorizing = MdnsWebSocketMeshLoom(selfPeerId = PeerId("mdns-authorizing-peer"))
 
-        val storeEnrolling = io.github.ptitjes.lava.core.tree.InMemoryDurableStore()
-        val storeAuthorizing = io.github.ptitjes.lava.core.tree.InMemoryDurableStore()
+        val storeEnrolling = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
+        val storeAuthorizing = io.github.ptitjes.lava.core.storage.InMemoryDurableStore()
 
         val graphEnrolling = JvmAppGraphs.createInMemory(peerId = "mdns-enrolling-peer", loom = loomEnrolling, store = storeEnrolling)
         val graphAuthorizing = JvmAppGraphs.createInMemory(peerId = "mdns-authorizing-peer", loom = loomAuthorizing, store = storeAuthorizing)

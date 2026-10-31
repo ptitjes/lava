@@ -4,13 +4,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.FragmentResolution
-import io.github.ptitjes.lava.core.FragmentResolver
-import io.github.ptitjes.lava.core.MDLDParser
-import io.github.ptitjes.lava.core.MDLDSerializer
-import io.github.ptitjes.lava.core.Quad
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
-import kotlin.time.Clock
+import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
+import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
+import io.github.ptitjes.lava.core.format.mdld.MDLDParser
+import io.github.ptitjes.lava.core.format.mdld.MDLDSerializer
+import io.github.ptitjes.lava.core.format.mdld.Quad
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import kotlin.time.Clock
 
 public interface SearchRepository : AutoCloseable {
     override fun close() {}

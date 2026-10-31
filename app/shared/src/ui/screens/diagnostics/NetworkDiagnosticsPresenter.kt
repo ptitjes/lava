@@ -13,10 +13,10 @@ import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
-import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
-import io.github.ptitjes.lava.ui.utils.retain
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.SyncRepository
+import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
+import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 

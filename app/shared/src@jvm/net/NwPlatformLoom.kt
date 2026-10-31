@@ -10,7 +10,7 @@ import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.nw.nwHost
 import us.tractat.kuilt.nw.nwJoin
-import java.util.UUID
+import java.util.*
 
 /**
  * JVM [Loom] adapter over Apple's Network.framework (`kuilt-nw`) using JNA and `libkuilt.dylib`.

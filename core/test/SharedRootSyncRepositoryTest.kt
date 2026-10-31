@@ -6,13 +6,12 @@ import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
 import io.github.ptitjes.lava.core.repository.LavaSyncRepository
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.InMemoryLoom
 import us.tractat.kuilt.core.PeerId
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -206,12 +205,12 @@ val SharedRootSyncRepositoryTest by testSuite {
             // Verify durable persistence on B and C
             withClue("Store B has LateNote") {
                 until(10.seconds) {
-                    io.github.ptitjes.lava.core.persistence.loadTextDocument(storeB, "doc-late-1", "peer-b")?.text() == "Written by A before B and C opened tab"
+                    io.github.ptitjes.lava.core.storage.loadTextDocument(storeB, "doc-late-1", "peer-b")?.text() == "Written by A before B and C opened tab"
                 }
             }
             withClue("Store C has LateNote") {
                 until(10.seconds) {
-                    io.github.ptitjes.lava.core.persistence.loadTextDocument(storeC, "doc-late-1", "peer-c")?.text() == "Written by A before B and C opened tab"
+                    io.github.ptitjes.lava.core.storage.loadTextDocument(storeC, "doc-late-1", "peer-c")?.text() == "Written by A before B and C opened tab"
                 }
             }
 

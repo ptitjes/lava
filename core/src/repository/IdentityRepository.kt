@@ -8,13 +8,19 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.identity.DeviceCertificate
+import io.github.ptitjes.lava.core.identity.DeviceKeyPair
+import io.github.ptitjes.lava.core.identity.PairingQRCode
+import io.github.ptitjes.lava.core.identity.ShortAuthenticationCode
+import io.github.ptitjes.lava.core.identity.UserIdentity
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.StoreKey
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,18 +29,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.io.buffered
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
-import kotlinx.io.buffered
-import kotlinx.io.readByteArray
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
-import io.github.ptitjes.lava.core.identity.DeviceKeyPair
-import io.github.ptitjes.lava.core.identity.PairingQRCode
-import io.github.ptitjes.lava.core.identity.ShortAuthenticationCode
-import io.github.ptitjes.lava.core.identity.UserIdentity
-import io.github.ptitjes.lava.core.tree.DurableStore
-import io.github.ptitjes.lava.core.tree.StoreKey
 import kotlin.time.Clock
 
 @Serializable

@@ -1,20 +1,21 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
+
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.editor.AutoTransformRecord
-import io.github.ptitjes.lava.core.editor.BlockType
-import io.github.ptitjes.lava.core.editor.DualCoordinateTranslator
-import io.github.ptitjes.lava.core.editor.EditorBlock
-import io.github.ptitjes.lava.core.editor.EditorShortcut
-import io.github.ptitjes.lava.core.editor.EditorSpan
-import io.github.ptitjes.lava.core.editor.ImeCompositionState
-import io.github.ptitjes.lava.core.editor.IncrementalTextLayoutCache
-import io.github.ptitjes.lava.core.editor.QuadInspectorState
-import io.github.ptitjes.lava.core.editor.SlashMenuItem
-import io.github.ptitjes.lava.core.editor.SlashMenuState
-import io.github.ptitjes.lava.core.editor.SpanStyleType
+import io.github.ptitjes.lava.core.editor.command.QuadInspectorState
+import io.github.ptitjes.lava.core.editor.command.SlashMenuItem
+import io.github.ptitjes.lava.core.editor.command.SlashMenuState
+import io.github.ptitjes.lava.core.editor.coords.DualCoordinateTranslator
+import io.github.ptitjes.lava.core.editor.layout.IncrementalTextLayoutCache
+import io.github.ptitjes.lava.core.editor.model.AutoTransformRecord
+import io.github.ptitjes.lava.core.editor.model.BlockType
+import io.github.ptitjes.lava.core.editor.model.EditorBlock
+import io.github.ptitjes.lava.core.editor.model.EditorShortcut
+import io.github.ptitjes.lava.core.editor.model.EditorSpan
+import io.github.ptitjes.lava.core.editor.model.ImeCompositionState
+import io.github.ptitjes.lava.core.editor.model.SpanStyleType
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker

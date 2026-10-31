@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,12 +49,21 @@ import androidx.compose.ui.unit.dp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
-import io.github.ptitjes.lava.core.editor.BlockType
-import io.github.ptitjes.lava.core.editor.EditorBlock
-import io.github.ptitjes.lava.core.editor.EditorShortcut
+import io.github.ptitjes.lava.core.editor.model.BlockType
+import io.github.ptitjes.lava.core.editor.model.EditorBlock
+import io.github.ptitjes.lava.core.editor.model.EditorShortcut
 import io.github.ptitjes.lava.core.presence.PresenceDensity
-import io.github.ptitjes.lava.core.repository.PresenceCaret
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CloseQuadInspector
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CloseSlashMenu
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.DeleteText
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ExecuteSelectedSlashItem
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.HandleShortcut
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.JumpToCollaborator
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.MoveSlashSelection
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.RenameDocument
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SetPresenceDensity
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleIncognito
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateCaret
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 

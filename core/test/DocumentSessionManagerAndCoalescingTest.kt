@@ -3,17 +3,13 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.coalescing.framePaced
-import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
-import io.github.ptitjes.lava.core.repository.LavaSearchRepository
-import io.github.ptitjes.lava.core.repository.LavaTreeRepository
-import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.session.DocumentSessionStatus
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
@@ -397,7 +393,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             until(5.seconds) { docStateFlowA.value.text == "Hello from remote Peer B!" }
             assertEquals("Hello from remote Peer B!", docStateFlowA.value.text)
             until(5.seconds) {
-                val persisted = io.github.ptitjes.lava.core.persistence.loadTextDocument(storeA, "doc-late-room", "peer-a")
+                val persisted = io.github.ptitjes.lava.core.storage.loadTextDocument(storeA, "doc-late-room", "peer-a")
                 persisted?.text() == "Hello from remote Peer B!"
             }
 

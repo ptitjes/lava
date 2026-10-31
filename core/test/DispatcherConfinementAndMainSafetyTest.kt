@@ -1,23 +1,22 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.storage.StoreKey
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
-import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.tree.DurableStoreKeys
-import io.github.ptitjes.lava.core.tree.FileSystemDurableStore
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
-import io.github.ptitjes.lava.core.tree.StoreKey
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -184,7 +183,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             val testDispatcher = StandardTestDispatcher(scheduler)
             var docContentWrites = 0
             val delegateStore = InMemoryDurableStore()
-            val store = object : io.github.ptitjes.lava.core.tree.DurableStore by delegateStore {
+            val store = object : io.github.ptitjes.lava.core.storage.DurableStore by delegateStore {
                 override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
                     if (key == DurableStoreKeys.docContent("doc-move-1")) {
                         docContentWrites++
@@ -304,7 +303,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             var docReads = 0
             var policyReads = 0
             val delegate = InMemoryDurableStore()
-            val countingStore = object : io.github.ptitjes.lava.core.tree.DurableStore by delegate {
+            val countingStore = object : io.github.ptitjes.lava.core.storage.DurableStore by delegate {
                 override suspend fun read(key: StoreKey): ByteArray? {
                     if (key == DurableStoreKeys.rootManifest("root-idem")) manifestReads++
                     if (key == DurableStoreKeys.docContent("doc-idem")) docReads++

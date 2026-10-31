@@ -1,23 +1,27 @@
 package io.github.ptitjes.lava.core.repository
 
+
 import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.CanonicalUrlResolution
-import io.github.ptitjes.lava.core.LavaNodeKind
-import io.github.ptitjes.lava.core.LavaNodeMetadata
-import io.github.ptitjes.lava.core.LavaRoot
-import io.github.ptitjes.lava.core.LavaTreeNode
-import io.github.ptitjes.lava.core.PathAliasResolution
-import io.github.ptitjes.lava.core.RootManifest
-import io.github.ptitjes.lava.core.TreeProjection
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.projection.CanonicalUrlResolution
+import io.github.ptitjes.lava.core.projection.PathAliasResolution
+import io.github.ptitjes.lava.core.projection.TreeProjection
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.StoreKey
+import io.github.ptitjes.lava.core.tree.LavaNodeKind
+import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
+import io.github.ptitjes.lava.core.tree.LavaRoot
+import io.github.ptitjes.lava.core.tree.LavaTreeNode
+import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import io.github.ptitjes.lava.core.tree.RootManifest
+import io.github.ptitjes.lava.core.tree.TreeState
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,12 +45,9 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.tree.DurableStore
-import io.github.ptitjes.lava.core.tree.DurableStoreKeys
-import io.github.ptitjes.lava.core.tree.ReplicatedTree
-import io.github.ptitjes.lava.core.tree.StoreKey
-import io.github.ptitjes.lava.core.tree.TreeState
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlin.random.Random
 
 /**

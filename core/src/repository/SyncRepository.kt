@@ -1,26 +1,29 @@
 package io.github.ptitjes.lava.core.repository
 
+
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.DocumentReplicator
-import io.github.ptitjes.lava.core.LavaNodeKind
-import io.github.ptitjes.lava.core.LavaNodeMetadata
-import io.github.ptitjes.lava.core.LavaTreeNode
-import io.github.ptitjes.lava.core.PresenceChannel
-import io.github.ptitjes.lava.core.RootManifest
-import io.github.ptitjes.lava.core.TreeReplicator
+import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.net.LavaTag
+import io.github.ptitjes.lava.core.net.NonClosingSeamView
 import io.github.ptitjes.lava.core.net.RootInviteState
-import io.github.ptitjes.lava.core.persistence.getOrLoadTextDocument
-import io.github.ptitjes.lava.core.persistence.loadTextDocument
-import io.github.ptitjes.lava.core.persistence.save
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.loadTextDocument
+import io.github.ptitjes.lava.core.storage.save
+import io.github.ptitjes.lava.core.sync.DocumentReplicator
+import io.github.ptitjes.lava.core.sync.PresenceChannel
+import io.github.ptitjes.lava.core.sync.TreeReplicator
+import io.github.ptitjes.lava.core.tree.LavaNodeKind
+import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
+import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -42,26 +45,20 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
-import us.tractat.kuilt.core.InMemoryLoom
-import us.tractat.kuilt.core.InMemoryTag
+import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.Pattern
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
-import us.tractat.kuilt.core.CloseReason
-import io.github.ptitjes.lava.core.net.LavaTag
-import io.github.ptitjes.lava.core.net.NonClosingSeamView
 import us.tractat.kuilt.crdt.ReplicaId
-import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.richtext.Text
-import io.github.ptitjes.lava.core.richtext.TextCrdt
-import io.github.ptitjes.lava.core.tree.DurableStore
-import io.github.ptitjes.lava.core.tree.DurableStoreKeys
 import us.tractat.kuilt.session.LeaveReason
 import us.tractat.kuilt.session.MembershipEvent
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.SeamRoomFactory
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -270,7 +267,7 @@ public class LavaSyncRepository(
             identityRepository.identityState.collect { identity ->
                 if (identity != null) {
                     runSuspendCatching {
-                        val hasPersonalSync = store.read(io.github.ptitjes.lava.core.tree.StoreKey("identity/personal_sync_secret")) != null ||
+                        val hasPersonalSync = store.read(io.github.ptitjes.lava.core.storage.StoreKey("identity/personal_sync_secret")) != null ||
                             identityRepository.enrolledDevices.value.size > 1
                         if (hasPersonalSync) {
                             ensurePersonalSyncRoomActive()

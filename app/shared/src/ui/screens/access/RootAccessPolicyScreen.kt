@@ -3,11 +3,11 @@ package io.github.ptitjes.lava.ui.screens.access
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import kotlinx.serialization.Serializable
-import io.github.ptitjes.lava.core.access.AccessRole
 
 @Serializable
 public data class RootAccessPolicyScreen(

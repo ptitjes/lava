@@ -3,17 +3,17 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
+import io.github.ptitjes.lava.core.storage.ProfileDirectoryResolver
+import io.github.ptitjes.lava.core.storage.StoreKey
 import kotlinx.coroutines.flow.first
 import kotlinx.io.files.FileSystem
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
-import io.github.ptitjes.lava.core.tree.FileSystemDurableStore
-import io.github.ptitjes.lava.core.tree.StoreKey
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private fun deleteRecursively(path: Path, fs: FileSystem = SystemFileSystem) {

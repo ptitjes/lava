@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,14 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.editor.QuadInspectorState
-import io.github.ptitjes.lava.core.editor.QuadPreview
-import io.github.ptitjes.lava.core.editor.SpanStyleType
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
+import io.github.ptitjes.lava.core.editor.command.QuadInspectorState
+import io.github.ptitjes.lava.core.editor.command.QuadPreview
+import io.github.ptitjes.lava.core.editor.model.SpanStyleType
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CloseQuadInspector
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**

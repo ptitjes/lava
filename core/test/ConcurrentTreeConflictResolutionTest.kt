@@ -5,7 +5,10 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.projection.TreeProjection
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.LavaNodeKind
+import io.github.ptitjes.lava.core.tree.LavaRoot
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals

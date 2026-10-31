@@ -3,19 +3,18 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.XDH
-import io.github.ptitjes.lava.core.persistence.save
-import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.crdt.VersionVector
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
-import io.github.ptitjes.lava.core.tree.CrashSimulatedDurableStore
-import io.github.ptitjes.lava.core.tree.DurableStoreKeys
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.storage.CrashSimulatedDurableStore
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.storage.save
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 val CrashSimulationPersistenceTest by testSuite {
@@ -37,7 +36,7 @@ val CrashSimulationPersistenceTest by testSuite {
             doc.save(crashStore, "doc-1")
 
             // Verify initial save
-            val loadedInitial = io.github.ptitjes.lava.core.persistence.loadTextDocument(crashStore, "doc-1", "peer-a")
+            val loadedInitial = io.github.ptitjes.lava.core.storage.loadTextDocument(crashStore, "doc-1", "peer-a")
             assertNotNull(loadedInitial)
             assertEquals("Initial stable content", loadedInitial.text())
 

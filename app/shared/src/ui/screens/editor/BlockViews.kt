@@ -51,17 +51,22 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import io.github.ptitjes.lava.core.editor.BlockDecomposer
-import io.github.ptitjes.lava.core.editor.BlockType
-import io.github.ptitjes.lava.core.editor.CalloutFlavor
-import io.github.ptitjes.lava.core.editor.EditorBlock
-import io.github.ptitjes.lava.core.editor.ImeCompositionState
-import io.github.ptitjes.lava.core.editor.ListItemType
-import io.github.ptitjes.lava.core.editor.SpanStyleType
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.*
+import io.github.ptitjes.lava.core.editor.block.BlockDecomposer
+import io.github.ptitjes.lava.core.editor.model.BlockType
+import io.github.ptitjes.lava.core.editor.model.CalloutFlavor
+import io.github.ptitjes.lava.core.editor.model.EditorBlock
+import io.github.ptitjes.lava.core.editor.model.ImeCompositionState
+import io.github.ptitjes.lava.core.editor.model.ListItemType
+import io.github.ptitjes.lava.core.editor.model.SpanStyleType
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ChangeBlockType
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.DeleteText
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.InsertText
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SplitBlock
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleTaskItem
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateCaret
 import io.github.ptitjes.lava.ui.theme.LavaColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.delay
 
 /**
  * Synchronizes the block's local text selection with the document-level selection range.

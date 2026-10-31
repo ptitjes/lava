@@ -1,9 +1,11 @@
 package io.github.ptitjes.lava.core
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
+import io.github.ptitjes.lava.core.projection.DocumentContent
+import io.github.ptitjes.lava.core.projection.FTS5SearchProjection
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue

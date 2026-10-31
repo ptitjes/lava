@@ -18,6 +18,7 @@ import io.github.ptitjes.lava.core.repository.SearchRepository
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
 import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
@@ -47,9 +48,8 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorUi
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchPresenter
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
 import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchUi
-import us.tractat.kuilt.core.Loom
-import io.github.ptitjes.lava.core.tree.DurableStore
 import kotlinx.coroutines.CoroutineDispatcher
+import us.tractat.kuilt.core.Loom
 
 public interface AppGraph : AutoCloseable {
     public val store: DurableStore

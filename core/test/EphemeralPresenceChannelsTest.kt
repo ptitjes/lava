@@ -1,10 +1,15 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.sync.CursorPosition
+import io.github.ptitjes.lava.core.sync.PeerPresence
+import io.github.ptitjes.lava.core.sync.PresenceChannel
+import io.github.ptitjes.lava.core.sync.SelectionRange
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
@@ -12,10 +17,8 @@ import kotlinx.serialization.json.Json
 import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.ReplicaId
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
-import io.kotest.assertions.nondeterministic.until
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull

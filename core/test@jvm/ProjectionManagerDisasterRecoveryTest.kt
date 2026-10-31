@@ -4,11 +4,11 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.SqliteTreeExpansionStorage
+import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
+import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import io.github.ptitjes.lava.core.tree.FileSystemDurableStore
-import io.github.ptitjes.lava.core.tree.InMemoryDurableStore
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

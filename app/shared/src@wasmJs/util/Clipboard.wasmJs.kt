@@ -3,7 +3,6 @@ package io.github.ptitjes.lava.ui.util
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.ClipboardItem
-import kotlin.js.ExperimentalWasmJsInterop
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalWasmJsInterop::class)
 private fun createClipboardItem(text: String): ClipboardItem =
