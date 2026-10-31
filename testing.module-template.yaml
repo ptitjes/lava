@@ -1,0 +1,18 @@
+test-dependencies:
+  - $libs.testBalloon.framework.core
+  - $libs.testBalloon.integration.kotest.assertions
+
+test-dependencies@jvm:
+  - $libs.slf4j.simple
+
+test-settings:
+  kotlin:
+    compilerPlugins:
+      - id: de.infix.testBalloon
+        dependency: $libs.testBalloon.compiler.plugin
+  jvm:
+    test:
+      freeJvmArgs:
+        - "-Xmx4g"
+        - "--enable-native-access=ALL-UNNAMED"
+        - "-Dorg.slf4j.simpleLogger.log.us.tractat.kuilt=warn"

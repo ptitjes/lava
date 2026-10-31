@@ -2,6 +2,9 @@ product:
   type: kmp/lib
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
+apply:
+  - //testing.module-template.yaml
+
 dependencies:
   - //kuilt-ext/kuilt-ext-identity
   - $libs.cryptography.core
@@ -15,16 +18,3 @@ dependencies@jvm:
 settings:
   kotlin:
     serialization: enabled
-
-test-dependencies:
-  - $libs.testBalloon.framework.core
-
-test-settings:
-  kotlin:
-    compilerPlugins:
-      - id: de.infix.testBalloon
-        dependency: $libs.testBalloon.compiler.plugin
-  jvm:
-    test:
-      freeJvmArgs:
-        - "-Xmx4g"

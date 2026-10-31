@@ -2,6 +2,9 @@ product:
   type: kmp/lib
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
+apply:
+  - //testing.module-template.yaml
+
 dependencies:
   - //kuilt-ext/kuilt-ext-tree
   - //kuilt-ext/kuilt-ext-rich-text
@@ -44,22 +47,8 @@ settings:
         dependency: $libs.metro.compiler.plugin
 
 test-dependencies:
-  - $libs.testBalloon.framework.core
-  - $libs.testBalloon.integration.kotest.assertions
-  - $libs.kotlinx.coroutines.test
   - $libs.kuilt.session.test
 
 test-dependencies@jvm:
   - $libs.sqldelight.sqlite.driver
   - $libs.sqlite.jdbc
-  - $libs.logback.classic
-
-test-settings:
-  kotlin:
-    compilerPlugins:
-      - id: de.infix.testBalloon
-        dependency: $libs.testBalloon.compiler.plugin
-  jvm:
-    test:
-      freeJvmArgs:
-        - "-Xmx4g"

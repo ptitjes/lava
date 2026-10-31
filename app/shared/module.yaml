@@ -2,6 +2,9 @@ product:
   type: kmp/lib
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
+apply:
+  - //testing.module-template.yaml
+
 dependencies:
   - //core
   - //kuilt-ext/kuilt-ext-access
@@ -66,20 +69,8 @@ settings:
       exposedAccessors: true
 
 test-dependencies:
-  - $libs.testBalloon.framework.core
-  - $libs.testBalloon.integration.kotest.assertions
   - $libs.circuit.test
   - $compose.uiTest
 
 test-dependencies@jvm:
   - $compose.desktop.currentOs
-
-test-settings:
-  kotlin:
-    compilerPlugins:
-      - id: de.infix.testBalloon
-        dependency: $libs.testBalloon.compiler.plugin
-  jvm:
-    test:
-      freeJvmArgs:
-        - "-Xmx4g"
