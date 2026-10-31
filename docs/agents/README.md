@@ -18,5 +18,5 @@ This directory contains the operational execution playbook for autonomous coding
 ## External Sources of Truth
 
 - **Domain Language**: [`CONTEXT.md`](../../CONTEXT.md) defines canonical terminology and forbidden terms (e.g., use **Root**, avoid "workspace"; use **DocRef**, avoid "file").
-- **Architecture**: [`docs/adr/`](../adr/) records finalized decisions (`0001` through `0007`).
-- **Specification**: [`.scratch/lava/spec.md`](../../.scratch/lava/spec.md) and [`.scratch/lava/map.md`](../../.scratch/lava/map.md) record active feature goals and closed decisions.
+- **Architecture**: [`docs/adr/`](../adr/) records finalized decisions (`0001` through `0018`).
+- **Specification**: `.scratch/<feature-slug>/spec.md` and `.scratch/<feature-slug>/map.md` (see [`issue-tracker.md`](issue-tracker.md)) record active feature goals, issues, and closed decisions.

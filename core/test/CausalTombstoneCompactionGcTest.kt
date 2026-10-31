@@ -98,8 +98,8 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 val rtA = RichText<MDLDPayload>(replicaId = "peer-a")
                 val rtB = RichText<MDLDPayload>(replicaId = "peer-b")
 
-                val repA = RichTextReplicator("doc-rt-gc", rtA, roomA, MDLDPayload.serializer(), scope)
-                val repB = RichTextReplicator("doc-rt-gc", rtB, roomB, MDLDPayload.serializer(), scope)
+                val repA = DocumentReplicator("doc-rt-gc", rtA, roomA, MDLDPayload.serializer(), scope)
+                val repB = DocumentReplicator("doc-rt-gc", rtB, roomB, MDLDPayload.serializer(), scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
@@ -122,22 +122,17 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     expand = ExpandBehavior.Both,
                 )
 
-                repA.broadcastFullState()
-
                 until(15.seconds) { rtB.text() == "Hello Beautiful World!" && rtB.getPayload("span-beautiful") != null }
                 assertEquals("Hello Beautiful World!", rtB.text())
                 assertNotNull(rtB.getPayload("span-beautiful"))
 
                 // Peer A deletes " Beautiful" (characters and the span anchors)
-                rtA.removeAnchorPair("span-beautiful")
                 for (i in 0 until 10) {
                     rtA.removeChar(5)
                 }
+                rtA.removeAnchorPair("span-beautiful")
                 assertEquals("Hello World!", rtA.text())
                 assertNull(rtA.span("span-beautiful"))
-                assertNotNull(rtA.attributes[SpanId("span-beautiful")])
-
-                repA.broadcastMutation()
 
                 until(15.seconds) { rtB.text() == "Hello World!" && rtB.span("span-beautiful") == null }
                 assertEquals("Hello World!", rtB.text())

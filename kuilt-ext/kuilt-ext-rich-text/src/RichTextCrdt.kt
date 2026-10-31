@@ -462,8 +462,8 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 
         var currentFugue = fugue
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
-        val lamportVal = nextLamport()
         for (anchor in anchors) {
+            val lamportVal = maxOf(currentFugue.lamport, currentFugue.deletions.maxLamport) + 1L
             val (updatedFugue, patch) = currentFugue.delete(replicaId, lamportVal, anchor.id)
             currentFugue = updatedFugue
             accumulatedDeletions = accumulatedDeletions.piece(patch.delta)
@@ -497,8 +497,8 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 
         var currentFugue = fugue
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
-        val lamportVal = nextLamport()
         for (anchor in anchors) {
+            val lamportVal = maxOf(currentFugue.lamport, currentFugue.deletions.maxLamport) + 1L
             val (updatedFugue, patch) = currentFugue.undelete(replicaId, lamportVal, anchor.id)
             currentFugue = updatedFugue
             accumulatedDeletions = accumulatedDeletions.piece(patch.delta)
@@ -648,7 +648,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         val mergedFugue = fugue.piece(other.fugue)
         val mergedAttributes = attributes.piece(other.attributes)
 
-        val finalAttributes = if (mergedFugue.baseSequence.size > 0) {
+        val finalAttributes = if (mergedFugue.baseSequence.size > 0 && (other.fugue.baseSequence.operations().any { it is FugueOp.Compact } || (fugue.baseSequence.operations().any { it is FugueOp.Compact } && other.fugue.baseSequence.size > 0))) {
             val remainingAnchorSpanIds = mergedFugue.baseSequence.operations()
                 .mapNotNull { (it as? FugueOp.Insert<RichTextItem>)?.value as? RichTextItem.Anchor }
                 .map { it.spanId }
@@ -706,13 +706,10 @@ public class RichTextCrdtSerializer<T : Quilted<T>>(
 
     override fun serialize(encoder: Encoder, value: RichTextCrdt<T>) {
         encoder.encodeStructure(descriptor) {
-            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.sequence)
+            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.fullSequence)
             encodeSerializableElement(descriptor, 1, attributesSerializer, value.attributes)
             if (value.deletions.isNotEmpty()) {
                 encodeSerializableElement(descriptor, 2, deletionsSerializer, value.deletions)
-            }
-            if (value.fullSequence != value.sequence) {
-                encodeSerializableElement(descriptor, 3, sequenceSerializer, value.fullSequence)
             }
         }
     }

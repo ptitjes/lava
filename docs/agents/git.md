@@ -45,7 +45,7 @@ Use the affected module as the scope to maintain clear architectural boundaries:
 1. **Commit per Criterion**: Commit logically as each acceptance criterion in the active ticket is fulfilled and verified.
 2. **Always Green**: Run the targeted test suite before committing:
    ```bash
-   ./kotlin test -m <module>
+   TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m <module> -p jvm
    ```
    Do not commit broken or uncompilable code.
 3. **Bisectable History**: Keep commits focused on a single change so regressions can be isolated cleanly.
@@ -54,7 +54,7 @@ Use the affected module as the scope to maintain clear architectural boundaries:
 
 ## Linking Tickets & Footers
 
-Always tie commits back to the active ticket in `.scratch/lava/issues/`:
+Always tie commits back to the active ticket in `.scratch/<feature-slug>/issues/`:
 
 ### Subject Reference
 Include the ticket number directly in the subject line:

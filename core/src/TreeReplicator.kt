@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core
 
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -68,10 +69,8 @@ public class TreeReplicator<K, M>(
             replicatedTree.piece(TreeState(tree = mergedTree))
             treeStateFlow.value = replicatedTree.tree
             if (replicatorJob.isActive) {
-                try {
+                runSuspendCatching {
                     _quilter.apply(Patch(TreeState(tree = patch.delta)))
-                } catch (_: IllegalStateException) {
-                    // Ignore if quilter is closing
                 }
             }
         },
@@ -89,10 +88,8 @@ public class TreeReplicator<K, M>(
                     treeStateFlow.value = replicatedTree.tree
                     onTreeUpdated?.invoke()
                 } else if (replicatedTree.state.allNodes().size > remoteState.allNodes().size) {
-                    try {
+                    runSuspendCatching {
                         _quilter.apply(Patch(replicatedTree.state))
-                    } catch (_: IllegalStateException) {
-                        // Ignore if quilter is closing
                     }
                 }
             }
@@ -102,11 +99,9 @@ public class TreeReplicator<K, M>(
         replicatedTree.patches
             .onEach { patch ->
                 if (replicatorJob.isActive) {
-                    try {
+                    runSuspendCatching {
                         treeStateFlow.value = replicatedTree.tree
                         _quilter.apply(patch)
-                    } catch (_: IllegalStateException) {
-                        // Ignore if quilter is closing
                     }
                 }
             }
@@ -115,11 +110,9 @@ public class TreeReplicator<K, M>(
 
     public suspend fun broadcastMutation(patch: Patch<TreeState<K, M>>) {
         if (replicatorJob.isActive) {
-            try {
+            runSuspendCatching {
                 treeStateFlow.value = replicatedTree.tree
                 _quilter.apply(patch)
-            } catch (_: IllegalStateException) {
-                // Ignore if quilter is closing
             }
         }
     }
@@ -130,11 +123,9 @@ public class TreeReplicator<K, M>(
 
     public suspend fun broadcastFullState() {
         if (replicatorJob.isActive) {
-            try {
+            runSuspendCatching {
                 treeStateFlow.value = replicatedTree.tree
                 _quilter.apply(Patch(replicatedTree.state))
-            } catch (_: IllegalStateException) {
-                // Ignore if quilter is closing
             }
         }
     }

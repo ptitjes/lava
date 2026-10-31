@@ -7,23 +7,10 @@ Verification standards, TestBalloon DSL conventions, simulation patterns, and te
 All test suites in this repository use [TestBalloon](https://github.com/infix-de/testBalloon) rather than legacy `kotlin.test` annotations (`@Test`) or coroutine test runners (`runTest`).
 
 ### 1. Amper Module Configuration (`module.yaml`)
-To maximize build cache efficiency and maintain strict dependency isolation, configure TestBalloon cleanly:
+To maximize build cache efficiency and maintain strict dependency isolation, configure TestBalloon cleanly (see [`core/module.yaml`](../../core/module.yaml) and [`kuilt-ext/kuilt-ext-rich-text/module.yaml`](../../kuilt-ext/kuilt-ext-rich-text/module.yaml)):
 - **Test Dependencies**: Declare `$libs.testBalloon.framework.core` strictly under `test-dependencies`.
-- **Compiler Plugin**: Declare `$libs.testBalloon.compiler.plugin` strictly under `test-settings.kotlin.compilerPlugins`.
-
-```yaml
-test-dependencies:
-  - $libs.testBalloon.framework.core
-
-test-settings:
-  kotlin:
-    compilerPlugins:
-      - $libs.testBalloon.compiler.plugin
-  jvm:
-    test:
-      freeJvmArgs:
-        - "-Xmx4g"
-```
+- **Compiler Plugin**: Declare `{ id: de.infix.testBalloon, dependency: $libs.testBalloon.compiler.plugin }` strictly under `test-settings.kotlin.compilerPlugins`.
+- **No Hardcoded Filter Override**: Do not hardcode `TESTBALLOON_INCLUDE_PATTERNS: "*"` under `test-settings.jvm.test.extraEnvironment` in `module.yaml`, as it overwrites command-line `TESTBALLOON_INCLUDE_PATTERNS` filtering.
 
 ### 2. Suite Structure & Native Suspension
 - **Top-Level Suites**: Declare each test file's root suite using property delegation:
@@ -87,21 +74,10 @@ To ensure sub-second execution and avoid socket flakiness or OS port conflicts, 
 3. **Step-Controlled Delivery**: Interleave message delivery explicitly to test worst-case causal races deterministically.
 
 ```kotlin
-// Example pattern: In-memory multi-peer test harness
-val transport = VirtualMemoryTransport()
-val peerA = LavaEngine.createVirtual(peerId = "peer-a", transport)
-val peerB = LavaEngine.createVirtual(peerId = "peer-b", transport)
-
-// Disconnect transport to simulate offline partition
-transport.partition("peer-a", "peer-b")
-
-peerA.createFolder(parent = rootId, name = "Research")
-peerB.createFolder(parent = rootId, name = "Notes")
-
-// Heal partition and exchange all buffered operations
-transport.healAndSync()
-
-assertEquals(peerA.listTree(rootId), peerB.listTree(rootId))
+// Multi-peer test harness: use TestLavaWorkspace (core/src/TestLavaWorkspace.kt) and InMemoryMeshLoom
+val network = InMemoryMeshNetwork()
+val peerA = TestLavaWorkspace(peerId = "peer-a", loom = network.createLoom(PeerId("peer-a")))
+val peerB = TestLavaWorkspace(peerId = "peer-b", loom = network.createLoom(PeerId("peer-b")))
 ```
 
 ---
@@ -119,20 +95,21 @@ Any ticket introducing durable state changes (backed by `DurableStore` / `kuilt-
 
 ## Test Command Hierarchy
 
-### 1. Development Iteration Loop
-Run tests scoped to the module currently being modified for fast feedback:
-```bash
-TESTBALLOON_INCLUDE_PATTERNS='<filter>' ./kotlin test -m <module> -p <target>
-```
-where `<filter>` is a filter that matches the name of the test suite or test case you want to run.
-
-`TESTBALLOON_INCLUDE_PATTERNS` specifies the test paths to execute, with path components separated by `|`, and a wildcard `*` matching across path components. In order to run individual tests or a subset of tests, you can supply an environment variable `TESTBALLOON_INCLUDE_PATTERNS='*|my test name'`.
-
-If you want to select all tests in a module, you can use `*` as the filter. For example, `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m core` will run all tests in the `core` module for all targets.
-
-Examples:
-- `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m core` # runs all tests in the `core` module for all targets
-- `TESTBALLOON_INCLUDE_PATTERNS='*Durable store|reads, writes, lists, and deletes key-value entries.*' ./kotlin test -m kuilt-ext-tree -p jvm` # runs a single test from the 'Durable store' test suite in the `kuilt-ext-tree` module for the jvm target
+### 1. Fast Typechecking & Development Iteration Loop
+- **Fast Typechecking**: There is no `./kotlin compile` command. To typecheck a module without running tests:
+  ```bash
+  ./kotlin build -m <module> -p jvm
+  ```
+- **Targeted Test Execution**: Run tests scoped to the module and suite/test currently being modified:
+  ```bash
+  TESTBALLOON_INCLUDE_PATTERNS='<filter>' ./kotlin test -m <module> -p jvm
+  ```
+  - **Always set `TESTBALLOON_INCLUDE_PATTERNS`**: Omitting `TESTBALLOON_INCLUDE_PATTERNS` causes TestBalloon to skip discovery and fail with exit code 2 (`no tests were discovered`). Do not use `--include-classes` or `--include-test` (TestBalloon suites are top-level properties, not JUnit classes).
+  - **Filter Syntax**:
+    - Whole suite: `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*' ./kotlin test -m core -p jvm`
+    - Single leaf test: `TESTBALLOON_INCLUDE_PATTERNS='*TreeProjectionTest*resolves lava:doc:<docId>*' ./kotlin test -m core -p jvm`
+    - All tests in a module: `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m <module> -p jvm`
+    - **Note on inner `testSuite("...")` names**: TestBalloon replaces ASCII spaces in inner `testSuite("...")` display names with non-breaking spaces (`\u00a0`). When matching an inner suite name, either use `*` instead of spaces (`*Canonical*URL*resolution*`) or match directly from the root suite name to the leaf `test("...")` name (`*TreeProjectionTest*resolves lava:doc:<docId>*`).
 
 ### 2. Pre-Resolution Gate
 Before marking any ticket `Status: verifying` or `Status: resolved`, the agent must execute and pass the full project test suite:

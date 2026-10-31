@@ -1,5 +1,6 @@
 package us.tractat.kuilt.ext.richtext
 
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -31,10 +32,18 @@ public abstract class Document<S : Quilted<S>>(
     public val state: S
         get() = _stateFlow.value
 
-    protected val _patches: MutableSharedFlow<Patch<S>> = MutableSharedFlow(extraBufferCapacity = 64)
+    protected val _patches: MutableSharedFlow<Patch<S>> = MutableSharedFlow(
+        replay = 0,
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
     public val patches: SharedFlow<Patch<S>> = _patches.asSharedFlow()
 
-    protected val _mutations: MutableSharedFlow<S> = MutableSharedFlow(extraBufferCapacity = 64)
+    protected val _mutations: MutableSharedFlow<S> = MutableSharedFlow(
+        replay = 0,
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
     public val mutations: SharedFlow<S> = _mutations.asSharedFlow()
 
     public abstract fun text(): String

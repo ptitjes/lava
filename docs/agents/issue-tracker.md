@@ -16,7 +16,9 @@ Create a new file under `.scratch/<feature-slug>/` (creating the directory if ne
 
 ## When a skill says "fetch the relevant ticket"
 
-Read the file at the referenced path. The user will normally pass the path or the issue number directly.
+Read the file at the referenced path. The user will normally pass the path or `<feature-slug>#<N>` directly:
+- **Direct Path Opening**: Because `.scratch/` is a dot-directory and often untracked in git, repo-wide `glob_search(glob = "**/*<feature-slug>*")` may return no matches. Always `open` `.scratch/<feature-slug>/spec.md` directly and `glob_search` with `path = ".scratch/<feature-slug>/issues"` and `glob = "*<NN>*"` (or `*.md`).
+- **Git Worktrees**: Untracked `.scratch/` directories are not copied into new `git worktree` checkouts; resolve `.scratch/<feature-slug>/` from the main repository root when running inside a worktree.
 
 ## Wayfinding operations
 

@@ -29,9 +29,9 @@ val RichTextReplicatorTest by testSuite {
             try {
                 val (roomA, _) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val rt = RichText<MDLDPayload>(replicaId = "peer-a")
-                val replicator = RichTextReplicator(
+                val replicator = DocumentReplicator(
                     docId = "doc-123",
-                    richText = rt,
+                    document = rt,
                     room = roomA,
                     payloadSerializer = MDLDPayload.serializer(),
                     scope = scope,
@@ -53,8 +53,8 @@ val RichTextReplicatorTest by testSuite {
                 val rtA = RichText<MDLDPayload>(replicaId = "peer-a")
                 val rtB = RichText<MDLDPayload>(replicaId = "peer-b")
 
-                val repA = RichTextReplicator("doc-1", rtA, roomA, MDLDPayload.serializer(), scope)
-                val repB = RichTextReplicator("doc-1", rtB, roomB, MDLDPayload.serializer(), scope)
+                val repA = DocumentReplicator("doc-1", rtA, roomA, MDLDPayload.serializer(), scope)
+                val repB = DocumentReplicator("doc-1", rtB, roomB, MDLDPayload.serializer(), scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
@@ -75,8 +75,6 @@ val RichTextReplicatorTest by testSuite {
                     expand = ExpandBehavior.None,
                 )
 
-                repA.broadcastFullState()
-
                 until(5.seconds) { rtB.text() == "Knowledge Graph" && rtB.getPayload("span-kg") != null }
 
                 assertEquals("Knowledge Graph", rtB.text())
@@ -95,8 +93,6 @@ val RichTextReplicatorTest by testSuite {
                     ),
                 )
                 rtB.insertChar(rtB.length, '!')
-
-                repB.broadcastFullState()
 
                 until(5.seconds) { rtA.text() == "Knowledge Graph!" && rtA.getPayload("span-kg")?.classes?.contains("schema:Semilattice") == true }
 

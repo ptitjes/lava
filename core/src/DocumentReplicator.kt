@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core
 
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -98,10 +99,8 @@ public class DocumentReplicator<S : Quilted<S>>(
         document.patches
             .onEach { patch ->
                 if (replicatorJob.isActive) {
-                    try {
+                    runSuspendCatching {
                         _quilter.apply(patch)
-                    } catch (_: IllegalStateException) {
-                        // Ignored if replicator is closing
                     }
                 }
             }
@@ -120,10 +119,8 @@ public class DocumentReplicator<S : Quilted<S>>(
      */
     public suspend fun broadcastFullState() {
         if (replicatorJob.isActive) {
-            try {
+            runSuspendCatching {
                 _quilter.apply(Patch(document.state))
-            } catch (_: IllegalStateException) {
-                // Ignored if replicator is closing
             }
         }
     }
@@ -133,10 +130,8 @@ public class DocumentReplicator<S : Quilted<S>>(
      */
     public suspend fun broadcastPatch(patch: Patch<S>) {
         if (replicatorJob.isActive) {
-            try {
+            runSuspendCatching {
                 _quilter.apply(patch)
-            } catch (_: IllegalStateException) {
-                // Ignored if replicator is closing
             }
         }
     }
@@ -150,17 +145,15 @@ public class DocumentReplicator<S : Quilted<S>>(
         val delta = when (op) {
             is FugueOp.Insert -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
             is FugueOp.Remove -> {
-                val (deletions, patch) = ReversibleDeletions.empty<FugueId>()
+                val (_, patch) = ReversibleDeletions.empty<FugueId>()
                     .delete(textDoc.replicaId, textDoc.lamportClock, op.id)
                 TextCrdt(fullSequence = Fugue.empty(), deletions = patch.delta)
             }
             is FugueOp.Compact -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
         }
-        try {
+        runSuspendCatching {
             @Suppress("UNCHECKED_CAST")
             (_quilter as Quilter<TextCrdt>).apply(Patch(delta))
-        } catch (_: IllegalStateException) {
-            // Ignored if replicator is closing
         }
     }
 
@@ -212,6 +205,7 @@ public class DocumentReplicator<S : Quilted<S>>(
             payloadSerializer: KSerializer<T>,
             scope: CoroutineScope,
             config: QuilterConfig = QuilterConfig(),
+            onRemoteMerged: (suspend () -> Unit)? = null,
         ): DocumentReplicator<RichTextCrdt<T>> = DocumentReplicator(
             docId = docId,
             document = richText,
@@ -219,6 +213,7 @@ public class DocumentReplicator<S : Quilted<S>>(
             stateSerializer = RichTextCrdt.serializer(payloadSerializer),
             scope = scope,
             config = config,
+            onRemoteMerged = onRemoteMerged,
         )
     }
 }
@@ -254,4 +249,25 @@ public fun DocumentReplicator(
     scope = scope,
     config = config,
     onRemoteMerged = null,
+)
+
+/**
+ * Top-level convenience constructor for creating a [DocumentReplicator] for a [RichText] document.
+ */
+public fun <T : Quilted<T>> DocumentReplicator(
+    docId: String = "",
+    document: RichText<T>,
+    room: Room,
+    payloadSerializer: KSerializer<T>,
+    scope: CoroutineScope,
+    config: QuilterConfig = QuilterConfig(),
+    onRemoteMerged: (suspend () -> Unit)? = null,
+): DocumentReplicator<RichTextCrdt<T>> = DocumentReplicator.forRichText(
+    docId = docId,
+    richText = document,
+    room = room,
+    payloadSerializer = payloadSerializer,
+    scope = scope,
+    config = config,
+    onRemoteMerged = onRemoteMerged,
 )
