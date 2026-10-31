@@ -1,7 +1,7 @@
 product: wasm-js/app
 
 apply: 
-  - //common.module-template.yaml
+  - //config/common.module-template.yaml
 
 dependencies:
   - //app/shared
