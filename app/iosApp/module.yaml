@@ -1,5 +1,8 @@
 product: ios/app
 
+apply:
+  - //common.module-template.yaml
+
 dependencies:
   - //app/shared
   - $compose.ui

@@ -3,6 +3,7 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
 apply:
+  - //common.module-template.yaml
   - //testing.module-template.yaml
 
 dependencies:

@@ -1,5 +1,8 @@
 product: android/app
 
+apply:
+  - //common.module-template.yaml
+
 dependencies:
   - //app/shared
   - $libs.androidx.activity.compose
