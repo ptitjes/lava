@@ -96,7 +96,7 @@ public class NonClosingSeamView(
                                 delay(50.milliseconds)
                                 attempts++
                                 if (newGen.active.load() && !newGen.receivedAdmitFromRemote.load()) {
-                                    runCatching { delegate.broadcast(payload) }
+                                    val _ = runCatching { delegate.broadcast(payload) }
                                 }
                             }
                         }

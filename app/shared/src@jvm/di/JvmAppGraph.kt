@@ -50,10 +50,10 @@ private class CloseableCompositeLoom(
     override fun close() {
         for ((_, ply) in plies) {
             if (ply is AutoCloseable) {
-                runCatching { ply.close() }
+                val _ = runCatching { ply.close() }
             }
         }
-        runCatching { httpClient.close() }
+        val _ = runCatching { httpClient.close() }
     }
 }
 

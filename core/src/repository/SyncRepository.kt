@@ -1642,10 +1642,10 @@ public class LavaSyncRepository(
         }
         personalRootsJobs.exchange(emptyMap()).values.forEach { it.cancel() }
         rosterWatcherJobs.exchange(emptyMap()).values.forEach { it.cancel() }
-        replicators.exchange(emptyMap()).values.flatten().forEach { runCatching { it.close() } }
+        replicators.exchange(emptyMap()).values.flatten().forEach { val _ = runCatching { it.close() } }
         activeRootRooms.store(emptyMap())
-        docReplicators.exchange(emptyMap()).values.flatten().forEach { runCatching { it.close() } }
-        presenceChannels.exchange(emptyMap()).values.flatten().forEach { runCatching { it.close() } }
+        docReplicators.exchange(emptyMap()).values.flatten().forEach { val _ = runCatching { it.close() } }
+        presenceChannels.exchange(emptyMap()).values.flatten().forEach { val _ = runCatching { it.close() } }
         docPresenceFlows.store(emptyMap())
         scope.cancel()
     }

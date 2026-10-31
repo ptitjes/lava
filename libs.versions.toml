@@ -37,6 +37,7 @@ kotlinx-serialization-cbor = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 kotlinx-io-core = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinx-io" }
 kuilt-core = { module = "us.tractat.kuilt:kuilt-core", version.ref = "kuilt" }
 kuilt-crdt = { module = "us.tractat.kuilt:kuilt-crdt", version.ref = "kuilt" }
+kuilt-liveness = { module = "us.tractat.kuilt:kuilt-liveness", version.ref = "kuilt" }
 kuilt-quilter = { module = "us.tractat.kuilt:kuilt-quilter", version.ref = "kuilt" }
 kuilt-session = { module = "us.tractat.kuilt:kuilt-session", version.ref = "kuilt" }
 kuilt-session-test = { module = "us.tractat.kuilt:kuilt-session-test", version.ref = "kuilt" }

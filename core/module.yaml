@@ -7,11 +7,12 @@ apply:
   - //config/testing.module-template.yaml
 
 dependencies:
-  - $libs.kuilt.core
-  - $libs.kuilt.crdt
-  - $libs.kuilt.quilter
-  - $libs.kuilt.session
-  - $libs.kuilt.websocket
+  - $libs.kuilt.core: exported
+  - $libs.kuilt.crdt: exported
+  - $libs.kuilt.liveness: exported
+  - $libs.kuilt.quilter: exported
+  - $libs.kuilt.session: exported
+  - $libs.kuilt.websocket: exported
   - $libs.ktor.client.core
   - $libs.cryptography.core
   - $libs.sqldelight.runtime

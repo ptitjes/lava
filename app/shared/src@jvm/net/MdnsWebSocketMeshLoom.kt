@@ -186,11 +186,11 @@ public class MdnsWebSocketMeshLoom(
             }
             scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    runCatching { jmdns?.close() }
+                    val _ = runCatching { jmdns?.close() }
                 }
             }
             scope.cancel()
-            runCatching { server.stop(gracePeriodMillis = 10, timeoutMillis = 100) }
+            val _ = runCatching { server.stop(gracePeriodMillis = 10, timeoutMillis = 100) }
         }
     }
 }

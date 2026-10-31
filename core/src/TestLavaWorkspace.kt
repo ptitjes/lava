@@ -109,13 +109,13 @@ public class TestLavaWorkspace(
     }
 
     override fun close() {
-        runCatching { projectionPipeline.close() }
-        runCatching { syncRepository.close() }
-        runCatching { sessionManager.close() }
-        runCatching { documentRepository.close() }
-        runCatching { accessRepository.close() }
-        runCatching { treeRepository.close() }
-        runCatching { identityRepository.close() }
-        runCatching { store.close() }
+        val _ = runCatching { projectionPipeline.close() }
+        val _ = runCatching { syncRepository.close() }
+        val _ = runCatching { sessionManager.close() }
+        val _ = runCatching { documentRepository.close() }
+        val _ = runCatching { accessRepository.close() }
+        val _ = runCatching { treeRepository.close() }
+        val _ = runCatching { identityRepository.close() }
+        val _ = runCatching { store.close() }
     }
 }

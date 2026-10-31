@@ -8,9 +8,6 @@ apply:
 
 dependencies:
   - //core
-  - $libs.kuilt.core
-  - $libs.kuilt.session
-  - $libs.kuilt.websocket
   - $libs.ktor.client.core
   - $libs.ktor.client.websockets
   - $libs.kotlinx.io.core
