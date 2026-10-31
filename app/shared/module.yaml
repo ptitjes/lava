@@ -83,5 +83,3 @@ test-settings:
     test:
       freeJvmArgs:
         - "-Xmx4g"
-      extraEnvironment:
-        TESTBALLOON_INCLUDE_PATTERNS: "*"

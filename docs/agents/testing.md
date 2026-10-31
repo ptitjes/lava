@@ -10,7 +10,6 @@ All test suites in this repository use [TestBalloon](https://github.com/infix-de
 To maximize build cache efficiency and maintain strict dependency isolation, configure TestBalloon cleanly:
 - **Test Dependencies**: Declare `$libs.testBalloon.framework.core` strictly under `test-dependencies`.
 - **Compiler Plugin**: Declare `$libs.testBalloon.compiler.plugin` strictly under `test-settings.kotlin.compilerPlugins`.
-- **JVM Discovery Filter**: Set `TESTBALLOON_INCLUDE_PATTERNS: "*"` under `test-settings.jvm.environmentVariables` to enable engine discovery across all multiplatform test targets.
 
 ```yaml
 test-dependencies:
@@ -24,8 +23,6 @@ test-settings:
     test:
       freeJvmArgs:
         - "-Xmx4g"
-    environmentVariables:
-      TESTBALLOON_INCLUDE_PATTERNS: "*"
 ```
 
 ### 2. Suite Structure & Native Suspension
@@ -125,15 +122,21 @@ Any ticket introducing durable state changes (backed by `DurableStore` / `kuilt-
 ### 1. Development Iteration Loop
 Run tests scoped to the module currently being modified for fast feedback:
 ```bash
-./kotlin test -m <module>
+TESTBALLOON_INCLUDE_PATTERNS='<filter>' ./kotlin test -m <module> -p <target>
 ```
+where `<filter>` is a filter that matches the name of the test suite or test case you want to run.
+
+`TESTBALLOON_INCLUDE_PATTERNS` specifies the test paths to execute, with path components separated by `|`, and a wildcard `*` matching across path components. In order to run individual tests or a subset of tests, you can supply an environment variable `TESTBALLOON_INCLUDE_PATTERNS='*|my test name'`.
+
+If you want to select all tests in a module, you can use `*` as the filter. For example, `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m core` will run all tests in the `core` module for all targets.
+
 Examples:
-- `./kotlin test -m core`
-- `./kotlin test -m kuilt-ext-tree`
+- `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m core` # runs all tests in the `core` module for all targets
+- `TESTBALLOON_INCLUDE_PATTERNS='*Durable store|reads, writes, lists, and deletes key-value entries.*' ./kotlin test -m kuilt-ext-tree -p jvm` # runs a single test from the 'Durable store' test suite in the `kuilt-ext-tree` module for the jvm target
 
 ### 2. Pre-Resolution Gate
 Before marking any ticket `Status: verifying` or `Status: resolved`, the agent must execute and pass the full project test suite:
 ```bash
-./kotlin test
+TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test
 ```
 Ticket resolution is strictly blocked if any module test fails.
