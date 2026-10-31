@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -86,9 +87,9 @@ public class DevicePairingJoiner(
         val confirmationDeferred = CompletableDeferred<String?>()
         pendingConfirmationDeferred = confirmationDeferred
 
-        val joinScope = CoroutineScope(dispatcher + job)
+        val joinScope = CoroutineScope(Dispatchers.Unconfined + job)
 
-        joinScope.launch {
+        joinScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val pattern = LavaRendezvous.createPairingPattern(
                 sessionName = "lava:pairing:$token",
                 rendezvousToken = token,
@@ -110,6 +111,7 @@ public class DevicePairingJoiner(
             _sessionState.value = DevicePairingState.WaitingForEnrollingDevice(token)
 
             try {
+                var helloHandled = false
                 seam.incoming.takeWhile {
                     _sessionState.value !is DevicePairingState.Completed &&
                         _sessionState.value !is DevicePairingState.Failed &&
@@ -121,6 +123,8 @@ public class DevicePairingJoiner(
 
                     when (msg) {
                         is PairingMessage.EnrollingHello -> {
+                            if (helloHandled) return@collect
+                            helloHandled = true
                             val targetDeviceName = msg.deviceName.ifBlank { "Secondary Device" }
                             _sessionState.value = DevicePairingState.WaitingForConfirmation(
                                 rendezvousToken = token,
@@ -131,42 +135,44 @@ public class DevicePairingJoiner(
                                 deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
                             )
 
-                            // Wait for user or test confirmation
-                            val customName = confirmationDeferred.await()
-                            val finalDeviceName = customName?.takeIf { it.isNotBlank() } ?: targetDeviceName
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                // Wait for user or test confirmation
+                                val customName = confirmationDeferred.await()
+                                val finalDeviceName = customName?.takeIf { it.isNotBlank() } ?: targetDeviceName
 
-                            _sessionState.value = DevicePairingState.Delegating(token)
+                                _sessionState.value = DevicePairingState.Delegating(token)
 
-                            val certState = identityRepository.createDeviceCertificate(
-                                deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                                deviceName = finalDeviceName,
-                            )
-                            identityRepository.enrollDevice(
-                                deviceName = finalDeviceName,
-                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                                signatureHex = certState.signatureHex,
-                            )
-                            val identity = identityRepository.getOrCreateIdentity()
-                            val personalSecret = identityRepository.getPersonalSyncSecret()
-                            val deviceCert = identityRepository.issueCertificateForDevice(
-                                signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                            )
-                            val delegationMsg = PairingMessage.AuthorizeDelegation(
-                                userId = identity.userId,
-                                masterPublicKeyHex = identity.masterPublicKeyHex,
-                                deviceCertificate = deviceCert,
-                                deviceName = finalDeviceName,
-                                personalSyncSecretHex = personalSecret.toHexString(),
-                                enrolledDevices = identityRepository.enrolledDevices.value,
-                            )
-                            val delegationBytes = json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray()
+                                val certState = identityRepository.createDeviceCertificate(
+                                    deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                    deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                                    deviceName = finalDeviceName,
+                                )
+                                identityRepository.enrollDevice(
+                                    deviceName = finalDeviceName,
+                                    signingPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                    encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                                    signatureHex = certState.signatureHex,
+                                )
+                                val identity = identityRepository.getOrCreateIdentity()
+                                val personalSecret = identityRepository.getPersonalSyncSecret()
+                                val deviceCert = identityRepository.issueCertificateForDevice(
+                                    signingPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                    encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
+                                )
+                                val delegationMsg = PairingMessage.AuthorizeDelegation(
+                                    userId = identity.userId,
+                                    masterPublicKeyHex = identity.masterPublicKeyHex,
+                                    deviceCertificate = deviceCert,
+                                    deviceName = finalDeviceName,
+                                    personalSyncSecretHex = personalSecret.toHexString(),
+                                    enrolledDevices = identityRepository.enrolledDevices.value,
+                                )
+                                val delegationBytes = json.encodeToString(PairingMessage.serializer(), delegationMsg).encodeToByteArray()
 
-                            try {
-                                seam.broadcast(delegationBytes)
-                            } catch (_: Exception) {
+                                try {
+                                    seam.broadcast(delegationBytes)
+                                } catch (_: Exception) {
+                                }
                             }
                         }
                         is PairingMessage.DelegationAck -> {

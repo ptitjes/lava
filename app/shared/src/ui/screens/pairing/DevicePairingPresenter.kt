@@ -21,6 +21,7 @@ import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -88,10 +89,10 @@ public class DevicePairingPresenter(
         fun startHostListener(payload: PairingPayloadState) {
             hostSessionCollectorJob?.cancel()
             hostSession?.close()
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 val session = syncRepository.startPairingHostSession(payload)
                 hostSession = session
-                hostSessionCollectorJob = scope.launch {
+                hostSessionCollectorJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     session.state.collect { sessionState: DevicePairingState ->
                         when (sessionState) {
                             is DevicePairingState.Completed -> {
@@ -111,7 +112,7 @@ public class DevicePairingPresenter(
         }
 
         fun generateHostPayload(ttlSeconds: Long = 180) {
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 errorMessage = null
                 isPairingSuccessful = false
                 val payload = identityRepository.generatePairingPayload(ttlSeconds)
@@ -125,7 +126,7 @@ public class DevicePairingPresenter(
             joinerSessionCollectorJob?.cancel()
             joinerSession?.close()
             joinerSession = null
-            joinerSessionCollectorJob = scope.launch {
+            joinerSessionCollectorJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 val session = syncRepository.createPairingJoinerSession(payload)
                 joinerSession = session
                 val pendingName = pendingConfirmDeviceName
@@ -255,7 +256,7 @@ public class DevicePairingPresenter(
                         pendingConfirmDeviceName = event.deviceName
                         val session = joinerSession
                         if (session != null) {
-                            scope.launch {
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 session.confirmDelegation(event.deviceName.takeIf { it.isNotBlank() })
                             }
                         } else if (joinerSessionCollectorJob?.isActive != true) {
@@ -266,7 +267,7 @@ public class DevicePairingPresenter(
                         }
                     }
                     is DevicePairingScreen.Event.RevokeDevice -> {
-                        scope.launch {
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
                             identityRepository.revokeDevice(event.deviceId)
                         }
                     }

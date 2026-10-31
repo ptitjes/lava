@@ -4,6 +4,7 @@ import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -11,8 +12,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -135,8 +134,8 @@ public class PresenceChannel(
     private var isActive = true
 
     init {
-        channelSeam.incoming
-            .onEach { swatch ->
+        channelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            channelSeam.incoming.collect { swatch ->
                 try {
                     val update = Cbor.decodeFromByteArray(serializer, swatch.toByteArray())
                     val prevKeys = presenceState.value.keys
@@ -156,10 +155,10 @@ public class PresenceChannel(
                     // to avoid blocking document editing or sequence replication.
                 }
             }
-            .launchIn(channelScope)
+        }
 
-        channelSeam.peers
-            .onEach {
+        channelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            channelSeam.peers.collect {
                 val localPresence = tracker.live()[localReplica]
                 if (localPresence != null) {
                     broadcastPresence(
@@ -167,7 +166,7 @@ public class PresenceChannel(
                     )
                 }
             }
-            .launchIn(channelScope)
+        }
 
         channelScope.launch {
             heartbeatLoop()

@@ -150,6 +150,7 @@ public class DocumentSessionManager(
             if (session != null && !session.isDisposed) {
                 session.markActive()
                 updateActiveSessions()
+                onSessionAcquired(session)
                 return@withLock session.acquire()
             }
 
@@ -158,7 +159,10 @@ public class DocumentSessionManager(
                 ?: openDocumentsRef.load()[docId]
                 ?: getOrLoadTextDocument(store, docId, peerId)
             openDocumentsRef.update { it + (docId to doc) }
-            val title = treeRepository.findDocTitle(docId) ?: docId
+            val title = (treeRepository as? io.github.ptitjes.lava.core.repository.LavaTreeRepository)
+                ?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.name
+                ?: treeRepository.findDocTitle(docId)
+                ?: docId
             session = DocumentSession(
                 rootId = rootId,
                 docId = docId,
@@ -174,6 +178,7 @@ public class DocumentSessionManager(
             )
             sessionsRef.update { it + (docId to session) }
             updateActiveSessions()
+            onSessionAcquired(session)
 
             session.acquire()
         }
@@ -214,10 +219,13 @@ public class DocumentSessionManager(
             ?: openDocumentsRef.load()[docId]
             ?: Text(replicaId = us.tractat.kuilt.crdt.ReplicaId(peerId))
         openDocumentsRef.update { it + (docId to doc) }
+        val initialTitle = (treeRepository as? io.github.ptitjes.lava.core.repository.LavaTreeRepository)
+            ?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.name
+            ?: docId
         val session = DocumentSession(
             rootId = rootId,
             docId = docId,
-            initialTitle = docId,
+            initialTitle = initialTitle,
             document = doc,
             store = store,
             treeRepository = treeRepository,
@@ -241,7 +249,7 @@ public class DocumentSessionManager(
         updateActiveSessions()
         onSessionAcquired(winner)
         if (winner === session) {
-            managerScope.launch(dispatcher) {
+            managerScope.launch(dispatcher, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 val title = treeRepository.findDocTitle(docId)
                 if (title != null) {
                     session.updateTitle(title)
@@ -253,7 +261,7 @@ public class DocumentSessionManager(
                 }
             }
         } else {
-            managerScope.launch(dispatcher) {
+            managerScope.launch(dispatcher, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 val loaded = loadTextDocument(store, docId, peerId)
                 if (loaded != null) {
                     winner.document.piece(loaded.state)
@@ -384,13 +392,15 @@ public class DocumentSessionManager(
         if (evictionTimeoutMs <= 0L) {
             updateActiveSessions()
             (syncRepository as? io.github.ptitjes.lava.core.repository.LavaSyncRepository)?.onSessionReleasedSync(docId)
-            managerScope.launch(dispatcher) {
+            managerScope.launch(dispatcher, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 session.document.flushActiveGroup()
                 runSuspendCatching { session.document.save(store, docId) }
                 mutex.withLock {
                     if (session.refCount.value == 0) {
                         session.dispose()
-                        sessionsRef.update { it - docId }
+                        sessionsRef.update { current ->
+                            if (current[docId] === session) current - docId else current
+                        }
                         updateActiveSessions()
                     }
                 }
@@ -411,7 +421,9 @@ public class DocumentSessionManager(
             mutex.withLock {
                 if (session.refCount.value == 0) {
                     session.dispose()
-                    sessionsRef.update { it - docId }
+                    sessionsRef.update { current ->
+                        if (current[docId] === session) current - docId else current
+                    }
                     evictionJobsRef.update { it - docId }
                     updateActiveSessions()
                 }

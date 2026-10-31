@@ -3,6 +3,7 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
 dependencies:
+  - //kuilt-ext/kuilt-ext-identity
   - $kotlin.serialization.json
   - $libs.cryptography.core
   - $libs.kotlinx.serialization.core

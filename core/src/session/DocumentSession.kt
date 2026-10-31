@@ -133,12 +133,12 @@ public class DocumentSession(
 
     init {
         // Observe mutations from remote peers, local edits, or compactions
-        sessionScope.launch {
+        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
             document.stateFlow.collect {
                 updateContentState()
             }
         }
-        treeEventsJob = sessionScope.launch(dispatcher) {
+        treeEventsJob = sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
             treeRepository.treeEvents.collect { event ->
                 when (event) {
                     is TreeChangeEvent.NodeMutated -> {
@@ -161,7 +161,7 @@ public class DocumentSession(
 
     private fun observePresenceChannels() {
         presenceJob?.cancel()
-        presenceJob = sessionScope.launch {
+        presenceJob = sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
             manager.syncRepositoryFlow.collectLatest { syncRepo ->
                 if (syncRepo == null) {
                     collectChannelsPresence(emptyList())

@@ -120,7 +120,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                         resyncState = awaitItem()
                     }
                     assertFalse(resyncState.isResyncing)
-                    assertTrue(resyncState.lastActionStatus?.contains("completed successfully") == true)
+                    assertTrue(resyncState.lastActionStatus.orEmpty().contains("completed successfully"))
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
@@ -144,7 +144,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                         rebuildState = awaitItem()
                     }
                     assertFalse(rebuildState.isRebuildingProjections)
-                    assertTrue(rebuildState.lastActionStatus?.contains("rebuilt successfully") == true)
+                    assertTrue(rebuildState.lastActionStatus.orEmpty().contains("rebuilt successfully"))
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {

@@ -3,10 +3,12 @@ package io.github.ptitjes.lava.core
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.serialization.KSerializer
 import us.tractat.kuilt.crdt.Fugue
@@ -85,26 +87,26 @@ public class DocumentReplicator<S : Quilted<S>>(
 
     init {
         // Observe Quilter state updates (applied from remote peers or local compaction) and piece into document
-        _quilter.state
-            .onEach { remoteState ->
+        replicatorScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            _quilter.state.collect { remoteState ->
                 val changed = document.piece(remoteState)
                 if (changed) {
                     onRemoteMerged?.invoke()
                 }
             }
-            .launchIn(replicatorScope)
+        }
 
         // Automatically transmit local mutations as minimal delta patches
         // Document<S>.patches feeds minimal delta patches to Quilter.apply(patch)
-        document.patches
-            .onEach { patch ->
+        replicatorScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            document.patches.collect { patch ->
                 if (replicatorJob.isActive) {
                     runSuspendCatching {
                         _quilter.apply(patch)
                     }
                 }
             }
-            .launchIn(replicatorScope)
+        }
     }
 
     /**

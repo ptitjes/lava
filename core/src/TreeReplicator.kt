@@ -3,12 +3,12 @@ package io.github.ptitjes.lava.core
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.serialization.KSerializer
 import us.tractat.kuilt.crdt.MovableTree
@@ -81,8 +81,8 @@ public class TreeReplicator<K, M>(
 
     init {
         // Observe Quilter state updates (applied from remote peers) and piece into replicatedTree
-        _quilter.state
-            .onEach { remoteState ->
+        replicatorScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            _quilter.state.collect { remoteState ->
                 val changed = replicatedTree.piece(remoteState)
                 if (changed) {
                     treeStateFlow.value = replicatedTree.tree
@@ -93,11 +93,11 @@ public class TreeReplicator<K, M>(
                     }
                 }
             }
-            .launchIn(replicatorScope)
+        }
 
         // Subscribes directly to replicatedTree.patches to feed minimal delta Patches to Quilter.apply(patch)
-        replicatedTree.patches
-            .onEach { patch ->
+        replicatorScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            replicatedTree.patches.collect { patch ->
                 if (replicatorJob.isActive) {
                     runSuspendCatching {
                         treeStateFlow.value = replicatedTree.tree
@@ -105,7 +105,7 @@ public class TreeReplicator<K, M>(
                     }
                 }
             }
-            .launchIn(replicatorScope)
+        }
     }
 
     public suspend fun broadcastMutation(patch: Patch<TreeState<K, M>>) {

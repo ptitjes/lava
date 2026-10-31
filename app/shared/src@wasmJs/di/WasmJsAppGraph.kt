@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.ext.identity.KuiltCryptoProviderInitializer
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 
@@ -46,8 +47,9 @@ public object WasmJsAppGraphs {
         driver: SqlDriver? = null,
         peerId: String = "peer-wasm-1",
         loom: Loom? = null,
-        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): WasmJsAppGraph {
+        KuiltCryptoProviderInitializer.init()
         val activeLoom = loom ?: createDefaultLoom(peerId)
         val factory = createGraphFactory<WasmJsAppGraph.Factory>()
         val graph = factory.create(

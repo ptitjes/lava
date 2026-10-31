@@ -118,7 +118,7 @@ public class LavaAccessRepository(
         }
     }
 
-    public suspend fun setAccessPolicy(rootId: String, policy: RootAccessPolicy): Unit = scope.async {
+    public suspend fun setAccessPolicy(rootId: String, policy: RootAccessPolicy): Unit = scope.async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
         mutationMutex.withLock {
             savePolicy(rootId, policy)
             val (flow, _) = getOrCreatePolicyFlow(rootId)
@@ -126,7 +126,7 @@ public class LavaAccessRepository(
         }
     }.await()
 
-    override suspend fun mergeRemotePolicy(rootId: String, remoteBytes: ByteArray): Boolean = scope.async {
+    override suspend fun mergeRemotePolicy(rootId: String, remoteBytes: ByteArray): Boolean = scope.async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
         mutationMutex.withLock {
             val remotePolicy = runCatching { RootAccessPolicy.deserialize(remoteBytes) }.getOrNull() ?: return@withLock false
             val existing = loadPolicy(rootId)
@@ -285,30 +285,24 @@ public class LavaAccessRepository(
         return generated
     }
 
-    override suspend fun getOrCreateRootContentKey(rootId: String): ByteArray = withContext(dispatcher) {
-        mutationMutex.withLock {
-            getOrCreateRootContentKeyInternal(rootId)
-        }
+    override suspend fun getOrCreateRootContentKey(rootId: String): ByteArray = mutationMutex.withLock {
+        getOrCreateRootContentKeyInternal(rootId)
     }
 
     private suspend fun getRootContentKeyInternal(rootId: String): ByteArray? {
         return store.read(DurableStoreKeys.rootContentKey(rootId))
     }
 
-    override suspend fun getRootContentKey(rootId: String): ByteArray? = withContext(dispatcher) {
-        mutationMutex.withLock {
-            getRootContentKeyInternal(rootId)
-        }
+    override suspend fun getRootContentKey(rootId: String): ByteArray? = mutationMutex.withLock {
+        getRootContentKeyInternal(rootId)
     }
 
     private suspend fun setRootContentKeyInternal(rootId: String, key: ByteArray) {
         store.writeAtomically(DurableStoreKeys.rootContentKey(rootId), key)
     }
 
-    override suspend fun setRootContentKey(rootId: String, key: ByteArray): Unit = withContext(dispatcher) {
-        mutationMutex.withLock {
-            setRootContentKeyInternal(rootId, key)
-        }
+    override suspend fun setRootContentKey(rootId: String, key: ByteArray): Unit = mutationMutex.withLock {
+        setRootContentKeyInternal(rootId, key)
     }
 
     override suspend fun grantAccess(rootId: String, userId: String, role: AccessRole): Unit = scope.async {

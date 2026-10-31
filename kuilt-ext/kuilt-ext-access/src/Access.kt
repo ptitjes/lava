@@ -12,6 +12,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.ext.identity.KuiltCryptoProviderInitializer
 import kotlin.random.Random
 
 /**
@@ -149,8 +150,14 @@ public class RootAccessPolicy(
      */
     public val epochKeyStore: List<EpochKeyRecord> = initialEpochKeyStore
 
-    private val xdh = CryptographyProvider.Default.get(XDH)
-    private val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
+    private val xdh = run {
+        KuiltCryptoProviderInitializer.init()
+        CryptographyProvider.Default.get(XDH)
+    }
+    private val chacha = run {
+        KuiltCryptoProviderInitializer.init()
+        CryptographyProvider.Default.get(ChaCha20Poly1305)
+    }
 
     /** The hex-encoded owner public key for display and serialization. */
     public val ownerIdHex: String = ownerId.toHexString()
@@ -559,7 +566,8 @@ public class RootAccessPolicy(
          * Generate a fresh 32-byte symmetric Root Content Key.
          */
         public fun generateRootContentKey(): ByteArray {
-            return chacha@CryptographyProvider.Default.get(ChaCha20Poly1305)
+            KuiltCryptoProviderInitializer.init()
+            return CryptographyProvider.Default.get(ChaCha20Poly1305)
                 .keyGenerator().generateKeyBlocking()
                 .encodeToByteArrayBlocking(ChaCha20Poly1305.Key.Format.RAW)
         }

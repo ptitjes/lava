@@ -206,7 +206,7 @@ public class EditorGridPresenter(
             draggedTabQuadrant = newDraggedTabQuadrant
             hoveredLeafId = newHoveredLeafId
 
-            scope.launch {
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 syncSessionHandles(newRootPane, newDetachedWindows)
                 storage.saveGeometry(
                     WorkspaceGeometry(

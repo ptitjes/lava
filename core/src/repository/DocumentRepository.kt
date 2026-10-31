@@ -272,57 +272,144 @@ public class LavaDocumentRepository(
         return sessionManager.observeDocument(rootId, docId)
     }
 
+    private suspend fun mutateWithoutAcquiringHandle(
+        rootId: String,
+        docId: String,
+        isLocal: Boolean = true,
+        mutateBlock: suspend (Text) -> Boolean,
+    ): Boolean {
+        val doc = (syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document as? Text)
+            ?: sessionManager.openDocuments[docId]
+            ?: getOrLoadTextDocument(store, docId, peerId)
+        sessionManager.openDocumentsRef.update { it + (docId to doc) }
+        val changed = mutateBlock(doc)
+        if (changed) {
+            doc.flushActiveGroup()
+            doc.save(store, docId)
+            val title = treeRepository.findDocTitle(docId) ?: docId
+            val event = DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = rootId,
+                title = title,
+                markdownText = doc.text(),
+                causalWatermark = doc.lamportClock.toInt(),
+                isLocal = isLocal,
+            )
+            _documentEvents.tryEmit(event)
+            notifyDocumentEvent(event)
+            if (isLocal) {
+                val syncRepo = syncRepository
+                if (syncRepo != null) {
+                    val rooms = (syncRepo as? LavaSyncRepository)?.getActiveRootRooms(rootId).orEmpty()
+                    for (room in rooms) {
+                        syncRepo.connectDocumentChannel(room, docId)
+                    }
+                    for (rep in syncRepo.getDocumentReplicators(docId)) {
+                        runSuspendCatching { rep.broadcast() }
+                    }
+                }
+            }
+        }
+        return changed
+    }
+
     override suspend fun insertText(rootId: String, docId: String, offset: Int, text: String): Unit = scope.async {
-        val handle = sessionManager.acquireSession(rootId, docId)
-        try {
-            handle.session.insertText(offset, text)
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.insertText(offset, text)
+        } else {
+            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+                doc.transact {
+                    for (i in text.indices) {
+                        doc.insertAt(offset + i, text[i])
+                    }
+                }
+                true
+            }
+            Unit
         }
     }.await()
 
     override suspend fun deleteText(rootId: String, docId: String, offset: Int, length: Int): Unit = scope.async {
-        val handle = sessionManager.acquireSession(rootId, docId)
-        try {
-            handle.session.deleteText(offset, length)
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.deleteText(offset, length)
+        } else {
+            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+                doc.transact {
+                    repeat(length) {
+                        doc.removeAt(offset)
+                    }
+                }
+                true
+            }
+            Unit
         }
     }.await()
 
     override suspend fun replaceRange(rootId: String, docId: String, offset: Int, length: Int, replacement: String): Unit = scope.async {
-        val handle = sessionManager.acquireSession(rootId, docId)
-        try {
-            handle.session.replaceRange(offset, length, replacement)
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.replaceRange(offset, length, replacement)
+        } else {
+            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+                doc.transact {
+                    doc.deleteRange(offset, offset + length)
+                    for (i in replacement.indices) {
+                        doc.insertAt(offset + i, replacement[i])
+                    }
+                }
+                true
+            }
+            Unit
         }
     }.await()
 
     override suspend fun replaceText(rootId: String, docId: String, newText: String): Unit = scope.async {
-        val handle = sessionManager.acquireSession(rootId, docId)
-        try {
-            handle.session.replaceText(newText)
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.replaceText(newText)
+        } else {
+            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+                doc.transact {
+                    doc.deleteRange(0, doc.length)
+                    for (i in newText.indices) {
+                        doc.insertAt(i, newText[i])
+                    }
+                }
+                true
+            }
+            Unit
         }
     }.await()
 
     override suspend fun undo(rootId: String, docId: String): Boolean = scope.async {
-        val handle = sessionManager.acquireSession(rootId, docId)
-        try {
-            handle.session.undo()
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.undo()
+        } else {
+            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+                val success = doc.undo()
+                if (success) {
+                    syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+                }
+                success
+            }
         }
     }.await()
 
     override suspend fun redo(rootId: String, docId: String): Boolean = scope.async {
-        val handle = sessionManager.acquireSession(rootId, docId)
-        try {
-            handle.session.redo()
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.redo()
+        } else {
+            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+                val success = doc.redo()
+                if (success) {
+                    syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+                }
+                success
+            }
         }
     }.await()
 
@@ -355,11 +442,14 @@ public class LavaDocumentRepository(
         mutation: (Text) -> Unit,
     ): Boolean = scope.async {
         val effectiveRootId = rootId ?: findRootIdForDoc(docId)
-        val handle = sessionManager.acquireSession(effectiveRootId, docId)
-        try {
-            handle.session.applyChange(mutation)
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.applyChange(mutation)
+        } else {
+            mutateWithoutAcquiringHandle(effectiveRootId, docId) { doc ->
+                mutation(doc)
+                true
+            }
         }
     }.await()
 
@@ -388,11 +478,18 @@ public class LavaDocumentRepository(
         remoteBytes: ByteArray,
     ): Boolean = withContext(dispatcher) {
         val effectiveRootId = rootId ?: findRootIdForDoc(docId)
-        val handle = sessionManager.acquireSession(effectiveRootId, docId)
-        try {
-            handle.session.mergeRemoteState(remoteBytes)
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.mergeRemoteState(remoteBytes)
+        } else {
+            mutateWithoutAcquiringHandle(effectiveRootId, docId, isLocal = false) { doc ->
+                val remoteCrdt = TextCrdt.decode(remoteBytes)
+                val success = doc.piece(remoteCrdt)
+                if (success) {
+                    syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+                }
+                success
+            }
         }
     }
 

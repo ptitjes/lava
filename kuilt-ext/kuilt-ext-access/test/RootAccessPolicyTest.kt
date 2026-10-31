@@ -3,12 +3,14 @@ package us.tractat.kuilt.ext.access
 import de.infix.testBalloon.framework.core.testSuite
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.XDH
+import us.tractat.kuilt.ext.identity.KuiltCryptoProviderInitializer
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 val RootAccessPolicyTest by testSuite {
+    KuiltCryptoProviderInitializer.init()
 
     testSuite("Policy creation") {
         test("creates a policy with the owner as the sole member.") {

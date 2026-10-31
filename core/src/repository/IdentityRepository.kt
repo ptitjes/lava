@@ -110,7 +110,7 @@ public class LavaIdentityRepository(
     private var devicesLoaded = false
 
     init {
-        scope.launch(dispatcher) {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             runSuspendCatching {
                 if (store.read(StoreKey("identity/self.json")) != null) {
                     getOrLoadIdentity()
@@ -121,19 +121,19 @@ public class LavaIdentityRepository(
         }
     }
 
-    override suspend fun getPeerId(): String = withContext(dispatcher) {
+    override suspend fun getPeerId(): String {
         getOrLoadIdentity()
-        localPeerId ?: "peer-default"
+        return localPeerId ?: "peer-default"
     }
 
-    override suspend fun getDeviceCertificate(): DeviceCertificate? = withContext(dispatcher) {
+    override suspend fun getDeviceCertificate(): DeviceCertificate? {
         getOrLoadIdentity()
-        localDeviceCertificate
+        return localDeviceCertificate
     }
 
-    override suspend fun issueDeviceCertificate(): DeviceCertificate = withContext(dispatcher) {
+    override suspend fun issueDeviceCertificate(): DeviceCertificate {
         val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
-        userIdentity.issueDeviceCertificate(
+        return userIdentity.issueDeviceCertificate(
             deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
             deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
         )
@@ -142,8 +142,9 @@ public class LavaIdentityRepository(
     override suspend fun issueCertificateForDevice(
         signingPubKeyHex: String,
         encryptionPubKeyHex: String,
-    ): DeviceCertificate = withContext(dispatcher) {
+    ): DeviceCertificate {
         val (userIdentity, _) = getOrLoadIdentity()
+        us.tractat.kuilt.ext.identity.KuiltCryptoProviderInitializer.init()
         val eddsa = CryptographyProvider.Default.get(EdDSA)
         val deviceSigningKey = eddsa.publicKeyDecoder(EdDSA.Curve.Ed25519)
             .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, signingPubKeyHex.hexToByteArray())
@@ -152,15 +153,15 @@ public class LavaIdentityRepository(
         val deviceEncryptionKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
             .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, encryptionPubKeyHex.hexToByteArray())
 
-        userIdentity.issueDeviceCertificate(
+        return userIdentity.issueDeviceCertificate(
             deviceSigningPublicKey = deviceSigningKey,
             deviceEncryptionPublicKey = deviceEncryptionKey,
         )
     }
 
-    override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair = withContext(dispatcher) {
+    override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair {
         val (_, deviceKeyPair) = getOrLoadIdentity()
-        deviceKeyPair
+        return deviceKeyPair
     }
 
     private suspend fun getOrLoadIdentity(): Pair<UserIdentity, DeviceKeyPair> = identityMutex.withLock {
@@ -260,7 +261,7 @@ public class LavaIdentityRepository(
         }
     }
 
-    private suspend fun loadContacts() = withContext(dispatcher) {
+    private suspend fun loadContacts() {
         val bytes = store.read(StoreKey("identity/contacts.json"))
         if (bytes != null) {
             try {
@@ -272,7 +273,7 @@ public class LavaIdentityRepository(
         }
     }
 
-    private suspend fun loadDevices() = withContext(dispatcher) {
+    private suspend fun loadDevices() {
         val (_, deviceKeyPair) = getOrLoadIdentity()
         val localDeviceId = deviceKeyPair.signingPublicKeyBytes.toHexString().take(16)
         val bytes = store.read(StoreKey("identity/devices.json"))
@@ -282,7 +283,7 @@ public class LavaIdentityRepository(
                 val mapped = list.map { it.copy(isCurrentDevice = it.deviceId == localDeviceId) }
                 if (mapped.any { it.isCurrentDevice }) {
                     _enrolledDevices.value = mapped
-                    return@withContext
+                    return
                 } else {
                     val initialDevice = EnrolledDeviceState(
                         deviceId = localDeviceId,
@@ -296,7 +297,7 @@ public class LavaIdentityRepository(
                     val updated = listOf(initialDevice) + mapped
                     _enrolledDevices.value = updated
                     saveDevices(updated)
-                    return@withContext
+                    return
                 }
             } catch (_: Exception) {
                 // fallback to initial list
@@ -322,12 +323,12 @@ public class LavaIdentityRepository(
         store.writeAtomically(StoreKey("identity/devices.json"), bytes)
     }
 
-    override suspend fun getCurrentDeviceName(): String = withContext(dispatcher) {
+    override suspend fun getCurrentDeviceName(): String {
         ensureDevicesLoaded()
-        _enrolledDevices.value.firstOrNull { it.isCurrentDevice }?.deviceName?.ifBlank { "Lava Device" } ?: "Lava Device"
+        return _enrolledDevices.value.firstOrNull { it.isCurrentDevice }?.deviceName?.ifBlank { "Lava Device" } ?: "Lava Device"
     }
 
-    override suspend fun updateCurrentDeviceName(name: String): Unit = scope.async {
+    override suspend fun updateCurrentDeviceName(name: String) {
         ensureDevicesLoaded()
         val cleanName = name.trim().ifBlank { "Lava Device" }
         val current = _enrolledDevices.value
@@ -340,7 +341,7 @@ public class LavaIdentityRepository(
         }
         _enrolledDevices.value = updated
         saveDevices(updated)
-    }.await()
+    }
 
     override suspend fun getOrCreateIdentity(): UserIdentityState = withContext(dispatcher) {
         getOrLoadIdentity()
@@ -353,7 +354,7 @@ public class LavaIdentityRepository(
         deviceSigningPubKeyHex: String,
         deviceEncryptionPubKeyHex: String,
         deviceName: String?,
-    ): DeviceCertificateState = withContext(dispatcher) {
+    ): DeviceCertificateState {
         val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
 
         val cert = userIdentity.issueDeviceCertificate(
@@ -361,7 +362,7 @@ public class LavaIdentityRepository(
             deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
         )
 
-        DeviceCertificateState(
+        return DeviceCertificateState(
             userId = cert.payload.userId,
             deviceSigningPublicKeyHex = cert.payload.deviceSigningPublicKey.toHexString(),
             deviceEncryptionPublicKeyHex = cert.payload.deviceEncryptionPublicKey.toHexString(),
@@ -371,7 +372,7 @@ public class LavaIdentityRepository(
         )
     }
 
-    override suspend fun generatePairingPayload(ttlSeconds: Long): PairingPayloadState = withContext(dispatcher) {
+    override suspend fun generatePairingPayload(ttlSeconds: Long): PairingPayloadState {
         val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
         val qr = PairingQRCode.generate(
             rendezvousHint = userIdentity.userId,
@@ -388,7 +389,7 @@ public class LavaIdentityRepository(
             deviceFingerprint = fingerprint,
         )
 
-        PairingPayloadState(
+        return PairingPayloadState(
             rendezvousToken = qr.parsed.rendezvous,
             masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
             sasCode = sas,
@@ -401,17 +402,17 @@ public class LavaIdentityRepository(
         )
     }
 
-    override suspend fun verifyPairingPayload(payload: PairingPayloadState): Boolean = withContext(dispatcher) {
-        payload.rendezvousToken.isNotBlank() &&
+    override suspend fun verifyPairingPayload(payload: PairingPayloadState): Boolean {
+        return payload.rendezvousToken.isNotBlank() &&
             payload.masterPublicKeyHex.isNotBlank() &&
             payload.sasCode.isNotBlank() &&
             Clock.System.now().toEpochMilliseconds() <= payload.expiresAt
     }
 
-    override suspend fun verifySasCode(sasCode: String, payload: PairingPayloadState): Boolean = withContext(dispatcher) {
+    override suspend fun verifySasCode(sasCode: String, payload: PairingPayloadState): Boolean {
         val cleanInput = sasCode.replace("-", "").trim()
         val cleanExpected = payload.sasCode.replace("-", "").trim()
-        cleanInput.equals(cleanExpected, ignoreCase = true)
+        return cleanInput.equals(cleanExpected, ignoreCase = true)
     }
 
     override suspend fun enrollDevice(
@@ -419,7 +420,7 @@ public class LavaIdentityRepository(
         signingPubKeyHex: String,
         encryptionPubKeyHex: String,
         signatureHex: String?,
-    ): EnrolledDeviceState = scope.async {
+    ): EnrolledDeviceState {
         ensureDevicesLoaded()
         val deviceId = signingPubKeyHex.take(16)
         val newDevice = EnrolledDeviceState(
@@ -436,14 +437,14 @@ public class LavaIdentityRepository(
         val updated = current + newDevice
         _enrolledDevices.value = updated
         saveDevices(updated)
-        newDevice
-    }.await()
+        return newDevice
+    }
 
-    override suspend fun revokeDevice(deviceId: String): Boolean = scope.async {
+    override suspend fun revokeDevice(deviceId: String): Boolean {
         ensureDevicesLoaded()
         val current = _enrolledDevices.value
-        val target = current.find { it.deviceId == deviceId } ?: return@async false
-        if (target.isCurrentDevice) return@async false // cannot revoke self
+        val target = current.find { it.deviceId == deviceId } ?: return false
+        if (target.isCurrentDevice) return false // cannot revoke self
 
         val updated = current.map { device ->
             if (device.deviceId == deviceId) {
@@ -454,13 +455,13 @@ public class LavaIdentityRepository(
         }
         _enrolledDevices.value = updated
         saveDevices(updated)
-        true
-    }.await()
+        return true
+    }
 
     override suspend fun authorizeSecondaryDevice(
         payload: PairingPayloadState,
         deviceName: String,
-    ): DeviceCertificateState = scope.async {
+    ): DeviceCertificateState {
         val signingPubKeyHex = payload.deviceSigningPublicKeyHex.ifBlank {
             payload.ephemeralPublicKeyHex.ifBlank { "01020304" }
         }
@@ -478,18 +479,18 @@ public class LavaIdentityRepository(
             encryptionPubKeyHex = cert.deviceEncryptionPublicKeyHex,
             signatureHex = cert.signatureHex,
         )
-        cert
-    }.await()
+        return cert
+    }
 
     override suspend fun importDelegatedIdentity(
         masterPublicKeyHex: String,
         deviceCertificate: DeviceCertificate,
         deviceName: String,
         enrolledDevices: List<EnrolledDeviceState>,
-    ): Boolean = scope.async {
+    ): Boolean {
         val masterPubKeyBytes = masterPublicKeyHex.hexToByteArray()
         val isValid = UserIdentity.verifyCertificateSignature(masterPubKeyBytes, deviceCertificate)
-        if (!isValid) return@async false
+        if (!isValid) return false
 
         val (_, localDevice) = getOrLoadIdentity()
         identityMutex.withLock {
@@ -548,42 +549,38 @@ public class LavaIdentityRepository(
         _enrolledDevices.value = updated
         saveDevices(updated)
 
-        true
-    }.await()
+        return true
+    }
 
-    override suspend fun addTrustedContact(contact: ContactCardState): Unit = scope.async {
+    override suspend fun addTrustedContact(contact: ContactCardState) {
         ensureContactsLoaded()
         val current = _trustedContacts.value.filter { it.userId != contact.userId }
         val updated = current + contact
         _trustedContacts.value = updated
         val bytes = json.encodeToString(ListSerializer(ContactCardState.serializer()), updated).encodeToByteArray()
         store.writeAtomically(StoreKey("identity/contacts.json"), bytes)
-    }.await()
+    }
 
-    override suspend fun removeTrustedContact(userId: String): Unit = scope.async {
+    override suspend fun removeTrustedContact(userId: String) {
         ensureContactsLoaded()
         val updated = _trustedContacts.value.filter { it.userId != userId }
         _trustedContacts.value = updated
         val bytes = json.encodeToString(ListSerializer(ContactCardState.serializer()), updated).encodeToByteArray()
         store.writeAtomically(StoreKey("identity/contacts.json"), bytes)
-    }.await()
-
-    override suspend fun getPersonalSyncSecret(): ByteArray = withContext(dispatcher) {
-        identityMutex.withLock {
-            val key = StoreKey("identity/personal_sync_secret")
-            val existing = store.read(key)
-            if (existing != null && existing.isNotEmpty()) return@withLock existing
-            val newSecret = kotlin.random.Random.nextBytes(32)
-            store.writeAtomically(key, newSecret)
-            newSecret
-        }
     }
 
-    override suspend fun setPersonalSyncSecret(secret: ByteArray): Unit = withContext(dispatcher) {
-        identityMutex.withLock {
-            val key = StoreKey("identity/personal_sync_secret")
-            store.writeAtomically(key, secret)
-        }
+    override suspend fun getPersonalSyncSecret(): ByteArray = identityMutex.withLock {
+        val key = StoreKey("identity/personal_sync_secret")
+        val existing = store.read(key)
+        if (existing != null && existing.isNotEmpty()) return@withLock existing
+        val newSecret = kotlin.random.Random.nextBytes(32)
+        store.writeAtomically(key, newSecret)
+        newSecret
+    }
+
+    override suspend fun setPersonalSyncSecret(secret: ByteArray) = identityMutex.withLock {
+        val key = StoreKey("identity/personal_sync_secret")
+        store.writeAtomically(key, secret)
     }
 
     override fun close() {

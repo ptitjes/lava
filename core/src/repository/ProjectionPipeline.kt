@@ -30,6 +30,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import us.tractat.kuilt.ext.tree.DurableStore
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 
@@ -39,6 +42,7 @@ import us.tractat.kuilt.ext.tree.ReplicatedTree
  *
  * Incremental event projection and [rebuildAll] share the exact same projection code paths.
  */
+@OptIn(ExperimentalAtomicApi::class)
 @SingleIn(AppScope::class)
 public class ProjectionPipeline(
     public val store: DurableStore,
@@ -93,6 +97,48 @@ public class ProjectionPipeline(
         QuadStoreProjection(driver = driver, scope = scope, sqliteDispatcher = sqliteDispatcher)
     }
 
+    private val inMemoryDocs = AtomicReference<Map<String, DocumentContent>>(emptyMap())
+    private val inMemoryQuads = AtomicReference<Map<String, List<Quad>>>(emptyMap())
+
+    private fun updateInMemoryTitle(docId: String, title: String) {
+        inMemoryDocs.update { current ->
+            val existing = current[docId]
+            if (existing != null) {
+                current + (docId to existing.copy(title = title))
+            } else {
+                current + (docId to DocumentContent(docId = docId, rootId = "", title = title, content = ""))
+            }
+        }
+    }
+
+    private fun searchInMemory(query: String): List<SearchResult> {
+        val terms = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return emptyList()
+        val results = mutableListOf<SearchResult>()
+        for (doc in inMemoryDocs.load().values) {
+            val matchesAll = terms.all { term ->
+                doc.content.contains(term, ignoreCase = true) || doc.title.contains(term, ignoreCase = true)
+            }
+            if (matchesAll) {
+                val firstTerm = terms.first()
+                val snippetSource = if (doc.content.contains(firstTerm, ignoreCase = true)) doc.content else doc.title
+                val highlighted = snippetSource.replace(
+                    Regex("(?i)(${Regex.escape(firstTerm)})"),
+                    "[HIGHLIGHT]$1[/HIGHLIGHT]",
+                )
+                results.add(
+                    SearchResult(
+                        docId = doc.docId,
+                        rootId = doc.rootId.ifEmpty { null },
+                        rank = -1.0,
+                        snippet = highlighted,
+                    )
+                )
+            }
+        }
+        return results
+    }
+
     private var treeEventsJob: Job? = null
     private var docEventsJob: Job? = null
     private var docEventListenerCloseable: AutoCloseable? = null
@@ -136,6 +182,7 @@ public class ProjectionPipeline(
                                 lamport = 0L,
                             )
                         } else {
+                            updateInMemoryTitle(event.docId, event.newTitle)
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 runSuspendCatching {
                                     ftsProjection?.queueTitleUpdate(event.docId, event.newTitle)
@@ -220,6 +267,7 @@ public class ProjectionPipeline(
                         lamport = 0L,
                     )
                 } else {
+                    updateInMemoryTitle(event.docId, event.newTitle)
                     ftsProjection?.queueTitleUpdate(event.docId, event.newTitle)
                 }
             }
@@ -345,6 +393,7 @@ public class ProjectionPipeline(
                     lamport = causalWatermark.toLong(),
                 )
             } else {
+                updateInMemoryTitle(docId, title)
                 ftsProjection?.queueTitleUpdate(docId, title)
             }
         }
@@ -399,6 +448,7 @@ public class ProjectionPipeline(
                 lamport = 1L,
             )
         } else {
+            updateInMemoryTitle(docId, title)
             ftsProjection?.queueTitleUpdate(docId, title)
             projectionDriver?.let { drv ->
                 withContext(sqliteDispatcher) {
@@ -451,6 +501,13 @@ public class ProjectionPipeline(
             if (primaryComment == null && payload.comment.isNotBlank()) {
                 primaryComment = payload.comment
             }
+        }
+
+        inMemoryDocs.update { current ->
+            current + (docId to DocumentContent(docId = docId, rootId = rootId, title = title, content = text))
+        }
+        inMemoryQuads.update { current ->
+            current + (docId to quads)
         }
 
         ftsProjection?.queueUpdate(
@@ -529,6 +586,13 @@ public class ProjectionPipeline(
             }
         }
 
+        inMemoryDocs.update { current ->
+            current + (docId to DocumentContent(docId = docId, rootId = rootId, title = title, content = text))
+        }
+        inMemoryQuads.update { current ->
+            current + (docId to quads)
+        }
+
         ftsProjection?.queueUpdate(
             docId = docId,
             rootId = rootId,
@@ -579,7 +643,7 @@ public class ProjectionPipeline(
      * Full index reconstruction sharing the exact same projection paths.
      */
     public suspend fun rebuildAll(): Unit = withContext(dispatcher) {
-        val driver = projectionDriver ?: return@withContext
+        val driver = projectionDriver
 
         val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
 
@@ -653,25 +717,27 @@ public class ProjectionPipeline(
                 if (primaryComment == null && payload.comment.isNotBlank()) primaryComment = payload.comment
             }
 
-            val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
-            docUpserts.add {
-                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
-                treeProj.upsertDocumentOnDispatcher(
-                    docId = docId,
-                    docTypeId = docTypeId,
-                    title = title,
-                    primarySubject = primarySubject,
-                    primaryType = primaryType,
-                    primaryLabel = primaryLabel,
-                    primaryComment = primaryComment,
-                    versionLamport = lamport,
-                    updatedAt = 0L,
-                )
-                treeProj.upsertWatermarkOnDispatcher(
-                    entityId = docId,
-                    lamportTimestamp = lamport,
-                    stateHash = docStateHash,
-                )
+            if (driver != null) {
+                val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
+                docUpserts.add {
+                    val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
+                    treeProj.upsertDocumentOnDispatcher(
+                        docId = docId,
+                        docTypeId = docTypeId,
+                        title = title,
+                        primarySubject = primarySubject,
+                        primaryType = primaryType,
+                        primaryLabel = primaryLabel,
+                        primaryComment = primaryComment,
+                        versionLamport = lamport,
+                        updatedAt = 0L,
+                    )
+                    treeProj.upsertWatermarkOnDispatcher(
+                        entityId = docId,
+                        lamportTimestamp = lamport,
+                        stateHash = docStateHash,
+                    )
+                }
             }
 
             ftsDocuments.add(DocumentContent(docId = docId, rootId = rootId, title = title, content = text))
@@ -680,21 +746,26 @@ public class ProjectionPipeline(
             }
         }
 
-        withContext(sqliteDispatcher) {
-            TreeProjection.createTablesOnDispatcher(driver)
-            clearAllTablesOnDispatcher(driver)
+        inMemoryDocs.store(ftsDocuments.associateBy { it.docId })
+        inMemoryQuads.store(quadDocuments.associate { it.docId to it.quads })
 
-            for ((rootId, tree) in loadedTrees) {
-                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
-                treeProj.rebuildFromTreeOnDispatcher(tree)
+        if (driver != null) {
+            withContext(sqliteDispatcher) {
+                TreeProjection.createTablesOnDispatcher(driver)
+                clearAllTablesOnDispatcher(driver)
+
+                for ((rootId, tree) in loadedTrees) {
+                    val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
+                    treeProj.rebuildFromTreeOnDispatcher(tree)
+                }
+
+                for (upsert in docUpserts) {
+                    upsert()
+                }
+
+                ftsProjection?.rebuildFromDocumentsOnDispatcher(ftsDocuments)
+                quadStore?.rebuildFromDocumentsOnDispatcher(quadDocuments)
             }
-
-            for (upsert in docUpserts) {
-                upsert()
-            }
-
-            ftsProjection?.rebuildFromDocumentsOnDispatcher(ftsDocuments)
-            quadStore?.rebuildFromDocumentsOnDispatcher(quadDocuments)
         }
     }
 
@@ -702,8 +773,10 @@ public class ProjectionPipeline(
      * Incrementally catch up derived SQLite tables from authoritative CRDT snapshots in [store].
      */
     public suspend fun catchUp(): Unit = withContext(dispatcher) {
-        val driver = projectionDriver ?: return@withContext
-        TreeProjection.createTables(driver, sqliteDispatcher)
+        val driver = projectionDriver
+        if (driver != null) {
+            TreeProjection.createTables(driver, sqliteDispatcher)
+        }
 
         val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
         val roots = treeRepository.roots.value.map { RootInfo(it.rootId, it.name) }.ifEmpty {
@@ -729,8 +802,10 @@ public class ProjectionPipeline(
                 )
                 ?: continue
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
-            treeProj.rebuildFromTree(tree)
+            if (driver != null) {
+                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
+                treeProj.rebuildFromTree(tree)
+            }
             collectDocMetaFromTree(rootId, tree, docMetaMap)
         }
 
@@ -742,10 +817,12 @@ public class ProjectionPipeline(
             val title = meta?.title ?: docId
             val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
-            val alreadyProjected = treeProj.isAlreadyProjected(docId, doc.lamportClock)
-            if (alreadyProjected) {
-                continue
+            if (driver != null) {
+                val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
+                val alreadyProjected = treeProj.isAlreadyProjected(docId, doc.lamportClock)
+                if (alreadyProjected) {
+                    continue
+                }
             }
 
             val text = doc.text()
@@ -782,32 +859,39 @@ public class ProjectionPipeline(
 
     public suspend fun search(query: String): List<SearchResult> {
         flush()
-        return ftsProjection?.search(query) ?: emptyList()
+        return ftsProjection?.search(query) ?: searchInMemory(query)
     }
 
     public suspend fun forwardConnections(subject: String): List<Quad> {
         flush()
-        return quadStore?.forwardConnections(subject) ?: emptyList()
+        return quadStore?.forwardConnections(subject)
+            ?: inMemoryQuads.load().values.flatten().filter { it.subject == subject }
     }
 
     public suspend fun backlinks(`object`: String): List<Quad> {
         flush()
-        return quadStore?.backlinks(`object`) ?: emptyList()
+        return quadStore?.backlinks(`object`)
+            ?: inMemoryQuads.load().values.flatten().filter { it.obj == `object` }
     }
 
     public suspend fun typedRelationships(subject: String): List<Quad> {
         flush()
-        return quadStore?.typedRelationships(subject) ?: emptyList()
+        return quadStore?.typedRelationships(subject)
+            ?: inMemoryQuads.load().values.flatten().filter {
+                it.subject == subject && it.predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+            }
     }
 
     public suspend fun allQuads(): List<Quad> {
         flush()
-        return quadStore?.allQuads() ?: emptyList()
+        return quadStore?.allQuads()
+            ?: inMemoryQuads.load().values.flatten()
     }
 
     public suspend fun quadsForDocument(docId: String): List<Quad> {
         flush()
-        return quadStore?.quadsForDocument(docId) ?: emptyList()
+        return quadStore?.quadsForDocument(docId)
+            ?: inMemoryQuads.load()[docId].orEmpty()
     }
 
     public suspend fun queryQuads(

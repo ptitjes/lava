@@ -178,7 +178,7 @@ val PlatformCompositeLoomTest by testSuite {
         val mdnsLoom = MdnsWebSocketMeshLoom(selfPeerId = PeerId("test-jvm-peer"))
         val loom = CompositeLoom(listOf(PlyId("mdns") to mdnsLoom))
         try {
-            assertTrue(loom is CompositeLoom)
+            assertNotNull(loom)
             val cap = loom.capability()
             assertTrue(cap.roles.isNotEmpty())
         } finally {

@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -68,9 +69,9 @@ public class DevicePairingHoster(
 
         val job = SupervisorJob(parentJob)
         hostingJob = job
-        val hostScope = CoroutineScope(dispatcher + job)
+        val hostScope = CoroutineScope(Dispatchers.Unconfined + job)
 
-        hostScope.launch {
+        hostScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val pattern = LavaRendezvous.createPairingPattern(
                 sessionName = "lava:pairing:${payload.rendezvousToken}",
                 rendezvousToken = payload.rendezvousToken,
@@ -102,7 +103,7 @@ public class DevicePairingHoster(
                 var keepaliveJob: Job? = null
 
                 // Unified announcement: broadcast on peer changes and with 1s keepalive
-                announcementJob = launch {
+                announcementJob = launch(start = CoroutineStart.UNDISPATCHED) {
                     seam.peers.collect { peers ->
                         if (peers.any { it != seam.selfId }) {
                             try {
@@ -113,7 +114,7 @@ public class DevicePairingHoster(
                     }
                 }
 
-                keepaliveJob = launch {
+                keepaliveJob = launch(start = CoroutineStart.UNDISPATCHED) {
                     while (isActive) {
                         delay(1.seconds)
                         if (seam.peers.value.any { it != seam.selfId }) {
@@ -199,14 +200,14 @@ public class DevicePairingHoster(
         payload: PairingPayloadState,
         onEnrollingDeviceDiscovered: (suspend (deviceName: String, signingPubKeyHex: String, encryptionPubKeyHex: String) -> Unit)? = null,
         onPairingCompleted: (suspend () -> Unit)? = null,
-    ): AutoCloseable = withContext(dispatcher) {
+    ): AutoCloseable {
         startHosting(payload)
         val completionScope = CoroutineScope(dispatcher + SupervisorJob(hostingJob ?: parentJob))
-        val completionJob = completionScope.launch {
+        val completionJob = completionScope.launch(start = CoroutineStart.UNDISPATCHED) {
             state.first { it is DevicePairingState.Completed }
             onPairingCompleted?.invoke()
         }
-        AutoCloseable {
+        return AutoCloseable {
             completionJob.cancel()
             close()
         }

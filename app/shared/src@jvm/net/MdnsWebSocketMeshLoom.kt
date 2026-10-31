@@ -388,11 +388,9 @@ internal class MdnsWebSocketMeshSeam(
     override suspend fun broadcast(payload: ByteArray) {
         check(!isClosed.get()) { "Seam is closed" }
         for (link in links.values) {
-            scope.launch {
-                runSuspendCatching {
-                    link.sendMutex.withLock {
-                        link.wsSession.send(Frame.Binary(fin = true, data = payload))
-                    }
+            runSuspendCatching {
+                link.sendMutex.withLock {
+                    link.wsSession.send(Frame.Binary(fin = true, data = payload))
                 }
             }
         }

@@ -596,11 +596,11 @@ val EditorGridCircuitTest by testSuite {
                 ) {
                     // 1. After geometry restoration, initialDocId (doc-uuid-2) opens alongside saved tab with human-readable title "Roadmap.md"
                     var state = awaitItem()
-                    while (state.rootPane.allTabs().size < 2 || state.activeTab?.docId != "doc-uuid-2" || state.activeTab?.title != "Roadmap.md") {
+                    while (state.rootPane.allTabs().size < 2 || state.activeTab?.docId != "doc-uuid-2" || state.activeTab.title != "Roadmap.md") {
                         state = awaitItem()
                     }
-                    assertEquals("doc-uuid-2", state.activeTab?.docId)
-                    assertEquals("Roadmap.md", state.activeTab?.title)
+                    assertEquals("doc-uuid-2", state.activeTab.docId)
+                    assertEquals("Roadmap.md", state.activeTab.title)
                     assertEquals(2, state.rootPane.allTabs().size)
 
                     // 2. Reacts to screen change (selecting doc-uuid-3 in Workbench/TreeNavigator)
@@ -608,11 +608,11 @@ val EditorGridCircuitTest by testSuite {
                         initialRootId = root.rootId,
                         initialDocId = docRef3.docId,
                     )
-                    while (state.activeTab?.docId != "doc-uuid-3" || state.activeTab?.title != "Changelog.md") {
+                    while (state.activeTab?.docId != "doc-uuid-3" || state.activeTab.title != "Changelog.md") {
                         state = awaitItem()
                     }
-                    assertEquals("doc-uuid-3", state.activeTab?.docId)
-                    assertEquals("Changelog.md", state.activeTab?.title)
+                    assertEquals("doc-uuid-3", state.activeTab.docId)
+                    assertEquals("Changelog.md", state.activeTab.title)
                     assertEquals(3, state.rootPane.allTabs().size)
 
                     // 3. Selecting an already-open document via screen change focuses existing tab without duplicating
@@ -623,8 +623,8 @@ val EditorGridCircuitTest by testSuite {
                     while (state.activeTab?.docId != "doc-uuid-1") {
                         state = awaitItem()
                     }
-                    assertEquals("doc-uuid-1", state.activeTab?.docId)
-                    assertEquals("Architecture.md", state.activeTab?.title)
+                    assertEquals("doc-uuid-1", state.activeTab.docId)
+                    assertEquals("Architecture.md", state.activeTab.title)
                     assertEquals(3, state.rootPane.allTabs().size)
 
                     // 4. Renaming document in TreeRepository reactively updates open tab title
@@ -632,7 +632,7 @@ val EditorGridCircuitTest by testSuite {
                     while (state.activeTab?.title != "System Architecture.md") {
                         state = awaitItem()
                     }
-                    assertEquals("System Architecture.md", state.activeTab?.title)
+                    assertEquals("System Architecture.md", state.activeTab.title)
 
                     // 5. SelectTab emits Navigator.goTo(DocumentEditorScreen)
                     val leafId = requireNotNull(state.activeLeafId)

@@ -220,6 +220,7 @@ val SharedRootSyncRepositoryTest by testSuite {
             roomAC_C.leave(us.tractat.kuilt.session.LeaveReason.Normal)
             roomAC_A.leave(us.tractat.kuilt.session.LeaveReason.Normal)
         } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             wsA.close()
             wsB.close()
             wsC.close()

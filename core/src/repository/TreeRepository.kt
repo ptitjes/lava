@@ -221,7 +221,7 @@ public class LavaTreeRepository(
     }
 
     init {
-        scope.launch(dispatcher) {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             refreshRoots()
         }
     }
@@ -319,7 +319,7 @@ public class LavaTreeRepository(
         store.writeAtomically(StoreKey("roots/$rootId/pinned.json"), bytes)
     }
 
-    override suspend fun refreshRoots(): Unit = withContext(dispatcher) {
+    override suspend fun refreshRoots() {
         val rootKeys = store.list("roots/")
         val manifestKeys = rootKeys.filter { it.path.endsWith("/manifest.json") }
         val manifests = mutableListOf<RootManifest>()
