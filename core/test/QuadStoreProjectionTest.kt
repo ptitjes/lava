@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichText
+import us.tractat.kuilt.ext.richtext.SpanId
 import us.tractat.kuilt.ext.tree.InMemoryDurableStore
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -518,7 +519,7 @@ val FragmentResolverTest by testSuite {
             richText.insertChar(5, 'l')
             richText.insertChar(6, 'd')
             richText.insertAnchorPair(
-                spanId = "span-1",
+                spanId = SpanId("span-1"),
                 start = 2,
                 end = 7,
                 payload = MDLDPayload(iri = "http://example.org/World"),
@@ -575,7 +576,7 @@ val FragmentResolverTest by testSuite {
             richText.insertChar(4, 'o')
             richText.insertChar(5, 'r')
             richText.insertAnchorPair(
-                spanId = "custom-span-id",
+                spanId = SpanId("custom-span-id"),
                 start = 3,
                 end = 6,
                 payload = MDLDPayload(label = "Test"),
@@ -629,7 +630,7 @@ val FragmentResolverTest by testSuite {
             richText.insertChar(2, 's')
             richText.insertChar(3, 't')
             richText.insertAnchorPair(
-                spanId = "span-label",
+                spanId = SpanId("span-label"),
                 start = 1,
                 end = 4,
                 payload = MDLDPayload(iri = "http://example.org/Concept", label = "My Concept"),
@@ -757,7 +758,7 @@ val QuadStoreEndToEndTest by testSuite {
             rt.flushActiveGroup()
 
             rt.insertAnchorPair(
-                spanId = "entity-world",
+                spanId = SpanId("entity-world"),
                 start = 6,
                 end = 11,
                 payload = MDLDPayload(

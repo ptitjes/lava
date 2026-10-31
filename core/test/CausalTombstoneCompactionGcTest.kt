@@ -55,7 +55,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 // Peer A writes initial text
                 for (ch in "Hello World!") {
-                    seqA.insertAt(seqA.length, ch)
+                    seqA.insertChar(seqA.length, ch)
                 }
 
                 until(15.seconds) { seqB.text() == "Hello World!" }
@@ -63,7 +63,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 // Peer A deletes characters " World!" -> leaves "Hello"
                 for (i in 0 until 7) {
-                    seqA.removeAt(5)
+                    seqA.deleteChar(5)
                 }
                 assertEquals("Hello", seqA.text())
 
@@ -75,7 +75,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 repB.broadcastFullState()
 
                 until(15.seconds) {
-                    seqA.state.sequence.size == 5 && seqB.state.sequence.size == 5
+                    seqA.state.activeSequence.size == 5 && seqB.state.activeSequence.size == 5
                 }
 
                 assertEquals("Hello", seqA.text())
@@ -112,7 +112,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     rtA.insertChar(rtA.length, ch)
                 }
                 rtA.insertAnchorPair(
-                    spanId = "span-beautiful",
+                    spanId = SpanId("span-beautiful"),
                     start = 6,
                     end = 15,
                     payload = MDLDPayload(
@@ -122,19 +122,19 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     expand = ExpandBehavior.Both,
                 )
 
-                until(15.seconds) { rtB.text() == "Hello Beautiful World!" && rtB.getPayload("span-beautiful") != null }
+                until(15.seconds) { rtB.text() == "Hello Beautiful World!" && rtB.getPayload(SpanId("span-beautiful")) != null }
                 assertEquals("Hello Beautiful World!", rtB.text())
-                assertNotNull(rtB.getPayload("span-beautiful"))
+                assertNotNull(rtB.getPayload(SpanId("span-beautiful")))
 
                 // Peer A deletes " Beautiful" (characters and the span anchors)
                 for (i in 0 until 10) {
-                    rtA.removeChar(5)
+                    rtA.deleteChar(5)
                 }
-                rtA.removeAnchorPair("span-beautiful")
+                rtA.deleteAnchorPair(SpanId("span-beautiful"))
                 assertEquals("Hello World!", rtA.text())
-                assertNull(rtA.span("span-beautiful"))
+                assertNull(rtA.span(SpanId("span-beautiful")))
 
-                until(15.seconds) { rtB.text() == "Hello World!" && rtB.span("span-beautiful") == null }
+                until(15.seconds) { rtB.text() == "Hello World!" && rtB.span(SpanId("span-beautiful")) == null }
                 assertEquals("Hello World!", rtB.text())
 
                 // Advance causal cut across both peers by exchanging state acknowledgements
@@ -143,8 +143,8 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 until(15.seconds) {
                     // Both replicas should have compacted tombstones and purged the deleted span attribute
-                    rtA.fullSequence.size == 12 &&
-                    rtB.fullSequence.size == 12 &&
+                    rtA.baseSequence.size == 12 &&
+                    rtB.baseSequence.size == 12 &&
                     rtA.attributes.isEmpty() &&
                     rtB.attributes.isEmpty()
                 }
@@ -261,7 +261,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 // Initialize sequence with shared content
                 val seqA = Text(replicaId = ReplicaId("peer-a"))
                 for (ch in "Base text for collaborative editing.") {
-                    seqA.insertAt(seqA.length, ch)
+                    seqA.insertChar(seqA.length, ch)
                 }
 
                 val seqB = Text(replicaId = ReplicaId("peer-b"))
@@ -271,7 +271,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 seqC.piece(seqA.state)
 
                 // Peer A and B edit and compact tombstones
-                seqA.removeAt(0) // Remove 'B' -> "ase text for collaborative editing."
+                seqA.deleteChar(0) // Remove 'B' -> "ase text for collaborative editing."
                 seqB.piece(seqA.state)
 
                 // Compact on A and B
@@ -284,7 +284,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 seqB.piece(seqA.state)
 
                 // Peer C was lagging and makes a concurrent edit at index 5
-                seqC.insertAt(4, '-') // "Base- text for collaborative editing."
+                seqC.insertChar(4, '-') // "Base- text for collaborative editing."
 
                 // Merge C's edit into compacted sequence A and B
                 seqA.piece(seqC.state)
@@ -307,10 +307,10 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
             // Write 100 characters and delete 90 of them
             for (i in 0 until 100) {
-                seq.insertAt(seq.length, 'X')
+                seq.insertChar(seq.length, 'X')
             }
             for (i in 0 until 90) {
-                seq.removeAt(0)
+                seq.deleteChar(0)
             }
             assertEquals(10, seq.length)
 
@@ -392,7 +392,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
                 for (ch in "Initial Text") {
-                    seqA.insertAt(seqA.length, ch)
+                    seqA.insertChar(seqA.length, ch)
                 }
                 until(15.seconds) { seqB.text() == "Initial Text" }
 
@@ -404,10 +404,10 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 // Peer A continues editing and deleting text
                 for (ch in " - More Text") {
-                    seqA.insertAt(seqA.length, ch)
+                    seqA.insertChar(seqA.length, ch)
                 }
                 for (i in 0 until 5) {
-                    seqA.removeAt(0)
+                    seqA.deleteChar(0)
                 }
 
                 // Peer A broadcasts state after eviction
@@ -458,9 +458,9 @@ val CausalTombstoneCompactionGcTest by testSuite {
                         val tree = trees[i]
 
                         // Text insertions and deletions
-                        seq.insertAt(seq.length, ('a' + (round + i) % 26))
+                        seq.insertChar(seq.length, ('a' + (round + i) % 26))
                         if (seq.length > 5) {
-                            seq.removeAt(0)
+                            seq.deleteChar(0)
                         }
 
                         // Tree additions and moves

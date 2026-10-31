@@ -195,7 +195,7 @@ val MDLDParserTest by testSuite {
             val rt = us.tractat.kuilt.ext.richtext.RichText<MDLDPayload>(replicaId = "peer1")
             // Insert anchor pair with no text carrier
             rt.insertAnchorPair(
-                spanId = "empty-span",
+                spanId = us.tractat.kuilt.ext.richtext.SpanId("empty-span"),
                 start = 0,
                 end = 0,
                 payload = MDLDPayload(iri = "http://example.org/Empty"),
@@ -332,7 +332,7 @@ val MDLDParserTest by testSuite {
             val spans = rt.spansAt(0)
             if (spans.isNotEmpty()) {
                 val spanId = spans[0].spanId
-                rt.updateAnchorPayload(spanId, updatedPayload)
+                rt.updateSpanPayload(spanId, updatedPayload)
             }
 
             // Export and verify merged payload

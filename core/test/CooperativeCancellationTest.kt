@@ -138,9 +138,9 @@ val CooperativeCancellationTest by testSuite {
             assertEquals(DocumentSessionStatus.ACTIVE, session.status.value)
 
             // Perform direct unpersisted mutation on document to verify close() flushes and saves it
-            session.document.insertAt(0, 'X')
-            session.document.insertAt(1, 'Y')
-            session.document.insertAt(2, 'Z')
+            session.document.insertChar(0, 'X')
+            session.document.insertChar(1, 'Y')
+            session.document.insertChar(2, 'Z')
 
             sessionManager.close()
 

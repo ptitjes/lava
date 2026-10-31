@@ -143,13 +143,13 @@ public class DocumentReplicator<S : Quilted<S>>(
         if (!replicatorJob.isActive) return
         val textDoc = document as? Text ?: return
         val delta = when (op) {
-            is FugueOp.Insert -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
+            is FugueOp.Insert -> TextCrdt(baseSequence = Fugue.empty<Char>().apply(op))
             is FugueOp.Remove -> {
                 val (_, patch) = ReversibleDeletions.empty<FugueId>()
                     .delete(textDoc.replicaId, textDoc.lamportClock, op.id)
-                TextCrdt(fullSequence = Fugue.empty(), deletions = patch.delta)
+                TextCrdt(baseSequence = Fugue.empty(), deletions = patch.delta)
             }
-            is FugueOp.Compact -> TextCrdt(fullSequence = Fugue.empty<Char>().apply(op))
+            is FugueOp.Compact -> TextCrdt(baseSequence = Fugue.empty<Char>().apply(op))
         }
         runSuspendCatching {
             @Suppress("UNCHECKED_CAST")

@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichText
+import us.tractat.kuilt.ext.richtext.SpanId
 import us.tractat.kuilt.ext.tree.ReplicatedTree
 import us.tractat.kuilt.ext.tree.TreeState
 import kotlin.test.assertEquals
@@ -77,7 +78,7 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
                 richTextA.insertChar(richTextA.length, ch)
             }
             richTextA.insertAnchorPair(
-                spanId = "span-entity",
+                spanId = SpanId("span-entity"),
                 start = 5,
                 end = 9,
                 payload = MDLDPayload(
@@ -97,8 +98,8 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             for (ch in textToAppendA) {
                 richTextA.insertChar(richTextA.length, ch)
             }
-            richTextA.updateAnchorPayload(
-                "span-entity",
+            richTextA.updateSpanPayload(
+                SpanId("span-entity"),
                 MDLDPayload(
                     iri = "http://example.org/CRDT",
                     predicates = listOf(MDLDPredicate("http://schema.org/category", "System")),
@@ -109,8 +110,8 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             // Peer B prepends text and adds another class and predicate
             richTextB.insertChar(0, '#')
             richTextB.insertChar(1, ' ')
-            richTextB.updateAnchorPayload(
-                "span-entity",
+            richTextB.updateSpanPayload(
+                SpanId("span-entity"),
                 MDLDPayload(
                     iri = "http://example.org/CRDT",
                     predicates = listOf(
@@ -124,7 +125,7 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             // Peer C inserts a separate annotation span around "Core"
             // Note: in initialText "Lava CRDT Core", "Core" was at 10..14
             richTextC.insertAnchorPair(
-                spanId = "span-core",
+                spanId = SpanId("span-core"),
                 start = 10,
                 end = 14,
                 payload = MDLDPayload(iri = "http://example.org/Core", label = "Core Engine"),
@@ -163,9 +164,9 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             assertTrue(richTextA.text().contains("with Quilted"))
             assertTrue(richTextA.text().startsWith("# "))
 
-            val spansA = richTextA.getSpans().associateBy { it.spanId.value }
-            val spansB = richTextB.getSpans().associateBy { it.spanId.value }
-            val spansC = richTextC.getSpans().associateBy { it.spanId.value }
+            val spansA = richTextA.spans().associateBy { it.spanId.value }
+            val spansB = richTextB.spans().associateBy { it.spanId.value }
+            val spansC = richTextC.spans().associateBy { it.spanId.value }
 
             assertEquals(spansA.keys, spansB.keys)
             assertEquals(spansB.keys, spansC.keys)

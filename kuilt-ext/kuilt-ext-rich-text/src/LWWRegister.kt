@@ -37,11 +37,5 @@ public data class LWWRegister<V>(
             lamport: Long = 0L,
             replicaId: ReplicaId = ReplicaId(""),
         ): LWWRegister<V> = LWWRegister(value, lamport, replicaId)
-
-        public fun <V> of(
-            value: V,
-            lamport: Long,
-            peerId: String,
-        ): LWWRegister<V> = LWWRegister(value, lamport, ReplicaId(peerId))
     }
 }

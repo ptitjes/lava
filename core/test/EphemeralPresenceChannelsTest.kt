@@ -257,8 +257,8 @@ val EphemeralPresenceChannelsTest by testSuite {
 
             // Document editing works regardless of presence channel state
             val doc = handle.session.document
-            doc.insertAt(0, 'H')
-            doc.insertAt(1, 'i')
+            doc.insertChar(0, 'H')
+            doc.insertChar(1, 'i')
             assertEquals("Hi", doc.text())
 
             // Presence channel queries return null when not connected

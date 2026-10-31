@@ -48,7 +48,8 @@ public class Text(
         initialLamportClock: Long = 0L,
     ) : this(ReplicaId(replicaId), initialState, initialLamportClock)
 
-    public val sequence: Fugue<Char> get() = state.sequence
+    public val baseSequence: Fugue<Char> get() = state.baseSequence
+    public val activeSequence: Fugue<Char> get() = state.activeSequence
     public val deletions: ReversibleDeletions<FugueId> get() = state.deletions
 
     public var lamportClock: Long = initialLamportClock
@@ -79,9 +80,9 @@ public class Text(
     /**
      * Insert a character at visible position [index].
      */
-    public fun insertAt(index: Int, char: Char) {
+    public fun insertChar(index: Int, char: Char) {
         val priorState = state
-        val result = priorState.insertAt(replicaId, index, char)
+        val result = priorState.insertChar(replicaId, index, char)
         updateLocalState(result.state, result.patch)
         lamportClock = maxOf(lamportClock, result.state.maxLamport())
 
@@ -97,29 +98,24 @@ public class Text(
     }
 
     /**
-     * Insert a character at visible position [index].
-     */
-    public fun insertChar(index: Int, char: Char): Unit = insertAt(index, char)
-
-    /**
      * Insert a text string at visible position [index].
      */
     public fun insertText(index: Int, text: CharSequence) {
         if (text.isEmpty()) return
         for (i in text.indices) {
-            insertAt(index + i, text[i])
+            insertChar(index + i, text[i])
         }
     }
 
     /**
-     * Remove the visible character at position [index].
+     * Delete the visible character at position [index].
      */
-    public fun removeAt(index: Int) {
+    public fun deleteChar(index: Int) {
         if (index < 0 || index >= length) return
         val ch = state.get(index)
         val charId = state.idAt(index) ?: return
         val priorState = state
-        val result = priorState.removeAt(replicaId, index)
+        val result = priorState.deleteChar(replicaId, index)
         if (result.value == null) return
         updateLocalState(result.state, result.patch)
         lamportClock = maxOf(lamportClock, result.state.maxLamport())
@@ -136,11 +132,6 @@ public class Text(
     }
 
     /**
-     * Remove the visible character at position [index].
-     */
-    public fun removeChar(index: Int): Unit = removeAt(index)
-
-    /**
      * Delete a contiguous range of visible characters `start until end`.
      */
     public fun deleteRange(start: Int, end: Int) {
@@ -149,7 +140,7 @@ public class Text(
         if (s == e) return
         transact {
             for (i in (e - 1) downTo s) {
-                removeAt(s)
+                deleteChar(s)
             }
         }
     }

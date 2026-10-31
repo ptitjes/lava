@@ -16,8 +16,6 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
-public typealias PeerId = String
-
 /**
  * Record representing a deletion or undeletion operation authored by a replica at a Lamport timestamp.
  */
@@ -28,16 +26,16 @@ public data class DeletionRecord(
 )
 
 /**
- * Composite key identifying a deletion record for a specific operation and peer.
+ * Composite key identifying a deletion record for a specific operation and replica.
  */
 @Serializable
 public data class DeletionKey(
     public val opId: FugueId,
-    public val peerId: PeerId,
+    public val replicaId: ReplicaId,
 ) : Comparable<DeletionKey> {
     override fun compareTo(other: DeletionKey): Int {
         val opCmp = opId.compareTo(other.opId)
-        return if (opCmp != 0) opCmp else peerId.compareTo(other.peerId)
+        return if (opCmp != 0) opCmp else replicaId.value.compareTo(other.replicaId.value)
     }
 }
 

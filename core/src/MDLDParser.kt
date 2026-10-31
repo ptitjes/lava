@@ -7,6 +7,7 @@ import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextItem
+import us.tractat.kuilt.ext.richtext.SpanId
 
 /**
  * Anchor payload for MD-LD (Markdown Linked Data) semantic annotations.
@@ -145,7 +146,7 @@ public class MDLDParser {
                     // Insert anchor pair around the entity text
                     val startIdx = richText.length - token.text.length
                     richText.insertAnchorPair(
-                        spanId = token.spanId,
+                        spanId = SpanId(token.spanId),
                         start = startIdx,
                         end = richText.length,
                         payload = payload,

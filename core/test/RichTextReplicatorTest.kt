@@ -12,6 +12,7 @@ import us.tractat.kuilt.ext.richtext.AnchorType
 import us.tractat.kuilt.ext.richtext.ExpandBehavior
 import us.tractat.kuilt.ext.richtext.RichText
 import us.tractat.kuilt.ext.richtext.RichTextItem
+import us.tractat.kuilt.ext.richtext.SpanId
 import io.kotest.assertions.nondeterministic.until
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
@@ -64,7 +65,7 @@ val RichTextReplicatorTest by testSuite {
                     rtA.insertChar(rtA.length, ch)
                 }
                 rtA.insertAnchorPair(
-                    spanId = "span-kg",
+                    spanId = SpanId("span-kg"),
                     start = 0,
                     end = 15,
                     payload = MDLDPayload(
@@ -75,17 +76,17 @@ val RichTextReplicatorTest by testSuite {
                     expand = ExpandBehavior.None,
                 )
 
-                until(5.seconds) { rtB.text() == "Knowledge Graph" && rtB.getPayload("span-kg") != null }
+                until(5.seconds) { rtB.text() == "Knowledge Graph" && rtB.getPayload(SpanId("span-kg")) != null }
 
                 assertEquals("Knowledge Graph", rtB.text())
-                val payloadB = rtB.getPayload("span-kg")
+                val payloadB = rtB.getPayload(SpanId("span-kg"))
                 assertNotNull(payloadB)
                 assertEquals("http://example.org/KnowledgeGraph", payloadB.iri)
                 assertEquals(setOf("schema:Dataset"), payloadB.classes)
 
                 // Peer B updates formatting attributes and types more text
-                rtB.updateAnchorPayload(
-                    "span-kg",
+                rtB.updateSpanPayload(
+                    SpanId("span-kg"),
                     MDLDPayload(
                         iri = "http://example.org/KnowledgeGraph",
                         predicates = listOf(MDLDPredicate("http://schema.org/status", "Active")),
@@ -94,7 +95,7 @@ val RichTextReplicatorTest by testSuite {
                 )
                 rtB.insertChar(rtB.length, '!')
 
-                until(5.seconds) { rtA.text() == "Knowledge Graph!" && rtA.getPayload("span-kg")?.classes?.contains("schema:Semilattice") == true }
+                until(5.seconds) { rtA.text() == "Knowledge Graph!" && rtA.getPayload(SpanId("span-kg"))?.classes?.contains("schema:Semilattice") == true }
 
                 assertEquals(rtA.text(), rtB.text())
                 assertEquals(rtA.state, rtB.state)

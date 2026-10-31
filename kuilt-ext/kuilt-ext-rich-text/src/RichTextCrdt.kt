@@ -31,26 +31,17 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 ) : Quilted<RichTextCrdt<T>> {
 
     public constructor(
-        fullSequence: Fugue<RichTextItem> = Fugue.empty(),
+        baseSequence: Fugue<RichTextItem> = Fugue.empty(),
         attributes: SpanAttributeMap<T> = SpanAttributeMap.empty(),
         deletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty(),
     ) : this(
-        fugue = UndoableFugue(fullSequence, deletions),
+        fugue = UndoableFugue(baseSequence, deletions),
         attributes = attributes,
     )
 
-    public constructor(
-        sequence: Fugue<RichTextItem>,
-        attributes: SpanAttributeMap<T> = SpanAttributeMap.empty(),
-    ) : this(
-        fullSequence = sequence,
-        attributes = attributes,
-        deletions = ReversibleDeletions.empty(),
-    )
-
-    public val fullSequence: Fugue<RichTextItem> get() = fugue.baseSequence
+    public val baseSequence: Fugue<RichTextItem> get() = fugue.baseSequence
+    public val activeSequence: Fugue<RichTextItem> get() = fugue.activeSequence
     public val deletions: ReversibleDeletions<FugueId> get() = fugue.deletions
-    public val sequence: Fugue<RichTextItem> get() = fugue.activeSequence
 
     public val lamport: Long
         get() = maxOf(fugue.lamport, deletions.maxLamport)
@@ -61,10 +52,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 
     public fun length(): Int = length
 
-    @Deprecated("Use length instead", ReplaceWith("length"))
-    public fun unicodeLength(): Int = length
-
-    internal fun entityLength(): Int = sequence.size
+    internal fun entityLength(): Int = activeSequence.size
 
     public fun text(): String {
         val sb = StringBuilder()
@@ -76,29 +64,25 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         return sb.toString()
     }
 
-    internal fun allItems(): List<RichTextItem> = fullSequence.toList()
+    internal fun allItems(): List<RichTextItem> = baseSequence.toList()
 
-    internal fun visibleItems(): List<RichTextItem> = sequence.toList()
+    internal fun visibleItems(): List<RichTextItem> = activeSequence.toList()
 
-    public fun visibleOps(): List<FugueOp.Insert<RichTextItem>> = fugue.visibleOps()
+    internal fun visibleOps(): List<FugueOp.Insert<RichTextItem>> = fugue.visibleOps()
 
     public fun isDeleted(id: FugueId): Boolean = fugue.isDeleted(id)
 
-    public fun deletingPeers(id: FugueId): Set<PeerId> =
-        fugue.deletingPeers(id).mapTo(HashSet()) { it.value }
-
-    public fun deletingReplicas(id: FugueId): Set<ReplicaId> =
-        fugue.deletingPeers(id)
+    public fun deletingPeers(id: FugueId): Set<ReplicaId> = fugue.deletingPeers(id)
 
     public fun allDeletedIds(): Set<FugueId> = fugue.allDeletedIds()
 
-    public fun charIdAt(index: Int): FugueId {
+    internal fun charIdAt(index: Int): FugueId {
         require(index in 0 until length) { "Index $index out of bounds (0 until $length)" }
         val ops = visibleOps().filter { it.value is RichTextItem.Text }
         return ops[index].id
     }
 
-    public fun indexOf(id: FugueId): Int {
+    internal fun indexOf(id: FugueId): Int {
         val ops = visibleOps()
         var charCount = 0
         for (op in ops) {
@@ -233,54 +217,8 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
     public fun span(spanId: SpanId): SpanRange<T>? =
         spans().firstOrNull { it.spanId == spanId }
 
-    public fun span(spanId: String): SpanRange<T>? =
-        span(SpanId(spanId))
-
     public fun getPayload(spanId: SpanId): T? =
         if (span(spanId) != null) attributes[spanId] else null
-
-    public fun getPayload(spanId: String): T? =
-        getPayload(SpanId(spanId))
-
-    public fun getSpans(lamport: Long = 0L, peerId: PeerId = ""): List<RichTextSpan<T>> {
-        val items = visibleItems()
-        val startAnchors = items.filterIsInstance<RichTextItem.Anchor>().filter { it.type == AnchorType.Start }
-        return startAnchors.mapNotNull { anchor ->
-            val payload = attributes[anchor.spanId] ?: return@mapNotNull null
-            RichTextSpan(
-                spanId = anchor.spanId,
-                payload = payload,
-                expand = anchor.expand,
-                lamport = lamport,
-                peerId = peerId,
-            )
-        }
-    }
-
-    public fun getSpan(spanId: String, lamport: Long = 0L, peerId: PeerId = ""): RichTextSpan<T>? {
-        val id = SpanId(spanId)
-        val anchor = visibleItems().filterIsInstance<RichTextItem.Anchor>().firstOrNull { it.spanId == id && it.type == AnchorType.Start }
-        val payload = attributes[id] ?: return null
-        return RichTextSpan(
-            spanId = id,
-            payload = payload,
-            expand = anchor?.expand ?: ExpandBehavior.Both,
-            lamport = lamport,
-            peerId = peerId,
-        )
-    }
-
-    public fun richSpansAt(index: Int, lamport: Long = 0L, peerId: PeerId = ""): List<RichTextSpan<T>> {
-        return spansAt(index).map { span ->
-            RichTextSpan(
-                spanId = span.spanId,
-                payload = span.payload,
-                expand = span.expand,
-                lamport = lamport,
-                peerId = peerId,
-            )
-        }
-    }
 
     // -------------------------------------------------------------------------
     // Mutators returning EditResult
@@ -296,7 +234,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val deltaFugue = Fugue.empty<RichTextItem>().apply(insertOp)
         val delta = RichTextCrdt<T>(
-            fullSequence = deltaFugue,
+            baseSequence = deltaFugue,
             attributes = SpanAttributeMap.empty(),
             deletions = ReversibleDeletions.empty(),
         )
@@ -316,18 +254,18 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
             val result = currentState.insertChar(replicaId, index + offset, ch)
             currentState = result.state
             opIds.add(result.value)
-            accumulatedFugueDelta = accumulatedFugueDelta.piece(result.patch.delta.fullSequence)
+            accumulatedFugueDelta = accumulatedFugueDelta.piece(result.patch.delta.baseSequence)
         }
 
         val delta = RichTextCrdt<T>(
-            fullSequence = accumulatedFugueDelta,
+            baseSequence = accumulatedFugueDelta,
             attributes = SpanAttributeMap.empty(),
             deletions = ReversibleDeletions.empty(),
         )
         return EditResult(currentState, Patch(delta), opIds)
     }
 
-    public fun removeChar(
+    public fun deleteChar(
         replicaId: ReplicaId,
         index: Int,
     ): EditResult<RichTextCrdt<T>, FugueId?> {
@@ -357,7 +295,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
 
         for (i in 0 until (e - s)) {
-            val result = currentState.removeChar(replicaId, s)
+            val result = currentState.deleteChar(replicaId, s)
             if (result.value != null) {
                 deletedIds.add(result.value)
                 accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
@@ -366,7 +304,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         }
 
         val delta = RichTextCrdt<T>(
-            fullSequence = Fugue.empty(),
+            baseSequence = Fugue.empty(),
             attributes = SpanAttributeMap.empty(),
             deletions = accumulatedDeletions,
         )
@@ -380,7 +318,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         val (newFugue, patch) = fugue.delete(replicaId, nextLamport(), id)
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val delta = RichTextCrdt<T>(
-            fullSequence = Fugue.empty(),
+            baseSequence = Fugue.empty(),
             attributes = SpanAttributeMap.empty(),
             deletions = patch.delta,
         )
@@ -394,7 +332,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         val (newFugue, patch) = fugue.undelete(replicaId, nextLamport(), id)
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val delta = RichTextCrdt<T>(
-            fullSequence = Fugue.empty(),
+            baseSequence = Fugue.empty(),
             attributes = SpanAttributeMap.empty(),
             deletions = patch.delta,
         )
@@ -433,28 +371,18 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 
         val deltaFugue = Fugue.empty<RichTextItem>().apply(endOp).apply(startOp)
         val delta = RichTextCrdt<T>(
-            fullSequence = deltaFugue,
+            baseSequence = deltaFugue,
             attributes = deltaAttributes,
             deletions = ReversibleDeletions.empty(),
         )
         return EditResult(newState, Patch(delta), startOp.id to endOp.id)
     }
 
-    public fun insertAnchorPair(
-        replicaId: ReplicaId,
-        spanId: String,
-        startIndex: Int,
-        endIndex: Int,
-        payload: T,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-    ): EditResult<RichTextCrdt<T>, Pair<FugueId, FugueId>> =
-        insertAnchorPair(replicaId, SpanId(spanId), startIndex, endIndex, payload, expand)
-
     public fun deleteAnchorPair(
         replicaId: ReplicaId,
         spanId: SpanId,
     ): EditResult<RichTextCrdt<T>, Boolean> {
-        val items = fullSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+        val items = baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
         val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
         if (anchors.isEmpty() && attributes[spanId] == null) {
             return EditResult(this, Patch(RichTextCrdt.empty<T>()), false)
@@ -471,25 +399,19 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 
         val newState = RichTextCrdt(fugue = currentFugue, attributes = attributes)
         val delta = RichTextCrdt<T>(
-            fullSequence = Fugue.empty(),
+            baseSequence = Fugue.empty(),
             attributes = SpanAttributeMap.empty(),
             deletions = accumulatedDeletions,
         )
         return EditResult(newState, Patch(delta), true)
     }
 
-    public fun deleteAnchorPair(
-        replicaId: ReplicaId,
-        spanId: String,
-    ): EditResult<RichTextCrdt<T>, Boolean> =
-        deleteAnchorPair(replicaId, SpanId(spanId))
-
     public fun reviveAnchorPair(
         replicaId: ReplicaId,
         spanId: SpanId,
         payload: T? = null,
     ): EditResult<RichTextCrdt<T>, Boolean> {
-        val items = fullSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
+        val items = baseSequence.operations().filterIsInstance<FugueOp.Insert<RichTextItem>>().toList()
         val anchors = items.filter { it.value is RichTextItem.Anchor && (it.value as RichTextItem.Anchor).spanId == spanId }
         if (anchors.isEmpty() && payload == null) {
             return EditResult(this, Patch(RichTextCrdt.empty<T>()), false)
@@ -515,19 +437,12 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
 
         val newState = RichTextCrdt(fugue = currentFugue, attributes = newAttributes)
         val delta = RichTextCrdt<T>(
-            fullSequence = Fugue.empty(),
+            baseSequence = Fugue.empty(),
             attributes = deltaAttributes,
             deletions = accumulatedDeletions,
         )
         return EditResult(newState, Patch(delta), true)
     }
-
-    public fun reviveAnchorPair(
-        replicaId: ReplicaId,
-        spanId: String,
-        payload: T? = null,
-    ): EditResult<RichTextCrdt<T>, Boolean> =
-        reviveAnchorPair(replicaId, SpanId(spanId), payload)
 
     public fun updateSpanPayload(
         replicaId: ReplicaId,
@@ -543,40 +458,19 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         val (newAttributes, deltaAttributes) = attributes.put(spanId, newPayload)
         val newState = RichTextCrdt(fugue = fugue, attributes = newAttributes)
         val delta = RichTextCrdt<T>(
-            fullSequence = Fugue.empty(),
+            baseSequence = Fugue.empty(),
             attributes = deltaAttributes,
             deletions = ReversibleDeletions.empty(),
         )
         return EditResult(newState, Patch(delta), true)
     }
 
-    public fun updateSpanPayload(
-        replicaId: ReplicaId,
-        spanId: String,
-        newPayload: T,
-    ): EditResult<RichTextCrdt<T>, Boolean> =
-        updateSpanPayload(replicaId, SpanId(spanId), newPayload)
-
-    public fun updateAnchorPayload(
-        replicaId: ReplicaId,
-        spanId: SpanId,
-        newPayload: T,
-    ): EditResult<RichTextCrdt<T>, Boolean> =
-        updateSpanPayload(replicaId, spanId, newPayload)
-
-    public fun updateAnchorPayload(
-        replicaId: ReplicaId,
-        spanId: String,
-        newPayload: T,
-    ): EditResult<RichTextCrdt<T>, Boolean> =
-        updateSpanPayload(replicaId, SpanId(spanId), newPayload)
-
     public fun apply(op: FugueOp<RichTextItem>): EditResult<RichTextCrdt<T>, Boolean> {
         val (newFugue, applied) = fugue.apply(op)
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val delta = if (applied) {
             RichTextCrdt<T>(
-                fullSequence = Fugue.empty<RichTextItem>().apply(op),
+                baseSequence = Fugue.empty<RichTextItem>().apply(op),
                 attributes = SpanAttributeMap.empty(),
                 deletions = ReversibleDeletions.empty(),
             )
@@ -591,7 +485,7 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         val newState = RichTextCrdt(fugue = newFugue, attributes = attributes)
         val delta = if (changed) {
             RichTextCrdt<T>(
-                fullSequence = other,
+                baseSequence = other,
                 attributes = SpanAttributeMap.empty(),
                 deletions = ReversibleDeletions.empty(),
             )
@@ -706,7 +600,7 @@ public class RichTextCrdtSerializer<T : Quilted<T>>(
 
     override fun serialize(encoder: Encoder, value: RichTextCrdt<T>) {
         encoder.encodeStructure(descriptor) {
-            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.fullSequence)
+            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.baseSequence)
             encodeSerializableElement(descriptor, 1, attributesSerializer, value.attributes)
             if (value.deletions.isNotEmpty()) {
                 encodeSerializableElement(descriptor, 2, deletionsSerializer, value.deletions)
@@ -735,7 +629,7 @@ public class RichTextCrdtSerializer<T : Quilted<T>>(
             val finalSeq = baseSeq ?: seq ?: Fugue.empty()
             val finalAttr = attr ?: SpanAttributeMap.empty()
             val finalDel = del ?: ReversibleDeletions.empty()
-            RichTextCrdt(fullSequence = finalSeq, attributes = finalAttr, deletions = finalDel)
+            RichTextCrdt(baseSequence = finalSeq, attributes = finalAttr, deletions = finalDel)
         }
     }
 }

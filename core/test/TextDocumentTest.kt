@@ -55,49 +55,49 @@ val TextDocumentTest by testSuite {
         test("deleting character and typing maintains strict character order.") {
             val doc = Text(replicaId = ReplicaId("peer-a"))
             for (ch in "Hello World") {
-                doc.insertAt(doc.length, ch)
+                doc.insertChar(doc.length, ch)
             }
             assertEquals("Hello World", doc.text())
 
             // Delete "World" (5 chars starting at offset 6)
             for (i in 0 until 5) {
-                doc.removeAt(6)
+                doc.deleteChar(6)
             }
             assertEquals("Hello ", doc.text())
 
             // Type "Earth" at offset 6
             for ((idx, ch) in "Earth".withIndex()) {
-                doc.insertAt(6 + idx, ch)
+                doc.insertChar(6 + idx, ch)
             }
             assertEquals("Hello Earth", doc.text())
 
             // Type "!" at the very end
-            doc.insertAt(doc.length, '!')
+            doc.insertChar(doc.length, '!')
             assertEquals("Hello Earth!", doc.text())
         }
 
         test("inserting inside a word and backspacing deletes the newly inserted characters.") {
             val doc = Text(replicaId = ReplicaId("peer-a"))
             for (ch in "world") {
-                doc.insertAt(doc.length, ch)
+                doc.insertChar(doc.length, ch)
             }
             assertEquals("world", doc.text())
 
             // Move caret inside word at index 2 ("wo|rld") and insert "xyz"
-            doc.insertAt(2, 'x')
-            doc.insertAt(3, 'y')
-            doc.insertAt(4, 'z')
+            doc.insertChar(2, 'x')
+            doc.insertChar(3, 'y')
+            doc.insertChar(4, 'z')
             assertEquals("woxyzrld", doc.text())
 
             // Backspace 'z' and 'y' (indices 4 and 3)
-            doc.removeAt(4)
+            doc.deleteChar(4)
             assertEquals("woxyrld", doc.text())
 
-            doc.removeAt(3)
+            doc.deleteChar(3)
             assertEquals("woxrld", doc.text())
 
             // Backspace 'x' (index 2)
-            doc.removeAt(2)
+            doc.deleteChar(2)
             assertEquals("world", doc.text())
         }
     }
@@ -109,16 +109,16 @@ val TextDocumentTest by testSuite {
 
             val docA = Text(replicaId = ReplicaId("peer-a"))
             for (ch in "The Quick Brown Fox") {
-                docA.insertAt(docA.length, ch)
+                docA.insertChar(docA.length, ch)
             }
 
             // Remove "Quick " (6 chars starting at index 4) to create tombstones
             for (i in 0 until 6) {
-                docA.removeAt(4)
+                docA.deleteChar(4)
             }
             // Insert "Slow " at index 4
             for ((idx, ch) in "Slow ".withIndex()) {
-                docA.insertAt(4 + idx, ch)
+                docA.insertChar(4 + idx, ch)
             }
             assertEquals("The Slow Brown Fox", docA.text())
 
@@ -135,8 +135,8 @@ val TextDocumentTest by testSuite {
             assertEquals(docA.state, restored.state)
 
             // Prove causal continuity and zero data loss through subsequent concurrent edits
-            docA.insertAt(docA.length, '!')
-            restored.insertAt(restored.length, '?')
+            docA.insertChar(docA.length, '!')
+            restored.insertChar(restored.length, '?')
             docA.piece(restored.state)
             restored.piece(docA.state)
 
@@ -225,9 +225,9 @@ val TextDocumentTest by testSuite {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val docA = Text(replicaId = ReplicaId("peer-a"))
                 for (ch in "Replicated Document Content") {
-                    docA.insertAt(docA.length, ch)
+                    docA.insertChar(docA.length, ch)
                 }
-                docA.removeAt(0) // tombstone 'R'
+                docA.deleteChar(0) // tombstone 'R'
 
                 val docB = Text(replicaId = ReplicaId("peer-b"))
                 val repA = DocumentReplicator(document = docA, room = roomA, scope = scope)

@@ -83,7 +83,7 @@ val DocumentTest by testSuite {
             assertEquals(5, doc.length)
 
             doc.insertAnchorPair(
-                spanId = "span-1",
+                spanId = SpanId("span-1"),
                 start = 0,
                 end = 5,
                 payload = DummyPayload("bold"),
@@ -91,25 +91,25 @@ val DocumentTest by testSuite {
             )
 
             // Spans are queryable via SpanId and visible character coordinates only
-            val span = doc.span("span-1")
+            val span = doc.span(SpanId("span-1"))
             assertEquals(0, span?.start)
             assertEquals(5, span?.end)
             assertEquals(DummyPayload("bold"), span?.payload)
 
             // Update span payload
-            val updated = doc.updateSpanPayload("span-1", DummyPayload("bold-italic"))
+            val updated = doc.updateSpanPayload(SpanId("span-1"), DummyPayload("bold-italic"))
             assertTrue(updated)
-            assertEquals(DummyPayload("bold-italic"), doc.getPayload("span-1"))
+            assertEquals(DummyPayload("bold-italic"), doc.getPayload(SpanId("span-1")))
 
-            // Remove anchor pair
-            val removed = doc.removeAnchorPair("span-1")
+            // Delete anchor pair
+            val removed = doc.deleteAnchorPair(SpanId("span-1"))
             assertTrue(removed)
-            assertEquals(null, doc.span("span-1"))
+            assertEquals(null, doc.span(SpanId("span-1")))
 
             // Undo restores the span
             assertTrue(doc.undo())
-            assertEquals(0, doc.span("span-1")?.start)
-            assertEquals(5, doc.span("span-1")?.end)
+            assertEquals(0, doc.span(SpanId("span-1"))?.start)
+            assertEquals(5, doc.span(SpanId("span-1"))?.end)
         }
 
         test("Transact groups multiple edits into a single atomic undo unit.") {

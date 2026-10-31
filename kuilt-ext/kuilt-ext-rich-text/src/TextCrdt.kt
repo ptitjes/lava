@@ -12,7 +12,6 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
-import us.tractat.kuilt.core.PeerId
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
@@ -40,7 +39,7 @@ public object TextCrdtSerializer : KSerializer<TextCrdt> {
 
     override fun serialize(encoder: Encoder, value: TextCrdt) {
         encoder.encodeStructure(descriptor) {
-            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.fullSequence)
+            encodeSerializableElement(descriptor, 0, sequenceSerializer, value.baseSequence)
             if (value.deletions.records.isNotEmpty()) {
                 encodeSerializableElement(descriptor, 1, deletionsSerializer, value.deletions)
             }
@@ -67,7 +66,7 @@ public object TextCrdtSerializer : KSerializer<TextCrdt> {
             val finalDel = del ?: ReversibleDeletions.empty()
 
             TextCrdt(
-                fullSequence = finalBase,
+                baseSequence = finalBase,
                 deletions = finalDel,
             )
         }
@@ -93,12 +92,12 @@ public class TextCrdt private constructor(
 ) : Quilted<TextCrdt> {
 
     public constructor(
-        fullSequence: Fugue<Char> = Fugue.empty(),
+        baseSequence: Fugue<Char> = Fugue.empty(),
         deletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty(),
-    ) : this(UndoableFugue(fullSequence, deletions))
+    ) : this(UndoableFugue(baseSequence, deletions))
 
-    public val fullSequence: Fugue<Char> get() = fugue.baseSequence
-    public val sequence: Fugue<Char> get() = fugue.activeSequence
+    public val baseSequence: Fugue<Char> get() = fugue.baseSequence
+    public val activeSequence: Fugue<Char> get() = fugue.activeSequence
     public val deletions: ReversibleDeletions<FugueId> get() = fugue.deletions
 
     /** Return visible text content as a [String]. */
@@ -129,13 +128,13 @@ public class TextCrdt private constructor(
     public fun allDeletedIds(): Set<FugueId> = deletions.allDeleted()
 
     /** Retrieve the [FugueId] of the visible character at [index]. */
-    public fun idAt(index: Int): FugueId? = fugue.idAt(index)
+    internal fun idAt(index: Int): FugueId? = fugue.idAt(index)
 
     /** Return the visible index of character node [id], or -1 if deleted or missing. */
-    public fun indexOf(id: FugueId): Int = fugue.indexOf(id)
+    internal fun indexOf(id: FugueId): Int = fugue.indexOf(id)
 
     /** Return all visible insert operations in sequence order. */
-    public fun visibleOps(): List<FugueOp.Insert<Char>> = fugue.visibleOps()
+    internal fun visibleOps(): List<FugueOp.Insert<Char>> = fugue.visibleOps()
 
     /** Maximum Lamport clock observed across operations and deletion records. */
     public fun maxLamport(): Long = fugue.maxLamport()
@@ -146,24 +145,18 @@ public class TextCrdt private constructor(
      * @param replicaId the local replica ID
      * @param index the visible character position to insert at (0-based, in `0..length()`)
      * @param ch the character to insert
-     * @return structured [TextEditResult] with updated state, minimal delta patch, and inserted [FugueId]
+     * @return structured [EditResult] with updated state, minimal delta patch, and inserted [FugueId]
      */
-    public fun insertAt(replicaId: ReplicaId, index: Int, ch: Char): EditResult<TextCrdt, FugueId> {
+    public fun insertChar(replicaId: ReplicaId, index: Int, ch: Char): EditResult<TextCrdt, FugueId> {
         require(index in 0..length()) { "Index $index out of bounds for length ${length()}" }
         val (newFugue, insertOp) = fugue.insertAt(replicaId, index, ch)
         val newState = TextCrdt(newFugue)
         val delta = TextCrdt(
-            fullSequence = Fugue.empty<Char>().apply(insertOp),
+            baseSequence = Fugue.empty<Char>().apply(insertOp),
             deletions = ReversibleDeletions.empty(),
         )
         return EditResult(newState, Patch(delta), insertOp.id)
     }
-
-    /**
-     * Insert a character at the given visible [index].
-     */
-    public fun insertChar(replicaId: ReplicaId, index: Int, ch: Char): EditResult<TextCrdt, FugueId> =
-        insertAt(replicaId, index, ch)
 
     /**
      * Insert a string of text at the given visible [index].
@@ -191,7 +184,7 @@ public class TextCrdt private constructor(
         }
 
         val newState = TextCrdt(currentFugue)
-        val delta = TextCrdt(fullSequence = deltaBase, deletions = ReversibleDeletions.empty())
+        val delta = TextCrdt(baseSequence = deltaBase, deletions = ReversibleDeletions.empty())
         return EditResult(newState, Patch(delta), insertedIds)
     }
 
@@ -203,7 +196,7 @@ public class TextCrdt private constructor(
         val nextLamport = maxLamport() + 1L
         val (newFugue, delPatch) = fugue.delete(replicaId, nextLamport, id)
         val newState = TextCrdt(newFugue)
-        val delta = TextCrdt(fullSequence = Fugue.empty(), deletions = delPatch.delta)
+        val delta = TextCrdt(baseSequence = Fugue.empty(), deletions = delPatch.delta)
         return EditResult(newState, Patch(delta), true)
     }
 
@@ -215,18 +208,18 @@ public class TextCrdt private constructor(
         val nextLamport = maxLamport() + 1L
         val (newFugue, delPatch) = fugue.undelete(replicaId, nextLamport, id)
         val newState = TextCrdt(newFugue)
-        val delta = TextCrdt(fullSequence = Fugue.empty(), deletions = delPatch.delta)
+        val delta = TextCrdt(baseSequence = Fugue.empty(), deletions = delPatch.delta)
         return EditResult(newState, Patch(delta), true)
     }
 
     /**
-     * Remove the visible character at the given [index].
+     * Delete the visible character at the given [index].
      *
      * @param replicaId the local replica ID
-     * @param index the visible position to remove (0-based)
+     * @param index the visible position to delete (0-based)
      * @return structured [EditResult] with updated state, minimal delta patch, and deleted [FugueId] (or null if out of bounds)
      */
-    public fun removeAt(replicaId: ReplicaId, index: Int): EditResult<TextCrdt, FugueId?> {
+    public fun deleteChar(replicaId: ReplicaId, index: Int): EditResult<TextCrdt, FugueId?> {
         if (index < 0 || index >= length()) {
             return EditResult(this, Patch(empty()), null)
         }
@@ -234,12 +227,6 @@ public class TextCrdt private constructor(
         val result = deleteById(replicaId, id)
         return EditResult(result.state, result.patch, id)
     }
-
-    /**
-     * Remove the visible character at the given [index].
-     */
-    public fun removeChar(replicaId: ReplicaId, index: Int): EditResult<TextCrdt, FugueId?> =
-        removeAt(replicaId, index)
 
     /**
      * Delete a contiguous range of visible characters `start until end`.
@@ -263,7 +250,7 @@ public class TextCrdt private constructor(
         }
 
         val newState = TextCrdt(currentFugue)
-        val delta = TextCrdt(fullSequence = Fugue.empty(), deletions = mergedDeletions)
+        val delta = TextCrdt(baseSequence = Fugue.empty(), deletions = mergedDeletions)
         return EditResult(newState, Patch(delta), idsToDelete)
     }
 
@@ -335,7 +322,7 @@ public class TextCrdt private constructor(
                 Cbor.decodeFromByteArray(TextCrdtSerializer, bytes)
             } catch (_: Exception) {
                 val rawFugue = Cbor.decodeFromByteArray(Fugue.wireSerializer(Char.serializer()), bytes)
-                TextCrdt(fullSequence = rawFugue)
+                TextCrdt(baseSequence = rawFugue)
             }
         }
 

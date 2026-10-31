@@ -71,7 +71,7 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // Peer A writes "Hello"
                 for (ch in "Hello") {
-                    docA.insertAt(docA.length, ch)
+                    docA.insertChar(docA.length, ch)
                 }
 
                 // Verify that Peer B converges to have "Hello"
@@ -111,7 +111,7 @@ val P2PDocumentReplicationTest by testSuite {
                 assertEquals("o", lastDelta.delta.text())
 
                 // Peer A deletes character at index 1 ("Hllo")
-                docA.removeAt(1)
+                docA.deleteChar(1)
 
                 until(15.seconds) { docB.text() == "Hllo" }
                 assertEquals("Hllo", docB.text())
@@ -166,8 +166,8 @@ val P2PDocumentReplicationTest by testSuite {
                 }
 
                 // Peer A inserts 'A' (seq 1) and 'B' (seq 2)
-                docA.insertAt(0, 'A')
-                docA.insertAt(1, 'B')
+                docA.insertChar(0, 'A')
+                docA.insertChar(1, 'B')
 
                 // Wait until both deltas are captured
                 until(15.seconds) {
@@ -235,7 +235,7 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // Base sync before partition over the channel
                 for (ch in "Lava CRDT") {
-                    docA.insertAt(docA.length, ch)
+                    docA.insertChar(docA.length, ch)
                 }
                 until(15.seconds) { docB.text() == "Lava CRDT" }
                 delay(50)
@@ -245,10 +245,10 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // Concurrent edits during network partition
                 for (ch in " Engine") {
-                    docA.insertAt(docA.length, ch)
+                    docA.insertChar(docA.length, ch)
                 }
                 for (ch in " Protocol") {
-                    docB.insertAt(docB.length, ch)
+                    docB.insertChar(docB.length, ch)
                 }
 
                 // During partition, neither peer sees the other's edit
@@ -310,7 +310,7 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // Peer A types in the document
                 for (ch in "Live collaboration") {
-                    docA.insertAt(docA.length, ch)
+                    docA.insertChar(docA.length, ch)
                 }
 
                 // Peer B observes the replicated content
@@ -319,7 +319,7 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // Peer B appends text
                 for (ch in " works!") {
-                    docB.insertAt(docB.length, ch)
+                    docB.insertChar(docB.length, ch)
                 }
 
                 // Peer A observes the remote edit
@@ -340,9 +340,9 @@ val P2PDocumentReplicationTest by testSuite {
         test("document text state serializes and deserializes correctly via TextCrdt.") {
             val doc = Text(replicaId = ReplicaId("peer-a"))
             for (ch in "Deterministic CRDT serialization") {
-                doc.insertAt(doc.length, ch)
+                doc.insertChar(doc.length, ch)
             }
-            doc.removeAt(0) // tombstone 'D'
+            doc.deleteChar(0) // tombstone 'D'
 
             val cborBytes = TextCrdt.encode(doc.state)
             val deserialized = TextCrdt.decode(cborBytes)

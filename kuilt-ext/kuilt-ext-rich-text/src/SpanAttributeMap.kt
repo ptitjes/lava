@@ -37,9 +37,7 @@ public class SpanAttributeMap<T : Quilted<T>>(
     override fun causalFloor(): VersionVector = VersionVector()
 
     public operator fun get(key: SpanId): T? = entries[key]
-    public fun get(key: String): T? = entries[SpanId(key)]
     public fun containsKey(key: SpanId): Boolean = entries.containsKey(key)
-    public fun containsKey(key: String): Boolean = entries.containsKey(SpanId(key))
     public fun isEmpty(): Boolean = entries.isEmpty()
     public fun isNotEmpty(): Boolean = entries.isNotEmpty()
     public val size: Int get() = entries.size
@@ -54,7 +52,7 @@ public class SpanAttributeMap<T : Quilted<T>>(
         return newState to delta
     }
 
-    public fun remove(key: SpanId): Pair<SpanAttributeMap<T>, SpanAttributeMap<T>> {
+    public fun delete(key: SpanId): Pair<SpanAttributeMap<T>, SpanAttributeMap<T>> {
         if (!entries.containsKey(key)) return this to SpanAttributeMap.empty()
         val newEntries = entries - key
         return SpanAttributeMap(newEntries) to SpanAttributeMap.empty()

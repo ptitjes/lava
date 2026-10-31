@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 private fun Text.insertTextAt(index: Int, text: String) {
     var pos = index
     for (char in text) {
-        insertAt(pos, char)
+        insertChar(pos, char)
         pos++
     }
 }

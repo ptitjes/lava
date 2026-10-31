@@ -274,7 +274,7 @@ public class DocumentSession(
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         document.transact {
             for (i in text.indices) {
-                document.insertAt(offset + i, text[i])
+                document.insertChar(offset + i, text[i])
             }
         }
         document.flushActiveGroup()
@@ -296,7 +296,7 @@ public class DocumentSession(
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         document.transact {
             repeat(length) {
-                document.removeAt(offset)
+                document.deleteChar(offset)
             }
         }
         document.flushActiveGroup()
@@ -319,7 +319,7 @@ public class DocumentSession(
         document.transact {
             document.deleteRange(offset, offset + length)
             for (i in replacement.indices) {
-                document.insertAt(offset + i, replacement[i])
+                document.insertChar(offset + i, replacement[i])
             }
         }
         document.flushActiveGroup()
@@ -342,7 +342,7 @@ public class DocumentSession(
         document.transact {
             document.deleteRange(0, document.length)
             for (i in newText.indices) {
-                document.insertAt(i, newText[i])
+                document.insertChar(i, newText[i])
             }
         }
         document.flushActiveGroup()

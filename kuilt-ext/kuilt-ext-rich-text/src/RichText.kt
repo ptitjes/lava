@@ -61,10 +61,9 @@ public class RichText<T : Quilted<T>>(
         initialLamportClock = initialLamportClock,
     )
 
-    public val sequence: Fugue<RichTextItem> get() = state.sequence
-    public val fugue: Fugue<RichTextItem> get() = state.sequence
+    public val baseSequence: Fugue<RichTextItem> get() = state.baseSequence
+    public val activeSequence: Fugue<RichTextItem> get() = state.activeSequence
     public val attributes: SpanAttributeMap<T> get() = state.attributes
-    public val fullSequence: Fugue<RichTextItem> get() = state.fullSequence
     public val deletions: ReversibleDeletions<FugueId> get() = state.deletions
 
     public val lamportClock: Long get() = state.lamport
@@ -91,9 +90,6 @@ public class RichText<T : Quilted<T>>(
     override val length: Int get() = state.length
     public fun length(): Int = state.length
 
-    @Deprecated("Use length instead", ReplaceWith("length"))
-    public fun unicodeLength(): Int = state.length
-
     internal fun entityLength(): Int = state.entityLength()
     internal fun allItems(): List<RichTextItem> = state.allItems()
     internal fun visibleItems(): List<RichTextItem> = state.visibleItems()
@@ -103,19 +99,10 @@ public class RichText<T : Quilted<T>>(
     public fun spans(): List<SpanRange<T>> = state.spans()
     public fun spansAt(index: Int): List<SpanRange<T>> = state.spansAt(index)
     public fun span(spanId: SpanId): SpanRange<T>? = state.span(spanId)
-    public fun span(spanId: String): SpanRange<T>? = state.span(spanId)
 
     public fun getPayload(spanId: SpanId): T? = state.getPayload(spanId)
-    public fun getPayload(spanId: String): T? = state.getPayload(spanId)
 
-    public fun getSpans(lamport: Long = 0L, peerId: String = ""): List<RichTextSpan<T>> =
-        state.getSpans(lamport, peerId)
-
-    public fun getSpan(spanId: String, lamport: Long = 0L, peerId: String = ""): RichTextSpan<T>? =
-        state.getSpan(spanId, lamport, peerId)
-
-    public fun richSpansAt(index: Int, lamport: Long = 0L, peerId: String = ""): List<RichTextSpan<T>> =
-        state.richSpansAt(index, lamport, peerId)
+    public fun deletingPeers(id: FugueId): Set<ReplicaId> = state.deletingPeers(id)
 
     public fun insertChar(index: Int, ch: Char) {
         val priorState = state
@@ -140,12 +127,12 @@ public class RichText<T : Quilted<T>>(
         }
     }
 
-    public fun removeChar(index: Int) {
+    public fun deleteChar(index: Int) {
         if (index < 0 || index >= length) return
         val ch = text().getOrNull(index) ?: return
         val charId = state.charIdAt(index)
         val priorState = state
-        val result = priorState.removeChar(replicaId, index)
+        val result = priorState.deleteChar(replicaId, index)
         if (result.value == null) return
         updateLocalState(result.state, result.patch)
 
@@ -166,7 +153,7 @@ public class RichText<T : Quilted<T>>(
         if (s == e) return
         transact {
             for (i in (e - 1) downTo s) {
-                removeChar(s)
+                deleteChar(s)
             }
         }
     }
@@ -200,41 +187,7 @@ public class RichText<T : Quilted<T>>(
         )
     }
 
-    public fun insertAnchorPair(
-        spanId: String,
-        start: Int,
-        end: Int,
-        payload: T,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-    ) {
-        insertAnchorPair(SpanId(spanId), start, end, payload, expand)
-    }
-
-    @Deprecated("Use start and end instead")
-    public fun insertAnchorPair(
-        spanId: SpanId,
-        startUnicode: Int = 0,
-        endUnicode: Int = 0,
-        payload: T,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-        @Suppress("UNUSED_PARAMETER") disambiguate: Boolean = true,
-    ) {
-        insertAnchorPair(spanId, start = startUnicode, end = endUnicode, payload = payload, expand = expand)
-    }
-
-    @Deprecated("Use start and end instead")
-    public fun insertAnchorPair(
-        spanId: String,
-        startUnicode: Int = 0,
-        endUnicode: Int = 0,
-        payload: T,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-        @Suppress("UNUSED_PARAMETER") disambiguate: Boolean = true,
-    ) {
-        insertAnchorPair(SpanId(spanId), start = startUnicode, end = endUnicode, payload = payload, expand = expand)
-    }
-
-    public fun removeAnchorPair(spanId: SpanId): Boolean {
+    public fun deleteAnchorPair(spanId: SpanId): Boolean {
         val existingPayload = state.attributes[spanId]
         val priorState = state
         val result = priorState.deleteAnchorPair(replicaId, spanId)
@@ -253,9 +206,6 @@ public class RichText<T : Quilted<T>>(
         return true
     }
 
-    public fun removeAnchorPair(spanId: String): Boolean =
-        removeAnchorPair(SpanId(spanId))
-
     public fun updateSpanPayload(spanId: SpanId, newPayload: T): Boolean {
         val priorState = state
         val result = priorState.updateSpanPayload(replicaId, spanId, newPayload)
@@ -263,15 +213,6 @@ public class RichText<T : Quilted<T>>(
         updateLocalState(result.state, result.patch)
         return true
     }
-
-    public fun updateSpanPayload(spanId: String, newPayload: T): Boolean =
-        updateSpanPayload(SpanId(spanId), newPayload)
-
-    public fun updateAnchorPayload(spanId: SpanId, newPayload: T): Boolean =
-        updateSpanPayload(spanId, newPayload)
-
-    public fun updateAnchorPayload(spanId: String, newPayload: T): Boolean =
-        updateSpanPayload(SpanId(spanId), newPayload)
 
     override fun undo(): Boolean {
         var accumulatedPatch = Patch(RichTextCrdt.empty<T>())
@@ -411,13 +352,19 @@ public class RichText<T : Quilted<T>>(
         }
 
         public fun <T : Quilted<T>> fromBytes(
-            replicaId: String,
+            replicaId: ReplicaId,
             bytes: ByteArray,
             payloadSerializer: kotlinx.serialization.KSerializer<T>,
         ): RichText<T> {
             val state = decode(bytes, payloadSerializer)
             return RichText(replicaId, state)
         }
+
+        public fun <T : Quilted<T>> fromBytes(
+            replicaId: String,
+            bytes: ByteArray,
+            payloadSerializer: kotlinx.serialization.KSerializer<T>,
+        ): RichText<T> = fromBytes(ReplicaId(replicaId), bytes, payloadSerializer)
 
         public fun encodeOp(op: FugueOp<RichTextItem>): ByteArray {
             return cbor.encodeToByteArray(

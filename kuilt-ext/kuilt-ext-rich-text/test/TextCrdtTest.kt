@@ -105,9 +105,8 @@ val TextCrdtTest by testSuite {
             assertEquals(listOf('a', 'b', 'c'), fugue.toList())
 
             // Delete 'a' at visible index 0
-            val (fDel, delId) = fugue.removeAt(peerA, 10L, 0)
+            val (fDel, _) = fugue.delete(peerA, 10L, opA.id)
             fugue = fDel
-            assertEquals(opA.id, delId)
             assertEquals(listOf('b', 'c'), fugue.toList())
 
             // Insert 'x' at visible index 0 (before 'b')
@@ -128,7 +127,7 @@ val TextCrdtTest by testSuite {
             val (f2, _) = f1.insertAt(peerA, 1, 'i')
             fugue = f2
 
-            val (fDel, _) = fugue.removeAt(peerA, 10L, 0)
+            val (fDel, _) = fugue.delete(peerA, 10L, fugue.idAt(0)!!)
             assertEquals(1, fDel.size) // active sequence has 1 item ('i')
             assertEquals(2, fDel.baseSequence.size) // base sequence still has 2 items ('h', 'i')
         }
@@ -138,13 +137,13 @@ val TextCrdtTest by testSuite {
         val peerA = ReplicaId("peer-a")
         val peerB = ReplicaId("peer-b")
 
-        test("insertAt satisfies priorState.piece(patch.delta) == newState.") {
+        test("insertChar satisfies priorState.piece(patch.delta) == newState.") {
             val state0 = TextCrdt.empty()
-            val res1 = state0.insertAt(peerA, 0, 'H')
+            val res1 = state0.insertChar(peerA, 0, 'H')
             assertEquals("H", res1.state.text())
             assertEquals(res1.state, state0.piece(res1.patch.delta))
 
-            val res2 = res1.state.insertAt(peerA, 1, 'i')
+            val res2 = res1.state.insertChar(peerA, 1, 'i')
             assertEquals("Hi", res2.state.text())
             assertEquals(res2.state, res1.state.piece(res2.patch.delta))
         }
@@ -157,9 +156,9 @@ val TextCrdtTest by testSuite {
             assertEquals(res.state, state0.piece(res.patch.delta))
         }
 
-        test("removeAt and deleteById satisfy priorState.piece(patch.delta) == newState.") {
+        test("deleteChar and deleteById satisfy priorState.piece(patch.delta) == newState.") {
             val state0 = TextCrdt.empty().insertText(peerA, 0, "Hello").state
-            val res = state0.removeAt(peerA, 1) // remove 'e'
+            val res = state0.deleteChar(peerA, 1) // remove 'e'
             assertEquals("Hllo", res.state.text())
             assertNotNull(res.value)
             assertEquals(res.state, state0.piece(res.patch.delta))
@@ -201,7 +200,7 @@ val TextCrdtTest by testSuite {
             assertTrue(state.maxLamport() >= 3L)
 
             val initialLamport = state.maxLamport()
-            val res2 = state.removeAt(peerA, 1)
+            val res2 = state.deleteChar(peerA, 1)
             state = res2.state
             assertEquals(initialLamport + 1L, state.maxLamport())
 
@@ -238,7 +237,7 @@ val TextCrdtTest by testSuite {
             session.insertText(0, "Hello World")
             session.flushActiveGroup()
 
-            session.removeAt(5) // remove space
+            session.deleteChar(5) // remove space
             assertEquals("HelloWorld", session.text())
 
             session.undo()
@@ -379,23 +378,23 @@ val TextCrdtTest by testSuite {
 
             // Insert "Hello World!"
             for ((idx, ch) in "Hello World!".withIndex()) {
-                text = text.insertAt(peerA, idx, ch).state
+                text = text.insertChar(peerA, idx, ch).state
             }
             assertEquals("Hello World!", text.text())
             assertEquals(12, text.length())
-            assertEquals(12, text.fullSequence.size)
+            assertEquals(12, text.baseSequence.size)
 
             // Delete " World!" (indices 5..12) -> leaving "Hello"
             val delResult = text.deleteRange(peerA, 5, 12)
             text = delResult.state
             assertEquals("Hello", text.text())
             assertEquals(5, text.length())
-            assertEquals(12, text.fullSequence.size)
+            assertEquals(12, text.baseSequence.size)
             assertEquals(7, text.deletions.allDeleted().size)
 
             // Before compaction, causal dots/floor reflect base Fugue
-            assertEquals(text.fullSequence.causalDots(), text.causalDots())
-            assertEquals(text.fullSequence.causalFloor(), text.causalFloor())
+            assertEquals(text.baseSequence.causalDots(), text.causalDots())
+            assertEquals(text.baseSequence.causalFloor(), text.causalFloor())
 
             // Create a stable version vector that covers the inserted characters
             val vector = VersionVector(mapOf(peerA to 100L))
@@ -404,14 +403,14 @@ val TextCrdtTest by testSuite {
             assertNotNull(patch)
 
             // Delta patch contains only FugueOp.Compact
-            val compactOps = patch.delta.fullSequence.operations().filterIsInstance<us.tractat.kuilt.crdt.FugueOp.Compact>().toList()
+            val compactOps = patch.delta.baseSequence.operations().filterIsInstance<us.tractat.kuilt.crdt.FugueOp.Compact>().toList()
             assertTrue(compactOps.isNotEmpty())
             assertTrue(patch.delta.deletions.records.isEmpty())
 
             // Compacted state has purged tombstones and cleared ReversibleDeletions for compacted elements
             assertEquals("Hello", compactedText.text())
             assertEquals(5, compactedText.length())
-            assertEquals(5, compactedText.fullSequence.size)
+            assertEquals(5, compactedText.baseSequence.size)
             assertTrue(compactedText.deletions.records.isEmpty())
         }
 
@@ -444,7 +443,7 @@ val TextCrdtTest by testSuite {
 
             var docA = TextCrdt.empty()
             for ((idx, ch) in "CompactedText".withIndex()) {
-                docA = docA.insertAt(peerA, idx, ch).state
+                docA = docA.insertChar(peerA, idx, ch).state
             }
 
             // Peer A deletes "Text" and compacts it
@@ -456,7 +455,7 @@ val TextCrdtTest by testSuite {
             // Peer B has an uncompacted state (just inserted and deleted without compacting)
             var docB = TextCrdt.empty()
             for ((idx, ch) in "CompactedText".withIndex()) {
-                docB = docB.insertAt(peerA, idx, ch).state
+                docB = docB.insertChar(peerA, idx, ch).state
             }
             docB = docB.deleteRange(peerB, 9, 13).state
 
@@ -464,7 +463,7 @@ val TextCrdtTest by testSuite {
             val mergedAB = compactedA.piece(docB)
             val mergedBA = docB.piece(compactedA)
             assertEquals(mergedAB.text(), mergedBA.text())
-            assertEquals(mergedAB.fullSequence, mergedBA.fullSequence)
+            assertEquals(mergedAB.baseSequence, mergedBA.baseSequence)
             assertEquals(mergedAB.deletions, mergedBA.deletions)
             assertEquals(mergedAB, mergedBA)
 
@@ -473,7 +472,7 @@ val TextCrdtTest by testSuite {
 
             // Associativity: (a.piece(b)).piece(c) == a.piece(b.piece(c))
             var docC = TextCrdt.empty()
-            docC = docC.insertAt(peerB, 0, 'Z').state
+            docC = docC.insertChar(peerB, 0, 'Z').state
             val assoc1 = (compactedA.piece(docB)).piece(docC)
             val assoc2 = compactedA.piece(docB.piece(docC))
             assertEquals(assoc1, assoc2)
