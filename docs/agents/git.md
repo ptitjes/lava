@@ -30,13 +30,9 @@ Use the affected module as the scope to maintain clear architectural boundaries:
 
 | Scope | Target Component |
 |---|---|
-| **`core`** | `core/` module: Lava engine facade, session coordination, SQLite projections, domain schemas |
-| **`ext-tree`** | `kuilt-ext/kuilt-ext-tree`: Hierarchical tree CRDT and node metadata |
-| **`ext-rich-text`** | `kuilt-ext/kuilt-ext-rich-text`: Sequence rich-text, paired anchors, and local undo |
-| **`ext-identity`** | `kuilt-ext/kuilt-ext-identity`: Two-tier keys, device certificates, and QR pairing |
-| **`ext-access`** | `kuilt-ext/kuilt-ext-access`: Replicated access policies and key epoch ratchets |
-| **`ext-projector`** | `kuilt-ext/kuilt-ext-projector`: Asynchronous debounced projection pipeline |
-| **`build`** | Build setup, `libs.versions.toml`, Gradle scripts, toolchain wrappers |
+| **`core`** | `core/` module: CRDT data structures, domain repositories, session coordination, engine facade, projections |
+| **`app`** | `app/` modules (`shared`, `desktopApp`, `androidApp`, `iosApp`, `webApp`): Circuit UI, Compose components, platform shells |
+| **`build`** | Build setup, `project.yaml`, module templates, `libs.versions.toml`, toolchain scripts |
 
 ---
 
@@ -59,7 +55,7 @@ Always tie commits back to the active ticket in `.scratch/<feature-slug>/issues/
 ### Subject Reference
 Include the ticket number directly in the subject line:
 ```
-feat(ext-tree): implement cycle-safe tree moves (#02)
+feat(core): implement cycle-safe tree moves (#02)
 ```
 
 ### Footer References & Co-Authorship

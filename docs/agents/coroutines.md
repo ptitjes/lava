@@ -1,6 +1,6 @@
 # Coroutines & Structured Concurrency
 
-Invariants for `CoroutineScope` and `CoroutineDispatcher` injection, main-safe `suspend` boundaries, non-cancellable repository mutations, cooperative cancellation, and resource teardown across `kuilt-ext-*`, `core`, and `app`.
+Invariants for `CoroutineScope` and `CoroutineDispatcher` injection, main-safe `suspend` boundaries, non-cancellable repository mutations, cooperative cancellation, and resource teardown across `core` and `app`.
 
 ## 1. Injected Dispatchers & Structured Scopes
 

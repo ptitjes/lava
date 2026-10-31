@@ -7,7 +7,7 @@ Verification standards, TestBalloon DSL conventions, simulation patterns, and te
 All test suites in this repository use [TestBalloon](https://github.com/infix-de/testBalloon) rather than legacy `kotlin.test` annotations (`@Test`) or coroutine test runners (`runTest`).
 
 ### 1. Amper Module Configuration (`module.yaml`)
-To maximize build cache efficiency and maintain strict dependency isolation, configure TestBalloon cleanly (see [`core/module.yaml`](../../core/module.yaml) and [`kuilt-ext/kuilt-ext-rich-text/module.yaml`](../../kuilt-ext/kuilt-ext-rich-text/module.yaml)):
+To maximize build cache efficiency and maintain strict dependency isolation, configure TestBalloon cleanly (see [`core/module.yaml`](../../core/module.yaml) and [`app/shared/module.yaml`](../../app/shared/module.yaml)):
 - **Test Dependencies**: Declare `$libs.testBalloon.framework.core` strictly under `test-dependencies`.
 - **Compiler Plugin**: Declare `{ id: de.infix.testBalloon, dependency: $libs.testBalloon.compiler.plugin }` strictly under `test-settings.kotlin.compilerPlugins`.
 - **No Hardcoded Filter Override**: Do not hardcode `TESTBALLOON_INCLUDE_PATTERNS: "*"` under `test-settings.jvm.test.extraEnvironment` in `module.yaml`, as it overwrites command-line `TESTBALLOON_INCLUDE_PATTERNS` filtering.
@@ -46,6 +46,9 @@ val ReplicatedTreeTest by testSuite {
     }
 }
 ```
+
+### 4. Package Mirroring in Tests
+Test files in `core/test/` must mirror the package hierarchy of `core/src/` (e.g. `core/test/richtext/`, `core/test/tree/`, `core/test/identity/`, `core/test/access/`, `core/test/repository/`, `core/test/session/`, `core/test/projection/`). This maintains clear structural co-location between production logic and verification suites, preventing test directory sprawl.
 
 ---
 

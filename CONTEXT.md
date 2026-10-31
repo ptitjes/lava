@@ -161,28 +161,24 @@ An architectural pattern where a sequence CRDT (`Fugue`) governs anchor topology
 _Avoid_: Monolithic CRDT, nested document, flat attributes
 
 **Anchor Payload**:
-The domain-agnostic metadata or CRDT data structure (`T`) carried within a zero-length `Anchor` in `kuilt-ext-rich-text`.
+The domain-agnostic metadata or CRDT data structure (`T`) carried within a zero-length `Anchor` in `core/src/richtext/`.
 _Avoid_: Style string, tag map, format property
 
-**kuilt-ext-rich-text**:
-The independent Kuilt extension module providing `RichText<T>` sequence editing with anchors, Peritext intent preservation, dual indexing, and collaborative undo/redo.
+**Core RichText Package (`core/src/richtext/`)**:
+The pure CRDT package in `core` providing `RichText<T>` sequence editing with anchors, Peritext intent preservation, dual indexing, and collaborative undo/redo.
 _Avoid_: Text engine, editor core, rich-text library
 
-**kuilt-ext-tree**:
-The independent Kuilt extension module providing replicated hierarchical tree management wrapping `MovableTree` with companion node metadata and cycle-safe structural moves.
+**Core Tree Package (`core/src/tree/`)**:
+The pure CRDT package in `core` providing replicated hierarchical tree management wrapping `MovableTree` with companion node metadata and cycle-safe structural moves.
 _Avoid_: Folder manager, tree service, hierarchy library
 
-**kuilt-ext-identity**:
-The independent Kuilt extension module providing decentralized device key management (Ed25519/X25519), delegation certificates, and interactive ephemeral QR pairing protocols.
+**Core Identity Package (`core/src/identity/`)**:
+The pure cryptographic package in `core` providing decentralized device key management (Ed25519/X25519), delegation certificates, and interactive ephemeral QR pairing protocols.
 _Avoid_: Auth module, crypto service, login manager
 
-**kuilt-ext-access**:
-The independent Kuilt extension module providing decentralized access control via replicated access policy CRDTs, pairwise X25519 encrypted key boxes, and lazy epoch ratchets.
+**Core Access Package (`core/src/access/`)**:
+The pure CRDT package in `core` providing decentralized access control via replicated access policy CRDTs, pairwise X25519 encrypted key boxes, and lazy epoch ratchets.
 _Avoid_: Permission manager, ACL module, authz service
-
-**kuilt-ext-projector**:
-The independent Kuilt extension module providing a causal watermark-tracked, debounced event pipeline from Kuilt CRDT stores to abstract secondary projection sinks.
-_Avoid_: Indexer, sync queue, database writer
 
 **Domain Repository**:
 A deep domain module in `core` bound directly to infrastructure seams (`DurableStore`, `SqlDriver`, `Loom`) that decouples Circuit Presenters from low-level Kuilt CRDT stores and SQLite projections, exposing read-optimized `StateFlow` streams, reactive domain change flows, and self-contained mutation methods.

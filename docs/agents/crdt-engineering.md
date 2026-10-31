@@ -1,11 +1,12 @@
 # CRDT & Architecture Guidelines
 
-Invariants for implementing `kuilt-ext-*` modules, `Quilted` / `OpLogCrdt` state types, and `core` replicators.
+Invariants for implementing `core` CRDT types, `Quilted` / `OpLogCrdt` state models, delta mutators, replicators, and package layout.
 
-## Domain Isolation
+## Package Architecture & Domain Isolation
 
-1. **Domain-Agnostic Extensions (`kuilt-ext/*`)**: Build `kuilt-ext-*` modules as standalone Kuilt libraries under `io.github.ptitjes.lava.core.*`. Keep them free of `core` imports, Lava domain vocabulary, canonical URIs (`lava:doc:...`), and UI dependencies.
-2. **Headless Engine (`core`)**: Place all Lava session routing, `Room` channel naming, Markdown-LD translation, and SQLDelight projections in `core`.
+1. **CRDT Primitives (`core/src/{richtext,tree,identity,access}/`)**: Pure, domain-agnostic CRDT data structures, delta mutators, and sequence primitives live in dedicated subpackages under `io.github.ptitjes.lava.core.*`. Keep them free of Lava domain vocabulary, canonical URIs (`lava:doc:...`), and UI dependencies.
+2. **Headless Domain & Engine Layers (`core/src/{repository,session,persistence,editor,net,presence,navigation,workspace}/`)**: Place all Lava session routing, `Room` channel naming, Markdown-LD translation, SQLite/FTS5 projections, and domain repositories in their respective subpackages under `core/src/`.
+3. **Mirrored Test Packaging (`core/test/`)**: Test suites in `core/test/` must mirror the package hierarchy of `core/src/` (e.g. `core/test/richtext/`, `core/test/tree/`, `core/test/identity/`, `core/test/access/`, `core/test/repository/`, `core/test/session/`) rather than flatly accumulating in `core/test/`.
 
 ---
 
@@ -25,7 +26,7 @@ Invariants for implementing `kuilt-ext-*` modules, `Quilted` / `OpLogCrdt` state
 ### 3. Reversible Deletions, `UndoableFugue`, & Generic `UndoManager<S, E>`
 - **Multi-Peer Deletion Map**: Track deletions in `ReversibleDeletions<FugueId>` keyed by element ID and `ReplicaId` with $O(1)$ lookups. An element is deleted while at least one peer marks it deleted, and revives only when all deleting peers undelete it.
 - **Visible-Origin Insertion**: Resolve `leftOrigin` and `rightOrigin` against the active (tombstone-aware) `Fugue` view while storing only `FugueOp.Insert` and `FugueOp.Compact` in the base sequence, so uncompacted deletions remain reversible and insertions after deletions land at the exact visible offset.
-- **Forward-Moving Undo/Redo via `UndoManager<S, E>`**: Synthesize inverse CRDT delta patches (`deleteById` / `undeleteById` / `deleteAnchorPair`) in `Document<S>` subclasses (`Text`, `RichText<T>`) using the shared `UndoManager<S, E>` in `kuilt-ext-rich-text` (750ms keystroke burst coalescing, punctuation boundaries, 200-group cap) rather than rolling back state history or duplicating undo stacks in `core`.
+- **Forward-Moving Undo/Redo via `UndoManager<S, E>`**: Synthesize inverse CRDT delta patches (`deleteById` / `undeleteById` / `deleteAnchorPair`) in `Document<S>` subclasses (`Text`, `RichText<T>`) using the shared `UndoManager<S, E>` in `core/src/richtext/` (`io.github.ptitjes.lava.core.richtext`) with 750ms keystroke burst coalescing, punctuation boundaries, and 200-group cap, rather than rolling back state history.
 
 ### 4. Paired Anchors, `Quilted` Span Payloads, & `FugueId` Encapsulation
 - **Pure Character Coordinates at the `Document<S>` Boundary**: Expose only visible character indices (`0..length`) and `SpanId` on `Document<S>`, `Text`, and `RichText<T>`. Keep `FugueId` and raw `Fugue` entity offsets (`rawIndex` including zero-length anchors) strictly encapsulated inside the pure CRDT layer (`TextCrdt`, `RichTextCrdt<T>`) and `UndoManager` entries. Mutators on `Text` and `RichText<T>` return `Unit` unless a boolean status (`undo`, `redo`, `piece`, `applyPatch`, `removeAnchorPair`, `updateAnchorPayload`) is consumed by callers.
@@ -39,17 +40,28 @@ Invariants for implementing `kuilt-ext-*` modules, `Quilted` / `OpLogCrdt` state
 
 ---
 
-## Module & Key File Map
+## Package & Key File Map
 
-- **`kuilt-ext/kuilt-ext-rich-text/src/`**: `Document.kt`, `EditResult.kt`, `UndoManager.kt`, `Text.kt`, `TextCrdt.kt`, `TextGcCoordinator.kt`, `RichText.kt`, `RichTextCrdt.kt`, `RichTextGcCoordinator.kt`, `UndoableFugue.kt`, `ReversibleDeletions.kt`, `SpanAttributeMap.kt`, `SpanId.kt`, `SpanRange.kt`, `LWWRegister.kt`
-- **`kuilt-ext/kuilt-ext-tree/src/`**: `ReplicatedTree.kt`, `TreeState.kt`, `TreeEditResult.kt`, `DurableStore.kt`, `FileSystemDurableStore.kt`
-- **`kuilt-ext/kuilt-ext-access/src/`**: `Access.kt`
-- **`kuilt-ext/kuilt-ext-identity/src/`**: `Identity.kt`
-- **`core/src/`**:
-  - Root & Replicators: `LavaRoot.kt`, `LavaTreeNode.kt`, `DocumentReplicator.kt`, `TreeReplicator.kt`, `PresenceChannel.kt`, `TestLavaWorkspace.kt`
-  - Persistence & Sessions: `persistence/TextPersistence.kt`, `session/DocumentSession.kt`, `session/DocumentSessionManager.kt`
-  - Domain Repositories: `repository/TreeRepository.kt`, `repository/DocumentRepository.kt`, `repository/SyncRepository.kt`, `repository/AccessRepository.kt`, `repository/IdentityRepository.kt`, `repository/SearchRepository.kt`, `repository/ProjectionPipeline.kt`, `repository/DomainModels.kt`
-  - Projections & Markdown-LD: `TreeProjection.kt`, `FTS5SearchProjection.kt`, `QuadStoreProjection.kt`, `ProjectionManager.kt`, `MDLDParser.kt`, `MDLDSerializer.kt`, `FragmentResolver.kt`
+- **`core/src/richtext/`**: `Document.kt`, `EditResult.kt`, `UndoManager.kt`, `Text.kt`, `TextCrdt.kt`, `TextGcCoordinator.kt`, `RichText.kt`, `RichTextCrdt.kt`, `RichTextGcCoordinator.kt`, `UndoableFugue.kt`, `ReversibleDeletions.kt`, `SpanAttributeMap.kt`, `SpanId.kt`, `SpanRange.kt`, `LWWRegister.kt`
+- **`core/src/tree/`**: `ReplicatedTree.kt`, `TreeState.kt`, `TreeEditResult.kt`, `DurableStore.kt`, `FileSystemDurableStore.kt`
+- **`core/src/access/`**: `Access.kt`
+- **`core/src/identity/`**: `Identity.kt`, `KuiltCryptoProvider.kt`
+- **`core/src/repository/`**: `TreeRepository.kt`, `DocumentRepository.kt`, `SyncRepository.kt`, `AccessRepository.kt`, `IdentityRepository.kt`, `SearchRepository.kt`, `ProjectionPipeline.kt`, `DomainModels.kt`, `TreeExpansionStorage.kt`, `DevicePairingHoster.kt`, `DevicePairingJoiner.kt`, `DevicePairingSession.kt`
+- **`core/src/session/`**: `DocumentSession.kt`, `DocumentSessionManager.kt`
+- **`core/src/persistence/`**: `TextPersistence.kt`
+- **`core/src/editor/`**: `BlockDecomposer.kt`, `DualCoordinateTranslator.kt`, `EditorBlockModels.kt`, `IncrementalTextLayoutCache.kt`, `MarkdownAutoTransforms.kt`, `SlashCommandModels.kt`
+- **`core/src/net/` & `presence/`**: `InMemoryMeshLoom.kt`, `LavaRendezvous.kt`, `NonClosingSeamView.kt`, `PairingMessages.kt`, `PresenceChannel.kt`, `PresenceModels.kt`
+- **`core/src/navigation/` & `workspace/`**: `DocumentUrlHelper.kt`, `NavigationHistory.kt`, `WorkspaceGeometry.kt`
+- **`core/src/` (Engine Facade, Projections & Formats)**: `LavaRoot.kt`, `LavaTreeNode.kt`, `DocumentReplicator.kt`, `TreeReplicator.kt`, `ProjectionManager.kt`, `TreeProjection.kt`, `FTS5SearchProjection.kt`, `QuadStoreProjection.kt`, `MDLDParser.kt`, `MDLDSerializer.kt`, `FragmentResolver.kt`, `TestLavaWorkspace.kt`
+- **`core/test/` (Mirrored Test Hierarchy)**:
+  - `richtext/`: `DocumentTest.kt`, `RichTextTest.kt`, `TextCrdtTest.kt`, `TextDocumentTest.kt`, `UndoManagerTest.kt`, `CausalTombstoneCompactionGcTest.kt`
+  - `tree/`: `ReplicatedTreeTest.kt`, `ConcurrentTreeConflictResolutionTest.kt`, `TreeWorkspaceHierarchyTest.kt`, `P2PTreeReplicationTest.kt`
+  - `access/`: `RootAccessPolicyTest.kt`, `AccessRepositoryTest.kt`, `SharedRootPolicyEpochRotationTest.kt`
+  - `identity/`: `IdentityTest.kt`, `DevicePairingTest.kt`, `DualTierPersistenceAndIdentityBootstrappingTest.kt`
+  - `repository/`: `DocumentRepositoryTest.kt`, `TreeRepositoryTest.kt`, `SharedRootSyncRepositoryTest.kt`
+  - `session/`: `DocumentSessionManagerAndCoalescingTest.kt`
+  - `projection/` & `format/`: `TreeProjectionTest.kt`, `QuadStoreProjectionTest.kt`, `MDLDParserTest.kt`
+  - `replication/` & `concurrency/`: `MultiPeerQuiltedConvergenceTest.kt`, `P2PDocumentReplicationTest.kt`, `RichTextReplicatorTest.kt`, `TieredReplicationWithPinnedNodesTest.kt`, `CooperativeCancellationTest.kt`, `DispatcherConfinementAndMainSafetyTest.kt`, `CrashSimulationPersistenceTest.kt`, `EphemeralPresenceChannelsTest.kt`, `RemotePresenceLifecycleAndMotionTest.kt`, `LavaRendezvousTest.kt`
 
 ---
 
