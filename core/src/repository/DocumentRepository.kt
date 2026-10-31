@@ -320,9 +320,7 @@ public class LavaDocumentRepository(
         } else {
             mutateWithoutAcquiringHandle(rootId, docId) { doc ->
                 doc.transact {
-                    for (i in text.indices) {
-                        doc.insertAt(offset + i, text[i])
-                    }
+                    doc.insertText(offset, text)
                 }
                 true
             }
@@ -337,9 +335,7 @@ public class LavaDocumentRepository(
         } else {
             mutateWithoutAcquiringHandle(rootId, docId) { doc ->
                 doc.transact {
-                    repeat(length) {
-                        doc.removeAt(offset)
-                    }
+                    doc.deleteRange(offset, offset + length)
                 }
                 true
             }
@@ -355,9 +351,7 @@ public class LavaDocumentRepository(
             mutateWithoutAcquiringHandle(rootId, docId) { doc ->
                 doc.transact {
                     doc.deleteRange(offset, offset + length)
-                    for (i in replacement.indices) {
-                        doc.insertAt(offset + i, replacement[i])
-                    }
+                    doc.insertText(offset, replacement)
                 }
                 true
             }
@@ -373,9 +367,7 @@ public class LavaDocumentRepository(
             mutateWithoutAcquiringHandle(rootId, docId) { doc ->
                 doc.transact {
                     doc.deleteRange(0, doc.length)
-                    for (i in newText.indices) {
-                        doc.insertAt(i, newText[i])
-                    }
+                    doc.insertText(0, newText)
                 }
                 true
             }
