@@ -3,6 +3,7 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
 dependencies:
+  - $kotlin.serialization.json
   - $libs.kuilt.core
   - $libs.kuilt.crdt
   - $libs.kuilt.quilter
@@ -11,12 +12,12 @@ dependencies:
   - $libs.kotlinx.serialization.json
   - $libs.kotlinx.serialization.cbor
 
-test-dependencies:
-  - $libs.testBalloon.framework.core
-
 settings:
   kotlin:
-    serialization: json
+    serialization: enabled
+
+test-dependencies:
+  - $libs.testBalloon.framework.core
 
 test-settings:
   kotlin:

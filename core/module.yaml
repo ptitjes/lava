@@ -3,6 +3,7 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
 dependencies:
+  - $kotlin.serialization.json
   - //kuilt-ext/kuilt-ext-tree
   - //kuilt-ext/kuilt-ext-rich-text
   - //kuilt-ext/kuilt-ext-access
@@ -36,6 +37,13 @@ dependencies@iosArm64:
 dependencies@iosSimulatorArm64:
   - $libs.kuilt.nw
 
+settings:
+  kotlin:
+    serialization: enabled
+    compilerPlugins:
+      - id: dev.zacsweers.metro.compiler
+        dependency: $libs.metro.compiler.plugin
+
 test-dependencies:
   - $libs.testBalloon.framework.core
   - $libs.testBalloon.integration.kotest.assertions
@@ -56,10 +64,3 @@ test-settings:
     test:
       freeJvmArgs:
         - "-Xmx4g"
-
-settings:
-  kotlin:
-    serialization: json
-    compilerPlugins:
-      - id: dev.zacsweers.metro.compiler
-        dependency: $libs.metro.compiler.plugin

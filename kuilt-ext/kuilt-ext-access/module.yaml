@@ -3,6 +3,7 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
 dependencies:
+  - $kotlin.serialization.json
   - $libs.cryptography.core
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
@@ -10,6 +11,10 @@ dependencies:
 
 dependencies@jvm:
   - $libs.cryptography.provider.jdk
+
+settings:
+  kotlin:
+    serialization: enabled
 
 test-dependencies:
   - $libs.testBalloon.framework.core
@@ -23,7 +28,3 @@ test-settings:
     test:
       freeJvmArgs:
         - "-Xmx4g"
-
-settings:
-  kotlin:
-    serialization: json

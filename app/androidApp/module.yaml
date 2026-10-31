@@ -11,3 +11,4 @@ settings:
   android:
     namespace: io.github.ptitjes.lava
     applicationId: io.github.ptitjes.lava
+    
