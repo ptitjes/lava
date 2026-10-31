@@ -4,7 +4,6 @@ product:
 
 dependencies:
   - //kuilt-ext/kuilt-ext-identity
-  - $kotlin.serialization.json
   - $libs.cryptography.core
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json

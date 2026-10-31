@@ -3,7 +3,6 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
 dependencies:
-  - $kotlin.serialization.json
   - //kuilt-ext/kuilt-ext-tree
   - //kuilt-ext/kuilt-ext-rich-text
   - //kuilt-ext/kuilt-ext-access

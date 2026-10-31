@@ -3,7 +3,6 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
 dependencies:
-  - $kotlin.serialization.json
   - $libs.cryptography.core
   - $libs.kotlinx.serialization.core
   - $libs.kotlinx.serialization.json
