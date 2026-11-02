@@ -67,6 +67,10 @@ val BlockMarkerAndSchemaTest by testSuite {
                 assertEquals(item, decoded)
             }
 
+            // Compact CBOR verification: BlockMarker uses compact @SerialName("b") and an empty object payload
+            val markerBytes = cbor.encodeToByteArray(RichTextItem.serializer(), RichTextItem.BlockMarker)
+            assertTrue(markerBytes.size <= 8, "Expected compact BlockMarker CBOR <= 8 bytes, got ${markerBytes.size}")
+
             // Verify discrete FugueOp encoding/decoding for BlockMarker
             var seq = Fugue.empty<RichTextItem>()
             val (seq1, newlineOp) = seq.insertAt(ReplicaId("peer-a"), 0, RichTextItem.Text('\n'))
@@ -268,6 +272,11 @@ val BlockMarkerAndSchemaTest by testSuite {
             assertEquals(fromA.piece(fromC), fromC.piece(fromA))
             assertEquals((fromA.piece(fromB)).piece(fromC), fromA.piece(fromB.piece(fromC)))
             assertEquals(BlockKind.CodeBlock("kotlin"), fromA.piece(fromC).kind)
+
+            // Same-stamp tie-breaking commutativity when both lamport and replicaId match
+            val sameStamp1 = BlockAttributes.heading(1, lamport = 5L, replicaId = peerA)
+            val sameStamp2 = BlockAttributes.heading(3, lamport = 5L, replicaId = peerA)
+            assertEquals(sameStamp1.piece(sameStamp2), sameStamp2.piece(sameStamp1))
         }
 
         test("serializes and deserializes all BlockKind, BlockWrapper, and BlockAttributes variants in CBOR.") {
@@ -465,8 +474,7 @@ val BlockMarkerAndSchemaTest by testSuite {
             assertTrue(projectedUnwrapped[2].opensContainerAt(0))
             assertTrue(projectedUnwrapped[2].opensContainerAt(1))
 
-            // Also verify laminar outer-mismatch rule: if depth 0 has a DIFFERENT WrapperId on p2,
-            // then depth 1 cannot continue p1's inner container even if depth 1 had the same WrapperId
+            // Verify per-depth rule strictly compares wrappers[d].id
             val p2DiffOuter = BlockAttributes.paragraph(
                 wrappers = listOf(
                     BlockWrapper.Blockquote(WrapperId("quote-2")),
@@ -476,7 +484,7 @@ val BlockMarkerAndSchemaTest by testSuite {
             val projectedDiffOuter = WrapperProjection.project(listOf(p1, p2DiffOuter))
             assertEquals(0, projectedDiffOuter[1].sharedPrefixDepth)
             assertTrue(projectedDiffOuter[1].opensContainerAt(0))
-            assertTrue(projectedDiffOuter[1].opensContainerAt(1))
+            assertTrue(projectedDiffOuter[1].continuesContainerAt(1))
         }
 
         test("rebinds contiguous trailing continuation blocks to new WrapperId on split.") {

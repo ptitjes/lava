@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.crdt.span
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
 
@@ -44,6 +45,7 @@ public sealed interface RichTextItem {
      * (`leftOrigin = newlineId`) to distinguish block boundaries from intra-block line breaks.
      */
     @Serializable
+    @SerialName("b")
     public data object BlockMarker : RichTextItem
 }
 

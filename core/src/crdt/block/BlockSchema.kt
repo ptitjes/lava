@@ -274,8 +274,7 @@ public data class BlockWrapperProjection(
  *
  * Rule (`ADR 0019`):
  * A block's wrapper at depth `d` continues an open container if and only if the immediately
- * preceding visible block has a wrapper at depth `d` with the same `wrappers[d].id`
- * (and all outer depths `0..<d` also continue their containers so containers remain strictly laminar);
+ * preceding visible block has a wrapper at depth `d` with the same `wrappers[d].id`;
  * otherwise it opens a new container.
  *
  * Because this rule depends solely on adjacent visible blocks' [WrapperId] tokens rather than
@@ -289,8 +288,7 @@ public object WrapperProjection {
 
     /**
      * Returns `true` if the wrapper at [depth] in [currentWrappers] continues the immediately
-     * preceding visible block's wrapper container at [depth] (comparing `wrappers[d].id` across
-     * `0..depth`).
+     * preceding visible block's wrapper container at [depth] strictly by comparing `wrappers[depth].id`.
      */
     public fun continuesAtDepth(
         previousWrappers: List<BlockWrapper>?,
@@ -301,10 +299,7 @@ public object WrapperProjection {
             "Wrapper depth $depth out of bounds (0..<${currentWrappers.size})"
         }
         if (previousWrappers == null || depth >= previousWrappers.size) return false
-        for (d in 0..depth) {
-            if (previousWrappers[d].id != currentWrappers[d].id) return false
-        }
-        return true
+        return previousWrappers[depth].id == currentWrappers[depth].id
     }
 
     /**
@@ -336,7 +331,7 @@ public object WrapperProjection {
         }
 
         val steps = currentWrappers.mapIndexed { depth, wrapper ->
-            val continues = depth < sharedDepth
+            val continues = continuesAtDepth(previousWrappers, currentWrappers, depth)
             WrapperStepProjection(
                 depth = depth,
                 wrapper = wrapper,
