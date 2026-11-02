@@ -20,18 +20,18 @@ import us.tractat.kuilt.quilter.Quilter
  *
  * Observes causal cut frontiers and local delivery vectors from [Quilter], and reactively
  * triggers [RichTextCrdt.compact], emitting minimal delta [Patch]es containing compaction
- * operations to causally prune tombstones and purge span attributes without corrupting
+ * operations to causally prune tombstones and purge block and span attributes without corrupting
  * uncompacted undoable deletions.
  */
-public class RichTextGcCoordinator<T : Quilted<T>>(
-    private val state: StateFlow<RichTextCrdt<T>>,
+public class RichTextGcCoordinator<Block : Quilted<Block>, Span : Quilted<Span>>(
+    private val state: StateFlow<RichTextCrdt<Block, Span>>,
     private val cutFrontier: StateFlow<CutFrontier>,
     private val delivered: StateFlow<VersionVector>,
-    private val applyCompaction: (Patch<RichTextCrdt<T>>) -> Unit,
+    private val applyCompaction: (Patch<RichTextCrdt<Block, Span>>) -> Unit,
     scope: CoroutineScope,
 ) {
     public constructor(
-        quilter: Quilter<RichTextCrdt<T>>,
+        quilter: Quilter<RichTextCrdt<Block, Span>>,
         scope: CoroutineScope,
     ) : this(
         state = quilter.state,

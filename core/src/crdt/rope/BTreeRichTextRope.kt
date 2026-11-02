@@ -1114,17 +1114,31 @@ public class BTreeRichTextRope<out Block, out Span> internal constructor(
         )
 
         /**
-         * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from a [RichTextCrdt]`<Span>`
+         * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from a [RichTextCrdt]`<Block, Span>`
+         * and [defaultBlockAttributes].
+         */
+        public fun <Block : Quilted<Block>, Span : Quilted<Span>> fromCrdt(
+            crdt: RichTextCrdt<Block, Span>,
+            defaultBlockAttributes: Block,
+            minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
+        ): BTreeRichTextRope<Block, Span> = fromFugue(
+            fugue = crdt.fugue,
+            defaultBlockAttributes = defaultBlockAttributes,
+            blockAttributes = crdt.blockAttributes.entries,
+            spanAttributes = crdt.spanAttributes.entries,
+            minDegree = minDegree,
+        )
+
+        /**
+         * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from a [RichTextCrdt]`<NoBlock, Span>`
          * with `NoBlock` block attributes.
          */
         public fun <Span : Quilted<Span>> fromCrdt(
-            crdt: RichTextCrdt<Span>,
+            crdt: RichTextCrdt<NoBlock, Span>,
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
-        ): BTreeRichTextRope<NoBlock, Span> = fromFugue(
-            fugue = crdt.fugue,
+        ): BTreeRichTextRope<NoBlock, Span> = fromCrdt(
+            crdt = crdt,
             defaultBlockAttributes = NoBlock,
-            blockAttributes = emptyMap(),
-            spanAttributes = crdt.attributes.entries,
             minDegree = minDegree,
         )
 
