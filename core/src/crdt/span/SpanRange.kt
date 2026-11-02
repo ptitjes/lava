@@ -38,6 +38,13 @@ public sealed interface RichTextItem {
         val type: AnchorType,
         val expand: ExpandBehavior = ExpandBehavior.Both,
     ) : RichTextItem
+
+    /**
+     * Zero-length marker placed immediately after a block-splitting `\n` character
+     * (`leftOrigin = newlineId`) to distinguish block boundaries from intra-block line breaks.
+     */
+    @Serializable
+    public data object BlockMarker : RichTextItem
 }
 
 /**

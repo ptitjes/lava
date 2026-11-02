@@ -133,19 +133,26 @@ public class RichTextCrdt<T : Quilted<T>> private constructor(
         var baseIdx = unicodeToEntityIndex(unicodeIndex)
 
         while (baseIdx < active.size) {
-            val item = active[baseIdx]
-            if (item is RichTextItem.Anchor) {
-                val shouldStepPast = when (item.type) {
-                    AnchorType.Start -> item.expand == ExpandBehavior.Before || item.expand == ExpandBehavior.Both
-                    AnchorType.End -> item.expand == ExpandBehavior.None || item.expand == ExpandBehavior.Before
+            when (val item = active[baseIdx]) {
+                is RichTextItem.BlockMarker -> {
+                    if (baseIdx > 0 && active[baseIdx - 1] == RichTextItem.Text('\n')) {
+                        baseIdx++
+                    } else {
+                        break
+                    }
                 }
-                if (shouldStepPast) {
-                    baseIdx++
-                } else {
-                    break
+                is RichTextItem.Anchor -> {
+                    val shouldStepPast = when (item.type) {
+                        AnchorType.Start -> item.expand == ExpandBehavior.Before || item.expand == ExpandBehavior.Both
+                        AnchorType.End -> item.expand == ExpandBehavior.None || item.expand == ExpandBehavior.Before
+                    }
+                    if (shouldStepPast) {
+                        baseIdx++
+                    } else {
+                        break
+                    }
                 }
-            } else {
-                break
+                is RichTextItem.Text -> break
             }
         }
         return baseIdx

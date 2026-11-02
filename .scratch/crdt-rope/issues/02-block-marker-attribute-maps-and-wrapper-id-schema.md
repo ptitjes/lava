@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Generic MetricBTree and Rope/Editor Coordinate Contracts
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `RichTextItem.BlockMarker` is added as a zero-length sequence item alongside `RichTextItem.Text` and `RichTextItem.Anchor`, with compact CBOR serialization and backward-compatible test coverage.
 - [ ] `BlockAttributeMap<B : Quilted<B>>` (or a shared generic `AttributeMap<K, V : Quilted<V>>` backing both `BlockAttributeMap` and `SpanAttributeMap`) merges concurrent updates per `BlockId` via `Quilted.piece`, supports `removeAll(keys)` for causal GC compaction, and provides `NoBlock : Quilted<NoBlock>` for span-only consumers.
