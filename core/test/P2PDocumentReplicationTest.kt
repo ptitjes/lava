@@ -345,10 +345,10 @@ val P2PDocumentReplicationTest by testSuite {
             }
             doc.deleteChar(0) // tombstone 'D'
 
-            val cborBytes = TextCrdt.encode(doc.state)
+            val cborBytes = TextCrdt.encode(doc.currentState)
             val deserialized = TextCrdt.decode(cborBytes)
 
-            assertEquals(doc.state, deserialized)
+            assertEquals(doc.currentState, deserialized)
             assertEquals(doc.text(), deserialized.text())
         }
     }

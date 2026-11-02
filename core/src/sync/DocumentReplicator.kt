@@ -40,7 +40,7 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 public class DocumentReplicator<S : Quilted<S>>(
     public val docId: String = "",
-    public val document: Document<S>,
+    public val document: Document<S, *, *>,
     public val room: Room,
     public val stateSerializer: KSerializer<S>,
     scope: CoroutineScope,
@@ -55,7 +55,7 @@ public class DocumentReplicator<S : Quilted<S>>(
     private val _quilter: Quilter<S> = RoomReplicator(
         room = room,
         id = channelId,
-        initial = document.state,
+        initial = document.currentState,
         stateSerializer = stateSerializer,
         scope = replicatorScope,
         config = config,
@@ -120,7 +120,7 @@ public class DocumentReplicator<S : Quilted<S>>(
     public suspend fun broadcastFullState() {
         if (replicatorJob.isActive) {
             runSuspendCatching {
-                _quilter.apply(Patch(document.state))
+                _quilter.apply(Patch(document.currentState))
             }
         }
     }

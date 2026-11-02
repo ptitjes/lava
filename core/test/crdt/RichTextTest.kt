@@ -161,9 +161,9 @@ val RichTextTest by testSuite {
             rt3.insertChar(0, 'C')
             rt3.insertAnchorPair(SpanId("s3"), 0, 1, QuiltedPayload(tags = setOf("underline")), ExpandBehavior.Both)
 
-            val state1 = rt1.state
-            val state2 = rt2.state
-            val state3 = rt3.state
+            val state1 = rt1.currentState
+            val state2 = rt2.currentState
+            val state3 = rt3.currentState
 
             // Idempotence
             assertEquals(state1, state1.piece(state1))
@@ -747,8 +747,8 @@ val RichTextTest by testSuite {
             // Convergence assertions
             assertEquals(peerA.text(), peerB.text())
             assertEquals(peerB.text(), peerC.text())
-            assertEquals(peerA.state, peerB.state)
-            assertEquals(peerB.state, peerC.state)
+            assertEquals(peerA.currentState, peerB.currentState)
+            assertEquals(peerB.currentState, peerC.currentState)
 
             // Formatting converged in companion SpanAttributeMap
             val span1Payload = peerA.getPayload(SpanId("span-1"))
@@ -786,7 +786,7 @@ val RichTextTest by testSuite {
             // Both should have identical state
             assertEquals(peerA.text(), peerB.text())
             assertEquals(peerA.entityLength(), peerB.entityLength())
-            assertEquals(peerA.state, peerB.state)
+            assertEquals(peerA.currentState, peerB.currentState)
         }
     }
 
@@ -865,7 +865,7 @@ val RichTextTest by testSuite {
             // Verify exact internal sequence topology including span anchors and tombstones
             assertEquals(peerA.entityLength(), restored.entityLength())
             assertEquals(peerA.allItems(), restored.allItems())
-            assertEquals(peerA.state, restored.state)
+            assertEquals(peerA.currentState, restored.currentState)
 
             // Verify span anchors retain exact provenance and metadata
             val originalAnchors = peerA.allItems().filterIsInstance<RichTextItem.Anchor>()

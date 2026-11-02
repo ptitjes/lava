@@ -134,7 +134,7 @@ public class DocumentSession(
     init {
         // Observe mutations from remote peers, local edits, or compactions
         sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            document.stateFlow.collect {
+            document.rope.collect {
                 updateContentState()
             }
         }
@@ -272,10 +272,8 @@ public class DocumentSession(
 
     public suspend fun insertText(offset: Int, text: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
-        document.transact {
-            for (i in text.indices) {
-                document.insertChar(offset + i, text[i])
-            }
+        document.edit(coalesce = false) {
+            insert(offset, text)
         }
         document.flushActiveGroup()
         document.save(store, docId)
@@ -294,10 +292,8 @@ public class DocumentSession(
 
     public suspend fun deleteText(offset: Int, length: Int): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
-        document.transact {
-            repeat(length) {
-                document.deleteChar(offset)
-            }
+        document.edit(coalesce = false) {
+            delete(offset..<(offset + length))
         }
         document.flushActiveGroup()
         document.save(store, docId)
@@ -316,11 +312,8 @@ public class DocumentSession(
 
     public suspend fun replaceRange(offset: Int, length: Int, replacement: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
-        document.transact {
-            document.deleteRange(offset, offset + length)
-            for (i in replacement.indices) {
-                document.insertChar(offset + i, replacement[i])
-            }
+        document.edit(coalesce = false) {
+            replace(offset..<(offset + length), replacement)
         }
         document.flushActiveGroup()
         document.save(store, docId)
@@ -339,11 +332,8 @@ public class DocumentSession(
 
     public suspend fun replaceText(newText: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
-        document.transact {
-            document.deleteRange(0, document.length)
-            for (i in newText.indices) {
-                document.insertChar(i, newText[i])
-            }
+        document.edit(coalesce = false) {
+            replace(0..<length, newText)
         }
         document.flushActiveGroup()
         document.save(store, docId)

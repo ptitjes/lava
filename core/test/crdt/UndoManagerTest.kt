@@ -166,7 +166,7 @@ val UndoManagerTest by testSuite {
             for (ch in "hello") {
                 seqA.insertChar(seqA.length, ch)
             }
-            seqB.piece(seqA.state)
+            seqB.piece(seqA.currentState)
             assertEquals("hello", seqB.text())
 
             // Peer B deletes "ll"
@@ -181,8 +181,8 @@ val UndoManagerTest by testSuite {
             assertEquals("hello world", seqA.text())
 
             // Sync
-            seqA.piece(seqB.state)
-            seqB.piece(seqA.state)
+            seqA.piece(seqB.currentState)
+            seqB.piece(seqA.currentState)
             assertEquals("heo world", seqA.text())
             assertEquals("heo world", seqB.text())
 
@@ -191,7 +191,7 @@ val UndoManagerTest by testSuite {
             assertEquals("hello world", seqB.text())
 
             // Sync to Peer A
-            seqA.piece(seqB.state)
+            seqA.piece(seqB.currentState)
             assertEquals("hello world", seqA.text())
             assertEquals("hello world", seqB.text())
         }
@@ -201,14 +201,14 @@ val UndoManagerTest by testSuite {
             val seqB = Text(replicaId = ReplicaId("peer-b"))
 
             seqA.insertChar(0, 'X')
-            seqB.piece(seqA.state)
+            seqB.piece(seqA.currentState)
 
             // Both peers delete 'X' concurrently
             seqA.deleteChar(0)
             seqB.deleteChar(0)
 
-            seqA.piece(seqB.state)
-            seqB.piece(seqA.state)
+            seqA.piece(seqB.currentState)
+            seqB.piece(seqA.currentState)
             assertEquals("", seqA.text())
             assertEquals("", seqB.text())
 
@@ -216,14 +216,14 @@ val UndoManagerTest by testSuite {
             assertTrue(seqA.undo())
             assertEquals("", seqA.text()) // still deleted because Peer B deletion is still active
 
-            seqB.piece(seqA.state)
+            seqB.piece(seqA.currentState)
             assertEquals("", seqB.text())
 
             // Now Peer B also undos deletion
             assertTrue(seqB.undo())
             assertEquals("X", seqB.text())
 
-            seqA.piece(seqB.state)
+            seqA.piece(seqB.currentState)
             assertEquals("X", seqA.text())
         }
     }

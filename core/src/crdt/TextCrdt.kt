@@ -112,6 +112,12 @@ public class TextCrdt private constructor(
     /** Return number of visible characters. */
     public fun length(): Int = fugue.size
 
+    /** Return number of entities in [baseSequence] (including uncompacted tombstones). */
+    public val entityCount: Int get() = baseSequence.size
+
+    /** Return number of entities in [baseSequence] (including uncompacted tombstones). */
+    public fun entityLength(): Int = baseSequence.size
+
     /** Check whether visible text is empty. */
     public fun isEmpty(): Boolean = fugue.size == 0
 
@@ -130,29 +136,22 @@ public class TextCrdt private constructor(
     /** Return all character node IDs currently marked as deleted. */
     public fun allDeletedIds(): Set<FugueId> = deletions.allDeleted()
 
-    /** Retrieve the [FugueId] of the visible character at [index]. */
-    internal fun idAt(index: Int): FugueId? = fugue.idAt(index)
-
-    /** Return the visible index of character node [id], or -1 if deleted or missing. */
-    internal fun indexOf(id: FugueId): Int = fugue.indexOf(id)
-
-    /** Return all visible insert operations in sequence order. */
-    internal fun visibleOps(): List<FugueOp.Insert<Char>> = fugue.visibleOps()
-
     /** Maximum Lamport clock observed across operations and deletion records. */
     public fun maxLamport(): Long = fugue.maxLamport()
 
     /**
-     * Insert a character at the given visible [index].
+     * Insert a character at the given `baseSequence` [entityIndex].
      *
      * @param replicaId the local replica ID
-     * @param index the visible character position to insert at (0-based, in `0..length()`)
-     * @param ch the character to insert
+     * @param entityIndex the `baseSequence` entity position to insert at (0-based, in `0..baseSequence.size`)
+     * @param char the character to insert
      * @return structured [EditResult] with updated state, minimal delta patch, and inserted [FugueId]
      */
-    public fun insertChar(replicaId: ReplicaId, index: Int, ch: Char): EditResult<TextCrdt, FugueId> {
-        require(index in 0..length()) { "Index $index out of bounds for length ${length()}" }
-        val (newFugue, insertOp) = fugue.insertAt(replicaId, index, ch)
+    public fun insertChar(replicaId: ReplicaId, entityIndex: Int, char: Char): EditResult<TextCrdt, FugueId> {
+        require(entityIndex in 0..baseSequence.size) {
+            "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
+        }
+        val (newFugue, insertOp) = fugue.insertAtEntity(replicaId, entityIndex, char)
         val newState = TextCrdt(newFugue)
         val delta = TextCrdt(
             baseSequence = Fugue.empty<Char>().apply(insertOp),
@@ -162,15 +161,17 @@ public class TextCrdt private constructor(
     }
 
     /**
-     * Insert a string of text at the given visible [index].
+     * Insert a string of text starting at the given `baseSequence` [entityIndex].
      *
      * @param replicaId the local replica ID
-     * @param index the visible character position to insert at
+     * @param entityIndex the `baseSequence` entity position to insert at (0-based, in `0..baseSequence.size`)
      * @param text the text to insert
      * @return structured [EditResult] with updated state, minimal delta patch, and list of inserted [FugueId]s
      */
-    public fun insertText(replicaId: ReplicaId, index: Int, text: CharSequence): EditResult<TextCrdt, List<FugueId>> {
-        require(index in 0..length()) { "Index $index out of bounds for length ${length()}" }
+    public fun insertText(replicaId: ReplicaId, entityIndex: Int, text: CharSequence): EditResult<TextCrdt, List<FugueId>> {
+        require(entityIndex in 0..baseSequence.size) {
+            "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
+        }
         if (text.isEmpty()) {
             return EditResult(this, Patch(empty()), emptyList())
         }
@@ -180,7 +181,7 @@ public class TextCrdt private constructor(
         var deltaBase = Fugue.empty<Char>()
 
         for (i in text.indices) {
-            val (nextFugue, op) = currentFugue.insertAt(replicaId, index + i, text[i])
+            val (nextFugue, op) = currentFugue.insertAtEntity(replicaId, entityIndex + i, text[i])
             currentFugue = nextFugue
             insertedIds.add(op.id)
             deltaBase = deltaBase.apply(op)
@@ -213,48 +214,6 @@ public class TextCrdt private constructor(
         val newState = TextCrdt(newFugue)
         val delta = TextCrdt(baseSequence = Fugue.empty(), deletions = delPatch.delta)
         return EditResult(newState, Patch(delta), true)
-    }
-
-    /**
-     * Delete the visible character at the given [index].
-     *
-     * @param replicaId the local replica ID
-     * @param index the visible position to delete (0-based)
-     * @return structured [EditResult] with updated state, minimal delta patch, and deleted [FugueId] (or null if out of bounds)
-     */
-    public fun deleteChar(replicaId: ReplicaId, index: Int): EditResult<TextCrdt, FugueId?> {
-        if (index < 0 || index >= length()) {
-            return EditResult(this, Patch(empty()), null)
-        }
-        val id = idAt(index) ?: return EditResult(this, Patch(empty()), null)
-        val result = deleteById(replicaId, id)
-        return EditResult(result.state, result.patch, id)
-    }
-
-    /**
-     * Delete a contiguous range of visible characters `start until end`.
-     */
-    public fun deleteRange(replicaId: ReplicaId, start: Int, end: Int): EditResult<TextCrdt, List<FugueId>> {
-        require(start in 0..end && end <= length()) { "Invalid range $start..$end for length ${length()}" }
-        if (start == end) {
-            return EditResult(this, Patch(empty()), emptyList())
-        }
-
-        val idsToDelete = (start until end).mapNotNull { idAt(it) }
-        var currentFugue = fugue
-        var mergedDeletions = ReversibleDeletions.empty<FugueId>()
-        var nextLamport = maxLamport()
-
-        for (id in idsToDelete) {
-            nextLamport++
-            val (nextFugue, patch) = currentFugue.delete(replicaId, nextLamport, id)
-            currentFugue = nextFugue
-            mergedDeletions = mergedDeletions.piece(patch.delta)
-        }
-
-        val newState = TextCrdt(currentFugue)
-        val delta = TextCrdt(baseSequence = Fugue.empty(), deletions = mergedDeletions)
-        return EditResult(newState, Patch(delta), idsToDelete)
     }
 
     /**

@@ -95,7 +95,7 @@ public class DocumentSessionManager(
             managerScope.launch(dispatcher) {
                 val loaded = loadTextDocument(store, docId, peerId)
                 if (loaded != null) {
-                    candidate.piece(loaded.state)
+                    candidate.piece(loaded.currentState)
                 }
             }
         }
@@ -254,7 +254,7 @@ public class DocumentSessionManager(
                 }
                 val loaded = loadTextDocument(store, docId, peerId)
                 if (loaded != null) {
-                    doc.piece(loaded.state)
+                    doc.piece(loaded.currentState)
                     session.updateContentState()
                 }
             }
@@ -262,7 +262,7 @@ public class DocumentSessionManager(
             managerScope.launch(dispatcher, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                 val loaded = loadTextDocument(store, docId, peerId)
                 if (loaded != null) {
-                    winner.document.piece(loaded.state)
+                    winner.document.piece(loaded.currentState)
                     winner.updateContentState()
                 }
             }
@@ -379,8 +379,8 @@ public class DocumentSessionManager(
         for (rep in reps) {
             val repDoc = rep.document
             if (repDoc !== session.document && repDoc is Text) {
-                repDoc.piece(session.document.state)
-                session.document.piece(repDoc.state)
+                repDoc.piece(session.document.currentState)
+                session.document.piece(repDoc.currentState)
             }
         }
     }

@@ -160,6 +160,30 @@ public class UndoableFugue<V : Any> private constructor(
     }
 
     /**
+     * Insert [value] at `baseSequence` entity position [entityIndex] (in `0..baseSequence.size`).
+     *
+     * Origins are resolved directly against [baseSequence].
+     */
+    public fun insertAtEntity(
+        replicaId: ReplicaId,
+        entityIndex: Int,
+        value: V,
+    ): Pair<UndoableFugue<V>, FugueOp.Insert<V>> {
+        require(entityIndex in 0..baseSequence.size) {
+            "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
+        }
+
+        val (newBase, insertOp) = baseSequence.insertAt(replicaId, entityIndex, value)
+        val newActive = activeSequence.apply(insertOp)
+        val newState = UndoableFugue(
+            baseSequence = newBase,
+            deletions = deletions,
+            activeSequence = newActive,
+        )
+        return newState to insertOp
+    }
+
+    /**
      * Insert [value] at visible position [index].
      *
      * Origins are resolved against [activeSequence],
@@ -283,12 +307,12 @@ public class UndoableFugue<V : Any> private constructor(
         var compactedAny = false
 
         while (true) {
-            val activeBeforeIds = currentActive.operations().map { it.id }.toSet()
+            val activeBeforeIds = currentActive.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
             val result = currentActive.compact(stableCut, frontierMax, delivered)
                 ?: currentBase.compact(stableCut, frontierMax, delivered)
                 ?: break
             val (compactedActive, compactOp) = result
-            val activeAfterIds = compactedActive.operations().map { it.id }.toSet()
+            val activeAfterIds = compactedActive.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
             val compactedIds = (activeBeforeIds - activeAfterIds) + compactOp.positions.keys
 
             currentActive = compactedActive
@@ -299,7 +323,7 @@ public class UndoableFugue<V : Any> private constructor(
 
         if (!compactedAny) return this to null
 
-        val baseIds = currentBase.operations().map { it.id }.toSet()
+        val baseIds = currentBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
         val missingFromBase = currentDeletions.allDeleted().filter { it !in baseIds }.toSet()
         if (missingFromBase.isNotEmpty()) {
             currentDeletions = currentDeletions.purge(missingFromBase)
@@ -323,7 +347,7 @@ public class UndoableFugue<V : Any> private constructor(
     override fun piece(other: UndoableFugue<V>): UndoableFugue<V> {
         val mergedBase = baseSequence.piece(other.baseSequence)
         val mergedDeletions = deletions.piece(other.deletions)
-        val baseIds = mergedBase.operations().map { it.id }.toSet()
+        val baseIds = mergedBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
         val missingIds = mergedDeletions.allDeleted().filter { it !in baseIds }.toSet()
         val finalDeletions = if (missingIds.isNotEmpty()) {
             mergedDeletions.purge(missingIds)
@@ -357,7 +381,7 @@ public class UndoableFugue<V : Any> private constructor(
             base: Fugue<V>,
             deletions: ReversibleDeletions<FugueId>,
         ): Fugue<V> {
-            val baseIds = base.operations().map { it.id }.toSet()
+            val baseIds = base.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
             val validDeleted = deletions.allDeleted().filter { it in baseIds }
             return if (validDeleted.isEmpty()) {
                 base

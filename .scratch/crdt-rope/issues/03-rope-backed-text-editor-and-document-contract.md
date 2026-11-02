@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Generic MetricBTree and Rope/Editor Coordinate Contracts
 
-**Status:** ready-for-agent
+**Status:** done
 
 Type shape from design specification (`ADR 0019`):
 
@@ -23,7 +23,7 @@ public abstract class Document<S : Quilted<S>, out R : BlockRope<*>, E>(
 }
 ```
 
-- [ ] `Document<S : Quilted<S>, out R : BlockRope<*>, E>` exposes `rope: StateFlow<R>`, `currentRope: R`, `state: StateFlow<S>`, `patches: SharedFlow<Patch<S>>`, and `fun <T> edit(coalesce: Boolean = true, block: E.() -> T): T`, emitting a single coalesced `Patch<S>` and updated `R` snapshot per `edit` call.
-- [ ] `TextCrdt` mutators speak solely in terms of `entityIndex: Int` and `FugueId` (`insertChar(replicaId, entityIndex, char)`, `insertText(replicaId, entityIndex, text)`, `deleteById(replicaId, id)`, `undeleteById(replicaId, id)`), removing character-index mutators from `TextCrdt`.
-- [ ] `TextRope` is implemented on top of `MetricBTree` over `UndoableFugue<Char>` entities (including zero-weight tombstones), supporting $O(\log N)$ `indexToPosition`, `positionToIndex`, `lineRange`, `blockAt`, `blockAtIndex`, `blockAtPosition`, and `blockById` (where line 0 has `BlockId.HEAD` and subsequent lines have `BlockId(newlineId)`).
-- [ ] `Text : Document<TextCrdt, TextRope, TextEditor>` updates its `TextRope` incrementally in $O(\log N)$ on local `edit { ... }` operations and `undo()` / `redo()`, and rebuilds it in $O(N)$ bottom-up on initial load, `compact`, and remote `piece` merges, with all `Text`, `DocumentSession`, `DocumentRepository`, and plain-text test suites migrated and passing.
+- [x] `Document<S : Quilted<S>, out R : BlockRope<*>, E>` exposes `rope: StateFlow<R>`, `currentRope: R`, `state: StateFlow<S>`, `patches: SharedFlow<Patch<S>>`, and `fun <T> edit(coalesce: Boolean = true, block: E.() -> T): T`, emitting a single coalesced `Patch<S>` and updated `R` snapshot per `edit` call.
+- [x] `TextCrdt` mutators speak solely in terms of `entityIndex: Int` and `FugueId` (`insertChar(replicaId, entityIndex, char)`, `insertText(replicaId, entityIndex, text)`, `deleteById(replicaId, id)`, `undeleteById(replicaId, id)`), removing character-index mutators from `TextCrdt`.
+- [x] `TextRope` is implemented on top of `MetricBTree` over `UndoableFugue<Char>` entities (including zero-weight tombstones), supporting $O(\log N)$ `indexToPosition`, `positionToIndex`, `lineRange`, `blockAt`, `blockAtIndex`, `blockAtPosition`, and `blockById` (where line 0 has `BlockId.HEAD` and subsequent lines have `BlockId(newlineId)`).
+- [x] `Text : Document<TextCrdt, TextRope, TextEditor>` updates its `TextRope` incrementally in $O(\log N)$ on local `edit { ... }` operations and `undo()` / `redo()`, and rebuilds it in $O(N)$ bottom-up on initial load, `compact`, and remote `piece` merges, with all `Text`, `DocumentSession`, `DocumentRepository`, and plain-text test suites migrated and passing.

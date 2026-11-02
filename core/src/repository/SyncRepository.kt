@@ -810,9 +810,9 @@ public class LavaSyncRepository(
                 val currentDocRepo = documentRepository as? LavaDocumentRepository
                 val currentSession = currentDocRepo?.sessionManager?.getSession(docId)
                 if (currentSession != null && currentSession.document !== doc) {
-                    currentSession.document.piece(doc.state)
+                    currentSession.document.piece(doc.currentState)
                 }
-                currentDocRepo?.sessionManager?.updateSessionContentFromRemote(docId, doc.state)
+                currentDocRepo?.sessionManager?.updateSessionContentFromRemote(docId, doc.currentState)
                 val rootId = currentSession?.rootId ?: findRootIdForDoc(docId)
                 val title = if (rootId.isNotBlank()) {
                     treeRepository.findDocTitle(docId) ?: docId
@@ -851,7 +851,7 @@ public class LavaSyncRepository(
         scope.launch(dispatcher) {
             val loaded = loadTextDocument(store, docId, peerId)
             if (loaded != null) {
-                doc.piece(loaded.state)
+                doc.piece(loaded.currentState)
             }
             runSuspendCatching { replicator.broadcast() }
         }

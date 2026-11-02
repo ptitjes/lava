@@ -317,8 +317,8 @@ public class LavaDocumentRepository(
             existingSession.insertText(offset, text)
         } else {
             mutateWithoutAcquiringHandle(rootId, docId) { doc ->
-                doc.transact {
-                    doc.insertText(offset, text)
+                doc.edit(coalesce = false) {
+                    insert(offset, text)
                 }
                 true
             }
@@ -332,8 +332,8 @@ public class LavaDocumentRepository(
             existingSession.deleteText(offset, length)
         } else {
             mutateWithoutAcquiringHandle(rootId, docId) { doc ->
-                doc.transact {
-                    doc.deleteRange(offset, offset + length)
+                doc.edit(coalesce = false) {
+                    delete(offset..<(offset + length))
                 }
                 true
             }
@@ -347,9 +347,8 @@ public class LavaDocumentRepository(
             existingSession.replaceRange(offset, length, replacement)
         } else {
             mutateWithoutAcquiringHandle(rootId, docId) { doc ->
-                doc.transact {
-                    doc.deleteRange(offset, offset + length)
-                    doc.insertText(offset, replacement)
+                doc.edit(coalesce = false) {
+                    replace(offset..<(offset + length), replacement)
                 }
                 true
             }
@@ -363,9 +362,8 @@ public class LavaDocumentRepository(
             existingSession.replaceText(newText)
         } else {
             mutateWithoutAcquiringHandle(rootId, docId) { doc ->
-                doc.transact {
-                    doc.deleteRange(0, doc.length)
-                    doc.insertText(0, newText)
+                doc.edit(coalesce = false) {
+                    replace(0..<length, newText)
                 }
                 true
             }
@@ -456,7 +454,7 @@ public class LavaDocumentRepository(
     override suspend fun encodeDocumentState(docId: String): ByteArray? = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
-            TextCrdt.encode(existingSession.document.state)
+            TextCrdt.encode(existingSession.document.currentState)
         } else {
             store.read(DurableStoreKeys.docContent(docId))
         }

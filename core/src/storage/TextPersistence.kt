@@ -16,9 +16,9 @@ public suspend fun Text.save(store: DurableStore, docId: String) {
     val textKey = DurableStoreKeys.docText(docId)
     val frontierKey = DurableStoreKeys.docFrontier(docId)
 
-    val contentBytes = TextCrdt.encode(state)
+    val contentBytes = TextCrdt.encode(currentState)
     val textBytes = text().encodeToByteArray()
-    val frontierBytes = Cbor.encodeToByteArray(VersionVector.serializer(), state.causalFloor())
+    val frontierBytes = Cbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
 
     store.writeAtomically(contentKey, contentBytes)
     store.writeAtomically(textKey, textBytes)

@@ -38,30 +38,40 @@ val DocumentTest by testSuite {
 
             yield()
 
-            assertEquals("", docA.stateFlow.value.text())
+            assertEquals("", docA.state.value.text())
+            assertEquals("", docA.currentRope.text())
             assertEquals("", docA.text())
             assertEquals(0, docA.length)
 
-            // Local insert
-            docA.insertText(0, "Hi")
+            // Local insert via transactional edit
+            docA.edit {
+                insert(0, "Hi")
+            }
             docA.flushActiveGroup()
 
-            assertEquals("Hi", docA.stateFlow.value.text())
+            assertEquals("Hi", docA.state.value.text())
+            assertEquals("Hi", docA.rope.value.text())
+            assertEquals("Hi", docA.currentRope.text())
             assertEquals("Hi", docA.text())
             assertEquals(2, docA.length)
 
             // Undo
             assertTrue(docA.undo())
-            assertEquals("", docA.stateFlow.value.text())
+            assertEquals("", docA.state.value.text())
+            assertEquals("", docA.rope.value.text())
 
             // Redo
             assertTrue(docA.redo())
-            assertEquals("Hi", docA.stateFlow.value.text())
+            assertEquals("Hi", docA.state.value.text())
+            assertEquals("Hi", docA.rope.value.text())
 
             // Remote edit merge via piece
-            docB.insertText(0, "Yo")
-            docA.piece(docB.state)
+            docB.edit {
+                insert(0, "Yo")
+            }
+            docA.piece(docB.currentState)
             assertEquals(true, docA.text().contains("Yo"))
+            assertEquals(docA.text(), docA.currentRope.text())
 
             yield()
 
@@ -112,22 +122,35 @@ val DocumentTest by testSuite {
             assertEquals(5, doc.span(SpanId("span-1"))?.end)
         }
 
-        test("Transact groups multiple edits into a single atomic undo unit.") {
+        test("Transact and edit(coalesce = true/false) group multiple edits into a single atomic undo unit and single Patch emission.") {
             val doc = Text("peer-tx")
-            doc.transact {
-                doc.insertText(0, "First ")
-                doc.insertText(6, "Second ")
-                doc.insertText(13, "Third")
+            val patches = mutableListOf<String>()
+            val job = launch {
+                doc.patches.collect { patches.add(it.delta.text()) }
             }
+            yield()
+
+            doc.edit {
+                insert(0, "First ")
+                insert(6, "Second ")
+                insert(13, "Third")
+            }
+            yield()
 
             assertEquals("First Second Third", doc.text())
+            assertEquals("First Second Third", doc.currentRope.text())
             assertEquals(1, doc.undoStackDepth())
+            assertEquals(1, patches.size)
 
             assertTrue(doc.undo())
             assertEquals("", doc.text())
+            assertEquals("", doc.currentRope.text())
 
             assertTrue(doc.redo())
             assertEquals("First Second Third", doc.text())
+            assertEquals("First Second Third", doc.currentRope.text())
+
+            job.cancel()
         }
 
         test("UndoManager respects 200-group cap and breaks on punctuation boundaries.") {
@@ -135,23 +158,23 @@ val DocumentTest by testSuite {
             val doc = Text(ReplicaId("peer-cap"), clock = { time })
 
             // Word 1: "abc"
-            doc.insertChar(0, 'a')
-            doc.insertChar(1, 'b')
-            doc.insertChar(2, 'c')
+            doc.edit { insert(0, "a") }
+            doc.edit { insert(1, "b") }
+            doc.edit { insert(2, "c") }
             assertEquals(1, doc.undoStackDepth())
 
             // Punctuation space breaks boundary and flushes previous group into undo stack
-            doc.insertChar(3, ' ')
+            doc.edit { insert(3, " ") }
             assertEquals(1, doc.undoStackDepth())
 
             // Word 2: "def"
-            doc.insertChar(4, 'd')
+            doc.edit { insert(4, "d") }
             assertEquals(2, doc.undoStackDepth())
 
             // Test 200-group cap
             for (i in 0 until 250) {
                 time += 1000L // Exceed 750ms so each edit is a separate group
-                doc.insertChar(doc.length, (('a'.code + (i % 26)).toChar()))
+                doc.edit { insert(length, (('a'.code + (i % 26)).toChar()).toString()) }
             }
             doc.flushActiveGroup()
 

@@ -97,7 +97,7 @@ val RichTextReplicatorTest by testSuite {
                 until(5.seconds) { rtA.text() == "Knowledge Graph!" && rtA.getPayload(SpanId("span-kg"))?.classes?.contains("schema:Semilattice") == true }
 
                 assertEquals(rtA.text(), rtB.text())
-                assertEquals(rtA.state, rtB.state)
+                assertEquals(rtA.currentState, rtB.currentState)
 
                 repA.close()
                 repB.close()

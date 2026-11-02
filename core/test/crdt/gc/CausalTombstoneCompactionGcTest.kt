@@ -80,7 +80,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 repB.broadcastFullState()
 
                 until(15.seconds) {
-                    seqA.state.activeSequence.size == 5 && seqB.state.activeSequence.size == 5
+                    seqA.currentState.activeSequence.size == 5 && seqB.currentState.activeSequence.size == 5
                 }
 
                 assertEquals("Hello", seqA.text())
@@ -270,14 +270,14 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 }
 
                 val seqB = Text(replicaId = ReplicaId("peer-b"))
-                seqB.piece(seqA.state)
+                seqB.piece(seqA.currentState)
 
                 val seqC = Text(replicaId = ReplicaId("peer-c"))
-                seqC.piece(seqA.state)
+                seqC.piece(seqA.currentState)
 
                 // Peer A and B edit and compact tombstones
                 seqA.deleteChar(0) // Remove 'B' -> "ase text for collaborative editing."
-                seqB.piece(seqA.state)
+                seqB.piece(seqA.currentState)
 
                 // Compact on A and B
                 val cut = CutFrontier(
@@ -286,15 +286,15 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 )
                 val delivered = VersionVector(mapOf(ReplicaId("peer-a") to 1L, ReplicaId("peer-b") to 0L))
                 seqA.compact(cut.stableCut, cut.frontierMax, delivered)
-                seqB.piece(seqA.state)
+                seqB.piece(seqA.currentState)
 
                 // Peer C was lagging and makes a concurrent edit at index 5
                 seqC.insertChar(4, '-') // "Base- text for collaborative editing."
 
                 // Merge C's edit into compacted sequence A and B
-                seqA.piece(seqC.state)
-                seqB.piece(seqC.state)
-                seqC.piece(seqA.state)
+                seqA.piece(seqC.currentState)
+                seqB.piece(seqC.currentState)
+                seqC.piece(seqA.currentState)
 
                 assertEquals(seqA.text(), seqB.text())
                 assertEquals(seqB.text(), seqC.text())
@@ -481,7 +481,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     for (i in 0 until numPeers) {
                         for (j in 0 until numPeers) {
                             if (i != j) {
-                                seqs[i].piece(seqs[j].state)
+                                seqs[i].piece(seqs[j].currentState)
                                 trees[i].piece(trees[j].state)
                             }
                         }
@@ -516,7 +516,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 for (i in 0 until numPeers) {
                     for (j in 0 until numPeers) {
                         if (i != j) {
-                            seqs[i].piece(seqs[j].state)
+                            seqs[i].piece(seqs[j].currentState)
                             trees[i].piece(trees[j].state)
                         }
                     }

@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.crdt
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.crdt.rope.BTreeTextRope
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.save
@@ -23,6 +24,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.seconds
 
+private fun TextRope.checkInvariants() {
+    (this as BTreeTextRope).tree.checkInvariants()
+}
+
+private val TextRope.entityCount: Int
+    get() = (this as BTreeTextRope).entityCount
+
 @OptIn(ExperimentalSerializationApi::class)
 val TextDocumentTest by testSuite {
 
@@ -32,7 +40,7 @@ val TextDocumentTest by testSuite {
             val docB = Text(replicaId = ReplicaId("peer-b"))
 
             // Both start empty, piece should be a no-op
-            docA.piece(docB.state)
+            docA.piece(docB.currentState)
             assertEquals("", docA.text())
             assertEquals("", docB.text())
         }
@@ -42,8 +50,8 @@ val TextDocumentTest by testSuite {
             val docA = Text(replicaId = ReplicaId("peer-a"), initialState = shared)
             val docB = Text(replicaId = ReplicaId("peer-b"), initialState = shared)
 
-            docA.piece(docB.state)
-            docB.piece(docA.state)
+            docA.piece(docB.currentState)
+            docB.piece(docA.currentState)
 
             assertEquals(docA.text(), docB.text())
         }
@@ -128,16 +136,16 @@ val TextDocumentTest by testSuite {
             assertEquals(docA.length, restored.length)
 
             // Verify bit-for-bit CRDT equality
-            assertEquals(docA.state, restored.state)
+            assertEquals(docA.currentState, restored.currentState)
 
             // Prove causal continuity and zero data loss through subsequent concurrent edits
             docA.insertChar(docA.length, '!')
             restored.insertChar(restored.length, '?')
-            docA.piece(restored.state)
-            restored.piece(docA.state)
+            docA.piece(restored.currentState)
+            restored.piece(docA.currentState)
 
             assertEquals(docA.text(), restored.text())
-            assertEquals(docA.state, restored.state)
+            assertEquals(docA.currentState, restored.currentState)
         }
 
         test("returns null for unknown document.") {
@@ -162,8 +170,8 @@ val TextDocumentTest by testSuite {
             val docB = handleB.session.document
 
             // Initial sync: both empty
-            docB.piece(docA.state)
-            docA.piece(docB.state)
+            docB.piece(docA.currentState)
+            docA.piece(docB.currentState)
             assertEquals("", docA.text())
             assertEquals("", docB.text())
 
@@ -193,16 +201,16 @@ val TextDocumentTest by testSuite {
             val docB = handleB.session.document
 
             // Pre-partition sync
-            docA.piece(docB.state)
-            docB.piece(docA.state)
+            docA.piece(docB.currentState)
+            docB.piece(docA.currentState)
 
             // Partition: both peers independently save their state
             docA.save(storeA, "doc-1")
             docB.save(storeB, "doc-1")
 
             // Heal partition: bidirectional merge
-            docA.piece(docB.state)
-            docB.piece(docA.state)
+            docA.piece(docB.currentState)
+            docB.piece(docA.currentState)
 
             assertEquals(docA.text(), docB.text())
 
@@ -255,7 +263,7 @@ val TextDocumentTest by testSuite {
                 until(3.seconds) { docB.text() == docA.text() }
 
                 assertEquals(docA.text(), docB.text())
-                assertEquals(docA.state, docB.state)
+                assertEquals(docA.currentState, docB.currentState)
 
                 repA.close()
                 repB.close()
@@ -298,6 +306,209 @@ val TextDocumentTest by testSuite {
             } finally {
                 testJob.cancel()
             }
+        }
+    }
+
+    testSuite("TextRope and TextEditor Coordinate & Block Queries") {
+        test("empty TextRope has 1 line and 1 block with BlockId.HEAD and empty ranges.") {
+            val doc = Text("peer-rope-empty")
+            val rope = doc.currentRope
+            rope.checkInvariants()
+
+            assertEquals(0, rope.length)
+            assertEquals(1, rope.lineCount)
+            assertEquals(1, rope.blockCount)
+            assertEquals("", rope.text())
+            assertEquals(Position.ZERO, rope.indexToPosition(0))
+            assertEquals(0, rope.positionToIndex(Position.ZERO))
+            assertEquals(0..<0, rope.lineRange(0))
+
+            val headBlock = BlockRange(
+                id = BlockId.HEAD,
+                blockIndex = 0,
+                charRange = 0..<0,
+                lineRange = 0..0,
+                attributes = Unit,
+            )
+            assertEquals(listOf(headBlock), rope.blocks)
+            assertEquals(headBlock, rope.blockAt(0))
+            assertEquals(headBlock, rope.blockAtIndex(0))
+            assertEquals(headBlock, rope.blockAtPosition(Position.ZERO))
+            assertEquals(headBlock, rope.blockById(BlockId.HEAD))
+        }
+
+        test("resolves indexToPosition, positionToIndex, lineRange, and BlockRange<Unit> across multiple lines and tombstones.") {
+            val doc = Text("peer-rope-lines")
+            doc.edit {
+                insert(0, "Alpha\nBeta\n\nGamma")
+            }
+
+            val rope1 = doc.currentRope
+            rope1.checkInvariants()
+            assertEquals("Alpha\nBeta\n\nGamma", rope1.text())
+            assertEquals(17, rope1.length)
+            assertEquals(4, rope1.lineCount)
+            assertEquals(4, rope1.blockCount)
+
+            // Line ranges (excluding trailing '\n')
+            assertEquals(0..<5, rope1.lineRange(0))   // "Alpha"
+            assertEquals(6..<10, rope1.lineRange(1))  // "Beta"
+            assertEquals(11..<11, rope1.lineRange(2)) // ""
+            assertEquals(12..<17, rope1.lineRange(3)) // "Gamma"
+
+            // Round-trip every valid character index 0..length <-> Position
+            for (idx in 0..rope1.length) {
+                val pos = rope1.indexToPosition(idx)
+                assertEquals(idx, rope1.positionToIndex(pos), "Round-trip failed for index $idx -> $pos")
+                val blockByIdx = rope1.blockAtIndex(idx)
+                val blockByPos = rope1.blockAtPosition(pos)
+                assertEquals(blockByIdx, blockByPos)
+                assertEquals(pos.line, blockByIdx.blockIndex)
+            }
+
+            // Specific positions
+            assertEquals(Position(0, 0), rope1.indexToPosition(0))
+            assertEquals(Position(0, 5), rope1.indexToPosition(5)) // at first '\n'
+            assertEquals(Position(1, 0), rope1.indexToPosition(6)) // 'B'
+            assertEquals(Position(1, 4), rope1.indexToPosition(10)) // at second '\n'
+            assertEquals(Position(2, 0), rope1.indexToPosition(11)) // at third '\n' (empty line)
+            assertEquals(Position(3, 0), rope1.indexToPosition(12)) // 'G'
+            assertEquals(Position(3, 5), rope1.indexToPosition(17)) // end of document
+
+            // Block identities: block 0 is HEAD, blocks 1..3 have BlockId(newlineId)
+            val blocks1 = rope1.blocks
+            assertEquals(4, blocks1.size)
+            assertEquals(BlockId.HEAD, blocks1[0].id)
+            for (bIdx in blocks1.indices) {
+                val b = blocks1[bIdx]
+                assertEquals(bIdx, b.blockIndex)
+                assertEquals(rope1.lineRange(bIdx), b.charRange)
+                assertEquals(bIdx..bIdx, b.lineRange)
+                assertEquals(b, rope1.blockAt(bIdx))
+                assertEquals(b, rope1.blockById(b.id))
+            }
+
+            // Delete second newline (at index 10) via Position(1, 4) to merge line 1 and line 2
+            val deletedNewlineBlockId = blocks1[2].id
+            doc.edit {
+                delete(Position(1, 4), count = 1)
+            }
+            val rope2 = doc.currentRope
+            rope2.checkInvariants()
+            assertEquals("Alpha\nBeta\nGamma", rope2.text())
+            assertEquals(3, rope2.lineCount)
+            assertEquals(3, rope2.blockCount)
+            // Tombstoned newline is no longer an active block
+            assertEquals(null, rope2.blockById(deletedNewlineBlockId))
+
+            // Undo restores the deleted newline and its exact BlockId
+            kotlin.test.assertTrue(doc.undo())
+            val ropeRestored = doc.currentRope
+            ropeRestored.checkInvariants()
+            assertEquals(4, ropeRestored.blockCount)
+            assertEquals(blocks1[2], ropeRestored.blockById(deletedNewlineBlockId))
+        }
+
+        test("TextEditor supports position-based insert, delete, and replace within a single transaction.") {
+            val doc = Text("peer-editor-ops")
+            doc.edit {
+                insert(Position(0, 0), "Line 1\nLine 3")
+                insert(Position(1, 0), "Line 2\n")
+                replace(0..<6, "Header")
+                delete(Position(2, 4), count = 2) // delete " 3" from "Line 3"
+            }
+
+            val rope = doc.currentRope
+            rope.checkInvariants()
+            assertEquals("Header\nLine 2\nLine", rope.text())
+            assertEquals(3, rope.lineCount)
+            assertEquals("Header", rope.text(rope.lineRange(0)))
+            assertEquals("Line 2", rope.text(rope.lineRange(1)))
+            assertEquals("Line", rope.text(rope.lineRange(2)))
+
+            // Entire multi-op edit block is undone in one step
+            kotlin.test.assertTrue(doc.undo())
+            assertEquals("", doc.text())
+            assertEquals(0, doc.currentRope.length)
+
+            // And redone in one step
+            kotlin.test.assertTrue(doc.redo())
+            assertEquals("Header\nLine 2\nLine", doc.text())
+            doc.currentRope.checkInvariants()
+        }
+
+        test("incremental TextRope updates match full bottom-up rebuild across interleaved edits, undo/redo, piece, and compact.") {
+            val peerA = ReplicaId("peer-a")
+            val peerB = ReplicaId("peer-b")
+            val docA = Text(peerA)
+            val docB = Text(peerB)
+
+            docA.edit {
+                insert(0, "First line\nSecond line\nThird line")
+            }
+            docB.piece(docA.currentState)
+            docB.currentRope.checkInvariants()
+            assertEquals(docA.currentRope.blocks, docB.currentRope.blocks)
+
+            // Concurrent edits with deletions and newline insertions
+            docA.edit {
+                delete(6..<10) // delete "line" on line 0
+                insert(Position(0, 6), "paragraph")
+            }
+            docB.edit {
+                insert(Position(1, 6), " extended\nInserted")
+                delete(Position(0, 0), count = 6) // delete "First "
+            }
+
+            docA.currentRope.checkInvariants()
+            docB.currentRope.checkInvariants()
+
+            // Verify incremental rope on docA and docB matches fresh bottom-up rebuild
+            val freshA = BTreeTextRope.fromFugue(docA.currentState.fugue)
+            assertEquals(freshA.text(), docA.currentRope.text())
+            assertEquals(freshA.blocks, docA.currentRope.blocks)
+
+            val freshB = BTreeTextRope.fromFugue(docB.currentState.fugue)
+            assertEquals(freshB.text(), docB.currentRope.text())
+            assertEquals(freshB.blocks, docB.currentRope.blocks)
+
+            // Merge remote states (triggers O(N) bottom-up rebuild)
+            docA.piece(docB.currentState)
+            docB.piece(docA.currentState)
+            docA.currentRope.checkInvariants()
+            docB.currentRope.checkInvariants()
+            assertEquals(docA.text(), docB.text())
+            assertEquals(docA.currentRope.blocks, docB.currentRope.blocks)
+
+            // Undo & Redo on docA (triggers O(log N) incremental rope update)
+            kotlin.test.assertTrue(docA.undo())
+            docA.currentRope.checkInvariants()
+            val freshAfterUndo = BTreeTextRope.fromFugue(docA.currentState.fugue)
+            assertEquals(freshAfterUndo.text(), docA.currentRope.text())
+            assertEquals(freshAfterUndo.blocks, docA.currentRope.blocks)
+
+            kotlin.test.assertTrue(docA.redo())
+            docA.currentRope.checkInvariants()
+            assertEquals(docB.text(), docA.text())
+            assertEquals(docB.currentRope.blocks, docA.currentRope.blocks)
+
+            // Causal compaction (triggers O(N) bottom-up rebuild)
+            // Delete the trailing " line" (which is a leaf chain in Fugue with no surviving children)
+            docA.edit {
+                delete((length - 5)..<length)
+            }
+            docB.piece(docA.currentState)
+            val entityCountBeforeCompact = docA.currentRope.entityCount
+            val vv = us.tractat.kuilt.crdt.VersionVector(mapOf(peerA to 200L, peerB to 200L))
+            kotlin.test.assertTrue(docA.compact(vv, vv, vv))
+            docA.currentRope.checkInvariants()
+            assertEquals(docB.text(), docA.text())
+            assertEquals(docB.currentRope.blocks, docA.currentRope.blocks)
+            kotlin.test.assertTrue(docA.currentRope.entityCount < entityCountBeforeCompact)
+            val freshAfterCompact = BTreeTextRope.fromFugue(docA.currentState.fugue)
+            assertEquals(freshAfterCompact.text(), docA.currentRope.text())
+            assertEquals(freshAfterCompact.blocks, docA.currentRope.blocks)
+            assertEquals(freshAfterCompact.entityCount, docA.currentRope.entityCount)
         }
     }
 }
