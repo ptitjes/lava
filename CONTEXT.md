@@ -25,8 +25,32 @@ A non-canonical leaf Tree Node referencing an existing Document located elsewher
 _Avoid_: Symlink, shortcut, soft link
 
 **Document**:
-A reactive, undo-managed collaborative sequence entity (`Document<S>`) wrapping a `Quilted` sequence CRDT (`TextCrdt` or `RichTextCrdt<T>`), exposing `StateFlow<S>` state, `SharedFlow<Patch<S>>` delta patches, and `SharedFlow<S>` mutations for replication and session observation.
+A reactive, undo-managed collaborative sequence entity (`Document<S, R, E>`) wrapping a `Quilted` sequence CRDT (`TextCrdt` or `RichTextCrdt<Block, Span>`), maintaining an in-memory augmented B-tree Rope (`R`) for $O(\log N)$ coordinate and block/span queries, and exposing `StateFlow<S>` state, `StateFlow<R>` (`Flow<R>`) rope snapshots, `SharedFlow<Patch<S>>` delta patches, and transactional `edit { ... }` mutations via `E` (`TextEditor` or `RichTextEditor<Block, Span>`).
 _Avoid_: DocumentSequence, text buffer, file content
+
+**Rope (`BlockRope` / `TextRope` / `RichTextRope`)**:
+An in-memory, non-persisted, persistent (path-copied) augmented B-tree over a document's `UndoableFugue` sequence—tracking both visible items and zero-weight tombstones/markers—that translates in $O(\log N)$ between `Entity Index`, `Unicode Caret Index`, `Position` `(line, column)` coordinates, `BlockRange`s, and `SpanRange`s without maintaining a duplicate `activeSequence` CRDT or requiring `Quilted` bounds on `Block`/`Span` at the rope/editor interface layer.
+_Avoid_: Persisted tree, string buffer, character array
+
+**Position**:
+A first-class 0-based `(line, column)` coordinate pair used alongside character `index: Int` across `BlockRope`, `TextEditor`, and `RichTextEditor` for line-and-column queries and overloaded editing operations.
+_Avoid_: LineColumn, CursorPoint, RowCol
+
+**TextEditor / RichTextEditor**:
+The scoped, transactional editing receiver exposed by `Document.edit { ... }` (`Text.edit` / `RichText.edit`) that translates high-level `index: Int`, `position: Position`, `BlockId`, and `SpanId` mutations into topological CRDT operations, updates the Rope incrementally, and records a single coalesced `UndoGroup` and `Patch`.
+_Avoid_: TextBuffer, TextMutator, raw CRDT mutator
+
+**BlockId**:
+The stable identifier of a document block: in plain `Text`, the `FugueId` of the block's leading `\n` delimiter (or `FugueId.HEAD` for the first block); in `RichText`, `BlockId(newlineId)` (or `BlockId.HEAD` for the first block) keying the block's attributes in `BlockAttributeMap`.
+_Avoid_: Line number, paragraph index, block UUID
+
+**BlockMarker**:
+A zero-length `RichTextItem.BlockMarker` entity in `RichTextCrdt<Block, Span>` placed immediately after block-splitting `\n` characters to mark a block boundary while allowing bare `\n` characters inside multi-line blocks such as code blocks.
+_Avoid_: Block tag, paragraph container, trailing newline format
+
+**WrapperId**:
+An equivalence-class identifier carried by each `BlockWrapper` entry (`Blockquote`, `Callout`, `ListItem`) in a block's ancestor wrapper stack, where contiguous blocks sharing the same `WrapperId` at depth $d$ belong to the same container instance without foreign-key pointer dependencies.
+_Avoid_: Parent pointer, list node ID, container foreign key
 
 **DocId**:
 The globally unique, immutable identifier for a Document, serving as its permanent link target across reorganizations.
@@ -160,12 +184,12 @@ _Avoid_: Tombstone flag, delete bit, visibility counter
 An architectural pattern where a sequence CRDT (`Fugue`) governs anchor topology and text boundaries while the anchor payload itself resolves concurrent attribute mutations via its own CRDT merge mechanics.
 _Avoid_: Monolithic CRDT, nested document, flat attributes
 
-**Anchor Payload**:
-The domain-agnostic metadata or CRDT data structure (`T`) carried within a zero-length `Anchor` in `core/src/richtext/`.
+**Block / Span Payload**:
+The domain-agnostic `Quilted` attribute CRDT data structures (`Block : Quilted<Block>` and `Span : Quilted<Span>`) associated with `BlockId` markers and paired `SpanId` anchors in `RichTextCrdt<Block, Span>`.
 _Avoid_: Style string, tag map, format property
 
-**Core RichText Package (`core/src/richtext/`)**:
-The pure CRDT package in `core` providing `RichText<T>` sequence editing with anchors, Peritext intent preservation, dual indexing, and collaborative undo/redo.
+**Core CRDT Package (`core/src/crdt/`)**:
+The pure CRDT package in `core` providing `TextCrdt`, `RichTextCrdt<Block, Span>`, `UndoableFugue`, `Rope`-backed `Text` and `RichText<Block, Span>` documents, Peritext intent preservation, and collaborative undo/redo.
 _Avoid_: Text engine, editor core, rich-text library
 
 **Core Tree Package (`core/src/tree/`)**:

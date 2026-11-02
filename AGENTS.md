@@ -13,5 +13,5 @@ Operational guidelines and conventions for agents working in this repository.
 - **Testing**: [`docs/agents/testing.md`](docs/agents/testing.md) — Read before authoring TestBalloon suites, naming tests, writing simulation checks, or verifying completion criteria.
 - **Issue Tracker Reference**: [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md) — Reference for `.scratch/` directory conventions and wayfinding operations.
 - **Domain Vocabulary**: [`CONTEXT.md`](CONTEXT.md) — Authoritative domain terminology and explicit forbidden terms.
-- **Architectural Decisions**: [`docs/adr/`](docs/adr/) — Authoritative decision records (`0001` through `0018`).
+- **Architectural Decisions**: [`docs/adr/`](docs/adr/) — Authoritative decision records (`0001` through `0019`).
 - **Technical Specification**: [`.scratch/<feature-slug>/spec.md`](docs/agents/issue-tracker.md) and [`.scratch/<feature-slug>/map.md`](docs/agents/issue-tracker.md) — Active feature specification, issues, and effort map.

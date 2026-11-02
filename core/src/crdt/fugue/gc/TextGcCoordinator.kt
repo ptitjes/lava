@@ -49,11 +49,9 @@ public class TextGcCoordinator(
     private val gcScope = scope + gcJob
 
     init {
-        combine(state, cutFrontier, delivered) { currentState, currentCut, currentDelivered ->
-            Triple(currentState, currentCut, currentDelivered)
-        }
-            .onEach { (currentState, currentCut, currentDelivered) ->
-                val (_, patch) = currentState.compact(currentCut.stableCut, currentCut.frontierMax, currentDelivered)
+        combine(state, cutFrontier, delivered, ::Triple)
+            .onEach { [currentState, currentCut, currentDelivered] ->
+                val [_, patch] = currentState.compact(currentCut.stableCut, currentCut.frontierMax, currentDelivered)
                 if (patch != null && gcJob.isActive) {
                     applyCompaction(patch)
                 }
