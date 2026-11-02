@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.format.mdld
 
+import io.github.ptitjes.lava.core.crdt.NoBlock
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
@@ -123,38 +124,34 @@ public class MDLDParser {
      * @param mdldText the CommonMark MD-LD text to parse
      * @return a [RichText] sequence with text characters and paired anchor payloads
      */
-    public fun parse(replicaId: String, mdldText: String): RichText<MDLDPayload> {
+    public fun parse(replicaId: String, mdldText: String): RichText<NoBlock, MDLDPayload> {
         val richText = RichText<MDLDPayload>(replicaId = replicaId)
         val tokens = tokenize(mdldText)
 
-        for (token in tokens) {
-            when (token) {
-                is Token.Text -> {
-                    for (ch in token.text) {
-                        richText.insertChar(richText.length, ch)
+        richText.edit(coalesce = false) {
+            for (token in tokens) {
+                when (token) {
+                    is Token.Text -> {
+                        insert(length, token.text)
                     }
-                }
-                is Token.EntityStart -> {
-                    // Insert the entity text carrier
-                    for (ch in token.text) {
-                        richText.insertChar(richText.length, ch)
+                    is Token.EntityStart -> {
+                        val startIdx = length
+                        if (token.text.isNotEmpty()) {
+                            insert(length, token.text)
+                        }
+                        val payload = buildPayload(token)
+                        val endIdx = length
+                        val range = if (startIdx == endIdx) startIdx..<startIdx else startIdx..<endIdx
+                        addSpan(
+                            range = range,
+                            attributes = payload,
+                            expand = ExpandBehavior.None,
+                            spanId = SpanId(token.spanId),
+                        )
                     }
-
-                    // Build payload from the entity definition
-                    val payload = buildPayload(token)
-
-                    // Insert anchor pair around the entity text
-                    val startIdx = richText.length - token.text.length
-                    richText.insertAnchorPair(
-                        spanId = SpanId(token.spanId),
-                        start = startIdx,
-                        end = richText.length,
-                        payload = payload,
-                        expand = ExpandBehavior.None,
-                    )
-                }
-                is Token.NewLine -> {
-                    richText.insertChar(richText.length, '\n')
+                    is Token.NewLine -> {
+                        insert(length, "\n")
+                    }
                 }
             }
         }

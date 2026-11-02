@@ -84,7 +84,7 @@ val BlockMarkerAndSchemaTest by testSuite {
             assertEquals(markerOp, decodedMarkerOp)
 
             // Verify full RichTextCrdt state containing Text, Anchor, and BlockMarker round-trips through CBOR
-            val crdt = RichTextCrdt(
+            val crdt = RichTextCrdt<NoBlock, StylePayload>(
                 baseSequence = seq,
                 attributes = SpanAttributeMap.of(SpanId("span-1"), StylePayload("bold")),
             )
@@ -131,19 +131,25 @@ val BlockMarkerAndSchemaTest by testSuite {
                 upgradedSeq.toList(),
             )
 
-            // Also verify inserting characters after '\n + BlockMarker' steps past the active BlockMarker
+            // Also verify inserting characters after '\n + BlockMarker' in RichText steps past the active BlockMarker
             var seqWithBlock = Fugue.empty<RichTextItem>()
             seqWithBlock = seqWithBlock.insertAt(ReplicaId("peer-a"), 0, RichTextItem.Text('\n')).first
             seqWithBlock = seqWithBlock.insertAt(ReplicaId("peer-a"), 1, RichTextItem.BlockMarker).first
-            val crdt = RichTextCrdt<QuiltedPayload>(baseSequence = seqWithBlock)
-            val afterInsert = crdt.insertChar(ReplicaId("peer-a"), 1, 'X').state
+            val rt = RichText(
+                replicaId = "peer-a",
+                initialFugue = seqWithBlock,
+                initialAttributes = SpanAttributeMap.empty<QuiltedPayload>(),
+            )
+            rt.edit {
+                insert(1, "X")
+            }
             assertEquals(
                 listOf(
                     RichTextItem.Text('\n'),
                     RichTextItem.BlockMarker,
                     RichTextItem.Text('X'),
                 ),
-                afterInsert.baseSequence.toList(),
+                rt.baseSequence.toList(),
             )
         }
     }

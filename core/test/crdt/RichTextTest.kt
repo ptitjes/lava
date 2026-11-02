@@ -1,7 +1,14 @@
 package io.github.ptitjes.lava.core.crdt
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
+import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.block.BlockListKind
+import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
+import io.github.ptitjes.lava.core.crdt.block.WrapperId
+import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.fugue.gc.RichTextGcCoordinator
+import io.github.ptitjes.lava.core.crdt.rope.BTreeRichTextRope
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
@@ -176,7 +183,7 @@ val RichTextTest by testSuite {
         }
 
         test("RichTextCrdt peerDeletions satisfies semilattice invariants under concurrent deletions.") {
-            var crdt1 = RichTextCrdt.empty<QuiltedPayload>()
+            var crdt1 = RichTextCrdt.empty<NoBlock, QuiltedPayload>()
             val insRes = crdt1.insertChar(ReplicaId("peer1"), 0, 'X')
             crdt1 = insRes.state
             val id = insRes.value
@@ -292,11 +299,11 @@ val RichTextTest by testSuite {
     }
 
     testSuite("RichTextCrdt pure CRDT delta-mutator methods") {
-        test("RichTextCrdt mutators return RichTextEditResult satisfying delta homomorphism.") {
+        test("RichTextCrdt mutators return EditResult satisfying delta homomorphism.") {
             val replica = ReplicaId("peer1")
-            var state = RichTextCrdt.empty<QuiltedPayload>()
+            var state = RichTextCrdt.empty<BlockAttributes, QuiltedPayload>()
 
-            // Insert characters
+            // Insert characters via entityIndex
             val res1 = state.insertChar(replica, 0, 'H')
             assertEquals(state.piece(res1.patch.delta), res1.state)
             val res2 = res1.state.insertChar(replica, 1, 'i')
@@ -308,32 +315,32 @@ val RichTextTest by testSuite {
             assertEquals(2, state.length())
             assertEquals(2, state.entityLength())
 
-            // Insert anchor pair
+            // Insert anchor pair via entity indices
             val res3 = state.insertAnchorPair(
                 replicaId = replica,
                 spanId = SpanId("s1"),
-                startIndex = 0,
-                endIndex = 2,
+                startEntityIndex = 0,
+                endEntityIndex = 2,
                 payload = QuiltedPayload(tags = setOf("bold")),
             )
             assertEquals(state.piece(res3.patch.delta), res3.state)
             state = res3.state
-            val anchorIds = res3.value
 
-            assertEquals(1, state.spans().size)
+            val ropeAfterSpan = BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT)
+            assertEquals(1, ropeAfterSpan.spans.size)
             assertEquals("Hi", state.text())
 
-            // Delete character
-            val res4 = state.deleteChar(replica, 0)
+            // Delete character by FugueId
+            val res4 = state.deleteById(replica, id1)
             assertEquals(state.piece(res4.patch.delta), res4.state)
+            assertTrue(res4.value)
             state = res4.state
 
-            assertEquals(id1, res4.value)
             assertEquals("i", state.text())
             assertEquals(1, state.length())
 
-            // Undelete character
-            val res5 = state.undeleteText(replica, id1)
+            // Undelete character by FugueId
+            val res5 = state.undeleteById(replica, id1)
             assertEquals(state.piece(res5.patch.delta), res5.state)
             assertTrue(res5.value)
             state = res5.state
@@ -347,7 +354,7 @@ val RichTextTest by testSuite {
             assertTrue(res6.value)
             state = res6.state
 
-            assertEquals(0, state.spans().size)
+            assertEquals(0, BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT).spans.size)
             assertEquals("Hi", state.text())
 
             // Revive anchor pair
@@ -356,8 +363,33 @@ val RichTextTest by testSuite {
             assertTrue(res7.value)
             state = res7.state
 
-            assertEquals(1, state.spans().size)
-            assertEquals(setOf("bold", "italic"), state.getPayload(SpanId("s1"))?.tags)
+            val ropeRevived = BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT)
+            assertEquals(1, ropeRevived.spans.size)
+            assertEquals(setOf("bold", "italic"), state.spanAttribute(SpanId("s1"))?.tags)
+
+            // Insert block break ('\n' + BlockMarker) and updateBlock
+            val headingAttr = BlockAttributes.heading(2, lamport = 10L, replicaId = replica)
+            val res8 = state.insertBlockBreak(replica, state.entityCount, headingAttr)
+            assertEquals(state.piece(res8.patch.delta), res8.state)
+            state = res8.state
+            val (newBlockId, _, markerId) = res8.value
+            assertEquals(headingAttr, state.blockAttribute(newBlockId))
+
+            val updatedBlockAttr = BlockAttributes.heading(3, lamport = 11L, replicaId = replica)
+            val res9 = state.updateBlock(replica, newBlockId, updatedBlockAttr)
+            assertEquals(state.piece(res9.patch.delta), res9.state)
+            state = res9.state
+            assertEquals(updatedBlockAttr, state.blockAttribute(newBlockId))
+
+            val res10 = state.deleteBlockBreak(replica, newBlockId, markerId)
+            assertEquals(state.piece(res10.patch.delta), res10.state)
+            state = res10.state
+            assertEquals(1, BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT).blockCount)
+
+            val res11 = state.undeleteBlockBreak(replica, newBlockId, markerId)
+            assertEquals(state.piece(res11.patch.delta), res11.state)
+            state = res11.state
+            assertEquals(2, BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT).blockCount)
         }
     }
 
@@ -1286,7 +1318,7 @@ val RichTextTest by testSuite {
         }
 
         test("spans() gracefully filters unpaired, deleted, or inverted anchors during partial delivery.") {
-            val crdt = RichTextCrdt.empty<StylePayload>()
+            val crdt = RichTextCrdt.empty<NoBlock, StylePayload>()
 
             // 1. Unpaired: only StartAnchor present
             val (crdt1, _, _) = crdt.insertChar(ReplicaId("peer1"), 0, 'A')
@@ -1296,33 +1328,36 @@ val RichTextTest by testSuite {
                 RichTextItem.Anchor(SpanId("unpaired-start"), AnchorType.Start, ExpandBehavior.Both),
             )
             val (attrMap, _) = crdt1.attributes.put(SpanId("unpaired-start"), StylePayload("test"))
-            val crdtUnpairedStart = RichTextCrdt(
+            val crdtUnpairedStart = RichTextCrdt<NoBlock, StylePayload>(
                 baseSequence = seqWithStart,
                 attributes = attrMap,
                 deletions = crdt1.deletions,
             )
 
-            // spans() ignores unpaired start
-            assertEquals(0, crdtUnpairedStart.spans().size)
-            assertNull(crdtUnpairedStart.span(SpanId("unpaired-start")))
+            // Rope spans ignores unpaired start
+            val ropeUnpaired = BTreeRichTextRope.fromCrdt(crdtUnpairedStart)
+            assertEquals(0, ropeUnpaired.spans.size)
+            assertNull(ropeUnpaired.spanById(SpanId("unpaired-start")))
 
             // 2. Normal pair
             val crdtWithPair = crdt1.insertAnchorPair(
                 replicaId = ReplicaId("peer1"),
                 spanId = SpanId("pair-1"),
-                startIndex = 0,
-                endIndex = 1,
+                startEntityIndex = 0,
+                endEntityIndex = 1,
                 payload = StylePayload("normal"),
                 expand = ExpandBehavior.Both,
             ).state
 
-            assertEquals(1, crdtWithPair.spans().size)
-            assertNotNull(crdtWithPair.span(SpanId("pair-1")))
+            val ropeWithPair = BTreeRichTextRope.fromCrdt(crdtWithPair)
+            assertEquals(1, ropeWithPair.spans.size)
+            assertNotNull(ropeWithPair.spanById(SpanId("pair-1")))
 
             // 3. Delete the anchor pair
             val crdtDeleted = crdtWithPair.deleteAnchorPair(ReplicaId("peer1"), SpanId("pair-1")).state
-            assertEquals(0, crdtDeleted.spans().size)
-            assertNull(crdtDeleted.span(SpanId("pair-1")))
+            val ropeDeleted = BTreeRichTextRope.fromCrdt(crdtDeleted)
+            assertEquals(0, ropeDeleted.spans.size)
+            assertNull(ropeDeleted.spanById(SpanId("pair-1")))
         }
 
         test("deleteChar and local undo/redo with preceding Paired Anchors.") {
@@ -1365,9 +1400,11 @@ val RichTextTest by testSuite {
     testSuite("Causal Compaction, Paired-Anchor Attribute Purging, and Semilattice Invariants") {
         test("RichTextCrdt.causalDots() and causalFloor() delegate strictly to Fugue baseSequence.") {
             val peerA = ReplicaId("peer-a")
-            var crdt = RichTextCrdt.empty<StylePayload>()
+            var crdt = RichTextCrdt.empty<NoBlock, StylePayload>()
 
-            crdt = crdt.insertChar(peerA, 0, 'H').state
+            val r1 = crdt.insertChar(peerA, 0, 'H')
+            crdt = r1.state
+            val idH = r1.value
             crdt = crdt.insertChar(peerA, 1, 'i').state
             crdt = crdt.insertAnchorPair(peerA, SpanId("s1"), 0, 2, StylePayload("bold"), ExpandBehavior.Both).state
 
@@ -1376,7 +1413,7 @@ val RichTextTest by testSuite {
 
             // Deletion does not contaminate causal dots/floor
             crdt = crdt.deleteAnchorPair(peerA, SpanId("s1")).state
-            crdt = crdt.deleteText(peerA, crdt.charIdAt(0)).state
+            crdt = crdt.deleteById(peerA, idH).state
 
             assertEquals(crdt.baseSequence.causalDots(), crdt.causalDots())
             assertEquals(crdt.baseSequence.causalFloor(), crdt.causalFloor())
@@ -1384,19 +1421,17 @@ val RichTextTest by testSuite {
 
         test("RichTextCrdt.compact emits minimal FugueOp.Compact delta and purges ReversibleDeletions.") {
             val peerA = ReplicaId("peer-a")
-            var crdt = RichTextCrdt.empty<StylePayload>()
+            val insRes = RichTextCrdt.empty<NoBlock, StylePayload>().insertText(peerA, 0, "Hello World!")
+            var crdt = insRes.state
+            val ids = insRes.value
 
-            // Insert "Hello World!"
-            for ((idx, ch) in "Hello World!".withIndex()) {
-                crdt = crdt.insertChar(peerA, idx, ch).state
-            }
             assertEquals("Hello World!", crdt.text())
             assertEquals(12, crdt.length)
             assertEquals(12, crdt.baseSequence.size)
 
-            // Delete " World!" (indices 5..12) -> leaving "Hello"
-            for (i in 0 until 7) {
-                crdt = crdt.deleteText(peerA, crdt.charIdAt(5)).state
+            // Delete " World!" (indices 5..<12) -> leaving "Hello"
+            for (i in 5 until 12) {
+                crdt = crdt.deleteById(peerA, ids[i]).state
             }
             assertEquals("Hello", crdt.text())
             assertEquals(5, crdt.length)
@@ -1421,23 +1456,36 @@ val RichTextTest by testSuite {
             assertTrue(compacted.deletions.records.isEmpty())
         }
 
-        test("Compaction purges SpanAttributeMap entries when paired anchors are compacted.") {
+        test("Compaction purges BlockAttributeMap and SpanAttributeMap entries when blocks and paired anchors are compacted.") {
             val peerA = ReplicaId("peer-a")
-            var crdt = RichTextCrdt.empty<StylePayload>()
+            var crdt = RichTextCrdt.empty<BlockAttributes, StylePayload>()
 
-            for ((idx, ch) in "Hello Beautiful World!".withIndex()) {
-                crdt = crdt.insertChar(peerA, idx, ch).state
-            }
+            crdt = crdt.insertText(peerA, 0, "Hello Beautiful World!").state
             crdt = crdt.insertAnchorPair(peerA, SpanId("span-beautiful"), 6, 15, StylePayload("beautiful"), ExpandBehavior.Both).state
 
-            assertEquals(1, crdt.spans().size)
-            assertNotNull(crdt.attributes[SpanId("span-beautiful")])
+            // Also insert a block break at the end and update HEAD block attributes
+            val headAttr = BlockAttributes.heading(1, lamport = 1L, replicaId = peerA)
+            crdt = crdt.updateBlock(peerA, BlockId.HEAD, headAttr).state
+            val splitRes = crdt.insertBlockBreak(
+                peerA,
+                crdt.entityCount,
+                BlockAttributes.paragraph(lamport = 2L, replicaId = peerA),
+            )
+            crdt = splitRes.state
+            val (splitBlockId, _, splitMarkerId) = splitRes.value
 
-            // Delete the anchor pair
+            assertEquals(1, BTreeRichTextRope.fromCrdt(crdt, BlockAttributes.DEFAULT).spans.size)
+            assertNotNull(crdt.spanAttributes[SpanId("span-beautiful")])
+            assertNotNull(crdt.blockAttributes[splitBlockId])
+            assertNotNull(crdt.blockAttributes[BlockId.HEAD])
+
+            // Delete the anchor pair and the split block break
             crdt = crdt.deleteAnchorPair(peerA, SpanId("span-beautiful")).state
-            assertEquals(0, crdt.spans().size)
+            crdt = crdt.deleteBlockBreak(peerA, splitBlockId, splitMarkerId).state
+            assertEquals(0, BTreeRichTextRope.fromCrdt(crdt, BlockAttributes.DEFAULT).spans.size)
             // Attributes still present before compaction
-            assertNotNull(crdt.attributes[SpanId("span-beautiful")])
+            assertNotNull(crdt.spanAttributes[SpanId("span-beautiful")])
+            assertNotNull(crdt.blockAttributes[splitBlockId])
 
             // Compact when stable
             val vector = VersionVector(mapOf(peerA to 100L))
@@ -1445,13 +1493,14 @@ val RichTextTest by testSuite {
             assertNotNull(compacted)
             assertNotNull(patch)
 
-            // After compaction, both anchors are purged and the span attribute is pruned
-            assertTrue(compacted.attributes.isEmpty())
-            assertNull(compacted.attributes[SpanId("span-beautiful")])
+            // After compaction, both anchors and the deleted block break are purged; HEAD block attribute remains
+            assertTrue(compacted.spanAttributes.isEmpty())
+            assertNull(compacted.spanAttributes[SpanId("span-beautiful")])
+            assertNull(compacted.blockAttributes[splitBlockId])
+            assertEquals(headAttr, compacted.blockAttributes[BlockId.HEAD])
         }
 
         test("Uncompacted deleted elements and spans remain in baseSequence and remain undoable.") {
-            val peerA = ReplicaId("peer-a")
             val session = RichText<StylePayload>(replicaId = "peer-a")
 
             for (ch in "StableUnstable") {
@@ -1489,30 +1538,32 @@ val RichTextTest by testSuite {
             val peerA = ReplicaId("peer-a")
             val peerB = ReplicaId("peer-b")
 
-            var docA = RichTextCrdt.empty<StylePayload>()
-            for ((idx, ch) in "CompactedText".withIndex()) {
-                docA = docA.insertChar(peerA, idx, ch).state
-            }
+            val insRes = RichTextCrdt.empty<BlockAttributes, StylePayload>().insertText(peerA, 0, "CompactedText")
+            var docA = insRes.state
+            val charIds = insRes.value
             docA = docA.insertAnchorPair(peerA, SpanId("span-text"), 9, 13, StylePayload("text-style"), ExpandBehavior.Both).state
+            val splitRes = docA.insertBlockBreak(peerA, docA.entityCount, BlockAttributes.heading(2, lamport = 5L, replicaId = peerA))
+            docA = splitRes.state
+            val (splitBlockId, _, splitMarkerId) = splitRes.value
 
-            // Peer A deletes "Text" and span, then compacts
+            // Peer B starts from the same uncompacted state before deletions
+            var docB = docA
+
+            // Peer A deletes block break, span, and "Text", then compacts
+            docA = docA.deleteBlockBreak(peerA, splitBlockId, splitMarkerId).state
             docA = docA.deleteAnchorPair(peerA, SpanId("span-text")).state
-            for (i in 0 until 4) {
-                docA = docA.deleteText(peerA, docA.charIdAt(9)).state
+            for (i in 9 until 13) {
+                docA = docA.deleteById(peerA, charIds[i]).state
             }
             val vector = VersionVector(mapOf(peerA to 100L))
             val (compactedA, _) = docA.compact(vector, vector, vector)
             assertNotNull(compactedA)
 
-            // Peer B has uncompacted state
-            var docB = RichTextCrdt.empty<StylePayload>()
-            for ((idx, ch) in "CompactedText".withIndex()) {
-                docB = docB.insertChar(peerA, idx, ch).state
-            }
-            docB = docB.insertAnchorPair(peerA, SpanId("span-text"), 9, 13, StylePayload("text-style"), ExpandBehavior.Both).state
+            // Peer B deletes the same items without compacting
+            docB = docB.deleteBlockBreak(peerB, splitBlockId, splitMarkerId).state
             docB = docB.deleteAnchorPair(peerB, SpanId("span-text")).state
-            for (i in 0 until 4) {
-                docB = docB.deleteText(peerB, docB.charIdAt(9)).state
+            for (i in 9 until 13) {
+                docB = docB.deleteById(peerB, charIds[i]).state
             }
 
             // Commutativity: a.piece(b) == b.piece(a)
@@ -1520,7 +1571,8 @@ val RichTextTest by testSuite {
             val mergedBA = docB.piece(compactedA)
             assertEquals(mergedAB.text(), mergedBA.text())
             assertEquals(mergedAB.baseSequence, mergedBA.baseSequence)
-            assertEquals(mergedAB.attributes, mergedBA.attributes)
+            assertEquals(mergedAB.blockAttributes, mergedBA.blockAttributes)
+            assertEquals(mergedAB.spanAttributes, mergedBA.spanAttributes)
             assertEquals(mergedAB.deletions, mergedBA.deletions)
             assertEquals(mergedAB, mergedBA)
 
@@ -1528,31 +1580,34 @@ val RichTextTest by testSuite {
             assertEquals(compactedA, compactedA.piece(compactedA))
 
             // Associativity: (a.piece(b)).piece(c) == a.piece(b.piece(c))
-            var docC = RichTextCrdt.empty<StylePayload>()
+            var docC = RichTextCrdt.empty<BlockAttributes, StylePayload>()
             docC = docC.insertChar(peerB, 0, 'Z').state
             val assoc1 = (compactedA.piece(docB)).piece(docC)
             val assoc2 = compactedA.piece(docB.piece(docC))
             assertEquals(assoc1, assoc2)
         }
 
-        test("RichTextGcCoordinator reactively compacts RichTextCrdt state.") {
+        test("RichTextGcCoordinator reactively compacts RichTextCrdt state including blockAttributes and spanAttributes.") {
             val peerA = ReplicaId("peer-a")
             val testJob = SupervisorJob()
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
-                var crdt = RichTextCrdt.empty<StylePayload>()
-                for ((idx, ch) in "Hello World".withIndex()) {
-                    crdt = crdt.insertChar(peerA, idx, ch).state
-                }
-                for (i in 0 until 6) {
-                    crdt = crdt.deleteText(peerA, crdt.charIdAt(5)).state
+                val insRes = RichTextCrdt.empty<BlockAttributes, StylePayload>().insertText(peerA, 0, "Hello World")
+                var crdt = insRes.state
+                val ids = insRes.value
+                val splitRes = crdt.insertBlockBreak(peerA, crdt.entityCount, BlockAttributes.heading(2, lamport = 1L, replicaId = peerA))
+                crdt = splitRes.state
+                val (splitBlockId, _, splitMarkerId) = splitRes.value
+                crdt = crdt.deleteBlockBreak(peerA, splitBlockId, splitMarkerId).state
+                for (i in 5 until 11) {
+                    crdt = crdt.deleteById(peerA, ids[i]).state
                 }
 
                 val stateFlow = MutableStateFlow(crdt)
                 val cutFlow = MutableStateFlow(CutFrontier(VersionVector(), VersionVector()))
                 val delFlow = MutableStateFlow(VersionVector())
 
-                var appliedPatch: Patch<RichTextCrdt<StylePayload>>? = null
+                var appliedPatch: Patch<RichTextCrdt<BlockAttributes, StylePayload>>? = null
                 val coordinator = RichTextGcCoordinator(
                     state = stateFlow,
                     cutFrontier = cutFlow,
@@ -1578,11 +1633,237 @@ val RichTextTest by testSuite {
                 assertNotNull(appliedPatch)
                 assertEquals(5, stateFlow.value.baseSequence.size)
                 assertEquals("Hello", stateFlow.value.text())
+                assertNull(stateFlow.value.blockAttributes[splitBlockId])
 
                 coordinator.close()
             } finally {
                 testJob.cancel()
             }
+        }
+    }
+
+    testSuite("Transactional RichTextEditor<Block, Span>, Block Split/Join, WrapperId Re-parenting, and Block/Span Undo/Redo") {
+        test("RichTextEditor supports splitBlock, joinBlock, updateBlock, addSpan, removeSpan, and updateSpan with undo/redo.") {
+            val doc = RichText<BlockAttributes, QuiltedPayload>(
+                replicaId = "peer-editor",
+                defaultBlockAttributes = BlockAttributes.DEFAULT,
+            )
+
+            // 1. Insert text and split into Heading + Paragraph
+            var secondBlockId: BlockId = BlockId.HEAD
+            doc.edit {
+                insert(0, "TitleBody")
+                updateBlock(BlockId.HEAD, BlockAttributes.heading(1))
+                secondBlockId = splitBlock(5, BlockAttributes.paragraph())
+            }
+
+            assertEquals("Title\nBody", doc.text())
+            assertEquals(2, doc.currentRope.blockCount)
+            assertEquals(BlockKind.Heading(1), doc.blockAt(0).attributes.kind)
+            assertEquals("Title", doc.currentRope.text(doc.blockAt(0).charRange))
+            assertEquals(secondBlockId, doc.blockAt(1).id)
+            assertEquals(BlockKind.Paragraph, doc.blockAt(1).attributes.kind)
+            assertEquals("Body", doc.currentRope.text(doc.blockAt(1).charRange))
+
+            // 2. Update block 1 to Heading(2), then undo and redo UPDATE_BLOCK
+            doc.edit {
+                updateBlock(secondBlockId, BlockAttributes.heading(2))
+            }
+            assertEquals(BlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
+
+            assertTrue(doc.undo())
+            assertEquals(BlockKind.Paragraph, doc.blockById(secondBlockId)?.attributes?.kind)
+
+            assertTrue(doc.redo())
+            assertEquals(BlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
+
+            // 3. Add span, updateSpan, then undo and redo UPDATE_SPAN
+            val spanId = SpanId("span-body")
+            doc.edit {
+                addSpan(6..<10, QuiltedPayload(tags = setOf("bold"), label = "v1"), ExpandBehavior.Both, spanId)
+            }
+            assertEquals(setOf("bold"), doc.spanById(spanId)?.payload?.tags)
+            assertEquals("v1", doc.spanById(spanId)?.payload?.label)
+
+            doc.edit {
+                updateSpan(spanId, QuiltedPayload(tags = setOf("italic"), label = "v2"))
+            }
+            assertEquals(setOf("bold", "italic"), doc.spanById(spanId)?.payload?.tags)
+            assertEquals("v1", doc.spanById(spanId)?.payload?.label)
+
+            // Undo UPDATE_SPAN restores previousSpanAttributes
+            assertTrue(doc.undo())
+            assertEquals(setOf("bold"), doc.spanById(spanId)?.payload?.tags)
+            assertEquals("v1", doc.spanById(spanId)?.payload?.label)
+
+            // Redo UPDATE_SPAN reapplies newSpanAttributes
+            assertTrue(doc.redo())
+            assertEquals(setOf("bold", "italic"), doc.spanById(spanId)?.payload?.tags)
+
+            // 4. Join block 1 back into block 0, then undo and redo JOIN_BLOCK
+            doc.edit {
+                assertTrue(joinBlock(secondBlockId))
+            }
+            assertEquals("TitleBody", doc.text())
+            assertEquals(1, doc.currentRope.blockCount)
+            assertNull(doc.blockById(secondBlockId))
+
+            assertTrue(doc.undo())
+            assertEquals("Title\nBody", doc.text())
+            assertEquals(2, doc.currentRope.blockCount)
+            assertEquals(BlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
+
+            assertTrue(doc.redo())
+            assertEquals("TitleBody", doc.text())
+            assertEquals(1, doc.currentRope.blockCount)
+        }
+
+        test("splitBlock on a multi-block wrapper item re-parents contiguous trailing continuation blocks to the new WrapperId and undoes/redoes atomically.") {
+            val wQuote = WrapperId("quote-shared")
+            val wItem1 = WrapperId("list-item-1")
+            val wItem2 = WrapperId("list-item-2")
+            val wItemOther = WrapperId("list-item-other")
+
+            val item1Attrs = BlockAttributes.paragraph(
+                wrappers = listOf(
+                    BlockWrapper.Blockquote(wQuote),
+                    BlockWrapper.ListItem(id = wItem1, kind = BlockListKind.Bullet),
+                ),
+            )
+            val otherItemAttrs = BlockAttributes.paragraph(
+                wrappers = listOf(
+                    BlockWrapper.Blockquote(wQuote),
+                    BlockWrapper.ListItem(id = wItemOther, kind = BlockListKind.Bullet),
+                ),
+            )
+
+            val doc = RichText<BlockAttributes, StylePayload>(
+                replicaId = "peer-split",
+                defaultBlockAttributes = BlockAttributes.DEFAULT,
+            )
+
+            // Create 4 blocks:
+            // Block 0 (HEAD): "Para 1a" with wItem1
+            // Block 1 (b1):   "Para 1b" with wItem1 (continuation of wItem1)
+            // Block 2 (b2):   "Para 1c" with wItem1 (continuation of wItem1)
+            // Block 3 (b3):   "Para 2"  with wItemOther (separate list item)
+            var b1: BlockId = BlockId.HEAD
+            var b2: BlockId = BlockId.HEAD
+            var b3: BlockId = BlockId.HEAD
+            doc.edit {
+                insert(0, "Para 1a")
+                updateBlock(BlockId.HEAD, item1Attrs)
+                b1 = splitBlock(length, item1Attrs)
+                insert(length, "Para 1b")
+                b2 = splitBlock(length, item1Attrs)
+                insert(length, "Para 1c")
+                b3 = splitBlock(length, otherItemAttrs)
+                insert(length, "Para 2")
+            }
+
+            assertEquals(4, doc.currentRope.blockCount)
+            assertEquals(wItem1, doc.blockAt(0).attributes.wrappers[1].id)
+            assertEquals(wItem1, doc.blockAt(1).attributes.wrappers[1].id)
+            assertEquals(wItem1, doc.blockAt(2).attributes.wrappers[1].id)
+            assertEquals(wItemOther, doc.blockAt(3).attributes.wrappers[1].id)
+
+            // Split Block 0 ("Para 1a") at index 4 ("Para| 1a") with new list item wrapper wItem2
+            val newBlockAttrs = BlockAttributes.paragraph(
+                wrappers = listOf(
+                    BlockWrapper.Blockquote(wQuote),
+                    BlockWrapper.ListItem(id = wItem2, kind = BlockListKind.Bullet),
+                ),
+            )
+            val splitId = doc.edit {
+                splitBlock(4, newBlockAttrs)
+            }
+
+            // Now there are 5 blocks:
+            // Block 0 (HEAD): "Para" -> wItem1
+            // Block 1 (splitId): " 1a" -> wItem2
+            // Block 2 (b1): "Para 1b" -> re-parented to wItem2!
+            // Block 3 (b2): "Para 1c" -> re-parented to wItem2!
+            // Block 4 (b3): "Para 2" -> remains wItemOther!
+            assertEquals(5, doc.currentRope.blockCount)
+            assertEquals(wItem1, doc.blockById(BlockId.HEAD)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItem2, doc.blockById(splitId)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItem2, doc.blockById(b1)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItem2, doc.blockById(b2)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItemOther, doc.blockById(b3)?.attributes?.wrappers?.get(1)?.id)
+            // Outer blockquote wrapper wQuote is untouched across all blocks
+            for (b in doc.blocks) {
+                assertEquals(wQuote, b.attributes.wrappers[0].id)
+            }
+
+            // Verify WrapperProjection sees Block 1 opening wItem2 and Blocks 2 & 3 continuing wItem2
+            val projected = WrapperProjection.project(doc.blocks.map { it.attributes })
+            assertTrue(projected[0].opensContainerAt(1))
+            assertTrue(projected[1].opensContainerAt(1))
+            assertTrue(projected[2].continuesContainerAt(1))
+            assertTrue(projected[3].continuesContainerAt(1))
+            assertTrue(projected[4].opensContainerAt(1))
+
+            // Undo the split: atomically removes the new block AND restores b1 and b2 back to wItem1!
+            assertTrue(doc.undo())
+            assertEquals(4, doc.currentRope.blockCount)
+            assertEquals(wItem1, doc.blockById(BlockId.HEAD)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItem1, doc.blockById(b1)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItem1, doc.blockById(b2)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItemOther, doc.blockById(b3)?.attributes?.wrappers?.get(1)?.id)
+
+            // Redo the split: atomically restores splitId and re-parents b1 and b2 to wItem2!
+            assertTrue(doc.redo())
+            assertEquals(5, doc.currentRope.blockCount)
+            assertEquals(wItem2, doc.blockById(splitId)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItem2, doc.blockById(b1)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItem2, doc.blockById(b2)?.attributes?.wrappers?.get(1)?.id)
+            assertEquals(wItemOther, doc.blockById(b3)?.attributes?.wrappers?.get(1)?.id)
+        }
+
+        test("single-char typing coalesces within 750ms while multi-op edit lambdas form atomic UndoGroups.") {
+            var fakeTime = 1000L
+            val doc = RichText<BlockAttributes, StylePayload>(
+                replicaId = "peer-coalesce",
+                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                clock = { fakeTime },
+            )
+
+            // Single-character typing within 750ms window coalesces into 1 group
+            doc.edit { insert(0, "a") }
+            fakeTime += 100L
+            doc.edit { insert(1, "b") }
+            fakeTime += 100L
+            doc.edit { insert(2, "c") }
+            assertEquals("abc", doc.text())
+            assertEquals(1, doc.undoStackDepth())
+
+            // Wait > 750ms -> new group
+            fakeTime += 800L
+            doc.edit { insert(3, "d") }
+            assertEquals(2, doc.undoStackDepth())
+
+            // Multi-operation edit lambda forms a single atomic group
+            doc.edit {
+                insert(4, "ef")
+                addSpan(0..<6, StylePayload("bold"), ExpandBehavior.Both, SpanId("s-all"))
+                updateBlock(BlockId.HEAD, BlockAttributes.heading(1))
+            }
+            assertEquals(3, doc.undoStackDepth())
+            assertEquals("abcdef", doc.text())
+            assertEquals(1, doc.spans().size)
+            assertEquals(BlockKind.Heading(1), doc.blockAt(0).attributes.kind)
+
+            // Undo the atomic multi-op group in one step
+            assertTrue(doc.undo())
+            assertEquals("abcd", doc.text())
+            assertEquals(0, doc.spans().size)
+            assertEquals(BlockKind.Paragraph, doc.blockAt(0).attributes.kind)
+
+            // Redo the atomic multi-op group in one step
+            assertTrue(doc.redo())
+            assertEquals("abcdef", doc.text())
+            assertEquals(1, doc.spans().size)
+            assertEquals(BlockKind.Heading(1), doc.blockAt(0).attributes.kind)
         }
     }
 }

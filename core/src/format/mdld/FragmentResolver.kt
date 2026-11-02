@@ -54,7 +54,7 @@ public object FragmentResolver {
      * @param fragment the fragment identifier to resolve (without the leading `#`)
      * @return the resolution result, or null if the fragment is not found
      */
-    public fun resolve(richText: RichText<MDLDPayload>, fragment: String): FragmentResolution? {
+    public fun resolve(richText: RichText<*, MDLDPayload>, fragment: String): FragmentResolution? {
         val cleanFragment = fragment.removePrefix("#")
 
         // Priority 1: Linked Data entity IRIs/anchors
@@ -80,7 +80,7 @@ public object FragmentResolver {
      * or `#=IRI` / `#=entity-id` formats.
      */
     private fun resolveByEntityIRI(
-        richText: RichText<MDLDPayload>,
+        richText: RichText<*, MDLDPayload>,
         fragment: String,
     ): FragmentResolution? {
         val normalized = fragment.removePrefix("=")
@@ -134,7 +134,7 @@ public object FragmentResolver {
      * titles are disambiguated deterministically with numerical suffixes (`-1`, `-2`, etc.).
      */
     private fun resolveByHeadingSlug(
-        richText: RichText<MDLDPayload>,
+        richText: RichText<*, MDLDPayload>,
         fragment: String,
     ): FragmentResolution? {
         val text = richText.text()
@@ -174,7 +174,7 @@ public object FragmentResolver {
      * or sequence anchor format (`#a:peerId-seq` / `a:peerId-seq`).
      */
     private fun resolveBySpanId(
-        richText: RichText<MDLDPayload>,
+        richText: RichText<*, MDLDPayload>,
         fragment: String,
     ): FragmentResolution? {
         val normalized = fragment.removePrefix("a:").removePrefix("span:")

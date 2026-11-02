@@ -25,7 +25,7 @@ public class MDLDSerializer {
      * @param richText the rich-text sequence to serialize
      * @return the CommonMark MD-LD text representation
      */
-    public fun serialize(richText: RichText<MDLDPayload>): String {
+    public fun serialize(richText: RichText<*, MDLDPayload>): String {
         val text = richText.text()
         val spans = richText.spans()
         if (spans.isEmpty()) return text
@@ -66,7 +66,7 @@ public class MDLDSerializer {
      * @param docId the document identifier for the graph context
      * @return list of (subject, predicate, object, graph) tuples
      */
-    public fun extractQuads(richText: RichText<MDLDPayload>, docId: String): List<Quad> {
+    public fun extractQuads(richText: RichText<*, MDLDPayload>, docId: String): List<Quad> {
         val quads = mutableListOf<Quad>()
         val text = richText.text()
         val spans = richText.spans()

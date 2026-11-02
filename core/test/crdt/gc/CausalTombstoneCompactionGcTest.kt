@@ -80,7 +80,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 repB.broadcastFullState()
 
                 until(15.seconds) {
-                    seqA.currentState.activeSequence.size == 5 && seqB.currentState.activeSequence.size == 5
+                    seqA.currentState.baseSequence.size == 5 && seqB.currentState.baseSequence.size == 5
                 }
 
                 assertEquals("Hello", seqA.text())
