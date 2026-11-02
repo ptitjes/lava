@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.crdt
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
+import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
@@ -69,69 +71,78 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             treeC.updateMetadata(docRef, LavaNodeMetadata(name = "Design Doc v2", sortOrder = 3.0))
 
             // 3. Concurrent rich text document operations on doc-1:
-            val richTextA = RichText<MDLDPayload>(replicaId = "peer-a")
-            val richTextB = RichText<MDLDPayload>(replicaId = "peer-b")
-            val richTextC = RichText<MDLDPayload>(replicaId = "peer-c")
+            val richTextA = RichText<BlockAttributes, MDLDPayload>(
+                replicaId = "peer-a",
+                defaultBlockAttributes = BlockAttributes.DEFAULT,
+            )
+            val richTextB = RichText<BlockAttributes, MDLDPayload>(
+                replicaId = "peer-b",
+                defaultBlockAttributes = BlockAttributes.DEFAULT,
+            )
+            val richTextC = RichText<BlockAttributes, MDLDPayload>(
+                replicaId = "peer-c",
+                defaultBlockAttributes = BlockAttributes.DEFAULT,
+            )
 
             // Shared initial text
-            val initialText = "Lava CRDT Core"
-            for (ch in initialText) {
-                richTextA.insertChar(richTextA.length, ch)
+            richTextA.edit {
+                insert(0, "Lava CRDT Core")
+                updateBlock(BlockId.HEAD, BlockAttributes.heading(1))
+                addSpan(
+                    range = 5..<9,
+                    attributes = MDLDPayload(
+                        iri = "http://example.org/CRDT",
+                        classes = setOf("schema:Concept"),
+                        label = "Conflict-free Replicated Data Type",
+                    ),
+                    expand = ExpandBehavior.None,
+                    spanId = SpanId("span-entity"),
+                )
             }
-            richTextA.insertAnchorPair(
-                spanId = SpanId("span-entity"),
-                start = 5,
-                end = 9,
-                payload = MDLDPayload(
-                    iri = "http://example.org/CRDT",
-                    classes = setOf("schema:Concept"),
-                    label = "Conflict-free Replicated Data Type",
-                ),
-                expand = ExpandBehavior.None,
-            )
 
             richTextB.piece(richTextA)
             richTextC.piece(richTextA)
 
             // Concurrent rich-text mutations during partition:
             // Peer A appends text and adds a new predicate to the entity span
-            val textToAppendA = " with Quilted"
-            for (ch in textToAppendA) {
-                richTextA.insertChar(richTextA.length, ch)
-            }
-            richTextA.updateSpanPayload(
-                SpanId("span-entity"),
-                MDLDPayload(
-                    iri = "http://example.org/CRDT",
-                    predicates = listOf(MDLDPredicate("http://schema.org/category", "System")),
-                    classes = setOf("schema:Concept", "schema:CRDT"),
+            richTextA.edit {
+                insert(length, " with Quilted")
+                updateSpan(
+                    SpanId("span-entity"),
+                    MDLDPayload(
+                        iri = "http://example.org/CRDT",
+                        predicates = listOf(MDLDPredicate("http://schema.org/category", "System")),
+                        classes = setOf("schema:Concept", "schema:CRDT"),
+                    ),
                 )
-            )
+            }
 
             // Peer B prepends text and adds another class and predicate
-            richTextB.insertChar(0, '#')
-            richTextB.insertChar(1, ' ')
-            richTextB.updateSpanPayload(
-                SpanId("span-entity"),
-                MDLDPayload(
-                    iri = "http://example.org/CRDT",
-                    predicates = listOf(
-                        MDLDPredicate("http://schema.org/category", "System"),
-                        MDLDPredicate("http://schema.org/status", "Active"),
+            richTextB.edit {
+                insert(0, "# ")
+                updateSpan(
+                    SpanId("span-entity"),
+                    MDLDPayload(
+                        iri = "http://example.org/CRDT",
+                        predicates = listOf(
+                            MDLDPredicate("http://schema.org/category", "System"),
+                            MDLDPredicate("http://schema.org/status", "Active"),
+                        ),
+                        classes = setOf("schema:Concept", "schema:CRDT", "schema:Semilattice"),
                     ),
-                    classes = setOf("schema:Concept", "schema:CRDT", "schema:Semilattice"),
                 )
-            )
+            }
 
             // Peer C inserts a separate annotation span around "Core"
             // Note: in initialText "Lava CRDT Core", "Core" was at 10..14
-            richTextC.insertAnchorPair(
-                spanId = SpanId("span-core"),
-                start = 10,
-                end = 14,
-                payload = MDLDPayload(iri = "http://example.org/Core", label = "Core Engine"),
-                expand = ExpandBehavior.Both,
-            )
+            richTextC.edit {
+                addSpan(
+                    range = 10..<14,
+                    attributes = MDLDPayload(iri = "http://example.org/Core", label = "Core Engine"),
+                    expand = ExpandBehavior.Both,
+                    spanId = SpanId("span-core"),
+                )
+            }
 
             // 4. Heal partitions across all peers via pairwise piece exchange:
             // Sync tree state: A -> B, B -> C, C -> A, and verify full mesh convergence

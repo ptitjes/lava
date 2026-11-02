@@ -1642,8 +1642,8 @@ val RichTextTest by testSuite {
         }
     }
 
-    testSuite("Transactional RichTextEditor<Block, Span>, Block Split/Join, WrapperId Re-parenting, and Block/Span Undo/Redo") {
-        test("RichTextEditor supports splitBlock, joinBlock, updateBlock, addSpan, removeSpan, and updateSpan with undo/redo.") {
+    testSuite("Transactional RichTextEditor and Block/Span Undo/Redo") {
+        test("supports block and span mutations with undo and redo.") {
             val doc = RichText<BlockAttributes, QuiltedPayload>(
                 replicaId = "peer-editor",
                 defaultBlockAttributes = BlockAttributes.DEFAULT,
@@ -1718,7 +1718,7 @@ val RichTextTest by testSuite {
             assertEquals(1, doc.currentRope.blockCount)
         }
 
-        test("splitBlock on a multi-block wrapper item re-parents contiguous trailing continuation blocks to the new WrapperId and undoes/redoes atomically.") {
+        test("re-parents contiguous trailing continuation blocks on splitBlock and undoes atomically.") {
             val wQuote = WrapperId("quote-shared")
             val wItem1 = WrapperId("list-item-1")
             val wItem2 = WrapperId("list-item-2")
@@ -1820,7 +1820,7 @@ val RichTextTest by testSuite {
             assertEquals(wItemOther, doc.blockById(b3)?.attributes?.wrappers?.get(1)?.id)
         }
 
-        test("single-char typing coalesces within 750ms while multi-op edit lambdas form atomic UndoGroups.") {
+        test("coalesces single-character typing within 750ms and groups multi-op edits atomically.") {
             var fakeTime = 1000L
             val doc = RichText<BlockAttributes, StylePayload>(
                 replicaId = "peer-coalesce",

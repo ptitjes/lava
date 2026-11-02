@@ -1,7 +1,10 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.RichText
+import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
+import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
@@ -28,12 +31,16 @@ val RichTextReplicatorTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, _) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val rt = RichText<MDLDPayload>(replicaId = "peer-a")
+                val rt = RichText<BlockAttributes, MDLDPayload>(
+                    replicaId = "peer-a",
+                    defaultBlockAttributes = BlockAttributes.DEFAULT,
+                )
                 val replicator = DocumentReplicator(
                     docId = "doc-123",
                     document = rt,
                     room = roomA,
-                    payloadSerializer = MDLDPayload.serializer(),
+                    blockSerializer = BlockAttributes.serializer(),
+                    spanSerializer = MDLDPayload.serializer(),
                     scope = scope,
                 )
 
@@ -50,32 +57,41 @@ val RichTextReplicatorTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val rtA = RichText<MDLDPayload>(replicaId = "peer-a")
-                val rtB = RichText<MDLDPayload>(replicaId = "peer-b")
+                val rtA = RichText<BlockAttributes, MDLDPayload>(
+                    replicaId = "peer-a",
+                    defaultBlockAttributes = BlockAttributes.DEFAULT,
+                )
+                val rtB = RichText<BlockAttributes, MDLDPayload>(
+                    replicaId = "peer-b",
+                    defaultBlockAttributes = BlockAttributes.DEFAULT,
+                )
 
-                val repA = DocumentReplicator("doc-1", rtA, roomA, MDLDPayload.serializer(), scope)
-                val repB = DocumentReplicator("doc-1", rtB, roomB, MDLDPayload.serializer(), scope)
+                val repA = DocumentReplicator("doc-1", rtA, roomA, BlockAttributes.serializer(), MDLDPayload.serializer(), scope)
+                val repB = DocumentReplicator("doc-1", rtB, roomB, BlockAttributes.serializer(), MDLDPayload.serializer(), scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
-                // Peer A writes text and adds a semantic span
-                val text = "Knowledge Graph"
-                for (ch in text) {
-                    rtA.insertChar(rtA.length, ch)
+                // Peer A writes text, updates block attributes, and adds a semantic span via transactional edit
+                rtA.edit {
+                    insert(0, "Knowledge Graph")
+                    updateBlock(BlockId.HEAD, BlockAttributes.heading(1))
+                    addSpan(
+                        range = 0..<15,
+                        attributes = MDLDPayload(
+                            iri = "http://example.org/KnowledgeGraph",
+                            classes = setOf("schema:Dataset"),
+                            label = "Knowledge Graph Entity",
+                        ),
+                        expand = ExpandBehavior.None,
+                        spanId = SpanId("span-kg"),
+                    )
                 }
-                rtA.insertAnchorPair(
-                    spanId = SpanId("span-kg"),
-                    start = 0,
-                    end = 15,
-                    payload = MDLDPayload(
-                        iri = "http://example.org/KnowledgeGraph",
-                        classes = setOf("schema:Dataset"),
-                        label = "Knowledge Graph Entity",
-                    ),
-                    expand = ExpandBehavior.None,
-                )
 
-                until(5.seconds) { rtB.text() == "Knowledge Graph" && rtB.getPayload(SpanId("span-kg")) != null }
+                until(5.seconds) {
+                    rtB.text() == "Knowledge Graph" &&
+                        rtB.getPayload(SpanId("span-kg")) != null &&
+                        rtB.blockAt(0).attributes.kind == BlockKind.Heading(1)
+                }
 
                 assertEquals("Knowledge Graph", rtB.text())
                 val payloadB = rtB.getPayload(SpanId("span-kg"))
@@ -84,15 +100,17 @@ val RichTextReplicatorTest by testSuite {
                 assertEquals(setOf("schema:Dataset"), payloadB.classes)
 
                 // Peer B updates formatting attributes and types more text
-                rtB.updateSpanPayload(
-                    SpanId("span-kg"),
-                    MDLDPayload(
-                        iri = "http://example.org/KnowledgeGraph",
-                        predicates = listOf(MDLDPredicate("http://schema.org/status", "Active")),
-                        classes = setOf("schema:Dataset", "schema:Semilattice"),
-                    ),
-                )
-                rtB.insertChar(rtB.length, '!')
+                rtB.edit {
+                    updateSpan(
+                        SpanId("span-kg"),
+                        MDLDPayload(
+                            iri = "http://example.org/KnowledgeGraph",
+                            predicates = listOf(MDLDPredicate("http://schema.org/status", "Active")),
+                            classes = setOf("schema:Dataset", "schema:Semilattice"),
+                        ),
+                    )
+                    insert(length, "!")
+                }
 
                 until(5.seconds) { rtA.text() == "Knowledge Graph!" && rtA.getPayload(SpanId("span-kg"))?.classes?.contains("schema:Semilattice") == true }
 
