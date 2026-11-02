@@ -3,7 +3,7 @@ package io.github.ptitjes.lava.core.crdt
 import io.github.ptitjes.lava.core.crdt.AttributeMap
 import io.github.ptitjes.lava.core.crdt.NoBlock
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
-import io.github.ptitjes.lava.core.crdt.rope.BTreeTextRope
+import io.github.ptitjes.lava.core.crdt.rope.BTreeRichTextRope
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
 import io.github.ptitjes.lava.core.crdt.span.SpanAttributeMap
@@ -39,61 +39,6 @@ public data class RichTextUndoEntry<T : Quilted<T>>(
     override val text: String? get() = char?.toString()
 }
 
-private class RichTextRopeAdapter<T : Quilted<T>>(
-    private val crdt: RichTextCrdt<T>,
-) : RichTextRope<NoBlock, T> {
-    private val textRope: BTreeTextRope by lazy {
-        val charFugue = crdt.baseSequence.operations().fold(Fugue.empty<Char>()) { acc, op ->
-            when (op) {
-                is FugueOp.Insert -> {
-                    val item = op.value
-                    val ch = (item as? RichTextItem.Text)?.char ?: '\u0000'
-                    acc.apply(FugueOp.Insert(op.id, ch, op.parent, op.side, op.rightOrigin))
-                }
-                is FugueOp.Remove -> acc.apply(FugueOp.Remove(op.id))
-                is FugueOp.Compact -> acc.apply(op)
-            }
-        }
-        val extraDeleted = crdt.baseSequence.operations()
-            .filterIsInstance<FugueOp.Insert<RichTextItem>>()
-            .filter { it.value !is RichTextItem.Text }
-            .map { it.id }
-            .toSet()
-        var dels = crdt.deletions
-        for (id in extraDeleted) {
-            dels = dels.delete(ReplicaId("__zero__"), 1L, id).first
-        }
-        BTreeTextRope.fromBaseAndDeletions(charFugue, dels)
-    }
-
-    override val length: Int get() = textRope.length
-    override val lineCount: Int get() = textRope.lineCount
-    override val blockCount: Int get() = textRope.blockCount
-    override fun get(index: Int): Char = textRope[index]
-    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = textRope.subSequence(startIndex, endIndex)
-    override fun text(range: IntRange): String = textRope.text(range)
-    override fun indexToPosition(index: Int): Position = textRope.indexToPosition(index)
-    override fun positionToIndex(position: Position): Int = textRope.positionToIndex(position)
-    override fun lineRange(line: Int): IntRange = textRope.lineRange(line)
-    override val blocks: List<BlockRange<NoBlock>>
-        get() = textRope.blocks.map { BlockRange(it.id, it.blockIndex, it.charRange, it.lineRange, NoBlock) }
-    override fun blockAt(blockIndex: Int): BlockRange<NoBlock> =
-        textRope.blockAt(blockIndex).let { BlockRange(it.id, it.blockIndex, it.charRange, it.lineRange, NoBlock) }
-    override fun blockAtIndex(index: Int): BlockRange<NoBlock> =
-        textRope.blockAtIndex(index).let { BlockRange(it.id, it.blockIndex, it.charRange, it.lineRange, NoBlock) }
-    override fun blockAtPosition(position: Position): BlockRange<NoBlock> =
-        textRope.blockAtPosition(position).let { BlockRange(it.id, it.blockIndex, it.charRange, it.lineRange, NoBlock) }
-    override fun blockById(blockId: BlockId): BlockRange<NoBlock>? =
-        textRope.blockById(blockId)?.let { BlockRange(it.id, it.blockIndex, it.charRange, it.lineRange, NoBlock) }
-
-    override val spans: List<SpanRange<T>> get() = crdt.spans()
-    override fun spanById(spanId: SpanId): SpanRange<T>? = crdt.span(spanId)
-    override fun spansAt(index: Int): List<SpanRange<T>> = crdt.spansAt(index)
-    override fun spansAt(position: Position): List<SpanRange<T>> = crdt.spansAt(positionToIndex(position))
-    override fun spansIn(range: IntRange): List<SpanRange<T>> =
-        crdt.spans().filter { it.start <= range.last && it.end >= range.first }
-}
-
 /**
  * Stateful editing session for a rich-text document with local undo/redo,
  * 750ms typing coalescing, punctuation boundary breaks, and transactions.
@@ -109,7 +54,7 @@ public class RichText<T : Quilted<T>>(
 ) : Document<RichTextCrdt<T>, RichTextRope<NoBlock, T>, RichTextEditor<NoBlock, T>>(
     replicaId = replicaId,
     initialState = initialState,
-    initialRope = RichTextRopeAdapter(initialState),
+    initialRope = BTreeRichTextRope.fromCrdt(initialState),
 ) {
 
     public constructor(
@@ -139,7 +84,7 @@ public class RichText<T : Quilted<T>>(
     private val undoManager: UndoManager<RichTextUndoEntry<T>, RichTextEditType> = UndoManager()
 
     override fun rebuildRope(newState: RichTextCrdt<T>): RichTextRope<NoBlock, T> =
-        RichTextRopeAdapter(newState)
+        BTreeRichTextRope.fromCrdt(newState)
 
     override fun <R> edit(coalesce: Boolean, block: RichTextEditor<NoBlock, T>.() -> R): R {
         val editor = object : RichTextEditor<NoBlock, T>, RichTextRope<NoBlock, T> by currentRope {
