@@ -100,7 +100,6 @@ public class TextCrdt private constructor(
     ) : this(UndoableFugue(baseSequence, deletions))
 
     public val baseSequence: Fugue<Char> get() = fugue.baseSequence
-    public val activeSequence: Fugue<Char> get() = fugue.activeSequence
     public val deletions: ReversibleDeletions<FugueId> get() = fugue.deletions
 
     /** Return visible text content as a [String]. */

@@ -56,7 +56,6 @@ public class Text(
     ) : this(ReplicaId(replicaId), initialState, initialLamportClock)
 
     public val baseSequence: Fugue<Char> get() = currentState.baseSequence
-    public val activeSequence: Fugue<Char> get() = currentState.activeSequence
     public val deletions: ReversibleDeletions<FugueId> get() = currentState.deletions
 
     public var lamportClock: Long = maxOf(initialLamportClock, initialState.maxLamport())

@@ -90,24 +90,24 @@ val TextCrdtTest by testSuite {
     }
 
     testSuite("UndoableFugue Insertion After Deletion Fix") {
-        test("Inserting at visible index 0 after deleting first character places new character at index 0.") {
+        test("Inserting at entityIndex 0 after deleting first character places new character before deleted character.") {
             val peerA = ReplicaId("peer-a")
             var fugue = UndoableFugue.empty<Char>()
 
             // Type "abc"
             val (f1, opA) = fugue.insertAt(peerA, 0, 'a')
-            val (f2, opB) = f1.insertAt(peerA, 1, 'b')
-            val (f3, opC) = f2.insertAt(peerA, 2, 'c')
+            val (f2, _) = f1.insertAt(peerA, 1, 'b')
+            val (f3, _) = f2.insertAt(peerA, 2, 'c')
             fugue = f3
             assertEquals(listOf('a', 'b', 'c'), fugue.toList())
 
-            // Delete 'a' at visible index 0
+            // Delete 'a' by FugueId
             val (fDel, _) = fugue.delete(peerA, 10L, opA.id)
             fugue = fDel
             assertEquals(listOf('b', 'c'), fugue.toList())
 
-            // Insert 'x' at visible index 0 (before 'b')
-            val (fIns, opX) = fugue.insertAt(peerA, 0, 'x')
+            // Insert 'x' at entityIndex 0 (before deleted 'a')
+            val (fIns, _) = fugue.insertAt(peerA, 0, 'x')
             fugue = fIns
             assertEquals(listOf('x', 'b', 'c'), fugue.toList())
 
@@ -120,12 +120,12 @@ val TextCrdtTest by testSuite {
         test("baseSequence remains free of permanent FugueOp.Remove operations.") {
             val peerA = ReplicaId("peer-a")
             var fugue = UndoableFugue.empty<Char>()
-            val (f1, _) = fugue.insertAt(peerA, 0, 'h')
+            val (f1, opH) = fugue.insertAt(peerA, 0, 'h')
             val (f2, _) = f1.insertAt(peerA, 1, 'i')
             fugue = f2
 
-            val (fDel, _) = fugue.delete(peerA, 10L, fugue.idAt(0)!!)
-            assertEquals(1, fDel.size) // active sequence has 1 item ('i')
+            val (fDel, _) = fugue.delete(peerA, 10L, opH.id)
+            assertEquals(1, fDel.size) // 1 visible item ('i')
             assertEquals(2, fDel.baseSequence.size) // base sequence still has 2 items ('h', 'i')
         }
     }
