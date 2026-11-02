@@ -44,7 +44,7 @@ public sealed interface RichTextItem {
  * A resolved character-offset span with start and end bounds, formatting/semantic payload, and anchor IDs.
  */
 @Serializable
-public data class SpanRange<T>(
+public data class SpanRange<out T>(
     public val spanId: SpanId,
     public val start: Int,
     public val end: Int,

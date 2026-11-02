@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Type shapes from design specification (`ADR 0019`):
 
@@ -54,7 +54,24 @@ public interface RichTextRope<out Block, out Span> : BlockRope<Block> {
 }
 ```
 
-- [ ] `MetricBTree<E, M>` implements an immutable, persistent (path-copied) B-tree parameterized by `Monoid<M>` and `Measurer<E, M>` supporting $O(N)$ bottom-up bulk construction (`fromList` / `build`), $O(\log N)$ point and batch insertion, removal, in-place item update (`set`), prefix metric search (`findByMetric`), and range traversal.
-- [ ] `Position(val line: Int, val column: Int) : Comparable<Position>`, `BlockId(val id: FugueId)` (with `BlockId.HEAD = BlockId(FugueId.HEAD)` and CBOR serialization), and `BlockRange<out B>` are defined and tested.
-- [ ] `BlockRope<out Block>`, `TextRope = BlockRope<Unit>`, `RichTextRope<out Block, out Span>`, `TextEditor`, and `RichTextEditor<Block, Span>` are defined with overloaded `index: Int` and `position: Position` signatures and without `Quilted` upper bounds on `Block` or `Span`.
-- [ ] Unit and randomized model-based tests verify `MetricBTree` invariants, node splitting/merging across thousands of edits, and exact prefix metric resolution against a reference list model.
+- [x] `MetricBTree<E, M>` implements an immutable, persistent (path-copied) B-tree parameterized by `Monoid<M>` and `Measurer<E, M>` supporting $O(N)$ bottom-up bulk construction (`fromList` / `build`), $O(\log N)$ point and batch insertion, removal, in-place item update (`set`), prefix metric search (`findByMetric`), and range traversal.
+- [x] `Position(val line: Int, val column: Int) : Comparable<Position>`, `BlockId(val id: FugueId)` (with `BlockId.HEAD = BlockId(FugueId.HEAD)` and CBOR serialization), and `BlockRange<out B>` are defined and tested.
+- [x] `BlockRope<out Block>`, `TextRope = BlockRope<Unit>`, `RichTextRope<out Block, out Span>`, `TextEditor`, and `RichTextEditor<Block, Span>` are defined with overloaded `index: Int` and `position: Position` signatures and without `Quilted` upper bounds on `Block` or `Span`.
+- [x] Unit and randomized model-based tests verify `MetricBTree` invariants, node splitting/merging across thousands of edits, and exact prefix metric resolution against a reference list model.
+
+## Resolution
+
+### Summary of Changes
+- Implemented generic persistent (path-copied) augmented B-tree `MetricBTree<E, M>` (`Monoid<M>`, `Measurer<E, M>`, `MetricLookup<E, M>`) supporting $O(N)$ bottom-up bulk construction (`fromList` / `build`), $O(\log N)$ point and batch insertion (`insert`, `insertAll`), point and range removal (`removeAt`, `removeRange`), in-place replacement (`set`, `update`), tree `splitAt` and `concat`, prefix metric search (`findByMetric`), prefix/range summaries (`prefixSummary`, `rangeSummary`), and pruned range traversal (`forEachRange`, `queryRange`, `subList`).
+- Defined foundational coordinate and contract types (`Position`, `BlockId`, `CaretBias`, `BlockRange<out B>`, `BlockRope<out Block>`, `TextRope`, `RichTextRope<out Block, out Span>`, `TextEditor`, and `RichTextEditor<Block, Span>`) decoupled from `Quilted` bounds, and made `SpanRange<out T>` covariant.
+- Added unit and randomized model-based tests in `MetricBTreeTest` verifying B-tree structural and monoid summary invariants across 2,500 random edits and complete tree draining, plus serialization and contract checks.
+
+### Key Files Touched
+- `core/src/crdt/rope/MetricBTree.kt`: Generic persistent augmented B-tree parameterized by `Monoid` and `Measurer`.
+- `core/src/crdt/RopeContracts.kt`: Coordinate and rope/editor contracts (`Position`, `BlockId`, `CaretBias`, `BlockRange`, `BlockRope`, `TextRope`, `RichTextRope`, `TextEditor`, `RichTextEditor`).
+- `core/src/crdt/span/SpanRange.kt`: Made `SpanRange<out T>` covariant in `T` to support `RichTextRope<out Block, out Span>`.
+- `core/test/crdt/rope/MetricBTreeTest.kt`: Unit and randomized model-based test suite for `MetricBTree` and rope/editor contracts.
+
+### Verification Evidence
+- Command: `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -p jvm`
+- Result: All test suites passed without regressions (441 `core` tests and 90 `app/shared` tests).
