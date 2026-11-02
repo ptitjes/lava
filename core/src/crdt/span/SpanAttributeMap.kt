@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.crdt.span
 
+import io.github.ptitjes.lava.core.crdt.AttributeMap
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -11,58 +12,61 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.VersionVector
 
 /**
- * A lattice-merging map of span attributes keyed by [SpanId].
+ * A lattice-merging map of span attributes keyed by [SpanId], backed by [AttributeMap].
  *
  * Concurrent updates to the same [SpanId] merge deterministically via [Quilted.piece].
  */
 @Serializable(with = SpanAttributeMapSerializer::class)
-public class SpanAttributeMap<T : Quilted<T>>(
-    public val entries: Map<SpanId, T> = emptyMap(),
+public class SpanAttributeMap<T : Quilted<T>> private constructor(
+    public val delegate: AttributeMap<SpanId, T>,
 ) : Quilted<SpanAttributeMap<T>> {
+
+    public constructor(entries: Map<SpanId, T> = emptyMap()) : this(AttributeMap(entries))
+
+    public val entries: Map<SpanId, T> get() = delegate.entries
 
     override fun piece(other: SpanAttributeMap<T>): SpanAttributeMap<T> {
         if (entries.isEmpty()) return other
         if (other.entries.isEmpty()) return this
-
-        val merged = HashMap<SpanId, T>(entries.size + other.entries.size)
-        merged.putAll(entries)
-        for ((k, v) in other.entries) {
-            val existing = merged[k]
-            merged[k] = if (existing != null) existing.piece(v) else v
-        }
-        return SpanAttributeMap(merged)
+        return SpanAttributeMap(delegate.piece(other.delegate))
     }
 
     override fun causalDots(): Set<Dot> = emptySet()
     override fun causalFloor(): VersionVector = VersionVector()
 
-    public operator fun get(key: SpanId): T? = entries[key]
-    public fun containsKey(key: SpanId): Boolean = entries.containsKey(key)
-    public fun isEmpty(): Boolean = entries.isEmpty()
-    public fun isNotEmpty(): Boolean = entries.isNotEmpty()
-    public val size: Int get() = entries.size
-    public val keys: Set<SpanId> get() = entries.keys
-    public val values: Collection<T> get() = entries.values
+    public operator fun get(key: SpanId): T? = delegate[key]
+    public fun containsKey(key: SpanId): Boolean = delegate.containsKey(key)
+    public fun isEmpty(): Boolean = delegate.isEmpty()
+    public fun isNotEmpty(): Boolean = delegate.isNotEmpty()
+    public val size: Int get() = delegate.size
+    public val keys: Set<SpanId> get() = delegate.keys
+    public val values: Collection<T> get() = delegate.values
 
     public fun put(key: SpanId, value: T): Pair<SpanAttributeMap<T>, SpanAttributeMap<T>> {
-        val mergedValue = entries[key]?.piece(value) ?: value
-        val newEntries = entries + (key to mergedValue)
-        val newState = SpanAttributeMap(newEntries)
-        val delta = SpanAttributeMap(mapOf(key to value))
-        return newState to delta
+        val (newDelegate, deltaDelegate) = delegate.put(key, value)
+        return SpanAttributeMap(newDelegate) to SpanAttributeMap(deltaDelegate)
+    }
+
+    public fun set(key: SpanId, value: T): Pair<SpanAttributeMap<T>, SpanAttributeMap<T>> {
+        val (newDelegate, deltaDelegate) = delegate.set(key, value)
+        return SpanAttributeMap(newDelegate) to SpanAttributeMap(deltaDelegate)
     }
 
     public fun delete(key: SpanId): Pair<SpanAttributeMap<T>, SpanAttributeMap<T>> {
-        if (!entries.containsKey(key)) return this to SpanAttributeMap.empty()
-        val newEntries = entries - key
-        return SpanAttributeMap(newEntries) to SpanAttributeMap.empty()
+        if (!delegate.containsKey(key)) return this to empty()
+        val (newDelegate, deltaDelegate) = delegate.delete(key)
+        return SpanAttributeMap(newDelegate) to SpanAttributeMap(deltaDelegate)
     }
 
-    public fun purge(keysToPurge: Set<SpanId>): SpanAttributeMap<T> {
-        if (keysToPurge.isEmpty() || entries.isEmpty()) return this
-        val newEntries = entries.filterKeys { it !in keysToPurge }
-        return if (newEntries.size == entries.size) this else SpanAttributeMap(newEntries)
+    /**
+     * Remove all entries whose [SpanId] keys are in [keys] (used during causal GC compaction).
+     */
+    public fun removeAll(keys: Collection<SpanId>): SpanAttributeMap<T> {
+        val updated = delegate.removeAll(keys)
+        return if (updated === delegate) this else SpanAttributeMap(updated)
     }
+
+    public fun purge(keysToPurge: Set<SpanId>): SpanAttributeMap<T> = removeAll(keysToPurge)
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
