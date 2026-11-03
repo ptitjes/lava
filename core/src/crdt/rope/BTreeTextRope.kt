@@ -21,6 +21,9 @@ internal data class TextEntity(
 ) : BaseTextEntity {
     override val visibleChar: Char?
         get() = if (deleted) null else char
+
+    override val openedBlockId: BlockId?
+        get() = if (!deleted && char == '\n') BlockId(id) else null
 }
 
 /**
@@ -80,7 +83,32 @@ internal object TextEntityMeasurer : Measurer<TextEntity, TextMetric> {
 internal class BTreeTextRope internal constructor(
     tree: MetricBTree<TextEntity, TextMetric>,
     entityIndexById: Map<FugueId, Int>,
-) : BTreeBaseTextRope<TextEntity, TextMetric>(tree, entityIndexById), TextRope {
+) : BTreeBaseTextRope<TextEntity, TextMetric, BlockRange>(tree, entityIndexById), TextRope {
+
+    override fun createBlockRange(
+        id: BlockId,
+        blockIndex: Int,
+        charRange: IntRange,
+        lineRange: IntRange,
+    ): BlockRange = BlockRange(
+        id = id,
+        blockIndex = blockIndex,
+        charRange = charRange,
+        lineRange = lineRange,
+    )
+
+    override fun blockSplitterEntityIndexOf(blockId: BlockId): Int =
+        entityIndexOf(blockId.id)
+
+    override fun prefixMetricAfterBlockNewline(
+        splitterEntityIndex: Int,
+        prefixBeforeSplitter: TextMetric,
+    ): TextMetric = TextMetric(
+        entityCount = prefixBeforeSplitter.entityCount + 1,
+        charCount = prefixBeforeSplitter.charCount + 1,
+        newlineCount = prefixBeforeSplitter.newlineCount + 1,
+        blockCount = prefixBeforeSplitter.blockCount + 1,
+    )
 
     /**
      * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new character at
@@ -91,114 +119,6 @@ internal class BTreeTextRope internal constructor(
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         return rawEntityIndexAfterPrecedingChar(index)
-    }
-
-    override val blocks: List<BlockRange>
-        get() {
-            val count = blockCount
-            val result = ArrayList<BlockRange>(count)
-            var currentBlockId = BlockId.HEAD
-            var currentBlockIndex = 0
-            var currentStartChar = 0
-
-            tree.queryRange(
-                startIndex = 0,
-                endExclusive = tree.size,
-                shouldVisitSubtree = { _, _, summary -> summary.newlineCount > 0 },
-                visitor = { entityIdx, entity, _ ->
-                    if (!entity.deleted && entity.char == '\n') {
-                        val newlineCharIdx = tree.prefixSummary(entityIdx).charCount
-                        result.add(
-                            BlockRange(
-                                id = currentBlockId,
-                                blockIndex = currentBlockIndex,
-                                charRange = currentStartChar..<newlineCharIdx,
-                                lineRange = currentBlockIndex..currentBlockIndex,
-                            ),
-                        )
-                        currentBlockId = BlockId(entity.id)
-                        currentBlockIndex++
-                        currentStartChar = newlineCharIdx + 1
-                    }
-                },
-            )
-            result.add(
-                BlockRange(
-                    id = currentBlockId,
-                    blockIndex = currentBlockIndex,
-                    charRange = currentStartChar..<length,
-                    lineRange = currentBlockIndex..currentBlockIndex,
-                ),
-            )
-            return result
-        }
-
-    override fun blockAt(blockIndex: Int): BlockRange {
-        if (blockIndex < 0 || blockIndex >= blockCount) {
-            throw IndexOutOfBoundsException("Block index $blockIndex out of bounds for blockCount $blockCount")
-        }
-        val blockId: BlockId
-        val startCharIdx: Int
-        if (blockIndex == 0) {
-            blockId = BlockId.HEAD
-            startCharIdx = 0
-        } else {
-            val prevNewline = tree.findByMetric { it.newlineCount >= blockIndex }
-            val newlineEntity = prevNewline.element
-                ?: throw IndexOutOfBoundsException("Block index $blockIndex out of bounds")
-            blockId = BlockId(newlineEntity.id)
-            startCharIdx = prevNewline.prefixMetric.charCount + 1
-        }
-        val endExclusiveCharIdx = if (blockIndex == blockCount - 1) {
-            length
-        } else {
-            val nextNewline = tree.findByMetric { it.newlineCount >= blockIndex + 1 }
-            nextNewline.prefixMetric.charCount
-        }
-        return BlockRange(
-            id = blockId,
-            blockIndex = blockIndex,
-            charRange = startCharIdx..<endExclusiveCharIdx,
-            lineRange = blockIndex..blockIndex,
-        )
-    }
-
-    override fun blockAtIndex(index: Int): BlockRange {
-        if (index < 0 || index > length) {
-            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
-        }
-        val pos = indexToPosition(index)
-        return blockAt(pos.line)
-    }
-
-    override fun blockAtPosition(position: Position): BlockRange {
-        positionToIndex(position)
-        return blockAt(position.line)
-    }
-
-    override fun blockById(blockId: BlockId): BlockRange? {
-        if (blockId == BlockId.HEAD) {
-            return blockAt(0)
-        }
-        val entityIdx = entityIndexOf(blockId.id)
-        if (entityIdx < 0) return null
-        val entity = tree[entityIdx]
-        if (entity.deleted || entity.char != '\n') return null
-        val prefix = tree.prefixSummary(entityIdx)
-        val blockIndex = prefix.newlineCount + 1
-        val startCharIdx = prefix.charCount + 1
-        val endExclusiveCharIdx = if (blockIndex == blockCount - 1) {
-            length
-        } else {
-            val nextNewline = tree.findByMetric { it.newlineCount >= blockIndex + 1 }
-            nextNewline.prefixMetric.charCount
-        }
-        return BlockRange(
-            id = blockId,
-            blockIndex = blockIndex,
-            charRange = startCharIdx..<endExclusiveCharIdx,
-            lineRange = blockIndex..blockIndex,
-        )
     }
 
     /**

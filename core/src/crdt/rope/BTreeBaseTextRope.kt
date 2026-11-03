@@ -16,6 +16,12 @@ internal interface BaseTextEntity {
     val id: FugueId
     val deleted: Boolean
     val visibleChar: Char?
+
+    /**
+     * When this entity is an active block splitter, the [BlockId] of the block it opens;
+     * `null` otherwise.
+     */
+    val openedBlockId: BlockId?
 }
 
 /**
@@ -30,9 +36,9 @@ internal interface BaseTextMetric {
 
 /**
  * Shared persistent B-tree rope base class providing $O(\log N)$ character, line, [Position],
- * and `entityIndex` coordinate queries for both [BTreeTextRope] and [BTreeRichTextRope].
+ * block, and `entityIndex` coordinate queries for both [BTreeTextRope] and [BTreeRichTextRope].
  */
-internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric>(
+internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric, out R : BlockRange>(
     internal val tree: MetricBTree<E, M>,
     internal val entityIndexById: Map<FugueId, Int>,
 ) : TextRope, CharSequence {
@@ -46,8 +52,40 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
 
     override val blockCount: Int get() = tree.summary.blockCount + 1
 
-    // Block queries
-    public abstract override val blocks: List<BlockRange>
+    /**
+     * Construct the concrete block range instance [R] for `(id, blockIndex, charRange, lineRange)`.
+     */
+    protected abstract fun createBlockRange(
+        id: BlockId,
+        blockIndex: Int,
+        charRange: IntRange,
+        lineRange: IntRange,
+    ): R
+
+    /**
+     * Lookup the `entityIndex` of the block-splitting entity that opens [blockId], or `-1` if not found.
+     */
+    protected abstract fun blockSplitterEntityIndexOf(blockId: BlockId): Int
+
+    /**
+     * Return the prefix metric *including* the block-splitting `\n` when [splitterEntityIndex] (with
+     * preceding prefix summary [prefixBeforeSplitter]) is an active block splitter.
+     *
+     * - In [BTreeTextRope], the splitter is the `\n` entity itself, so the `\n` is at [splitterEntityIndex]
+     *   and must be combined with [prefixBeforeSplitter].
+     * - In [BTreeRichTextRope], the splitter is the zero-width `BlockMarker` immediately after `\n`,
+     *   so [prefixBeforeSplitter] already includes the `\n`.
+     */
+    protected abstract fun prefixMetricAfterBlockNewline(
+        splitterEntityIndex: Int,
+        prefixBeforeSplitter: M,
+    ): M
+
+    /**
+     * Advance [entityIndex] (located immediately after a visible character) past any adjacent active
+     * zero-width block splitter associated with that character.
+     */
+    protected open fun stepPastAdjacentBlockSplitter(entityIndex: Int): Int = entityIndex
 
     override fun get(index: Int): Char {
         if (index < 0 || index >= length) {
@@ -225,12 +263,149 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
         return startCharIdx..<endExclusiveCharIdx
     }
 
-    override fun blockAtPosition(position: Position): BlockRange =
+    override val blocks: List<R>
+        get() {
+            val count = blockCount
+            val result = ArrayList<R>(count)
+            var currentBlockId = BlockId.HEAD
+            var currentBlockIndex = 0
+            var currentStartChar = 0
+            var currentStartLine = 0
+
+            tree.queryRange(
+                startIndex = 0,
+                endExclusive = tree.size,
+                shouldVisitSubtree = { _, _, summary -> summary.blockCount > 0 },
+                visitor = { entityIdx, entity, _ ->
+                    val nextBlockId = entity.openedBlockId
+                    if (nextBlockId != null) {
+                        val prefixAfterNewline = prefixMetricAfterBlockNewline(
+                            splitterEntityIndex = entityIdx,
+                            prefixBeforeSplitter = tree.prefixSummary(entityIdx),
+                        )
+                        val endExclusiveChar = prefixAfterNewline.charCount - 1
+                        val endInclusiveLine = prefixAfterNewline.newlineCount - 1
+                        result.add(
+                            createBlockRange(
+                                id = currentBlockId,
+                                blockIndex = currentBlockIndex,
+                                charRange = currentStartChar..<endExclusiveChar,
+                                lineRange = currentStartLine..endInclusiveLine,
+                            ),
+                        )
+                        currentBlockId = nextBlockId
+                        currentBlockIndex++
+                        currentStartChar = prefixAfterNewline.charCount
+                        currentStartLine = prefixAfterNewline.newlineCount
+                    }
+                },
+            )
+            result.add(
+                createBlockRange(
+                    id = currentBlockId,
+                    blockIndex = currentBlockIndex,
+                    charRange = currentStartChar..<length,
+                    lineRange = currentStartLine..(lineCount - 1),
+                ),
+            )
+            return result
+        }
+
+    override fun blockAt(blockIndex: Int): R {
+        if (blockIndex < 0 || blockIndex >= blockCount) {
+            throw IndexOutOfBoundsException("Block index $blockIndex out of bounds for blockCount $blockCount")
+        }
+        val blockId: BlockId
+        val startCharIdx: Int
+        val startLineIdx: Int
+        if (blockIndex == 0) {
+            blockId = BlockId.HEAD
+            startCharIdx = 0
+            startLineIdx = 0
+        } else {
+            val splitterLookup = tree.findByMetric { it.blockCount >= blockIndex }
+            val splitterEntity = splitterLookup.element
+                ?: throw IndexOutOfBoundsException("Block index $blockIndex out of bounds")
+            blockId = splitterEntity.openedBlockId
+                ?: throw IllegalStateException("Block splitter at index ${splitterLookup.index} missing openedBlockId")
+            val prefixAfterNewline = prefixMetricAfterBlockNewline(
+                splitterEntityIndex = splitterLookup.index,
+                prefixBeforeSplitter = splitterLookup.prefixMetric,
+            )
+            startCharIdx = prefixAfterNewline.charCount
+            startLineIdx = prefixAfterNewline.newlineCount
+        }
+        return resolveBlockRangeWithEnd(
+            blockId = blockId,
+            blockIndex = blockIndex,
+            startCharIdx = startCharIdx,
+            startLineIdx = startLineIdx,
+        )
+    }
+
+    override fun blockAtIndex(index: Int): R {
+        if (index < 0 || index > length) {
+            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        }
+        if (index == 0) return blockAt(0)
+        val prevCharLookup = tree.findByMetric { it.charCount >= index }
+        val afterPrevCharEntityIdx = stepPastAdjacentBlockSplitter(prevCharLookup.index + 1)
+        val blockIndex = tree.prefixSummary(afterPrevCharEntityIdx).blockCount
+        return blockAt(blockIndex)
+    }
+
+    override fun blockAtPosition(position: Position): R =
         blockAtIndex(positionToIndex(position))
 
-    public abstract override fun blockAt(blockIndex: Int): BlockRange
-    public abstract override fun blockAtIndex(index: Int): BlockRange
-    public abstract override fun blockById(blockId: BlockId): BlockRange?
+    override fun blockById(blockId: BlockId): R? {
+        if (blockId == BlockId.HEAD) {
+            return blockAt(0)
+        }
+        val splitterIdx = blockSplitterEntityIndexOf(blockId)
+        if (splitterIdx !in 0 until tree.size) return null
+        val splitterEntity = tree[splitterIdx]
+        if (splitterEntity.openedBlockId != blockId) return null
+        val prefixBefore = tree.prefixSummary(splitterIdx)
+        val prefixAfterNewline = prefixMetricAfterBlockNewline(
+            splitterEntityIndex = splitterIdx,
+            prefixBeforeSplitter = prefixBefore,
+        )
+        val blockIndex = prefixBefore.blockCount + 1
+        return resolveBlockRangeWithEnd(
+            blockId = blockId,
+            blockIndex = blockIndex,
+            startCharIdx = prefixAfterNewline.charCount,
+            startLineIdx = prefixAfterNewline.newlineCount,
+        )
+    }
+
+    private fun resolveBlockRangeWithEnd(
+        blockId: BlockId,
+        blockIndex: Int,
+        startCharIdx: Int,
+        startLineIdx: Int,
+    ): R {
+        val endExclusiveCharIdx: Int
+        val endInclusiveLineIdx: Int
+        if (blockIndex == blockCount - 1) {
+            endExclusiveCharIdx = length
+            endInclusiveLineIdx = lineCount - 1
+        } else {
+            val nextSplitterLookup = tree.findByMetric { it.blockCount >= blockIndex + 1 }
+            val nextPrefixAfterNewline = prefixMetricAfterBlockNewline(
+                splitterEntityIndex = nextSplitterLookup.index,
+                prefixBeforeSplitter = nextSplitterLookup.prefixMetric,
+            )
+            endExclusiveCharIdx = nextPrefixAfterNewline.charCount - 1
+            endInclusiveLineIdx = nextPrefixAfterNewline.newlineCount - 1
+        }
+        return createBlockRange(
+            id = blockId,
+            blockIndex = blockIndex,
+            charRange = startCharIdx..<endExclusiveCharIdx,
+            lineRange = startLineIdx..endInclusiveLineIdx,
+        )
+    }
 
     companion object {
         /**

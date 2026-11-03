@@ -230,7 +230,7 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
  */
 internal abstract class BaseEditorTransaction<
         S : DocumentCrdt<S>,
-        B : BTreeBaseTextRope<*, *>,
+        B : BTreeBaseTextRope<*, *, *>,
         U : UndoOperation<K>,
         K,
         >(

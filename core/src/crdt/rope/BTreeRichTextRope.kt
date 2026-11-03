@@ -39,6 +39,13 @@ internal data class RichTextEntity(
      */
     val isActiveBlockMarker: Boolean
         get() = !deleted && item is RichTextItem.BlockMarker && precedingNewlineId != null
+
+    override val openedBlockId: BlockId?
+        get() = if (!deleted && item is RichTextItem.BlockMarker && precedingNewlineId != null) {
+            BlockId(precedingNewlineId)
+        } else {
+            null
+        }
 }
 
 /**
@@ -159,10 +166,35 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
     entityIndexById: Map<FugueId, Int>,
     internal val blockMarkerEntityIndexByBlockId: Map<BlockId, Int>,
     internal val spanAnchorsById: Map<SpanId, SpanAnchorPair>,
-) : BTreeBaseTextRope<RichTextEntity, RichTextMetric>(tree, entityIndexById), RichTextRope<Block, Span> {
+) : BTreeBaseTextRope<RichTextEntity, RichTextMetric, RichBlockRange<Block>>(tree, entityIndexById),
+    RichTextRope<Block, Span> {
 
     private fun blockAttrFor(blockId: BlockId): Block =
         blockAttributes[blockId] ?: defaultBlockAttributes
+
+    override fun createBlockRange(
+        id: BlockId,
+        blockIndex: Int,
+        charRange: IntRange,
+        lineRange: IntRange,
+    ): RichBlockRange<Block> = RichBlockRange(
+        id = id,
+        blockIndex = blockIndex,
+        charRange = charRange,
+        lineRange = lineRange,
+        attributes = blockAttrFor(id),
+    )
+
+    override fun blockSplitterEntityIndexOf(blockId: BlockId): Int =
+        blockMarkerEntityIndexByBlockId[blockId] ?: -1
+
+    override fun prefixMetricAfterBlockNewline(
+        splitterEntityIndex: Int,
+        prefixBeforeSplitter: RichTextMetric,
+    ): RichTextMetric = prefixBeforeSplitter
+
+    override fun stepPastAdjacentBlockSplitter(entityIndex: Int): Int =
+        stepPastActiveBlockMarker(entityIndex)
 
     // -------------------------------------------------------------------------
     // Peritext Entity-Index Resolution (O(log N))
@@ -333,155 +365,6 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
             }
         }
         return startEntityIndex
-    }
-
-    // -------------------------------------------------------------------------
-    // Block Range Queries (O(log N) point queries, O(B log N) all blocks)
-    // -------------------------------------------------------------------------
-
-    override val blocks: List<RichBlockRange<Block>>
-        get() {
-            val count = blockCount
-            val result = ArrayList<RichBlockRange<Block>>(count)
-            var currentBlockId = BlockId.HEAD
-            var currentBlockIndex = 0
-            var currentStartChar = 0
-            var currentStartLine = 0
-
-            tree.queryRange(
-                startIndex = 0,
-                endExclusive = tree.size,
-                shouldVisitSubtree = { _, _, summary -> summary.blockCount > 0 },
-                visitor = { entityIdx, entity, _ ->
-                    val newlineId = entity.precedingNewlineId
-                    if (entity.isActiveBlockMarker && newlineId != null) {
-                        val prefix = tree.prefixSummary(entityIdx)
-                        // prefix includes the preceding '\n' (which contributed +1 to charCount and +1 to newlineCount)
-                        val endExclusiveChar = prefix.charCount - 1
-                        val endInclusiveLine = prefix.newlineCount - 1
-                        result.add(
-                            RichBlockRange(
-                                id = currentBlockId,
-                                blockIndex = currentBlockIndex,
-                                charRange = currentStartChar..<endExclusiveChar,
-                                lineRange = currentStartLine..endInclusiveLine,
-                                attributes = blockAttrFor(currentBlockId),
-                            ),
-                        )
-                        currentBlockId = BlockId(newlineId)
-                        currentBlockIndex++
-                        currentStartChar = prefix.charCount
-                        currentStartLine = prefix.newlineCount
-                    }
-                },
-            )
-            result.add(
-                RichBlockRange(
-                    id = currentBlockId,
-                    blockIndex = currentBlockIndex,
-                    charRange = currentStartChar..<length,
-                    lineRange = currentStartLine..(lineCount - 1),
-                    attributes = blockAttrFor(currentBlockId),
-                ),
-            )
-            return result
-        }
-
-    override fun blockAt(blockIndex: Int): RichBlockRange<Block> {
-        if (blockIndex < 0 || blockIndex >= blockCount) {
-            throw IndexOutOfBoundsException("Block index $blockIndex out of bounds for blockCount $blockCount")
-        }
-        val blockId: BlockId
-        val startCharIdx: Int
-        val startLineIdx: Int
-        if (blockIndex == 0) {
-            blockId = BlockId.HEAD
-            startCharIdx = 0
-            startLineIdx = 0
-        } else {
-            val markerLookup = tree.findByMetric { it.blockCount >= blockIndex }
-            val markerEntity = markerLookup.element
-                ?: throw IndexOutOfBoundsException("Block index $blockIndex out of bounds")
-            val newlineId = markerEntity.precedingNewlineId
-                ?: throw IllegalStateException("Active BlockMarker at index ${markerLookup.index} missing precedingNewlineId")
-            blockId = BlockId(newlineId)
-            // markerLookup.prefixMetric includes the preceding '\n', so charCount and newlineCount
-            // are already the start char index and start line index of this block!
-            startCharIdx = markerLookup.prefixMetric.charCount
-            startLineIdx = markerLookup.prefixMetric.newlineCount
-        }
-
-        val endExclusiveCharIdx: Int
-        val endInclusiveLineIdx: Int
-        if (blockIndex == blockCount - 1) {
-            endExclusiveCharIdx = length
-            endInclusiveLineIdx = lineCount - 1
-        } else {
-            val nextMarkerLookup = tree.findByMetric { it.blockCount >= blockIndex + 1 }
-            // nextMarkerLookup.prefixMetric includes the block-splitting '\n' that terminates this block
-            endExclusiveCharIdx = nextMarkerLookup.prefixMetric.charCount - 1
-            endInclusiveLineIdx = nextMarkerLookup.prefixMetric.newlineCount - 1
-        }
-
-        return RichBlockRange(
-            id = blockId,
-            blockIndex = blockIndex,
-            charRange = startCharIdx..<endExclusiveCharIdx,
-            lineRange = startLineIdx..endInclusiveLineIdx,
-            attributes = blockAttrFor(blockId),
-        )
-    }
-
-    override fun blockAtIndex(index: Int): RichBlockRange<Block> {
-        if (index < 0 || index > length) {
-            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
-        }
-        if (index == 0) return blockAt(0)
-        // Find the index-th visible character (at visible offset index - 1).
-        // If that character is a block-splitting '\n', its active BlockMarker follows it before the
-        // character at `index`, so `index` belongs to the block opened by that BlockMarker.
-        val prevCharLookup = tree.findByMetric { it.charCount >= index }
-        val afterPrevCharEntityIdx = stepPastActiveBlockMarker(prevCharLookup.index + 1)
-        val blockIndex = tree.prefixSummary(afterPrevCharEntityIdx).blockCount
-        return blockAt(blockIndex)
-    }
-
-    override fun blockAtPosition(position: Position): RichBlockRange<Block> {
-        val index = positionToIndex(position)
-        return blockAtIndex(index)
-    }
-
-    override fun blockById(blockId: BlockId): RichBlockRange<Block>? {
-        if (blockId == BlockId.HEAD) {
-            return blockAt(0)
-        }
-        val markerIdx = blockMarkerEntityIndexByBlockId[blockId] ?: return null
-        if (markerIdx !in 0 until tree.size) return null
-        val markerEntity = tree[markerIdx]
-        if (!markerEntity.isActiveBlockMarker || markerEntity.precedingNewlineId != blockId.id) {
-            return null
-        }
-        val prefix = tree.prefixSummary(markerIdx)
-        val blockIndex = prefix.blockCount + 1
-        val startCharIdx = prefix.charCount
-        val startLineIdx = prefix.newlineCount
-        val endExclusiveCharIdx: Int
-        val endInclusiveLineIdx: Int
-        if (blockIndex == blockCount - 1) {
-            endExclusiveCharIdx = length
-            endInclusiveLineIdx = lineCount - 1
-        } else {
-            val nextMarkerLookup = tree.findByMetric { it.blockCount >= blockIndex + 1 }
-            endExclusiveCharIdx = nextMarkerLookup.prefixMetric.charCount - 1
-            endInclusiveLineIdx = nextMarkerLookup.prefixMetric.newlineCount - 1
-        }
-        return RichBlockRange(
-            id = blockId,
-            blockIndex = blockIndex,
-            charRange = startCharIdx..<endExclusiveCharIdx,
-            lineRange = startLineIdx..endInclusiveLineIdx,
-            attributes = blockAttrFor(blockId),
-        )
     }
 
     // -------------------------------------------------------------------------
