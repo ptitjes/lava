@@ -121,9 +121,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         BTreeRichTextRope.fromCrdt(newState, defaultBlockAttributes)
 
     override val blocks: List<RichBlockRange<Block>> get() = currentRope.blocks
-    override fun blockAt(blockIndex: Int): RichBlockRange<Block> = currentRope.blockAt(blockIndex)
-    override fun blockAtIndex(index: Int): RichBlockRange<Block> = currentRope.blockAtIndex(index)
-    override fun blockAtPosition(position: Position): RichBlockRange<Block> = currentRope.blockAtPosition(position)
+    override fun blockByIndex(blockIndex: Int): RichBlockRange<Block> = currentRope.blockByIndex(blockIndex)
+    override fun blockAt(index: Int): RichBlockRange<Block> = currentRope.blockAt(index)
+    override fun blockAt(position: Position): RichBlockRange<Block> = currentRope.blockAt(position)
     override fun blockById(blockId: BlockId): RichBlockRange<Block>? = currentRope.blockById(blockId)
 
     override val spans: List<RichSpanRange<Span>> get() = currentRope.spans
@@ -170,9 +170,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         var accumulatedDeltaDeletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty()
 
         override val blocks: List<RichBlockRange<Block>> get() = workingRope.blocks
-        override fun blockAt(blockIndex: Int): RichBlockRange<Block> = workingRope.blockAt(blockIndex)
-        override fun blockAtIndex(index: Int): RichBlockRange<Block> = workingRope.blockAtIndex(index)
-        override fun blockAtPosition(position: Position): RichBlockRange<Block> = workingRope.blockAtPosition(position)
+        override fun blockByIndex(blockIndex: Int): RichBlockRange<Block> = workingRope.blockByIndex(blockIndex)
+        override fun blockAt(index: Int): RichBlockRange<Block> = workingRope.blockAt(index)
+        override fun blockAt(position: Position): RichBlockRange<Block> = workingRope.blockAt(position)
         override fun blockById(blockId: BlockId): RichBlockRange<Block>? = workingRope.blockById(blockId)
         override val spans: List<RichSpanRange<Span>> get() = workingRope.spans
         override fun spanById(spanId: SpanId): RichSpanRange<Span>? = workingRope.spanById(spanId)
@@ -308,7 +308,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             editorMethodCallCount++
             forceAtomicGroup = true
 
-            val sourceBlock = workingRope.blockAtIndex(index)
+            val sourceBlock = workingRope.blockAt(index)
             val entityIdx = workingRope.resolveInsertEntityIndex(index, CaretBias.Right)
             val ts = clock()
 

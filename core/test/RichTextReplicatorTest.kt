@@ -90,7 +90,7 @@ val RichTextReplicatorTest by testSuite {
                 until(5.seconds) {
                     rtB.text() == "Knowledge Graph" &&
                         rtB.spanById(SpanId("span-kg")) != null &&
-                        rtB.blockAt(0).attributes.kind == BlockKind.Heading(1)
+                        rtB.blockByIndex(0).attributes.kind == BlockKind.Heading(1)
                 }
 
                 assertEquals("Knowledge Graph", rtB.text())

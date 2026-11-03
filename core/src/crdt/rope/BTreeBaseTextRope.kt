@@ -311,7 +311,7 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
             return result
         }
 
-    override fun blockAt(blockIndex: Int): R {
+    override fun blockByIndex(blockIndex: Int): R {
         if (blockIndex < 0 || blockIndex >= blockCount) {
             throw IndexOutOfBoundsException("Block index $blockIndex out of bounds for blockCount $blockCount")
         }
@@ -343,23 +343,23 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
         )
     }
 
-    override fun blockAtIndex(index: Int): R {
+    override fun blockAt(index: Int): R {
         if (index < 0 || index > length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
-        if (index == 0) return blockAt(0)
+        if (index == 0) return blockByIndex(0)
         val prevCharLookup = tree.findByMetric { it.charCount >= index }
         val afterPrevCharEntityIdx = stepPastAdjacentBlockSplitter(prevCharLookup.index + 1)
         val blockIndex = tree.prefixSummary(afterPrevCharEntityIdx).blockCount
-        return blockAt(blockIndex)
+        return blockByIndex(blockIndex)
     }
 
-    override fun blockAtPosition(position: Position): R =
-        blockAtIndex(positionToIndex(position))
+    override fun blockAt(position: Position): R =
+        blockAt(positionToIndex(position))
 
     override fun blockById(blockId: BlockId): R? {
         if (blockId == BlockId.HEAD) {
-            return blockAt(0)
+            return blockByIndex(0)
         }
         val splitterIdx = blockSplitterEntityIndexOf(blockId)
         if (splitterIdx !in 0 until tree.size) return null

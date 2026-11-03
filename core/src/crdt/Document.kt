@@ -102,9 +102,9 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     override fun positionToIndex(position: Position): Int = currentRope.positionToIndex(position)
     override fun lineRange(line: Int): IntRange = currentRope.lineRange(line)
     override val blocks: List<BlockRange> get() = currentRope.blocks
-    override fun blockAt(blockIndex: Int): BlockRange = currentRope.blockAt(blockIndex)
-    override fun blockAtIndex(index: Int): BlockRange = currentRope.blockAtIndex(index)
-    override fun blockAtPosition(position: Position): BlockRange = currentRope.blockAtPosition(position)
+    override fun blockByIndex(blockIndex: Int): BlockRange = currentRope.blockByIndex(blockIndex)
+    override fun blockAt(index: Int): BlockRange = currentRope.blockAt(index)
+    override fun blockAt(position: Position): BlockRange = currentRope.blockAt(position)
     override fun blockById(blockId: BlockId): BlockRange? = currentRope.blockById(blockId)
 
     internal abstract fun createTransaction(forceAtomicGroup: Boolean): BaseEditorTransaction<S, *, *, *>
@@ -252,9 +252,9 @@ internal abstract class BaseEditorTransaction<
     override fun positionToIndex(position: Position): Int = workingRope.positionToIndex(position)
     override fun lineRange(line: Int): IntRange = workingRope.lineRange(line)
     override val blocks: List<BlockRange> get() = workingRope.blocks
-    override fun blockAt(blockIndex: Int): BlockRange = workingRope.blockAt(blockIndex)
-    override fun blockAtIndex(index: Int): BlockRange = workingRope.blockAtIndex(index)
-    override fun blockAtPosition(position: Position): BlockRange = workingRope.blockAtPosition(position)
+    override fun blockByIndex(blockIndex: Int): BlockRange = workingRope.blockByIndex(blockIndex)
+    override fun blockAt(index: Int): BlockRange = workingRope.blockAt(index)
+    override fun blockAt(position: Position): BlockRange = workingRope.blockAt(position)
     override fun blockById(blockId: BlockId): BlockRange? = workingRope.blockById(blockId)
 
     override fun get(index: Int): Char = workingRope[index]

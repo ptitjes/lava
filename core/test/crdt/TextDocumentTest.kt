@@ -330,9 +330,9 @@ val TextDocumentTest by testSuite {
                 lineRange = 0..0,
             )
             assertEquals(listOf(headBlock), rope.blocks)
+            assertEquals(headBlock, rope.blockByIndex(0))
             assertEquals(headBlock, rope.blockAt(0))
-            assertEquals(headBlock, rope.blockAtIndex(0))
-            assertEquals(headBlock, rope.blockAtPosition(Position.ZERO))
+            assertEquals(headBlock, rope.blockAt(Position.ZERO))
             assertEquals(headBlock, rope.blockById(BlockId.HEAD))
         }
 
@@ -359,8 +359,8 @@ val TextDocumentTest by testSuite {
             for (idx in 0..rope1.length) {
                 val pos = rope1.indexToPosition(idx)
                 assertEquals(idx, rope1.positionToIndex(pos), "Round-trip failed for index $idx -> $pos")
-                val blockByIdx = rope1.blockAtIndex(idx)
-                val blockByPos = rope1.blockAtPosition(pos)
+                val blockByIdx = rope1.blockAt(idx)
+                val blockByPos = rope1.blockAt(pos)
                 assertEquals(blockByIdx, blockByPos)
                 assertEquals(pos.line, blockByIdx.blockIndex)
             }
@@ -383,7 +383,7 @@ val TextDocumentTest by testSuite {
                 assertEquals(bIdx, b.blockIndex)
                 assertEquals(rope1.lineRange(bIdx), b.charRange)
                 assertEquals(bIdx..bIdx, b.lineRange)
-                assertEquals(b, rope1.blockAt(bIdx))
+                assertEquals(b, rope1.blockByIndex(bIdx))
                 assertEquals(b, rope1.blockById(b.id))
             }
 

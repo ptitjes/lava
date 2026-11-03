@@ -1712,11 +1712,11 @@ val RichTextTest by testSuite {
 
             assertEquals("Title\nBody", doc.text())
             assertEquals(2, doc.currentRope.blockCount)
-            assertEquals(BlockKind.Heading(1), doc.blockAt(0).attributes.kind)
-            assertEquals("Title", doc.currentRope.text(doc.blockAt(0).charRange))
-            assertEquals(secondBlockId, doc.blockAt(1).id)
-            assertEquals(BlockKind.Paragraph, doc.blockAt(1).attributes.kind)
-            assertEquals("Body", doc.currentRope.text(doc.blockAt(1).charRange))
+            assertEquals(BlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
+            assertEquals("Title", doc.currentRope.text(doc.blockByIndex(0).charRange))
+            assertEquals(secondBlockId, doc.blockByIndex(1).id)
+            assertEquals(BlockKind.Paragraph, doc.blockByIndex(1).attributes.kind)
+            assertEquals("Body", doc.currentRope.text(doc.blockByIndex(1).charRange))
 
             // 2. Update block 1 to Heading(2), then undo and redo UPDATE_BLOCK
             doc.edit {
@@ -1815,10 +1815,10 @@ val RichTextTest by testSuite {
             }
 
             assertEquals(4, doc.currentRope.blockCount)
-            assertEquals(wItem1, doc.blockAt(0).attributes.wrappers[1].id)
-            assertEquals(wItem1, doc.blockAt(1).attributes.wrappers[1].id)
-            assertEquals(wItem1, doc.blockAt(2).attributes.wrappers[1].id)
-            assertEquals(wItemOther, doc.blockAt(3).attributes.wrappers[1].id)
+            assertEquals(wItem1, doc.blockByIndex(0).attributes.wrappers[1].id)
+            assertEquals(wItem1, doc.blockByIndex(1).attributes.wrappers[1].id)
+            assertEquals(wItem1, doc.blockByIndex(2).attributes.wrappers[1].id)
+            assertEquals(wItemOther, doc.blockByIndex(3).attributes.wrappers[1].id)
 
             // Split Block 0 ("Para 1a") at index 4 ("Para| 1a") with new list item wrapper wItem2
             val newBlockAttrs = BlockAttributes.paragraph(
@@ -1904,19 +1904,19 @@ val RichTextTest by testSuite {
             assertEquals(3, doc.undoStackDepth())
             assertEquals("abcdef", doc.text())
             assertEquals(1, doc.spans().size)
-            assertEquals(BlockKind.Heading(1), doc.blockAt(0).attributes.kind)
+            assertEquals(BlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
 
             // Undo the atomic multi-op group in one step
             assertTrue(doc.undo())
             assertEquals("abcd", doc.text())
             assertEquals(0, doc.spans().size)
-            assertEquals(BlockKind.Paragraph, doc.blockAt(0).attributes.kind)
+            assertEquals(BlockKind.Paragraph, doc.blockByIndex(0).attributes.kind)
 
             // Redo the atomic multi-op group in one step
             assertTrue(doc.redo())
             assertEquals("abcdef", doc.text())
             assertEquals(1, doc.spans().size)
-            assertEquals(BlockKind.Heading(1), doc.blockAt(0).attributes.kind)
+            assertEquals(BlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
         }
     }
 }

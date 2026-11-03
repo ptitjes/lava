@@ -485,9 +485,9 @@ val MetricBTreeTest by testSuite {
                 override fun positionToIndex(position: Position): Int = position.column
                 override fun lineRange(line: Int): IntRange = 0..<length
                 override val blocks: List<RichBlockRange<PlainBlockAttr>> get() = listOf(headBlock)
-                override fun blockAt(blockIndex: Int): RichBlockRange<PlainBlockAttr> = headBlock
-                override fun blockAtIndex(index: Int): RichBlockRange<PlainBlockAttr> = headBlock
-                override fun blockAtPosition(position: Position): RichBlockRange<PlainBlockAttr> = headBlock
+                override fun blockByIndex(blockIndex: Int): RichBlockRange<PlainBlockAttr> = headBlock
+                override fun blockAt(index: Int): RichBlockRange<PlainBlockAttr> = headBlock
+                override fun blockAt(position: Position): RichBlockRange<PlainBlockAttr> = headBlock
                 override fun blockById(blockId: BlockId): RichBlockRange<PlainBlockAttr>? =
                     headBlock.takeIf { it.id == blockId }
                 override val spans: List<RichSpanRange<PlainSpanAttr>> = emptyList()
@@ -552,9 +552,9 @@ val MetricBTreeTest by testSuite {
                 override fun lineRange(line: Int): IntRange = 0..<length
                 override val blocks: List<BlockRange>
                     get() = listOf(BlockRange(BlockId.HEAD, 0, 0..<length, 0..0))
-                override fun blockAt(blockIndex: Int): BlockRange = blocks[0]
-                override fun blockAtIndex(index: Int): BlockRange = blocks[0]
-                override fun blockAtPosition(position: Position): BlockRange = blocks[0]
+                override fun blockByIndex(blockIndex: Int): BlockRange = blocks[0]
+                override fun blockAt(index: Int): BlockRange = blocks[0]
+                override fun blockAt(position: Position): BlockRange = blocks[0]
                 override fun blockById(blockId: BlockId): BlockRange? = blocks[0].takeIf { it.id == blockId }
                 override fun insert(index: Int, text: CharSequence) {
                     sb.insert(index, text)

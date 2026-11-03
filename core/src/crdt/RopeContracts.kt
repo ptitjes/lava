@@ -180,10 +180,10 @@ public interface TextRope : CharSequence {
     public fun lineRange(line: Int): IntRange
 
     val blocks: List<BlockRange>
-    fun blockAt(blockIndex: Int): BlockRange
-    fun blockAtIndex(index: Int): BlockRange
-    fun blockAtPosition(position: Position): BlockRange
     fun blockById(blockId: BlockId): BlockRange?
+    fun blockByIndex(blockIndex: Int): BlockRange
+    fun blockAt(index: Int): BlockRange
+    fun blockAt(position: Position): BlockRange
 }
 
 /**
@@ -193,10 +193,10 @@ public interface TextRope : CharSequence {
  */
 public interface RichTextRope<out Block, out Span> : TextRope {
     override val blocks: List<RichBlockRange<Block>>
-    override fun blockAt(blockIndex: Int): RichBlockRange<Block>
-    override fun blockAtIndex(index: Int): RichBlockRange<Block>
-    override fun blockAtPosition(position: Position): RichBlockRange<Block>
     override fun blockById(blockId: BlockId): RichBlockRange<Block>?
+    override fun blockByIndex(blockIndex: Int): RichBlockRange<Block>
+    override fun blockAt(index: Int): RichBlockRange<Block>
+    override fun blockAt(position: Position): RichBlockRange<Block>
 
     public val spans: List<RichSpanRange<Span>>
     public fun spanById(spanId: SpanId): RichSpanRange<Span>?

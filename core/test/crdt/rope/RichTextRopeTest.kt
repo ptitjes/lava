@@ -210,9 +210,9 @@ val RichTextRopeTest by testSuite {
                 attributes = defaultBlock,
             )
             assertEquals(listOf(expectedHead), rope.blocks)
+            assertEquals(expectedHead, rope.blockByIndex(0))
             assertEquals(expectedHead, rope.blockAt(0))
-            assertEquals(expectedHead, rope.blockAtIndex(0))
-            assertEquals(expectedHead, rope.blockAtPosition(Position.ZERO))
+            assertEquals(expectedHead, rope.blockAt(Position.ZERO))
             assertEquals(expectedHead, rope.blockById(BlockId.HEAD))
 
             assertEquals(emptyList(), rope.spans)
@@ -229,7 +229,7 @@ val RichTextRopeTest by testSuite {
                 blockAttributes = mapOf(BlockId.HEAD to headAttr),
             )
             val covariantRope: RichTextRope<Any, Any> = rope
-            assertEquals(headAttr, covariantRope.blockAt(0).attributes)
+            assertEquals(headAttr, covariantRope.blockByIndex(0).attributes)
         }
     }
 
@@ -347,15 +347,15 @@ val RichTextRopeTest by testSuite {
 
             // Verify blockAt, blockById, blockAtIndex, and blockAtPosition for every character and position
             for (b in blocks) {
-                assertEquals(b, rope.blockAt(b.blockIndex))
+                assertEquals(b, rope.blockByIndex(b.blockIndex))
                 assertEquals(b, rope.blockById(b.id))
             }
 
             for (charIdx in 0..rope.length) {
                 val pos = rope.indexToPosition(charIdx)
                 assertEquals(charIdx, rope.positionToIndex(pos))
-                val blockByIdx = rope.blockAtIndex(charIdx)
-                val blockByPos = rope.blockAtPosition(pos)
+                val blockByIdx = rope.blockAt(charIdx)
+                val blockByPos = rope.blockAt(pos)
                 assertEquals(blockByIdx, blockByPos)
                 assertTrue(pos.line in blockByIdx.lineRange, "Expected line ${pos.line} in ${blockByIdx.lineRange} at charIdx $charIdx")
             }
@@ -522,8 +522,8 @@ val RichTextRopeTest by testSuite {
             updatedRope.checkInvariants()
             assertEquals("A\nXB", updatedRope.text())
             assertEquals(2, updatedRope.blockCount)
-            assertEquals(BlockId(nlOp.id), updatedRope.blockAt(1).id)
-            assertEquals("XB", updatedRope.text(updatedRope.blockAt(1).charRange))
+            assertEquals(BlockId(nlOp.id), updatedRope.blockByIndex(1).id)
+            assertEquals("XB", updatedRope.text(updatedRope.blockByIndex(1).charRange))
         }
 
         test("resolves Peritext ExpandBehavior (None, Before, After, Both) and CaretBias across Start and End anchors.") {
@@ -863,7 +863,7 @@ val RichTextRopeTest by testSuite {
                     else -> {
                         if (rng.nextBoolean() && rope.blockCount > 0) {
                             val bIdx = rng.nextInt(rope.blockCount)
-                            val bRange = rope.blockAt(bIdx)
+                            val bRange = rope.blockByIndex(bIdx)
                             rope = rope.withBlockAttributes(
                                 bRange.id,
                                 TestBlockAttr("updated-$step", rng.nextInt(6)),
@@ -898,7 +898,7 @@ val RichTextRopeTest by testSuite {
                     assertEquals(expectedBlocks, rope.blocks)
                     for (bIdx in expectedBlocks.indices) {
                         val expectedBlock = expectedBlocks[bIdx]
-                        assertEquals(expectedBlock, rope.blockAt(bIdx))
+                        assertEquals(expectedBlock, rope.blockByIndex(bIdx))
                         assertEquals(expectedBlock, rope.blockById(expectedBlock.id))
                     }
 
@@ -906,7 +906,7 @@ val RichTextRopeTest by testSuite {
                     for (charIdx in 0..rope.length) {
                         val pos = rope.indexToPosition(charIdx)
                         assertEquals(charIdx, rope.positionToIndex(pos))
-                        assertEquals(rope.blockAtIndex(charIdx), rope.blockAtPosition(pos))
+                        assertEquals(rope.blockAt(charIdx), rope.blockAt(pos))
                     }
 
                     val expectedSpans = ref.spans()
