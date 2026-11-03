@@ -89,12 +89,12 @@ val RichTextReplicatorTest by testSuite {
 
                 until(5.seconds) {
                     rtB.text() == "Knowledge Graph" &&
-                        rtB.getPayload(SpanId("span-kg")) != null &&
+                        rtB.spanById(SpanId("span-kg")) != null &&
                         rtB.blockAt(0).attributes.kind == BlockKind.Heading(1)
                 }
 
                 assertEquals("Knowledge Graph", rtB.text())
-                val payloadB = rtB.getPayload(SpanId("span-kg"))
+                val payloadB = rtB.spanById(SpanId("span-kg"))?.payload
                 assertNotNull(payloadB)
                 assertEquals("http://example.org/KnowledgeGraph", payloadB.iri)
                 assertEquals(setOf("schema:Dataset"), payloadB.classes)
@@ -112,7 +112,7 @@ val RichTextReplicatorTest by testSuite {
                     insert(length, "!")
                 }
 
-                until(5.seconds) { rtA.text() == "Knowledge Graph!" && rtA.getPayload(SpanId("span-kg"))?.classes?.contains("schema:Semilattice") == true }
+                until(5.seconds) { rtA.text() == "Knowledge Graph!" && rtA.spanById(SpanId("span-kg"))?.payload?.classes?.contains("schema:Semilattice") == true }
 
                 assertEquals(rtA.text(), rtB.text())
                 assertEquals(rtA.currentState, rtB.currentState)

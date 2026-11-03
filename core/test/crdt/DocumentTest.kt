@@ -82,44 +82,51 @@ val DocumentTest by testSuite {
             assertTrue(mutationsEmitted.isNotEmpty())
         }
 
-        test("RichText updates stateFlow, patches, and mutations, encapsulating FugueId.") {
+        test("RichText updates state, patches, and mutations, encapsulating FugueId.") {
             val doc = RichText<DummyPayload>("peer-rt")
 
-            assertEquals("", doc.stateFlow.value.text())
+            assertEquals("", doc.state.value.text())
             assertEquals(0, doc.length)
 
-            doc.insertText(0, "Hello")
+            doc.edit {
+                insert(0, "Hello")
+            }
             assertEquals("Hello", doc.text())
             assertEquals(5, doc.length)
 
-            doc.insertAnchorPair(
-                spanId = SpanId("span-1"),
-                start = 0,
-                end = 5,
-                payload = DummyPayload("bold"),
-                expand = ExpandBehavior.Both,
-            )
+            doc.edit {
+                addSpan(
+                    range = 0..<5,
+                    attributes = DummyPayload("bold"),
+                    expand = ExpandBehavior.Both,
+                    spanId = SpanId("span-1"),
+                )
+            }
 
             // Spans are queryable via SpanId and visible character coordinates only
-            val span = doc.span(SpanId("span-1"))
+            val span = doc.spanById(SpanId("span-1"))
             assertEquals(0, span?.start)
             assertEquals(5, span?.end)
             assertEquals(DummyPayload("bold"), span?.payload)
 
             // Update span payload
-            val updated = doc.updateSpanPayload(SpanId("span-1"), DummyPayload("bold-italic"))
+            val updated = doc.edit {
+                updateSpan(SpanId("span-1"), DummyPayload("bold-italic"))
+            }
             assertTrue(updated)
-            assertEquals(DummyPayload("bold-italic"), doc.getPayload(SpanId("span-1")))
+            assertEquals(DummyPayload("bold-italic"), doc.spanById(SpanId("span-1"))?.payload)
 
             // Delete anchor pair
-            val removed = doc.deleteAnchorPair(SpanId("span-1"))
+            val removed = doc.edit {
+                removeSpan(SpanId("span-1"))
+            }
             assertTrue(removed)
-            assertEquals(null, doc.span(SpanId("span-1")))
+            assertEquals(null, doc.spanById(SpanId("span-1")))
 
             // Undo restores the span
             assertTrue(doc.undo())
-            assertEquals(0, doc.span(SpanId("span-1"))?.start)
-            assertEquals(5, doc.span(SpanId("span-1"))?.end)
+            assertEquals(0, doc.spanById(SpanId("span-1"))?.start)
+            assertEquals(5, doc.spanById(SpanId("span-1"))?.end)
         }
 
         test("Transact and edit(coalesce = true/false) group multiple edits into a single atomic undo unit and single Patch emission.") {

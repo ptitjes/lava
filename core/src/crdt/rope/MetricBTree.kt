@@ -8,16 +8,16 @@ package io.github.ptitjes.lava.core.crdt.rope
  * - Right identity: `combine(a, zero) == a`
  * - Associativity: `combine(combine(a, b), c) == combine(a, combine(b, c))`
  */
-public interface Monoid<M> {
-    public val zero: M
-    public fun combine(a: M, b: M): M
+internal interface Monoid<M> {
+    val zero: M
+    fun combine(a: M, b: M): M
 }
 
 /**
  * Measures an individual element [E] into its monoid summary [M].
  */
-public fun interface Measurer<in E, out M> {
-    public fun measure(element: E): M
+internal fun interface Measurer<in E, out M> {
+    fun measure(element: E): M
 }
 
 /**
@@ -29,11 +29,11 @@ public fun interface Measurer<in E, out M> {
  * @param element the element at [index], or `null` if `index == size`
  * @param elementMetric the monoid summary of [element], or `monoid.zero` if `index == size`
  */
-public data class MetricLookup<out E, out M>(
-    public val index: Int,
-    public val prefixMetric: M,
-    public val element: E?,
-    public val elementMetric: M,
+internal data class MetricLookup<out E, out M>(
+    val index: Int,
+    val prefixMetric: M,
+    val element: E?,
+    val elementMetric: M,
 )
 
 /**
@@ -48,10 +48,10 @@ public data class MetricLookup<out E, out M>(
  * - $O(\log N)$ prefix metric search ([findByMetric]) and prefix summary ([prefixSummary], [rangeSummary])
  * - $O(\log N + K)$ range traversal ([forEachRange], [subList], [foldRange])
  */
-public class MetricBTree<E, M> private constructor(
-    public val monoid: Monoid<M>,
-    public val measurer: Measurer<E, M>,
-    public val minDegree: Int,
+internal class MetricBTree<E, M> private constructor(
+    val monoid: Monoid<M>,
+    val measurer: Measurer<E, M>,
+    val minDegree: Int,
     internal val root: Node<E, M>,
 ) : Iterable<E> {
 

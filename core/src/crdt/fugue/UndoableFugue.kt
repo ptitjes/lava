@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.crdt.fugue
 
-import io.github.ptitjes.lava.core.crdt.rope.BTreeTextRope
+import io.github.ptitjes.lava.core.crdt.rope.BTreeBaseTextRope
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -126,14 +126,12 @@ public class UndoableFugue<V : Any>(
     /** Return all element IDs currently in deleted state. */
     public fun allDeletedIds(): Set<FugueId> = deletions.allDeleted()
 
-    public val lamport: Long get() = maxLamport()
-
     /**
      * Return all `baseSequence` insert operations in canonical Fugue sequence order.
      */
     public fun orderedBaseOps(): List<FugueOp.Insert<V>> {
         if (baseSequence.size == 0) return emptyList()
-        val orderedIds = BTreeTextRope.extractOrderedBaseIds(baseSequence)
+        val orderedIds = BTreeBaseTextRope.extractOrderedBaseIds(baseSequence)
         val opsById = HashMap<FugueId, FugueOp.Insert<V>>(baseSequence.size)
         for (op in baseSequence.operations()) {
             if (op is FugueOp.Insert<V>) {
@@ -188,17 +186,6 @@ public class UndoableFugue<V : Any>(
         )
         return newState to insertOp
     }
-
-    /**
-     * Insert [value] at `baseSequence` entity position [entityIndex] (in `0..baseSequence.size`).
-     *
-     * Alias for [insertAt].
-     */
-    public fun insertAtEntity(
-        replicaId: ReplicaId,
-        entityIndex: Int,
-        value: V,
-    ): Pair<UndoableFugue<V>, FugueOp.Insert<V>> = insertAt(replicaId, entityIndex, value)
 
     /**
      * Mark an element ID as deleted by [replicaId] at [lamport].

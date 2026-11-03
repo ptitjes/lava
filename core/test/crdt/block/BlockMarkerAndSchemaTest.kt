@@ -11,7 +11,6 @@ import io.github.ptitjes.lava.core.crdt.StylePayload
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
-import io.github.ptitjes.lava.core.crdt.span.SpanAttributeMap
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -86,7 +85,7 @@ val BlockMarkerAndSchemaTest by testSuite {
             // Verify full RichTextCrdt state containing Text, Anchor, and BlockMarker round-trips through CBOR
             val crdt = RichTextCrdt<NoBlock, StylePayload>(
                 baseSequence = seq,
-                attributes = SpanAttributeMap.of(SpanId("span-1"), StylePayload("bold")),
+                attributes = AttributeMap.of(SpanId("span-1"), StylePayload("bold")),
             )
             // BlockMarker has zero character weight: text() only includes RichTextItem.Text('\n')
             assertEquals("\n", crdt.text())
@@ -138,7 +137,7 @@ val BlockMarkerAndSchemaTest by testSuite {
             val rt = RichText(
                 replicaId = "peer-a",
                 initialFugue = seqWithBlock,
-                initialAttributes = SpanAttributeMap.empty<QuiltedPayload>(),
+                initialAttributes = AttributeMap.empty<SpanId, QuiltedPayload>(),
             )
             rt.edit {
                 insert(1, "X")
@@ -154,23 +153,23 @@ val BlockMarkerAndSchemaTest by testSuite {
         }
     }
 
-    testSuite("AttributeMap, BlockAttributeMap, and NoBlock") {
+    testSuite("AttributeMap and NoBlock") {
         test("merges concurrent updates per BlockId via Quilted.piece and satisfies semilattice laws.") {
             val bHead = BlockId.HEAD
             val b1 = BlockId(FugueId(1L, ReplicaId("peer-a"), 1L))
             val b2 = BlockId(FugueId(2L, ReplicaId("peer-b"), 1L))
 
-            val (m1, delta1) = BlockAttributeMap.empty<QuiltedPayload>()
+            val (m1, delta1) = AttributeMap.empty<BlockId, QuiltedPayload>()
                 .put(bHead, QuiltedPayload(tags = setOf("h1"), label = "Title"))
-            val (m2, delta2) = BlockAttributeMap.empty<QuiltedPayload>()
+            val (m2, delta2) = AttributeMap.empty<BlockId, QuiltedPayload>()
                 .put(bHead, QuiltedPayload(tags = setOf("callout"), label = "Alpha"))
-            val (m3, _) = BlockAttributeMap.empty<QuiltedPayload>()
+            val (m3, _) = AttributeMap.empty<BlockId, QuiltedPayload>()
                 .put(b1, QuiltedPayload(tags = setOf("quote"), label = "Quote"))
-            val (m4, _) = BlockAttributeMap.empty<QuiltedPayload>()
+            val (m4, _) = AttributeMap.empty<BlockId, QuiltedPayload>()
                 .put(b2, QuiltedPayload(tags = setOf("code"), label = "Code"))
 
             // Delta homomorphism
-            assertEquals(m1, BlockAttributeMap.empty<QuiltedPayload>().piece(delta1))
+            assertEquals(m1, AttributeMap.empty<BlockId, QuiltedPayload>().piece(delta1))
             assertEquals(m1.piece(m2), m1.piece(delta2))
 
             val merged = m1.piece(m2).piece(m3).piece(m4)
@@ -184,29 +183,24 @@ val BlockMarkerAndSchemaTest by testSuite {
             assertEquals(m1.piece(m2), m2.piece(m1))
             assertEquals((m1.piece(m2)).piece(m3), m1.piece(m2.piece(m3)))
 
-            // CBOR serialization round-trip for BlockAttributeMap and generic AttributeMap
-            val mapBytes = cbor.encodeToByteArray(BlockAttributeMap.serializer(QuiltedPayload.serializer()), merged)
-            val decodedMap = cbor.decodeFromByteArray(BlockAttributeMap.serializer(QuiltedPayload.serializer()), mapBytes)
-            assertEquals(merged, decodedMap)
-
-            val attrMap = AttributeMap(merged.entries)
+            // CBOR serialization round-trip for AttributeMap<BlockId, QuiltedPayload>
             val attrBytes = cbor.encodeToByteArray(
                 AttributeMap.serializer(BlockId.serializer(), QuiltedPayload.serializer()),
-                attrMap,
+                merged,
             )
             val decodedAttr = cbor.decodeFromByteArray(
                 AttributeMap.serializer(BlockId.serializer(), QuiltedPayload.serializer()),
                 attrBytes,
             )
-            assertEquals(attrMap, decodedAttr)
+            assertEquals(merged, decodedAttr)
         }
 
-        test("supports removeAll and purge for causal GC compaction and provides NoBlock for span-only consumers.") {
+        test("supports removeAll for causal GC compaction and provides NoBlock for span-only consumers.") {
             val bHead = BlockId.HEAD
             val b1 = BlockId(FugueId(1L, ReplicaId("peer-a"), 1L))
             val b2 = BlockId(FugueId(2L, ReplicaId("peer-b"), 1L))
 
-            val map = BlockAttributeMap(
+            val map = AttributeMap(
                 mapOf(
                     bHead to QuiltedPayload(tags = setOf("p")),
                     b1 to QuiltedPayload(tags = setOf("h1")),
@@ -230,9 +224,15 @@ val BlockMarkerAndSchemaTest by testSuite {
             // Verify NoBlock semilattice and CBOR serialization
             assertEquals(NoBlock, NoBlock.piece(NoBlock))
             assertTrue(NoBlock.causalDots().isEmpty())
-            val noBlockMap = BlockAttributeMap.of(bHead, NoBlock).removeAll(setOf(b1))
-            val encodedNoBlock = cbor.encodeToByteArray(BlockAttributeMap.serializer(NoBlock.serializer()), noBlockMap)
-            val decodedNoBlock = cbor.decodeFromByteArray(BlockAttributeMap.serializer(NoBlock.serializer()), encodedNoBlock)
+            val noBlockMap = AttributeMap.of(bHead, NoBlock).removeAll(setOf(b1))
+            val encodedNoBlock = cbor.encodeToByteArray(
+                AttributeMap.serializer(BlockId.serializer(), NoBlock.serializer()),
+                noBlockMap,
+            )
+            val decodedNoBlock = cbor.decodeFromByteArray(
+                AttributeMap.serializer(BlockId.serializer(), NoBlock.serializer()),
+                encodedNoBlock,
+            )
             assertEquals(noBlockMap, decodedNoBlock)
             assertEquals(NoBlock, decodedNoBlock[bHead])
         }
@@ -335,21 +335,21 @@ val BlockMarkerAndSchemaTest by testSuite {
                 assertEquals(sample, decoded)
             }
 
-            // Also verify BlockAttributeMap<BlockAttributes> CBOR round-trip
+            // Also verify AttributeMap<BlockId, BlockAttributes> CBOR round-trip
             val bHead = BlockId.HEAD
             val bNext = BlockId(FugueId(1L, ReplicaId("peer-a"), 1L))
-            val blockMap = BlockAttributeMap(
+            val blockMap = AttributeMap(
                 mapOf(
                     bHead to samples[1],
                     bNext to samples[2],
                 )
             )
             val mapBytes = cbor.encodeToByteArray(
-                BlockAttributeMap.serializer(BlockAttributes.serializer()),
+                AttributeMap.serializer(BlockId.serializer(), BlockAttributes.serializer()),
                 blockMap,
             )
             val decodedMap = cbor.decodeFromByteArray(
-                BlockAttributeMap.serializer(BlockAttributes.serializer()),
+                AttributeMap.serializer(BlockId.serializer(), BlockAttributes.serializer()),
                 mapBytes,
             )
             assertEquals(blockMap, decodedMap)

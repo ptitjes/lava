@@ -164,19 +164,19 @@ val UndoManagerTest by testSuite {
             val seqB = Text(replicaId = ReplicaId("peer-b"))
 
             for (ch in "hello") {
-                seqA.insertChar(seqA.length, ch)
+                seqA.edit { insert(length, ch.toString()) }
             }
             seqB.piece(seqA.currentState)
             assertEquals("hello", seqB.text())
 
             // Peer B deletes "ll"
-            seqB.deleteChar(2) // removes first 'l'
-            seqB.deleteChar(2) // removes second 'l'
+            seqB.edit { delete(2..2) } // removes first 'l'
+            seqB.edit { delete(2..2) } // removes second 'l'
             assertEquals("heo", seqB.text())
 
             // Concurrently Peer A types " world"
             for (ch in " world") {
-                seqA.insertChar(seqA.length, ch)
+                seqA.edit { insert(length, ch.toString()) }
             }
             assertEquals("hello world", seqA.text())
 
@@ -200,12 +200,12 @@ val UndoManagerTest by testSuite {
             val seqA = Text(replicaId = ReplicaId("peer-a"))
             val seqB = Text(replicaId = ReplicaId("peer-b"))
 
-            seqA.insertChar(0, 'X')
+            seqA.edit { insert(0, "X") }
             seqB.piece(seqA.currentState)
 
             // Both peers delete 'X' concurrently
-            seqA.deleteChar(0)
-            seqB.deleteChar(0)
+            seqA.edit { delete(0..0) }
+            seqB.edit { delete(0..0) }
 
             seqA.piece(seqB.currentState)
             seqB.piece(seqA.currentState)
@@ -231,8 +231,8 @@ val UndoManagerTest by testSuite {
     testSuite("Undo and Redo with Text") {
         test("undoing an insertion removes the text.") {
             val doc = Text(replicaId = ReplicaId("peer-a"))
-            doc.insertChar(0, 'H')
-            doc.insertChar(1, 'i')
+            doc.edit { insert(0, "H") }
+            doc.edit { insert(1, "i") }
             doc.flushActiveGroup()
             assertEquals("Hi", doc.text())
 
@@ -242,8 +242,8 @@ val UndoManagerTest by testSuite {
 
         test("redoing restores the undone text.") {
             val doc = Text(replicaId = ReplicaId("peer-a"))
-            doc.insertChar(0, 'H')
-            doc.insertChar(1, 'i')
+            doc.edit { insert(0, "H") }
+            doc.edit { insert(1, "i") }
             doc.flushActiveGroup()
 
             doc.undo()
@@ -255,13 +255,13 @@ val UndoManagerTest by testSuite {
 
         test("new local edits clear the redo stack.") {
             val doc = Text(replicaId = ReplicaId("peer-a"))
-            doc.insertChar(0, 'A')
+            doc.edit { insert(0, "A") }
             doc.flushActiveGroup()
 
             doc.undo()
             assertTrue(doc.canRedo())
 
-            doc.insertChar(0, 'B')
+            doc.edit { insert(0, "B") }
             doc.flushActiveGroup()
             assertFalse(doc.canRedo())
         }

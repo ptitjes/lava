@@ -1,0 +1,432 @@
+package io.github.ptitjes.lava.core.crdt.rope
+
+import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.crdt.BlockRange
+import io.github.ptitjes.lava.core.crdt.Position
+import io.github.ptitjes.lava.core.crdt.TextRope
+import us.tractat.kuilt.crdt.Fugue
+import us.tractat.kuilt.crdt.FugueId
+import us.tractat.kuilt.crdt.FugueOp
+import us.tractat.kuilt.crdt.FugueSide
+
+/**
+ * Common entity contract for elements stored in a [BTreeBaseTextRope].
+ */
+internal interface BaseTextEntity {
+    val id: FugueId
+    val deleted: Boolean
+    val visibleChar: Char?
+}
+
+/**
+ * Common monoid metric contract for [BTreeBaseTextRope] subtrees.
+ */
+internal interface BaseTextMetric {
+    val entityCount: Int
+    val charCount: Int
+    val newlineCount: Int
+    val blockCount: Int
+}
+
+/**
+ * Shared persistent B-tree rope base class providing $O(\log N)$ character, line, [Position],
+ * and `entityIndex` coordinate queries for both [BTreeTextRope] and [BTreeRichTextRope].
+ */
+internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric>(
+    internal val tree: MetricBTree<E, M>,
+    internal val entityIndexById: Map<FugueId, Int>,
+) : TextRope, CharSequence {
+
+    /** Total number of `baseSequence` entities (including tombstones). */
+    val entityCount: Int get() = tree.size
+
+    override val length: Int get() = tree.summary.charCount
+
+    override val lineCount: Int get() = tree.summary.newlineCount + 1
+
+    override val blockCount: Int get() = tree.summary.blockCount + 1
+
+    // Block queries
+    public abstract override val blocks: List<BlockRange>
+
+    override fun get(index: Int): Char {
+        if (index < 0 || index >= length) {
+            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        }
+        val lookup = tree.findByMetric { it.charCount > index }
+        val element = lookup.element
+            ?: throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        return element.visibleChar
+            ?: throw IndexOutOfBoundsException("Entity at index $index has no visible character")
+    }
+
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
+        if (startIndex < 0 || endIndex > length || startIndex > endIndex) {
+            throw IndexOutOfBoundsException("startIndex=$startIndex, endIndex=$endIndex, length=$length")
+        }
+        return text(startIndex..<endIndex)
+    }
+
+    override fun text(range: IntRange): String {
+        if (range.isEmpty()) {
+            require(range.first in 0..length) {
+                "Range $range out of bounds for length $length"
+            }
+            return ""
+        }
+        val start = range.first
+        val endExclusive = range.last + 1
+        if (start < 0 || endExclusive > length || start > endExclusive) {
+            throw IndexOutOfBoundsException("Range $range out of bounds for length $length")
+        }
+        val count = endExclusive - start
+        if (count == 0) return ""
+        val startEntityIdx = tree.findByMetric { it.charCount > start }.index
+        val endEntityIdx = if (endExclusive == length) {
+            tree.size
+        } else {
+            tree.findByMetric { it.charCount >= endExclusive }.index + 1
+        }
+        val sb = StringBuilder(count)
+        tree.forEachRange(startEntityIdx, endEntityIdx) { entity ->
+            val ch = entity.visibleChar
+            if (ch != null && sb.length < count) {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    override fun toString(): String = text(0..<length)
+
+    /**
+     * Resolve the entity [E] of the visible character at [index] (in `0 until length`) in $O(\log N)$ time.
+     */
+    fun entityAtCharIndex(index: Int): E {
+        if (index < 0 || index >= length) {
+            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        }
+        val lookup = tree.findByMetric { it.charCount > index }
+        return lookup.element
+            ?: throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+    }
+
+    /**
+     * Resolve the [FugueId] of the visible character at [index] (in `0 until length`) in $O(\log N)$ time.
+     */
+    fun idAtCharIndex(index: Int): FugueId = entityAtCharIndex(index).id
+
+    /**
+     * Resolve the `baseSequence` `entityIndex` of the visible character at [index] (in `0 until length`) in $O(\log N)$ time.
+     */
+    fun charIndexToEntityIndex(index: Int): Int {
+        if (index < 0 || index >= length) {
+            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        }
+        return tree.findByMetric { it.charCount > index }.index
+    }
+
+    /**
+     * Convert a `baseSequence` `entityIndex` (in `0..entityCount`) to the number of visible characters preceding it in $O(\log N)$ time.
+     */
+    fun entityIndexToCharIndex(entityIndex: Int): Int {
+        if (entityIndex < 0 || entityIndex > entityCount) {
+            throw IndexOutOfBoundsException("Entity index $entityIndex out of bounds for entityCount $entityCount")
+        }
+        return tree.prefixSummary(entityIndex).charCount
+    }
+
+    /**
+     * Lookup the `baseSequence` `entityIndex` for [id], or `-1` if [id] is not in the rope.
+     */
+    fun entityIndexOf(id: FugueId): Int {
+        val cached = entityIndexById[id]
+        if (cached != null && cached in 0 until tree.size && tree[cached].id == id) {
+            return cached
+        }
+        var found = -1
+        tree.forEachIndexedRange(0, tree.size) { idx, entity, _ ->
+            if (found == -1 && entity.id == id) {
+                found = idx
+            }
+        }
+        return found
+    }
+
+    /**
+     * Return `0` when `index == 0`, or the `entityIndex` immediately after the `(index - 1)`-th visible character.
+     */
+    protected fun rawEntityIndexAfterPrecedingChar(index: Int): Int {
+        if (index == 0) return 0
+        val prevLookup = tree.findByMetric { it.charCount >= index }
+        return prevLookup.index + 1
+    }
+
+    protected fun shiftEntityIndexMapOnInsert(entityIndex: Int, id: FugueId): Map<FugueId, Int> {
+        return if (entityIndex == tree.size) {
+            entityIndexById + (id to entityIndex)
+        } else {
+            val updated = HashMap<FugueId, Int>(entityIndexById.size + 1)
+            for ((k, v) in entityIndexById) {
+                updated[k] = if (v >= entityIndex) v + 1 else v
+            }
+            updated[id] = entityIndex
+            updated
+        }
+    }
+
+    override fun indexToPosition(index: Int): Position {
+        if (index < 0 || index > length) {
+            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        }
+        if (index == 0) return Position.ZERO
+        val prevCharLookup = tree.findByMetric { it.charCount >= index }
+        val prefixWithPrev = tree.monoid.combine(prevCharLookup.prefixMetric, prevCharLookup.elementMetric)
+        val line = prefixWithPrev.newlineCount
+        if (line == 0) {
+            return Position(line = 0, column = index)
+        }
+        val newlineLookup = tree.findByMetric { it.newlineCount >= line }
+        val lineStartCharIndex = newlineLookup.prefixMetric.charCount + 1
+        return Position(line = line, column = index - lineStartCharIndex)
+    }
+
+    override fun positionToIndex(position: Position): Int {
+        val line = position.line
+        if (line < 0 || line >= lineCount) {
+            throw IndexOutOfBoundsException("Line $line out of bounds for lineCount $lineCount")
+        }
+        val range = lineRange(line)
+        val lineLength = if (range.isEmpty()) 0 else (range.last - range.first + 1)
+        if (position.column < 0 || position.column > lineLength) {
+            throw IndexOutOfBoundsException(
+                "Column ${position.column} out of bounds for line $line of length $lineLength",
+            )
+        }
+        return range.first + position.column
+    }
+
+    override fun lineRange(line: Int): IntRange {
+        if (line < 0 || line >= lineCount) {
+            throw IndexOutOfBoundsException("Line $line out of bounds for lineCount $lineCount")
+        }
+        val startCharIdx = if (line == 0) {
+            0
+        } else {
+            val prevNewline = tree.findByMetric { it.newlineCount >= line }
+            prevNewline.prefixMetric.charCount + 1
+        }
+        val endExclusiveCharIdx = if (line == lineCount - 1) {
+            length
+        } else {
+            val nextNewline = tree.findByMetric { it.newlineCount >= line + 1 }
+            nextNewline.prefixMetric.charCount
+        }
+        return startCharIdx..<endExclusiveCharIdx
+    }
+
+    override fun blockAtPosition(position: Position): BlockRange =
+        blockAtIndex(positionToIndex(position))
+
+    public abstract override fun blockAt(blockIndex: Int): BlockRange
+    public abstract override fun blockAtIndex(index: Int): BlockRange
+    public abstract override fun blockById(blockId: BlockId): BlockRange?
+
+    companion object {
+        /**
+         * Extract the canonical sequence order of [FugueId]s in [baseSequence] by constructing
+         * the Fugue tree over `baseSequence.operations()` using the exact Fugue ordering rules:
+         * - Left children: ascending [FugueId].
+         * - Right children: reverse rightOrigin sequence order, breaking ties by sender-id descending.
+         */
+        internal fun <V> extractOrderedBaseIds(baseSequence: Fugue<V>): List<FugueId> {
+            val ops = baseSequence.operations().toList()
+            if (ops.isEmpty()) return emptyList()
+
+            val insertsById = HashMap<FugueId, FugueOp.Insert<V>>(ops.size)
+            val compactPositions = HashMap<FugueId, FugueId>()
+            val tombstones = HashSet<FugueId>()
+            val compactedIds = HashSet<FugueId>()
+
+            for (op in ops) {
+                when (op) {
+                    is FugueOp.Insert<V> -> insertsById[op.id] = op
+                    is FugueOp.Remove<V> -> tombstones.add(op.id)
+                    is FugueOp.Compact -> {
+                        compactPositions.putAll(op.positions)
+                        compactedIds.addAll(op.positions.keys)
+                    }
+                }
+            }
+            for (gcId in compactedIds) {
+                insertsById.remove(gcId)
+                tombstones.remove(gcId)
+            }
+            if (insertsById.isEmpty()) return emptyList()
+
+            val present = insertsById.keys
+
+            fun nearestPresentAncestor(id: FugueId): FugueId {
+                var cur = id
+                val visited = HashSet<FugueId>()
+                while (cur != FugueId.HEAD && cur !in present && visited.add(cur)) {
+                    cur = compactPositions[cur] ?: return FugueId.HEAD
+                }
+                return if (cur == FugueId.HEAD || cur in present) cur else FugueId.HEAD
+            }
+
+            class FugueTreeNode(
+                val id: FugueId,
+                val parent: FugueTreeNode?,
+                val side: FugueSide,
+                val rightOrigin: FugueTreeNode?,
+                val leftChildren: ArrayList<FugueTreeNode> = ArrayList(),
+                val rightChildren: ArrayList<FugueTreeNode> = ArrayList(),
+            )
+
+            val nodes = HashMap<FugueId, FugueTreeNode>(insertsById.size + 1)
+            val headNode = FugueTreeNode(
+                id = FugueId.HEAD,
+                parent = null,
+                side = FugueSide.Right,
+                rightOrigin = null,
+            )
+            nodes[FugueId.HEAD] = headNode
+
+            val sortedInserts = insertsById.values.sortedWith(
+                compareBy({ it.id.lamport }, { it.id.replicaId.value }),
+            )
+            for (insert in sortedInserts) {
+                val effectiveParentId = if (insert.parent == FugueId.HEAD || insert.parent in present) {
+                    insert.parent
+                } else {
+                    nearestPresentAncestor(insert.parent)
+                }
+                val parentNode = nodes[effectiveParentId] ?: headNode
+                val rightOriginNode = insert.rightOrigin?.let { ro ->
+                    val effectiveRo = if (ro == FugueId.HEAD || ro in present) ro else nearestPresentAncestor(ro)
+                    nodes[effectiveRo]
+                }
+                val node = FugueTreeNode(
+                    id = insert.id,
+                    parent = parentNode,
+                    side = insert.side,
+                    rightOrigin = rightOriginNode,
+                )
+                nodes[insert.id] = node
+                if (insert.side == FugueSide.Left) {
+                    parentNode.leftChildren.add(node)
+                } else {
+                    parentNode.rightChildren.add(node)
+                }
+            }
+
+            fun treeDepth(node: FugueTreeNode): Int {
+                var depth = 0
+                var current = node
+                while (true) {
+                    current = current.parent ?: break
+                    depth++
+                }
+                return depth
+            }
+
+            fun isNodeLess(a: FugueTreeNode, b: FugueTreeNode): Boolean {
+                val aDepth = treeDepth(a)
+                val bDepth = treeDepth(b)
+                var aAnc = a
+                var bAnc = b
+                var lastAncSideOfA = a.side
+                var lastAncSideOfB = b.side
+
+                if (aDepth > bDepth) {
+                    var d = aDepth
+                    while (d > bDepth) {
+                        lastAncSideOfA = aAnc.side
+                        aAnc = aAnc.parent ?: return false
+                        d--
+                    }
+                    if (aAnc === b) return lastAncSideOfA == FugueSide.Left
+                }
+                if (bDepth > aDepth) {
+                    var d = bDepth
+                    while (d > aDepth) {
+                        lastAncSideOfB = bAnc.side
+                        bAnc = bAnc.parent ?: return false
+                        d--
+                    }
+                    if (bAnc === a) return lastAncSideOfB == FugueSide.Right
+                }
+
+                while (aAnc.parent !== bAnc.parent) {
+                    lastAncSideOfA = aAnc.side
+                    lastAncSideOfB = bAnc.side
+                    aAnc = aAnc.parent ?: break
+                    bAnc = bAnc.parent ?: break
+                }
+                if (aAnc.side != bAnc.side) return aAnc.side == FugueSide.Left
+                val ancParent = aAnc.parent ?: return false
+                val siblings = if (aAnc.side == FugueSide.Left) {
+                    ancParent.leftChildren
+                } else {
+                    ancParent.rightChildren
+                }
+                return siblings.indexOf(aAnc) < siblings.indexOf(bAnc)
+            }
+
+            fun isRightOriginLess(a: FugueTreeNode?, b: FugueTreeNode?): Boolean = when {
+                a === b -> false
+                a == null -> false
+                b == null -> true
+                else -> isNodeLess(a, b)
+            }
+
+            val rightComparator = Comparator<FugueTreeNode> { a, b ->
+                val roA = a.rightOrigin
+                val roB = b.rightOrigin
+                when {
+                    isRightOriginLess(roA, roB) -> 1
+                    isRightOriginLess(roB, roA) -> -1
+                    else -> b.id.compareTo(a.id)
+                }
+            }
+
+            val sortStack = ArrayDeque<FugueTreeNode>()
+            sortStack.addLast(headNode)
+            while (sortStack.isNotEmpty()) {
+                val cur = sortStack.removeLast()
+                if (cur.leftChildren.size > 1) {
+                    cur.leftChildren.sortWith(compareBy { it.id })
+                }
+                if (cur.rightChildren.size > 1) {
+                    cur.rightChildren.sortWith(rightComparator)
+                }
+                for (i in cur.rightChildren.indices.reversed()) sortStack.addLast(cur.rightChildren[i])
+                for (i in cur.leftChildren.indices.reversed()) sortStack.addLast(cur.leftChildren[i])
+            }
+
+            val result = ArrayList<FugueId>(insertsById.size)
+            val traverseStack = ArrayDeque<Pair<FugueTreeNode, Boolean>>()
+            traverseStack.addLast(headNode to false)
+            while (traverseStack.isNotEmpty()) {
+                val (node, emitOnly) = traverseStack.removeLast()
+                if (emitOnly) {
+                    if (node.id != FugueId.HEAD && node.id !in tombstones) {
+                        result.add(node.id)
+                    }
+                } else {
+                    for (i in node.rightChildren.indices.reversed()) {
+                        traverseStack.addLast(node.rightChildren[i] to false)
+                    }
+                    if (node.id != FugueId.HEAD) {
+                        traverseStack.addLast(node to true)
+                    }
+                    for (i in node.leftChildren.indices.reversed()) {
+                        traverseStack.addLast(node.leftChildren[i] to false)
+                    }
+                }
+            }
+            return result
+        }
+    }
+}

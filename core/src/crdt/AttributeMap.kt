@@ -83,11 +83,6 @@ public class AttributeMap<K, V : Quilted<V>>(
         return if (newEntries.size == entries.size) this else AttributeMap(newEntries)
     }
 
-    /**
-     * Alias for [removeAll] to support causal GC compaction callers.
-     */
-    public fun purge(keysToPurge: Set<K>): AttributeMap<K, V> = removeAll(keysToPurge)
-
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is AttributeMap<*, *>) return false

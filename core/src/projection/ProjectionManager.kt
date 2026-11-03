@@ -105,7 +105,7 @@ public class ProjectionManager(
             var primaryLabel: String? = null
             var primaryComment: String? = null
 
-            for (span in richText.spans()) {
+            for (span in richText.currentRope.spans) {
                 val payload = span.payload
                 if (primarySubject == null && payload.iri.isNotBlank()) {
                     primarySubject = payload.iri
@@ -220,7 +220,7 @@ public class ProjectionManager(
             var primaryLabel: String? = null
             var primaryComment: String? = null
 
-            for (span in richText.spans()) {
+            for (span in richText.currentRope.spans) {
                 val payload = span.payload
                 if (primarySubject == null && payload.iri.isNotBlank()) {
                     primarySubject = payload.iri

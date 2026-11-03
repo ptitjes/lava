@@ -2,24 +2,22 @@ package io.github.ptitjes.lava.core.crdt.rope
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.BlockRange
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.NoBlock
 import io.github.ptitjes.lava.core.crdt.Position
+import io.github.ptitjes.lava.core.crdt.RichBlockRange
+import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichTextRope
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
-import io.github.ptitjes.lava.core.crdt.fugue.UndoableFugue
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
 import io.github.ptitjes.lava.core.crdt.span.SpanId
-import io.github.ptitjes.lava.core.crdt.span.SpanRange
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.random.Random
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -72,8 +70,8 @@ private class ReferenceRichTextModel<B, S>(
         return ranges
     }
 
-    fun blocks(): List<BlockRange<B>> {
-        val result = ArrayList<BlockRange<B>>()
+    fun blocks(): List<RichBlockRange<B>> {
+        val result = ArrayList<RichBlockRange<B>>()
         var currentId = BlockId.HEAD
         var currentBlockIdx = 0
         var currentStartChar = 0
@@ -97,7 +95,7 @@ private class ReferenceRichTextModel<B, S>(
                         val endExclusiveChar = charOffset - 1
                         val endInclusiveLine = lineOffset - 1
                         result.add(
-                            BlockRange(
+                            RichBlockRange(
                                 id = currentId,
                                 blockIndex = currentBlockIdx,
                                 charRange = currentStartChar..<endExclusiveChar,
@@ -117,7 +115,7 @@ private class ReferenceRichTextModel<B, S>(
         }
 
         result.add(
-            BlockRange(
+            RichBlockRange(
                 id = currentId,
                 blockIndex = currentBlockIdx,
                 charRange = currentStartChar..<charOffset,
@@ -128,7 +126,7 @@ private class ReferenceRichTextModel<B, S>(
         return result
     }
 
-    fun spans(): List<SpanRange<S>> {
+    fun spans(): List<RichSpanRange<S>> {
         data class AnchorInfo(val entityIdx: Int, val charOffset: Int, val id: FugueId, val expand: ExpandBehavior)
 
         val starts = LinkedHashMap<SpanId, AnchorInfo>()
@@ -150,21 +148,19 @@ private class ReferenceRichTextModel<B, S>(
             }
         }
 
-        val resolved = ArrayList<Pair<Int, SpanRange<S>>>()
+        val resolved = ArrayList<Pair<Int, RichSpanRange<S>>>()
         for ((spanId, startInfo) in starts) {
             val endInfo = ends[spanId] ?: continue
             if (startInfo.entityIdx > endInfo.entityIdx) continue
             val payload = spanAttributes[spanId] ?: continue
             if (startInfo.charOffset <= endInfo.charOffset) {
                 resolved.add(
-                    startInfo.entityIdx to SpanRange(
+                    startInfo.entityIdx to RichSpanRange(
                         spanId = spanId,
                         start = startInfo.charOffset,
                         end = endInfo.charOffset,
                         payload = payload,
                         expand = startInfo.expand,
-                        startAnchorId = startInfo.id,
-                        endAnchorId = endInfo.id,
                     ),
                 )
             }
@@ -173,7 +169,7 @@ private class ReferenceRichTextModel<B, S>(
         return resolved.map { it.second }
     }
 
-    fun spansAt(index: Int): List<SpanRange<S>> {
+    fun spansAt(index: Int): List<RichSpanRange<S>> {
         val len = text().length
         if (index < 0 || index >= len) return emptyList()
         return spans().filter { s ->
@@ -181,7 +177,7 @@ private class ReferenceRichTextModel<B, S>(
         }
     }
 
-    fun spansIn(range: IntRange): List<SpanRange<S>> {
+    fun spansIn(range: IntRange): List<RichSpanRange<S>> {
         if (range.isEmpty()) return emptyList()
         return spans().filter { s ->
             s.start <= range.last && s.end >= range.first
@@ -206,7 +202,7 @@ val RichTextRopeTest by testSuite {
             assertEquals(0, rope.positionToIndex(Position.ZERO))
             assertEquals(0..<0, rope.lineRange(0))
 
-            val expectedHead = BlockRange(
+            val expectedHead = RichBlockRange(
                 id = BlockId.HEAD,
                 blockIndex = 0,
                 charRange = 0..<0,
@@ -305,7 +301,7 @@ val RichTextRopeTest by testSuite {
 
             // Block 0: "Title"
             assertEquals(
-                BlockRange(
+                RichBlockRange(
                     id = BlockId.HEAD,
                     blockIndex = 0,
                     charRange = 0..<5,
@@ -318,7 +314,7 @@ val RichTextRopeTest by testSuite {
 
             // Block 1: multi-line code block covering lines 1..3 and chars 6..<38
             assertEquals(
-                BlockRange(
+                RichBlockRange(
                     id = BlockId(nl1Id),
                     blockIndex = 1,
                     charRange = 6..<38,
@@ -331,7 +327,7 @@ val RichTextRopeTest by testSuite {
 
             // Block 2: "Footer" on line 4 and chars 39..<45
             assertEquals(
-                BlockRange(
+                RichBlockRange(
                     id = BlockId(nl2Id),
                     blockIndex = 2,
                     charRange = 39..<45,
@@ -410,7 +406,7 @@ val RichTextRopeTest by testSuite {
             assertNull(ropeNlDeleted.blockById(BlockId(nlOp.id)))
             assertEquals(
                 listOf(
-                    BlockRange(
+                    RichBlockRange(
                         id = BlockId.HEAD,
                         blockIndex = 0,
                         charRange = 0..<11,
@@ -451,7 +447,7 @@ val RichTextRopeTest by testSuite {
             assertNull(ropeMarkerDeleted.blockById(BlockId(nlOp.id)))
             assertEquals(
                 listOf(
-                    BlockRange(
+                    RichBlockRange(
                         id = BlockId.HEAD,
                         blockIndex = 0,
                         charRange = 0..<12,

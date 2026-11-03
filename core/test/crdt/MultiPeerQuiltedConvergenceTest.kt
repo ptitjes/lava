@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.core.crdt
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
@@ -176,9 +175,9 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             assertTrue(richTextA.text().contains("with Quilted"))
             assertTrue(richTextA.text().startsWith("# "))
 
-            val spansA = richTextA.spans().associateBy { it.spanId.value }
-            val spansB = richTextB.spans().associateBy { it.spanId.value }
-            val spansC = richTextC.spans().associateBy { it.spanId.value }
+            val spansA = richTextA.spans.associateBy { it.spanId.value }
+            val spansB = richTextB.spans.associateBy { it.spanId.value }
+            val spansC = richTextC.spans.associateBy { it.spanId.value }
 
             assertEquals(spansA.keys, spansB.keys)
             assertEquals(spansB.keys, spansC.keys)

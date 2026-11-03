@@ -27,7 +27,7 @@ public class MDLDSerializer {
      */
     public fun serialize(richText: RichText<*, MDLDPayload>): String {
         val text = richText.text()
-        val spans = richText.spans()
+        val spans = richText.currentRope.spans
         if (spans.isEmpty()) return text
 
         val startsByPos = spans.groupBy { it.start }
@@ -69,7 +69,7 @@ public class MDLDSerializer {
     public fun extractQuads(richText: RichText<*, MDLDPayload>, docId: String): List<Quad> {
         val quads = mutableListOf<Quad>()
         val text = richText.text()
-        val spans = richText.spans()
+        val spans = richText.currentRope.spans
 
         for (span in spans) {
             val payload = span.payload

@@ -3,16 +3,16 @@ package io.github.ptitjes.lava.core.crdt.rope
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.Position
+import io.github.ptitjes.lava.core.crdt.RichBlockRange
+import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichTextEditor
 import io.github.ptitjes.lava.core.crdt.RichTextRope
 import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
-import io.github.ptitjes.lava.core.crdt.span.SpanRange
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.FugueId
@@ -453,12 +453,12 @@ val MetricBTreeTest by testSuite {
             assertEquals(blockId, Cbor.decodeFromByteArray(BlockId.serializer(), encodedBlock))
         }
 
-        test("supports non-Quilted Block and Span types in BlockRope, RichTextRope, TextEditor, and RichTextEditor.") {
+        test("supports non-Quilted Block and Span types in Rope, RichTextRope, TextEditor, and RichTextEditor.") {
             // Plain classes that intentionally do NOT implement Quilted
             data class PlainBlockAttr(val tag: String)
             data class PlainSpanAttr(val style: String)
 
-            val headBlock = BlockRange(
+            val headBlock = RichBlockRange(
                 id = BlockId.HEAD,
                 blockIndex = 0,
                 charRange = 0..4,
@@ -484,17 +484,17 @@ val MetricBTreeTest by testSuite {
                 override fun indexToPosition(index: Int): Position = Position(0, index)
                 override fun positionToIndex(position: Position): Int = position.column
                 override fun lineRange(line: Int): IntRange = 0..<length
-                override val blocks: List<BlockRange<PlainBlockAttr>> get() = listOf(headBlock)
-                override fun blockAt(blockIndex: Int): BlockRange<PlainBlockAttr> = headBlock
-                override fun blockAtIndex(index: Int): BlockRange<PlainBlockAttr> = headBlock
-                override fun blockAtPosition(position: Position): BlockRange<PlainBlockAttr> = headBlock
-                override fun blockById(blockId: BlockId): BlockRange<PlainBlockAttr>? =
+                override val blocks: List<RichBlockRange<PlainBlockAttr>> get() = listOf(headBlock)
+                override fun blockAt(blockIndex: Int): RichBlockRange<PlainBlockAttr> = headBlock
+                override fun blockAtIndex(index: Int): RichBlockRange<PlainBlockAttr> = headBlock
+                override fun blockAtPosition(position: Position): RichBlockRange<PlainBlockAttr> = headBlock
+                override fun blockById(blockId: BlockId): RichBlockRange<PlainBlockAttr>? =
                     headBlock.takeIf { it.id == blockId }
-                override val spans: List<SpanRange<PlainSpanAttr>> = emptyList()
-                override fun spanById(spanId: SpanId): SpanRange<PlainSpanAttr>? = null
-                override fun spansAt(index: Int): List<SpanRange<PlainSpanAttr>> = emptyList()
-                override fun spansAt(position: Position): List<SpanRange<PlainSpanAttr>> = emptyList()
-                override fun spansIn(range: IntRange): List<SpanRange<PlainSpanAttr>> = emptyList()
+                override val spans: List<RichSpanRange<PlainSpanAttr>> = emptyList()
+                override fun spanById(spanId: SpanId): RichSpanRange<PlainSpanAttr>? = null
+                override fun spansAt(index: Int): List<RichSpanRange<PlainSpanAttr>> = emptyList()
+                override fun spansAt(position: Position): List<RichSpanRange<PlainSpanAttr>> = emptyList()
+                override fun spansIn(range: IntRange): List<RichSpanRange<PlainSpanAttr>> = emptyList()
 
                 override fun insert(index: Int, text: CharSequence, bias: CaretBias) {
                     content.insert(index, text)
@@ -527,10 +527,10 @@ val MetricBTreeTest by testSuite {
                 override fun updateSpan(spanId: SpanId, attributes: PlainSpanAttr): Boolean = false
             }
 
-            // Variance check: RichTextRope<out Block, out Span> and BlockRope<out Block>
+            // Variance check: RichTextRope<out Block, out Span> and Rope
             val covariantRope: RichTextRope<Any, Any> = dummyRichEditor
-            val covariantBlockRope: BlockRope<Any> = covariantRope
-            assertEquals("Hello", covariantBlockRope.text())
+            val baseRope: TextRope = covariantRope
+            assertEquals("Hello", baseRope.text())
 
             dummyRichEditor.insert(Position(0, 5), " World", CaretBias.Left)
             assertEquals("Hello World", dummyRichEditor.text())
@@ -550,12 +550,12 @@ val MetricBTreeTest by testSuite {
                 override fun indexToPosition(index: Int): Position = Position(0, index)
                 override fun positionToIndex(position: Position): Int = position.column
                 override fun lineRange(line: Int): IntRange = 0..<length
-                override val blocks: List<BlockRange<Unit>>
-                    get() = listOf(BlockRange(BlockId.HEAD, 0, 0..<length, 0..0, Unit))
-                override fun blockAt(blockIndex: Int): BlockRange<Unit> = blocks[0]
-                override fun blockAtIndex(index: Int): BlockRange<Unit> = blocks[0]
-                override fun blockAtPosition(position: Position): BlockRange<Unit> = blocks[0]
-                override fun blockById(blockId: BlockId): BlockRange<Unit>? = blocks[0].takeIf { it.id == blockId }
+                override val blocks: List<BlockRange>
+                    get() = listOf(BlockRange(BlockId.HEAD, 0, 0..<length, 0..0))
+                override fun blockAt(blockIndex: Int): BlockRange = blocks[0]
+                override fun blockAtIndex(index: Int): BlockRange = blocks[0]
+                override fun blockAtPosition(position: Position): BlockRange = blocks[0]
+                override fun blockById(blockId: BlockId): BlockRange? = blocks[0].takeIf { it.id == blockId }
                 override fun insert(index: Int, text: CharSequence) {
                     sb.insert(index, text)
                 }

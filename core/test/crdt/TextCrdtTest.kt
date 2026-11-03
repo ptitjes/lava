@@ -222,12 +222,12 @@ val TextCrdtTest by testSuite {
     testSuite("Text Stateful Session, Undo/Redo, and Coalescing") {
         test("Basic typing and single-step undo and redo.") {
             val session = Text(ReplicaId("peer-a"))
-            session.insertText(0, "Helo")
+            session.edit { insert(0, "Helo") }
             session.flushActiveGroup()
             assertEquals("Helo", session.text())
 
             // Correct typo: insert 'l' at index 3
-            session.insertChar(3, 'l')
+            session.edit { insert(3, "l") }
             assertEquals("Hello", session.text())
 
             // Undo typing 'l'
@@ -243,10 +243,10 @@ val TextCrdtTest by testSuite {
 
         test("Undoing deletion restores character.") {
             val session = Text(ReplicaId("peer-a"))
-            session.insertText(0, "Hello World")
+            session.edit { insert(0, "Hello World") }
             session.flushActiveGroup()
 
-            session.deleteChar(5) // remove space
+            session.edit { delete(5..5) } // remove space
             assertEquals("HelloWorld", session.text())
 
             session.undo()
@@ -257,11 +257,11 @@ val TextCrdtTest by testSuite {
             var fakeTime = 1000L
             val session = Text(replicaId = ReplicaId("peer-a"), clock = { fakeTime })
 
-            session.insertChar(0, 'a')
+            session.edit { insert(0, "a") }
             fakeTime += 100L
-            session.insertChar(1, 'b')
+            session.edit { insert(1, "b") }
             fakeTime += 100L
-            session.insertChar(2, 'c')
+            session.edit { insert(2, "c") }
 
             // All 3 keystrokes coalesce into 1 undo group
             assertEquals(1, session.undoStackDepth())
@@ -275,7 +275,7 @@ val TextCrdtTest by testSuite {
 
             // Now wait > 750ms
             fakeTime += 800L
-            session.insertChar(3, 'd')
+            session.edit { insert(3, "d") }
             assertEquals(2, session.undoStackDepth())
             assertEquals("abcd", session.text())
 
@@ -286,9 +286,9 @@ val TextCrdtTest by testSuite {
         test("transact batches multiple operations into a single atomic undo group.") {
             val session = Text(ReplicaId("peer-a"))
             session.transact {
-                session.insertText(0, "First")
-                session.insertText(5, " Second")
-                session.deleteRange(0, 5)
+                session.edit { insert(0, "First") }
+                session.edit { insert(5, " Second") }
+                session.edit { delete(0..<5) }
             }
 
             assertEquals(" Second", session.text())
@@ -306,19 +306,19 @@ val TextCrdtTest by testSuite {
             val peerB = ReplicaId("peer-b")
 
             val docA = Text(peerA)
-            docA.insertText(0, "hello")
+            docA.edit { insert(0, "hello") }
             docA.flushActiveGroup()
 
             // Replicate to B
             val docB = Text(peerB, initialState = docA.currentState)
 
             // Peer B deletes "ll" at index 2..4
-            docB.deleteRange(2, 4)
+            docB.edit(coalesce = false) { delete(2..<4) }
             assertEquals("heo", docB.text())
             docB.flushActiveGroup()
 
             // Concurrently, Peer A types " world" at index 5
-            docA.insertText(5, " world")
+            docA.edit { insert(5, " world") }
             assertEquals("hello world", docA.text())
             docA.flushActiveGroup()
 
@@ -388,7 +388,7 @@ val TextCrdtTest by testSuite {
             val insertedIds = insResult.value
 
             assertEquals("Hello World!", text.text())
-            assertEquals(12, text.length())
+            assertEquals(12, text.length)
             assertEquals(12, text.baseSequence.size)
 
             // Delete " World!" (indices 5..<12) by ID -> leaving "Hello"
@@ -396,7 +396,7 @@ val TextCrdtTest by testSuite {
                 text = text.deleteById(peerA, insertedIds[i]).state
             }
             assertEquals("Hello", text.text())
-            assertEquals(5, text.length())
+            assertEquals(5, text.length)
             assertEquals(12, text.baseSequence.size)
             assertEquals(7, text.deletions.allDeleted().size)
 
@@ -417,7 +417,7 @@ val TextCrdtTest by testSuite {
 
             // Compacted state has purged tombstones and cleared ReversibleDeletions for compacted elements
             assertEquals("Hello", compactedText.text())
-            assertEquals(5, compactedText.length())
+            assertEquals(5, compactedText.length)
             assertEquals(5, compactedText.baseSequence.size)
             assertTrue(compactedText.deletions.records.isEmpty())
         }
@@ -426,11 +426,11 @@ val TextCrdtTest by testSuite {
             val peerA = ReplicaId("peer-a")
             val session = Text(peerA)
 
-            session.insertText(0, "StableUnstable")
+            session.edit { insert(0, "StableUnstable") }
             session.flushActiveGroup()
 
             // Delete "Unstable"
-            session.deleteRange(6, 14)
+            session.edit(coalesce = false) { delete(6..<14) }
             assertEquals("Stable", session.text())
             session.flushActiveGroup()
 

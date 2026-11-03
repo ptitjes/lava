@@ -31,7 +31,7 @@ val CrashSimulationPersistenceTest by testSuite {
             val handle = ws.documentRepository.acquireSession("root-alpha", "doc-1")
             val doc = handle.session.document
             for (ch in "Initial stable content") {
-                doc.insertChar(doc.length, ch)
+                doc.edit { insert(length, ch.toString()) }
             }
             doc.save(crashStore, "doc-1")
 
@@ -42,7 +42,7 @@ val CrashSimulationPersistenceTest by testSuite {
 
             // Step 2: Attempt to save updated content with a simulated crash during write
             for (ch in " - Uncommitted work in progress") {
-                doc.insertChar(doc.length, ch)
+                doc.edit { insert(length, ch.toString()) }
             }
 
             crashStore.failNextWrite(atByteOffset = 5)
@@ -207,13 +207,13 @@ val CrashSimulationPersistenceTest by testSuite {
             val handle = ws.documentRepository.acquireSession("root-compact", "doc-c")
             val doc = handle.session.document
             for (ch in "Hello World") {
-                doc.insertChar(doc.length, ch)
+                doc.edit { insert(length, ch.toString()) }
             }
             for (i in 0 until 6) {
-                doc.deleteChar(5) // Remove " World"
+                doc.edit { delete(5..5) } // Remove " World"
             }
             for (ch in " Universe!") {
-                doc.insertChar(doc.length, ch)
+                doc.edit { insert(length, ch.toString()) }
             }
             doc.save(store, "doc-c")
             assertEquals("Hello Universe!", doc.text())

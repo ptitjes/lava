@@ -92,7 +92,7 @@ public object TextCrdtSerializer : KSerializer<TextCrdt> {
 @Serializable(with = TextCrdtSerializer::class)
 public class TextCrdt private constructor(
     public val fugue: UndoableFugue<Char>,
-) : Quilted<TextCrdt> {
+) : DocumentCrdt<TextCrdt> {
 
     public constructor(
         baseSequence: Fugue<Char> = Fugue.empty(),
@@ -108,14 +108,8 @@ public class TextCrdt private constructor(
     /** Return number of visible characters. */
     public val length: Int get() = fugue.size
 
-    /** Return number of visible characters. */
-    public fun length(): Int = fugue.size
-
     /** Return number of entities in [baseSequence] (including uncompacted tombstones). */
     public val entityCount: Int get() = baseSequence.size
-
-    /** Return number of entities in [baseSequence] (including uncompacted tombstones). */
-    public fun entityLength(): Int = baseSequence.size
 
     /** Check whether visible text is empty. */
     public fun isEmpty(): Boolean = fugue.size == 0
@@ -136,7 +130,7 @@ public class TextCrdt private constructor(
     public fun allDeletedIds(): Set<FugueId> = deletions.allDeleted()
 
     /** Maximum Lamport clock observed across operations and deletion records. */
-    public fun maxLamport(): Long = fugue.maxLamport()
+    override fun maxLamport(): Long = fugue.maxLamport()
 
     /**
      * Insert a character at the given `baseSequence` [entityIndex].
@@ -150,7 +144,7 @@ public class TextCrdt private constructor(
         require(entityIndex in 0..baseSequence.size) {
             "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
         }
-        val (newFugue, insertOp) = fugue.insertAtEntity(replicaId, entityIndex, char)
+        val (newFugue, insertOp) = fugue.insertAt(replicaId, entityIndex, char)
         val newState = TextCrdt(newFugue)
         val delta = TextCrdt(
             baseSequence = Fugue.empty<Char>().apply(insertOp),
@@ -180,7 +174,7 @@ public class TextCrdt private constructor(
         var deltaBase = Fugue.empty<Char>()
 
         for (i in text.indices) {
-            val (nextFugue, op) = currentFugue.insertAtEntity(replicaId, entityIndex + i, text[i])
+            val (nextFugue, op) = currentFugue.insertAt(replicaId, entityIndex + i, text[i])
             currentFugue = nextFugue
             insertedIds.add(op.id)
             deltaBase = deltaBase.apply(op)
@@ -227,7 +221,7 @@ public class TextCrdt private constructor(
     /**
      * Compact the underlying [Fugue] sequence when operations are causally stable.
      */
-    public fun compact(
+    override fun compact(
         stableCut: VersionVector,
         frontierMax: VersionVector,
         delivered: VersionVector,

@@ -1,14 +1,14 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.crdt.Document
+import io.github.ptitjes.lava.core.crdt.DocumentCrdt
 import io.github.ptitjes.lava.core.crdt.NoBlock
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
-import io.github.ptitjes.lava.core.crdt.fugue.gc.RichTextGcCoordinator
-import io.github.ptitjes.lava.core.crdt.fugue.gc.TextGcCoordinator
+import io.github.ptitjes.lava.core.crdt.fugue.gc.DocumentGcCoordinator
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -39,7 +39,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * Automatically collects [Document.patches] to transmit minimal delta patches across the channel,
  * and merges remote [Quilter.state] emissions back into the document via [Document.piece].
  */
-public class DocumentReplicator<S : Quilted<S>>(
+public class DocumentReplicator<S : DocumentCrdt<S>>(
     public val docId: String = "",
     public val document: Document<S, *, *>,
     public val room: Room,
@@ -64,25 +64,10 @@ public class DocumentReplicator<S : Quilted<S>>(
 
     public val quilter: Quilter<S> get() = _quilter
 
-    @Suppress("UNCHECKED_CAST")
-    private val _gcCoordinator: Any? = when {
-        document is Text -> TextGcCoordinator(
-            quilter = _quilter as Quilter<TextCrdt>,
-            scope = replicatorScope,
-        )
-        document is RichText<*, *> -> {
-            fun <B : Quilted<B>, T : Quilted<T>> createGc(q: Quilter<*>): RichTextGcCoordinator<B, T> {
-                return RichTextGcCoordinator(
-                    quilter = q as Quilter<RichTextCrdt<B, T>>,
-                    scope = replicatorScope,
-                )
-            }
-            createGc<Nothing, Nothing>(_quilter)
-        }
-        else -> null
-    }
-
-    public val gcCoordinator: Any? get() = _gcCoordinator
+    public val gcCoordinator: DocumentGcCoordinator<S> = DocumentGcCoordinator(
+        quilter = _quilter,
+        scope = replicatorScope,
+    )
 
     init {
         // Observe Quilter state updates (applied from remote peers or local compaction) and piece into document
@@ -175,8 +160,7 @@ public class DocumentReplicator<S : Quilted<S>>(
     }
 
     public fun close() {
-        (_gcCoordinator as? TextGcCoordinator)?.close()
-        (_gcCoordinator as? RichTextGcCoordinator<*, *>)?.close()
+        gcCoordinator.close()
         replicatorJob.cancel()
         _quilter.close()
     }

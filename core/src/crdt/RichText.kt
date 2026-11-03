@@ -1,17 +1,13 @@
 package io.github.ptitjes.lava.core.crdt
 
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributeMap
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
-import io.github.ptitjes.lava.core.crdt.block.WrapperId
 import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.crdt.rope.BTreeRichTextRope
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
-import io.github.ptitjes.lava.core.crdt.span.SpanAttributeMap
 import io.github.ptitjes.lava.core.crdt.span.SpanId
-import io.github.ptitjes.lava.core.crdt.span.SpanRange
 import kotlinx.serialization.KSerializer
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
@@ -19,11 +15,8 @@ import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.crdt.VersionVector
 
-public typealias CompositeRichTextState<Block, Span> = RichTextCrdt<Block, Span>
-
-public enum class RichTextEditType {
+internal enum class RichTextEditType {
     INSERT_TEXT,
     DELETE_TEXT,
     SPLIT_BLOCK,
@@ -34,21 +27,21 @@ public enum class RichTextEditType {
     UPDATE_SPAN,
 }
 
-public data class RichTextUndoEntry<Block : Quilted<Block>, Span : Quilted<Span>>(
-    public val editType: RichTextEditType,
-    public val fugueId: FugueId? = null,
-    public val markerId: FugueId? = null,
-    public val char: Char? = null,
-    public val blockId: BlockId? = null,
-    public val previousBlockAttributes: Block? = null,
-    public val newBlockAttributes: Block? = null,
-    public val spanId: SpanId? = null,
-    public val previousSpanAttributes: Span? = null,
-    public val newSpanAttributes: Span? = null,
+internal data class RichTextUndoEntry<Block : Quilted<Block>, Span : Quilted<Span>>(
+    val editType: RichTextEditType,
+    val fugueId: FugueId? = null,
+    val markerId: FugueId? = null,
+    val char: Char? = null,
+    val blockId: BlockId? = null,
+    val previousBlockAttributes: Block? = null,
+    val newBlockAttributes: Block? = null,
+    val spanId: SpanId? = null,
+    val previousSpanAttributes: Span? = null,
+    val newSpanAttributes: Span? = null,
     override val index: Int,
     override val timestamp: Long,
 ) : UndoOperation<RichTextEditType> {
-    public val payload: Span? get() = newSpanAttributes ?: previousSpanAttributes
+    val payload: Span? get() = newSpanAttributes ?: previousSpanAttributes
     override val kind: RichTextEditType get() = editType
     override val text: String? get() = char?.toString()
 }
@@ -68,12 +61,14 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     initialState: RichTextCrdt<Block, Span> = RichTextCrdt.empty(),
     public val defaultBlockAttributes: Block,
     initialLamportClock: Long = 0L,
-    private val clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
+    clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) : Document<RichTextCrdt<Block, Span>, RichTextRope<Block, Span>, RichTextEditor<Block, Span>>(
     replicaId = replicaId,
     initialState = initialState,
     initialRope = BTreeRichTextRope.fromCrdt(initialState, defaultBlockAttributes),
-) {
+    initialLamportClock = initialLamportClock,
+    clock = clock,
+), RichTextRope<Block, Span> {
 
     public constructor(
         replicaId: String,
@@ -98,8 +93,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         replicaId: String,
         initialFugue: Fugue<RichTextItem>,
         defaultBlockAttributes: Block,
-        initialBlockAttributes: BlockAttributeMap<Block> = BlockAttributeMap.empty(),
-        initialSpanAttributes: SpanAttributeMap<Span> = SpanAttributeMap.empty(),
+        initialBlockAttributes: AttributeMap<BlockId, Block> = AttributeMap.empty(),
+        initialSpanAttributes: AttributeMap<SpanId, Span> = AttributeMap.empty(),
         initialLamportClock: Long = 0L,
     ) : this(
         replicaId = ReplicaId(replicaId),
@@ -113,17 +108,11 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     )
 
     public val baseSequence: Fugue<RichTextItem> get() = currentState.baseSequence
-    public val blockAttributes: BlockAttributeMap<Block> get() = currentState.blockAttributes
-    public val spanAttributes: SpanAttributeMap<Span> get() = currentState.spanAttributes
-    public val attributes: SpanAttributeMap<Span> get() = currentState.spanAttributes
+    public val blockAttributes: AttributeMap<BlockId, Block> get() = currentState.blockAttributes
+    public val spanAttributes: AttributeMap<SpanId, Span> get() = currentState.spanAttributes
     public val deletions: ReversibleDeletions<FugueId> get() = currentState.deletions
 
-    public var lamportClock: Long = maxOf(initialLamportClock, initialState.maxLamport())
-        private set
-
-    private val undoManager: UndoManager<RichTextUndoEntry<Block, Span>, RichTextEditType> = UndoManager()
-
-    private var activeTransaction: RichTextEditorTransaction? = null
+    override val undoManager: UndoManager<RichTextUndoEntry<Block, Span>, RichTextEditType> = UndoManager()
 
     private val currentBTreeRope: BTreeRichTextRope<Block, Span>
         get() = currentRope as BTreeRichTextRope<Block, Span>
@@ -131,33 +120,17 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     override fun rebuildRope(newState: RichTextCrdt<Block, Span>): RichTextRope<Block, Span> =
         BTreeRichTextRope.fromCrdt(newState, defaultBlockAttributes)
 
-    override fun piece(remoteState: RichTextCrdt<Block, Span>): Boolean {
-        val changed = super.piece(remoteState)
-        if (changed) {
-            lamportClock = maxOf(lamportClock, currentState.maxLamport())
-        }
-        return changed
-    }
+    override val blocks: List<RichBlockRange<Block>> get() = currentRope.blocks
+    override fun blockAt(blockIndex: Int): RichBlockRange<Block> = currentRope.blockAt(blockIndex)
+    override fun blockAtIndex(index: Int): RichBlockRange<Block> = currentRope.blockAtIndex(index)
+    override fun blockAtPosition(position: Position): RichBlockRange<Block> = currentRope.blockAtPosition(position)
+    override fun blockById(blockId: BlockId): RichBlockRange<Block>? = currentRope.blockById(blockId)
 
-    public fun undoStackDepth(): Int = undoManager.undoStackDepth()
-    public fun redoStackDepth(): Int = undoManager.redoStackDepth()
-
-    override fun canUndo(): Boolean = undoManager.canUndo()
-    override fun canRedo(): Boolean = undoManager.canRedo()
-
-    override fun flushActiveGroup() {
-        undoManager.flushActiveGroup()
-    }
-
-    override fun <R> transact(block: () -> R): R = undoManager.transact(block)
-
-    public fun transact(action: () -> Unit) {
-        undoManager.transact(action)
-    }
-
-    override fun text(): String = currentRope.text()
-    override val length: Int get() = currentRope.length
-    public fun length(): Int = currentRope.length
+    override val spans: List<RichSpanRange<Span>> get() = currentRope.spans
+    override fun spanById(spanId: SpanId): RichSpanRange<Span>? = currentRope.spanById(spanId)
+    override fun spansAt(index: Int): List<RichSpanRange<Span>> = currentRope.spansAt(index)
+    override fun spansAt(position: Position): List<RichSpanRange<Span>> = currentRope.spansAt(position)
+    override fun spansIn(range: IntRange): List<RichSpanRange<Span>> = currentRope.spansIn(range)
 
     internal fun entityLength(): Int = currentBTreeRope.entityCount
     internal fun allItems(): List<RichTextItem> = currentState.allItems()
@@ -167,93 +140,45 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     internal fun entityToUnicodeIndex(entityIndex: Int): Int =
         currentBTreeRope.entityIndexToCharIndex(entityIndex)
 
-    public val blocks: List<BlockRange<Block>> get() = currentRope.blocks
-    public fun blockAt(blockIndex: Int): BlockRange<Block> = currentRope.blockAt(blockIndex)
-    public fun blockAtIndex(index: Int): BlockRange<Block> = currentRope.blockAtIndex(index)
-    public fun blockAtPosition(position: Position): BlockRange<Block> = currentRope.blockAtPosition(position)
-    public fun blockById(blockId: BlockId): BlockRange<Block>? = currentRope.blockById(blockId)
-
-    public fun spans(): List<SpanRange<Span>> = currentRope.spans
-    public fun spansAt(index: Int): List<SpanRange<Span>> = currentRope.spansAt(index)
-    public fun spansAt(position: Position): List<SpanRange<Span>> = currentRope.spansAt(position)
-    public fun spansIn(range: IntRange): List<SpanRange<Span>> = currentRope.spansIn(range)
-    public fun span(spanId: SpanId): SpanRange<Span>? = currentRope.spanById(spanId)
-    public fun spanById(spanId: SpanId): SpanRange<Span>? = currentRope.spanById(spanId)
-
-    public fun getPayload(spanId: SpanId): Span? =
-        if (currentRope.spanById(spanId) != null) currentState.spanAttributes[spanId] else null
-
-    public fun getBlockAttributes(blockId: BlockId): Block? =
-        currentRope.blockById(blockId)?.attributes
-
-    public fun deletingPeers(id: FugueId): Set<ReplicaId> = currentState.deletingPeers(id)
-
-    /**
-     * Execute a transactional edit block against [RichTextEditor]`<Block, Span>`.
-     *
-     * Emits a single coalesced [Patch]`<RichTextCrdt<Block, Span>>` and updated [RichTextRope] snapshot upon completion.
-     * Single-character typing/deletion edits with `coalesce = true` coalesce across calls within the 750ms
-     * typing window and punctuation boundaries; multi-operation or structural edits (or `coalesce = false`)
-     * form an atomic [UndoGroup].
-     */
-    override fun <T> edit(coalesce: Boolean, block: RichTextEditor<Block, Span>.() -> T): T {
-        val existingTx = activeTransaction
-        if (existingTx != null) {
-            if (!coalesce) {
-                existingTx.forceAtomicGroup = true
-            }
-            return existingTx.block()
-        }
-
-        val tx = RichTextEditorTransaction(
-            initialState = currentState,
-            initialRope = currentBTreeRope,
-            forceAtomicGroup = !coalesce,
-        )
-        activeTransaction = tx
-        return try {
-            val result = tx.block()
-            tx.commit()
-            result
-        } finally {
-            activeTransaction = null
-        }
-    }
+    override fun createTransaction(
+        forceAtomicGroup: Boolean,
+    ): BaseEditorTransaction<RichTextCrdt<Block, Span>, *, *, *> = RichTextEditorTransaction(
+        initialState = currentState,
+        initialRope = currentBTreeRope,
+        forceAtomicGroup = forceAtomicGroup,
+    )
 
     private inner class RichTextEditorTransaction(
         initialState: RichTextCrdt<Block, Span>,
         initialRope: BTreeRichTextRope<Block, Span>,
-        var forceAtomicGroup: Boolean,
-    ) : RichTextEditor<Block, Span> {
-        var workingState: RichTextCrdt<Block, Span> = initialState
-        var workingRope: BTreeRichTextRope<Block, Span> = initialRope
+        forceAtomicGroup: Boolean,
+    ) : BaseEditorTransaction<
+        RichTextCrdt<Block, Span>,
+        BTreeRichTextRope<Block, Span>,
+        RichTextUndoEntry<Block, Span>,
+        RichTextEditType,
+    >(
+        document = this@RichText,
+        undoManager = undoManager,
+        workingState = initialState,
+        workingRope = initialRope,
+        forceAtomicGroup = forceAtomicGroup,
+    ), RichTextEditor<Block, Span> {
         var accumulatedDeltaBase: Fugue<RichTextItem> = Fugue.empty()
-        var accumulatedDeltaBlockAttrs: BlockAttributeMap<Block> = BlockAttributeMap.empty()
-        var accumulatedDeltaSpanAttrs: SpanAttributeMap<Span> = SpanAttributeMap.empty()
+        var accumulatedDeltaBlockAttrs: AttributeMap<BlockId, Block> = AttributeMap.empty()
+        var accumulatedDeltaSpanAttrs: AttributeMap<SpanId, Span> = AttributeMap.empty()
         var accumulatedDeltaDeletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty()
-        val recordedEntries: ArrayList<RichTextUndoEntry<Block, Span>> = ArrayList()
-        var editorMethodCallCount: Int = 0
 
-        override val length: Int get() = workingRope.length
-        override val lineCount: Int get() = workingRope.lineCount
-        override val blockCount: Int get() = workingRope.blockCount
-        override fun get(index: Int): Char = workingRope[index]
-        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
-            workingRope.subSequence(startIndex, endIndex)
-        override fun text(range: IntRange): String = workingRope.text(range)
-        override fun indexToPosition(index: Int): Position = workingRope.indexToPosition(index)
-        override fun positionToIndex(position: Position): Int = workingRope.positionToIndex(position)
-        override fun lineRange(line: Int): IntRange = workingRope.lineRange(line)
-        override val blocks: List<BlockRange<Block>> get() = workingRope.blocks
-        override fun blockAt(blockIndex: Int): BlockRange<Block> = workingRope.blockAt(blockIndex)
-        override fun blockAtIndex(index: Int): BlockRange<Block> = workingRope.blockAtIndex(index)
-        override fun blockAtPosition(position: Position): BlockRange<Block> = workingRope.blockAtPosition(position)
-        override fun blockById(blockId: BlockId): BlockRange<Block>? = workingRope.blockById(blockId)
-        override val spans: List<SpanRange<Span>> get() = workingRope.spans
-        override fun spanById(spanId: SpanId): SpanRange<Span>? = workingRope.spanById(spanId)
-        override fun spansAt(index: Int): List<SpanRange<Span>> = workingRope.spansAt(index)
-        override fun spansAt(position: Position): List<SpanRange<Span>> = workingRope.spansAt(position)
-        override fun spansIn(range: IntRange): List<SpanRange<Span>> = workingRope.spansIn(range)
+        override val blocks: List<RichBlockRange<Block>> get() = workingRope.blocks
+        override fun blockAt(blockIndex: Int): RichBlockRange<Block> = workingRope.blockAt(blockIndex)
+        override fun blockAtIndex(index: Int): RichBlockRange<Block> = workingRope.blockAtIndex(index)
+        override fun blockAtPosition(position: Position): RichBlockRange<Block> = workingRope.blockAtPosition(position)
+        override fun blockById(blockId: BlockId): RichBlockRange<Block>? = workingRope.blockById(blockId)
+        override val spans: List<RichSpanRange<Span>> get() = workingRope.spans
+        override fun spanById(spanId: SpanId): RichSpanRange<Span>? = workingRope.spanById(spanId)
+        override fun spansAt(index: Int): List<RichSpanRange<Span>> = workingRope.spansAt(index)
+        override fun spansAt(position: Position): List<RichSpanRange<Span>> = workingRope.spansAt(position)
+        override fun spansIn(range: IntRange): List<RichSpanRange<Span>> = workingRope.spansIn(range)
 
         override fun insert(index: Int, text: CharSequence, bias: CaretBias) {
             require(index in 0..length) { "Index $index out of bounds for length $length" }
@@ -306,8 +231,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         }
 
         override fun insert(position: Position, text: CharSequence, bias: CaretBias) {
-            val idx = workingRope.positionToIndex(position)
-            insert(idx, text, bias)
+            insert(workingRope.positionToIndex(position), text, bias)
         }
 
         override fun delete(range: IntRange) {
@@ -372,28 +296,11 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         }
 
         override fun delete(position: Position, count: Int) {
-            require(count >= 0) { "Delete count must be non-negative, got $count" }
-            val start = workingRope.positionToIndex(position)
-            if (count == 0) {
-                editorMethodCallCount++
-                return
-            }
-            require(start + count <= length) {
-                "Delete count $count at $position (index $start) exceeds length $length"
-            }
-            delete(start..<(start + count))
+            deleteAtPosition(position, count) { delete(it) }
         }
 
         override fun replace(range: IntRange, text: CharSequence, bias: CaretBias) {
-            forceAtomicGroup = true
-            if (!range.isEmpty()) {
-                delete(range)
-            } else {
-                require(range.first in 0..length) { "Range $range out of bounds for length $length" }
-            }
-            if (text.isNotEmpty()) {
-                insert(range.first, text, bias)
-            }
+            replaceRange(range, text, ::delete) { idx, t -> insert(idx, t, bias) }
         }
 
         override fun splitBlock(index: Int, newBlockAttributes: Block): BlockId {
@@ -447,8 +354,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         }
 
         override fun splitBlock(position: Position, newBlockAttributes: Block): BlockId {
-            val idx = workingRope.positionToIndex(position)
-            return splitBlock(idx, newBlockAttributes)
+            return splitBlock(workingRope.positionToIndex(position), newBlockAttributes)
         }
 
         @Suppress("UNCHECKED_CAST")
@@ -696,135 +602,20 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             }
         }
 
-        fun commit() {
-            if (recordedEntries.isEmpty()) return
-            lamportClock = maxOf(lamportClock, workingState.maxLamport())
-            val patch = Patch(
-                RichTextCrdt(
-                    baseSequence = accumulatedDeltaBase,
-                    blockAttributes = accumulatedDeltaBlockAttrs,
-                    spanAttributes = accumulatedDeltaSpanAttrs,
-                    deletions = accumulatedDeltaDeletions,
-                ),
-            )
-            updateLocalState(workingState, workingRope, patch)
-
-            val hasStructuralOrFormattingEntry = recordedEntries.any {
+        override fun shouldForceAtomicGroupForEntries(): Boolean =
+            recordedEntries.any {
                 it.editType != RichTextEditType.INSERT_TEXT && it.editType != RichTextEditType.DELETE_TEXT
             }
-            val shouldGroupAtomically =
-                forceAtomicGroup ||
-                    editorMethodCallCount > 1 ||
-                    recordedEntries.size > 1 ||
-                    hasStructuralOrFormattingEntry
-            if (shouldGroupAtomically) {
-                undoManager.transact {
-                    for (entry in recordedEntries) {
-                        undoManager.record(entry)
-                    }
-                }
-            } else {
-                undoManager.record(recordedEntries[0])
-            }
-        }
+
+        override fun buildPatch(): Patch<RichTextCrdt<Block, Span>> = Patch(
+            RichTextCrdt(
+                baseSequence = accumulatedDeltaBase,
+                blockAttributes = accumulatedDeltaBlockAttrs,
+                spanAttributes = accumulatedDeltaSpanAttrs,
+                deletions = accumulatedDeltaDeletions,
+            ),
+        )
     }
-
-    // -------------------------------------------------------------------------
-    // Convenience Methods Delegating to Transactional edit { ... }
-    // -------------------------------------------------------------------------
-
-    public fun insertChar(index: Int, ch: Char, bias: CaretBias = CaretBias.Right) {
-        edit(coalesce = true) {
-            insert(index, ch.toString(), bias)
-        }
-    }
-
-    public fun insertText(index: Int, text: CharSequence, bias: CaretBias = CaretBias.Right) {
-        if (text.isEmpty()) return
-        edit(coalesce = true) {
-            insert(index, text, bias)
-        }
-    }
-
-    public fun deleteChar(index: Int) {
-        if (index < 0 || index >= length) return
-        edit(coalesce = true) {
-            delete(index..index)
-        }
-    }
-
-    public fun deleteRange(start: Int, end: Int) {
-        val s = start.coerceIn(0, length)
-        val e = end.coerceIn(s, length)
-        if (s == e) return
-        edit(coalesce = false) {
-            delete(s..<e)
-        }
-    }
-
-    public fun splitBlock(index: Int, newBlockAttributes: Block): BlockId =
-        edit(coalesce = false) {
-            splitBlock(index, newBlockAttributes)
-        }
-
-    public fun splitBlock(position: Position, newBlockAttributes: Block): BlockId =
-        edit(coalesce = false) {
-            splitBlock(position, newBlockAttributes)
-        }
-
-    public fun joinBlock(blockId: BlockId): Boolean =
-        edit(coalesce = false) {
-            joinBlock(blockId)
-        }
-
-    public fun updateBlock(blockId: BlockId, attributes: Block): Boolean =
-        edit(coalesce = false) {
-            updateBlock(blockId, attributes)
-        }
-
-    public fun insertAnchorPair(
-        spanId: SpanId,
-        start: Int,
-        end: Int,
-        payload: Span,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-    ) {
-        val s = start.coerceIn(0, length)
-        val e = end.coerceIn(s, length)
-        val range = if (s == e) s..<s else s..<e
-        edit(coalesce = false) {
-            addSpan(range = range, attributes = payload, expand = expand, spanId = spanId)
-        }
-    }
-
-    public fun addSpan(
-        range: IntRange,
-        attributes: Span,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-        spanId: SpanId = SpanId.random(),
-    ): SpanId = edit(coalesce = false) {
-        addSpan(range, attributes, expand, spanId)
-    }
-
-    public fun deleteAnchorPair(spanId: SpanId): Boolean =
-        edit(coalesce = false) {
-            removeSpan(spanId)
-        }
-
-    public fun removeSpan(spanId: SpanId): Boolean =
-        edit(coalesce = false) {
-            removeSpan(spanId)
-        }
-
-    public fun updateSpanPayload(spanId: SpanId, newPayload: Span): Boolean =
-        edit(coalesce = false) {
-            updateSpan(spanId, newPayload)
-        }
-
-    public fun updateSpan(spanId: SpanId, attributes: Span): Boolean =
-        edit(coalesce = false) {
-            updateSpan(spanId, attributes)
-        }
 
     // -------------------------------------------------------------------------
     // Undo & Redo (O(log N) incremental rope updates)
@@ -834,8 +625,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     override fun undo(): Boolean {
         var workingState = currentState
         var workingRope = currentBTreeRope
-        var accumulatedBlockAttrs = BlockAttributeMap.empty<Block>()
-        var accumulatedSpanAttrs = SpanAttributeMap.empty<Span>()
+        var accumulatedBlockAttrs = AttributeMap.empty<BlockId, Block>()
+        var accumulatedSpanAttrs = AttributeMap.empty<SpanId, Span>()
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
         var modified = false
 
@@ -847,7 +638,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     workingState = result.state
                     workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.DELETE_TEXT -> {
@@ -856,7 +646,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     workingState = result.state
                     workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.SPLIT_BLOCK -> {
@@ -868,7 +657,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         .setEntityDeleted(bId.id, workingState.isDeleted(bId.id))
                         .setEntityDeleted(mId, workingState.isDeleted(mId))
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.JOIN_BLOCK -> {
@@ -885,7 +673,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     }
                     accumulatedBlockAttrs = accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.UPDATE_BLOCK -> {
@@ -927,7 +714,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         }
                     }
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.UNFORMAT_SPAN -> {
@@ -949,7 +735,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     }
                     accumulatedSpanAttrs = accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.UPDATE_SPAN -> {
@@ -987,8 +772,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     override fun redo(): Boolean {
         var workingState = currentState
         var workingRope = currentBTreeRope
-        var accumulatedBlockAttrs = BlockAttributeMap.empty<Block>()
-        var accumulatedSpanAttrs = SpanAttributeMap.empty<Span>()
+        var accumulatedBlockAttrs = AttributeMap.empty<BlockId, Block>()
+        var accumulatedSpanAttrs = AttributeMap.empty<SpanId, Span>()
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
         var modified = false
 
@@ -1000,7 +785,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     workingState = result.state
                     workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.DELETE_TEXT -> {
@@ -1009,7 +793,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     workingState = result.state
                     workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.SPLIT_BLOCK -> {
@@ -1026,7 +809,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     }
                     accumulatedBlockAttrs = accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.JOIN_BLOCK -> {
@@ -1038,7 +820,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         .setEntityDeleted(bId.id, workingState.isDeleted(bId.id))
                         .setEntityDeleted(mId, workingState.isDeleted(mId))
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.UPDATE_BLOCK -> {
@@ -1085,7 +866,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     }
                     accumulatedSpanAttrs = accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.UNFORMAT_SPAN -> {
@@ -1102,7 +882,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         }
                     }
                     accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    lamportClock = maxOf(lamportClock, workingState.maxLamport())
                     modified = true
                 }
                 RichTextEditType.UPDATE_SPAN -> {
@@ -1137,27 +916,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     }
 
     public fun piece(other: RichText<Block, Span>): Boolean = piece(other.currentState)
-
-    public fun compact(stableCut: VersionVector, frontierMax: VersionVector, delivered: VersionVector): Boolean {
-        val (compacted, patch) = currentState.compact(stableCut, frontierMax, delivered)
-        if (patch == null) return false
-        _stateFlow.value = compacted
-        setRopeSnapshot(rebuildRope(compacted))
-        _mutations.tryEmit(compacted)
-        lamportClock = maxOf(lamportClock, currentState.maxLamport())
-        return true
-    }
-
-    public fun apply(op: FugueOp<RichTextItem>): Boolean {
-        val priorState = currentState
-        val result = priorState.apply(op)
-        if (!result.value) return false
-        _stateFlow.value = result.state
-        setRopeSnapshot(rebuildRope(result.state))
-        _mutations.tryEmit(result.state)
-        lamportClock = maxOf(lamportClock, currentState.maxLamport())
-        return true
-    }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     public fun encode(
@@ -1206,31 +964,18 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         public operator fun <Span : Quilted<Span>> invoke(
             replicaId: String,
             initialFugue: Fugue<RichTextItem>,
-            initialAttributes: SpanAttributeMap<Span> = SpanAttributeMap.empty(),
+            initialAttributes: AttributeMap<SpanId, Span> = AttributeMap.empty(),
             initialLamportClock: Long = 0L,
         ): RichText<NoBlock, Span> = RichText(
             replicaId = ReplicaId(replicaId),
             initialState = RichTextCrdt(
                 baseSequence = initialFugue,
-                blockAttributes = BlockAttributeMap.empty(),
+                blockAttributes = AttributeMap.empty(),
                 spanAttributes = initialAttributes,
             ),
             defaultBlockAttributes = NoBlock,
             initialLamportClock = initialLamportClock,
         )
-
-        public fun <Block : Quilted<Block>, Span : Quilted<Span>> of(
-            replicaId: ReplicaId,
-            defaultBlockAttributes: Block,
-            initialState: RichTextCrdt<Block, Span> = RichTextCrdt.empty(),
-            initialLamportClock: Long = 0L,
-        ): RichText<Block, Span> = RichText(replicaId, initialState, defaultBlockAttributes, initialLamportClock)
-
-        public fun <Span : Quilted<Span>> of(
-            replicaId: ReplicaId,
-            initialState: RichTextCrdt<NoBlock, Span> = RichTextCrdt.empty(),
-            initialLamportClock: Long = 0L,
-        ): RichText<NoBlock, Span> = RichText(replicaId, initialState, NoBlock, initialLamportClock)
 
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> decode(
             bytes: ByteArray,

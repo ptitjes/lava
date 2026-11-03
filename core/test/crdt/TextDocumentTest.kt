@@ -59,49 +59,49 @@ val TextDocumentTest by testSuite {
         test("deleting character and typing maintains strict character order.") {
             val doc = Text(replicaId = ReplicaId("peer-a"))
             for (ch in "Hello World") {
-                doc.insertChar(doc.length, ch)
+                doc.edit { insert(length, ch.toString()) }
             }
             assertEquals("Hello World", doc.text())
 
             // Delete "World" (5 chars starting at offset 6)
             for (i in 0 until 5) {
-                doc.deleteChar(6)
+                doc.edit { delete(6..6) }
             }
             assertEquals("Hello ", doc.text())
 
             // Type "Earth" at offset 6
             for ((idx, ch) in "Earth".withIndex()) {
-                doc.insertChar(6 + idx, ch)
+                doc.edit { insert(6 + idx, ch.toString()) }
             }
             assertEquals("Hello Earth", doc.text())
 
             // Type "!" at the very end
-            doc.insertChar(doc.length, '!')
+            doc.edit { insert(length, "!") }
             assertEquals("Hello Earth!", doc.text())
         }
 
         test("inserting inside a word and backspacing deletes the newly inserted characters.") {
             val doc = Text(replicaId = ReplicaId("peer-a"))
             for (ch in "world") {
-                doc.insertChar(doc.length, ch)
+                doc.edit { insert(length, ch.toString()) }
             }
             assertEquals("world", doc.text())
 
             // Move caret inside word at index 2 ("wo|rld") and insert "xyz"
-            doc.insertChar(2, 'x')
-            doc.insertChar(3, 'y')
-            doc.insertChar(4, 'z')
+            doc.edit { insert(2, "x") }
+            doc.edit { insert(3, "y") }
+            doc.edit { insert(4, "z") }
             assertEquals("woxyzrld", doc.text())
 
             // Backspace 'z' and 'y' (indices 4 and 3)
-            doc.deleteChar(4)
+            doc.edit { delete(4..4) }
             assertEquals("woxyrld", doc.text())
 
-            doc.deleteChar(3)
+            doc.edit { delete(3..3) }
             assertEquals("woxrld", doc.text())
 
             // Backspace 'x' (index 2)
-            doc.deleteChar(2)
+            doc.edit { delete(2..2) }
             assertEquals("world", doc.text())
         }
     }
@@ -113,16 +113,16 @@ val TextDocumentTest by testSuite {
 
             val docA = Text(replicaId = ReplicaId("peer-a"))
             for (ch in "The Quick Brown Fox") {
-                docA.insertChar(docA.length, ch)
+                docA.edit { insert(length, ch.toString()) }
             }
 
             // Remove "Quick " (6 chars starting at index 4) to create tombstones
             for (i in 0 until 6) {
-                docA.deleteChar(4)
+                docA.edit { delete(4..4) }
             }
             // Insert "Slow " at index 4
             for ((idx, ch) in "Slow ".withIndex()) {
-                docA.insertChar(4 + idx, ch)
+                docA.edit { insert(4 + idx, ch.toString()) }
             }
             assertEquals("The Slow Brown Fox", docA.text())
 
@@ -139,8 +139,8 @@ val TextDocumentTest by testSuite {
             assertEquals(docA.currentState, restored.currentState)
 
             // Prove causal continuity and zero data loss through subsequent concurrent edits
-            docA.insertChar(docA.length, '!')
-            restored.insertChar(restored.length, '?')
+            docA.edit { insert(length, "!") }
+            restored.edit { insert(length, "?") }
             docA.piece(restored.currentState)
             restored.piece(docA.currentState)
 
@@ -229,9 +229,9 @@ val TextDocumentTest by testSuite {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val docA = Text(replicaId = ReplicaId("peer-a"))
                 for (ch in "Replicated Document Content") {
-                    docA.insertChar(docA.length, ch)
+                    docA.edit { insert(length, ch.toString()) }
                 }
-                docA.deleteChar(0) // tombstone 'R'
+                docA.edit { delete(0..0) } // tombstone 'R'
 
                 val docB = Text(replicaId = ReplicaId("peer-b"))
                 val repA = DocumentReplicator(document = docA, room = roomA, scope = scope)
@@ -328,7 +328,6 @@ val TextDocumentTest by testSuite {
                 blockIndex = 0,
                 charRange = 0..<0,
                 lineRange = 0..0,
-                attributes = Unit,
             )
             assertEquals(listOf(headBlock), rope.blocks)
             assertEquals(headBlock, rope.blockAt(0))

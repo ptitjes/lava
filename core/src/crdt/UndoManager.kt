@@ -6,24 +6,24 @@ package io.github.ptitjes.lava.core.crdt
  * Provides boundaries and metadata used for burst coalescing, punctuation breaks,
  * and caret jump detection.
  */
-public interface UndoOperation<E> {
-    public val kind: E
-    public val timestamp: Long
-    public val index: Int
-    public val text: String?
+internal interface UndoOperation<E> {
+    val kind: E
+    val timestamp: Long
+    val index: Int
+    val text: String?
 }
 
 /**
  * A group of undo operations that are undone or redone atomically.
  */
-public data class UndoGroup<O : UndoOperation<*>>(
-    public val operations: List<O>,
+internal data class UndoGroup<O : UndoOperation<*>>(
+    val operations: List<O>,
 ) {
     init {
         require(operations.isNotEmpty()) { "UndoGroup must contain at least one operation" }
     }
 
-    public val timestamp: Long = operations.last().timestamp
+    val timestamp: Long = operations.last().timestamp
 }
 
 /**
@@ -41,9 +41,9 @@ public data class UndoGroup<O : UndoOperation<*>>(
  * @param coalesceWindowMs the burst coalescing window in milliseconds (defaults to 750ms)
  * @param maxGroups maximum number of undo groups retained (defaults to 200)
  */
-public class UndoManager<O : UndoOperation<E>, E>(
-    public val coalesceWindowMs: Long = 750L,
-    public val maxGroups: Int = 200,
+internal class UndoManager<O : UndoOperation<E>, E>(
+    val coalesceWindowMs: Long = 750L,
+    val maxGroups: Int = 200,
 ) {
     private val undoStack: MutableList<UndoGroup<O>> = mutableListOf()
     private val redoStack: MutableList<UndoGroup<O>> = mutableListOf()

@@ -85,7 +85,7 @@ public object FragmentResolver {
     ): FragmentResolution? {
         val normalized = fragment.removePrefix("=")
 
-        for (span in richText.spans()) {
+        for (span in richText.currentRope.spans) {
             val payload = span.payload
             val unicodePos = span.start
 
@@ -179,7 +179,7 @@ public object FragmentResolver {
     ): FragmentResolution? {
         val normalized = fragment.removePrefix("a:").removePrefix("span:")
 
-        for (span in richText.spans()) {
+        for (span in richText.currentRope.spans) {
             if (span.spanId.value == fragment || span.spanId.value == normalized || span.spanId.value == "a:$fragment") {
                 val payload = span.payload
                 return FragmentResolution(

@@ -22,7 +22,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{=http://example.org/Concept}")
 
             assertEquals("http://example.org/Concept", rt.text())
-            val spans = rt.spans()
+            val spans = rt.spans
             assertEquals(1, spans.size)
 
             val span = spans.first()
@@ -37,7 +37,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{.schema:Person}")
 
             assertEquals("schema:Person", rt.text())
-            val spans = rt.spans()
+            val spans = rt.spans
             assertEquals(1, spans.size)
 
             val span = spans.first()
@@ -61,7 +61,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{:My Label}")
 
             assertEquals("My Label", rt.text())
-            val spans = rt.spans()
+            val spans = rt.spans
             assertEquals(1, spans.size)
 
             val span = spans.first()
@@ -75,7 +75,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{#A comment}")
 
             assertEquals("A comment", rt.text())
-            val spans = rt.spans()
+            val spans = rt.spans
             assertEquals(1, spans.size)
 
             val span = spans.first()
@@ -97,7 +97,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{=http://a.org/A}{=http://b.org/B}")
 
             assertEquals("http://a.org/Ahttp://b.org/B", rt.text())
-            val spans = rt.spans()
+            val spans = rt.spans
             assertEquals(2, spans.size)
         }
 
@@ -106,7 +106,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "Hello {unknown} world")
 
             assertEquals("Hello {unknown} world", rt.text())
-            val spans = rt.spans()
+            val spans = rt.spans
             assertEquals(0, spans.size)
         }
 
@@ -192,13 +192,14 @@ val MDLDParserTest by testSuite {
             val serializer = MDLDSerializer()
             val rt = io.github.ptitjes.lava.core.crdt.RichText<MDLDPayload>(replicaId = "peer1")
             // Insert anchor pair with no text carrier
-            rt.insertAnchorPair(
-                spanId = io.github.ptitjes.lava.core.crdt.span.SpanId("empty-span"),
-                start = 0,
-                end = 0,
-                payload = MDLDPayload(iri = "http://example.org/Empty"),
-                expand = io.github.ptitjes.lava.core.crdt.span.ExpandBehavior.None,
-            )
+            rt.edit {
+                addSpan(
+                    range = 0..<0,
+                    attributes = MDLDPayload(iri = "http://example.org/Empty"),
+                    expand = io.github.ptitjes.lava.core.crdt.span.ExpandBehavior.None,
+                    spanId = io.github.ptitjes.lava.core.crdt.span.SpanId("empty-span"),
+                )
+            }
 
             val quads = serializer.extractQuads(rt, "doc-1")
             assertEquals(0, quads.size)
@@ -238,7 +239,7 @@ val MDLDParserTest by testSuite {
             val rt = parser.parse("peer1", "{=http://example.org/Concept}")
 
             // Edit: append text after the entity
-            rt.insertChar(rt.length, '!')
+            rt.edit { insert(length, "!") }
 
             // Export
             val exported = serializer.serialize(rt)
@@ -330,7 +331,7 @@ val MDLDParserTest by testSuite {
             val spans = rt.spansAt(0)
             if (spans.isNotEmpty()) {
                 val spanId = spans[0].spanId
-                rt.updateSpanPayload(spanId, updatedPayload)
+                rt.edit { updateSpan(spanId, updatedPayload) }
             }
 
             // Export and verify merged payload

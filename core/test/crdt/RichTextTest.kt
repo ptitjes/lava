@@ -7,12 +7,11 @@ import io.github.ptitjes.lava.core.crdt.block.BlockListKind
 import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
 import io.github.ptitjes.lava.core.crdt.block.WrapperId
 import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
-import io.github.ptitjes.lava.core.crdt.fugue.gc.RichTextGcCoordinator
+import io.github.ptitjes.lava.core.crdt.fugue.gc.DocumentGcCoordinator
 import io.github.ptitjes.lava.core.crdt.rope.BTreeRichTextRope
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
-import io.github.ptitjes.lava.core.crdt.span.SpanAttributeMap
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +64,62 @@ data class QuiltedPayload(
     override fun causalFloor(): VersionVector = VersionVector()
 }
 
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.insertChar(
+    index: Int,
+    ch: Char,
+    bias: CaretBias = CaretBias.Right,
+) {
+    edit(coalesce = true) { insert(index, ch.toString(), bias) }
+}
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.deleteChar(index: Int) {
+    if (index !in 0..<length) return
+    edit(coalesce = true) { delete(index..index) }
+}
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.deleteRange(start: Int, end: Int) {
+    val s = start.coerceIn(0, length)
+    val e = end.coerceIn(s, length)
+    if (s == e) return
+    edit(coalesce = false) { delete(s..<e) }
+}
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.insertAnchorPair(
+    spanId: SpanId,
+    start: Int,
+    end: Int,
+    payload: S,
+    expand: ExpandBehavior = ExpandBehavior.Both,
+) {
+    val s = start.coerceIn(0, length)
+    val e = end.coerceIn(s, length)
+    val range = if (s == e) s..<s else s..<e
+    edit(coalesce = false) { addSpan(range, payload, expand, spanId) }
+}
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.deleteAnchorPair(spanId: SpanId): Boolean =
+    edit(coalesce = false) { removeSpan(spanId) }
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.updateSpanPayload(spanId: SpanId, newPayload: S): Boolean =
+    edit(coalesce = false) { updateSpan(spanId, newPayload) }
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.getPayload(spanId: SpanId): S? =
+    spanById(spanId)?.payload
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spans(): List<RichSpanRange<S>> = spans
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.span(spanId: SpanId): RichSpanRange<S>? =
+    spanById(spanId)
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.deletingPeers(id: us.tractat.kuilt.crdt.FugueId): Set<ReplicaId> =
+    currentState.deletingPeers(id)
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.apply(op: FugueOp<RichTextItem>): Boolean {
+    val res = currentState.apply(op)
+    if (!res.value) return false
+    return piece(res.state)
+}
+
 val RichTextTest by testSuite {
 
     testSuite("CRDT merge semantics and SpanId") {
@@ -100,10 +155,10 @@ val RichTextTest by testSuite {
             assertEquals((r1.piece(r2)).piece(r3), r1.piece(r2.piece(r3)))
         }
 
-        test("SpanAttributeMap merges per-key values via T.piece.") {
-            val m1 = SpanAttributeMap(mapOf(SpanId("s1") to QuiltedPayload(tags = setOf("bold"))))
-            val m2 = SpanAttributeMap(mapOf(SpanId("s1") to QuiltedPayload(tags = setOf("italic"))))
-            val m3 = SpanAttributeMap(mapOf(SpanId("s2") to QuiltedPayload(tags = setOf("underline"))))
+        test("AttributeMap merges per-key values via T.piece.") {
+            val m1 = AttributeMap(mapOf(SpanId("s1") to QuiltedPayload(tags = setOf("bold"))))
+            val m2 = AttributeMap(mapOf(SpanId("s1") to QuiltedPayload(tags = setOf("italic"))))
+            val m3 = AttributeMap(mapOf(SpanId("s2") to QuiltedPayload(tags = setOf("underline"))))
 
             val merged = m1.piece(m2).piece(m3)
             assertEquals(setOf("bold", "italic"), merged[SpanId("s1")]?.tags)
@@ -192,12 +247,12 @@ val RichTextTest by testSuite {
             var crdt3 = crdt1
 
             // Peer 1 deletes X
-            crdt1 = crdt1.deleteText(ReplicaId("peer1"), id).state
+            crdt1 = crdt1.deleteById(ReplicaId("peer1"), id).state
             // Peer 2 deletes X
-            crdt2 = crdt2.deleteText(ReplicaId("peer2"), id).state
+            crdt2 = crdt2.deleteById(ReplicaId("peer2"), id).state
             // Peer 3 deletes and undeletes X
-            crdt3 = crdt3.deleteText(ReplicaId("peer3"), id).state
-            crdt3 = crdt3.undeleteText(ReplicaId("peer3"), id).state
+            crdt3 = crdt3.deleteById(ReplicaId("peer3"), id).state
+            crdt3 = crdt3.undeleteById(ReplicaId("peer3"), id).state
 
             val s1 = crdt1
             val s2 = crdt2
@@ -312,8 +367,8 @@ val RichTextTest by testSuite {
             val id1 = res1.value
 
             assertEquals("Hi", state.text())
-            assertEquals(2, state.length())
-            assertEquals(2, state.entityLength())
+            assertEquals(2, state.length)
+            assertEquals(2, state.entityCount)
 
             // Insert anchor pair via entity indices
             val res3 = state.insertAnchorPair(
@@ -337,7 +392,7 @@ val RichTextTest by testSuite {
             state = res4.state
 
             assertEquals("i", state.text())
-            assertEquals(1, state.length())
+            assertEquals(1, state.length)
 
             // Undelete character by FugueId
             val res5 = state.undeleteById(replica, id1)
@@ -346,7 +401,7 @@ val RichTextTest by testSuite {
             state = res5.state
 
             assertEquals("Hi", state.text())
-            assertEquals(2, state.length())
+            assertEquals(2, state.length)
 
             // Delete anchor pair
             val res6 = state.deleteAnchorPair(replica, SpanId("s1"))
@@ -1152,14 +1207,12 @@ val RichTextTest by testSuite {
             val rt = RichText<StylePayload>(replicaId = "peer1")
             assertEquals("", rt.text())
             assertEquals(0, rt.length)
-            assertEquals(0, rt.length())
 
             rt.insertChar(0, 'H')
             rt.insertChar(1, 'i')
 
             assertEquals("Hi", rt.text())
             assertEquals(2, rt.length)
-            assertEquals(2, rt.length())
 
             // Add span around "Hi" (0..2)
             rt.insertAnchorPair(
@@ -1327,7 +1380,7 @@ val RichTextTest by testSuite {
                 0,
                 RichTextItem.Anchor(SpanId("unpaired-start"), AnchorType.Start, ExpandBehavior.Both),
             )
-            val (attrMap, _) = crdt1.attributes.put(SpanId("unpaired-start"), StylePayload("test"))
+            val (attrMap, _) = crdt1.spanAttributes.put(SpanId("unpaired-start"), StylePayload("test"))
             val crdtUnpairedStart = RichTextCrdt<NoBlock, StylePayload>(
                 baseSequence = seqWithStart,
                 attributes = attrMap,
@@ -1447,7 +1500,7 @@ val RichTextTest by testSuite {
             val compactOps = patch.delta.baseSequence.operations().filterIsInstance<FugueOp.Compact>().toList()
             assertTrue(compactOps.isNotEmpty())
             assertTrue(patch.delta.deletions.records.isEmpty())
-            assertTrue(patch.delta.attributes.isEmpty())
+            assertTrue(patch.delta.spanAttributes.isEmpty())
 
             // Compacted state has purged tombstones and cleared ReversibleDeletions for compacted elements
             assertEquals("Hello", compacted.text())
@@ -1608,7 +1661,7 @@ val RichTextTest by testSuite {
                 val delFlow = MutableStateFlow(VersionVector())
 
                 var appliedPatch: Patch<RichTextCrdt<BlockAttributes, StylePayload>>? = null
-                val coordinator = RichTextGcCoordinator(
+                val coordinator = DocumentGcCoordinator(
                     state = stateFlow,
                     cutFrontier = cutFlow,
                     delivered = delFlow,

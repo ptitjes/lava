@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.core.crdt.span
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import us.tractat.kuilt.crdt.FugueId
 
 /**
  * Discriminator between start and end anchors of a rich text span.
@@ -48,17 +47,3 @@ public sealed interface RichTextItem {
     @SerialName("b")
     public data object BlockMarker : RichTextItem
 }
-
-/**
- * A resolved character-offset span with start and end bounds, formatting/semantic payload, and anchor IDs.
- */
-@Serializable
-public data class SpanRange<out T>(
-    public val spanId: SpanId,
-    public val start: Int,
-    public val end: Int,
-    public val payload: T,
-    public val expand: ExpandBehavior = ExpandBehavior.Both,
-    public val startAnchorId: FugueId = FugueId.HEAD,
-    public val endAnchorId: FugueId = FugueId.HEAD,
-)

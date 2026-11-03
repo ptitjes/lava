@@ -384,7 +384,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
 
             // Remote Peer B types text and moves cursor
             for (ch in "Hello from remote Peer B!") {
-                docB.insertChar(docB.length, ch)
+                docB.edit { insert(length, ch.toString()) }
             }
             presB.setCursor(12)
             presB.setSelection(6, 17)

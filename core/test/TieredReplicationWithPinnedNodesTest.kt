@@ -12,10 +12,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private fun Text.insertTextAt(index: Int, text: String) {
-    var pos = index
-    for (char in text) {
-        insertChar(pos, char)
-        pos++
+    edit {
+        insert(index, text)
     }
 }
 

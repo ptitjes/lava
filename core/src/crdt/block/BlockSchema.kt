@@ -1,8 +1,9 @@
 package io.github.ptitjes.lava.core.crdt.block
 
+import io.github.ptitjes.lava.core.crdt.AttributeMap
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.BlockRange
 import io.github.ptitjes.lava.core.crdt.LWWRegister
+import io.github.ptitjes.lava.core.crdt.RichBlockRange
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.FugueId
@@ -127,7 +128,7 @@ public sealed interface BlockWrapper {
 }
 
 /**
- * Lattice-merged compound block attributes stored in [BlockAttributeMap] per [BlockId].
+ * Lattice-merged compound block attributes stored in [AttributeMap] per [BlockId].
  *
  * Combines leaf [BlockKind] and ancestor [BlockWrapper] stack (from outermost to innermost)
  * using independent [LWWRegister] registers so concurrent updates to a block's kind and its
@@ -370,12 +371,12 @@ public object WrapperProjection {
     }
 
     /**
-     * Project an ordered list of [BlockRange]s carrying [BlockAttributes] into
-     * `(BlockRange<BlockAttributes>, BlockWrapperProjection)` pairs.
+     * Project an ordered list of [RichBlockRange]s carrying [BlockAttributes] into
+     * `(RichBlockRange<BlockAttributes>, BlockWrapperProjection)` pairs.
      */
     public fun projectRanges(
-        ranges: List<BlockRange<BlockAttributes>>,
-    ): List<Pair<BlockRange<BlockAttributes>, BlockWrapperProjection>> {
+        ranges: List<RichBlockRange<BlockAttributes>>,
+    ): List<Pair<RichBlockRange<BlockAttributes>, BlockWrapperProjection>> {
         if (ranges.isEmpty()) return emptyList()
         val projections = project(ranges.map { it.attributes })
         return ranges.zip(projections)
