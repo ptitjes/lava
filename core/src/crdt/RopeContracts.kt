@@ -62,85 +62,106 @@ public enum class CaretBias {
 /**
  * A resolved block range within a [TextRope].
  *
- * @param id stable [BlockId] of the block (`BlockId.HEAD` for the first block, or `BlockId(newlineId)`)
- * @param blockIndex 0-based index of the block in the document
- * @param charRange visible character offsets covered by this block (excluding the leading `\n`)
- * @param lineRange 0-based line numbers covered by this block
+ * @property id stable [BlockId] of the block (`BlockId.HEAD` for the first block, or `BlockId(newlineId)`)
+ * @property blockIndex 0-based index of the block in the document
+ * @property charRange visible character offsets covered by this block (excluding the leading `\n`)
+ * @property lineRange 0-based line numbers covered by this block
  */
-public open class BlockRange(
-    public val id: BlockId,
-    public val blockIndex: Int,
-    public val charRange: IntRange,
-    public val lineRange: IntRange,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other == null || this::class != other::class) return false
-        other as BlockRange
-        return id == other.id &&
-                blockIndex == other.blockIndex &&
-                charRange == other.charRange &&
-                lineRange == other.lineRange
-    }
+public interface BlockRange {
+    public val id: BlockId
+    public val blockIndex: Int
+    public val charRange: IntRange
+    public val lineRange: IntRange
+}
 
-    override fun hashCode(): Int {
-        var result = id.hashCode()
-        result = 31 * result + blockIndex
-        result = 31 * result + charRange.hashCode()
-        result = 31 * result + lineRange.hashCode()
-        return result
-    }
-
+internal data class BlockRangeImpl(
+    override val id: BlockId,
+    override val blockIndex: Int,
+    override val charRange: IntRange,
+    override val lineRange: IntRange,
+) : BlockRange {
     override fun toString(): String =
         "BlockRange(id=$id, blockIndex=$blockIndex, charRange=$charRange, lineRange=$lineRange)"
 }
 
-/**
- * A resolved block range within a [RichTextRope], carrying block-level [attributes].
- */
-public class RichBlockRange<out Block>(
+internal fun BlockRange(
     id: BlockId,
     blockIndex: Int,
     charRange: IntRange,
     lineRange: IntRange,
-    public val attributes: Block,
-) : BlockRange(
+): BlockRange = BlockRangeImpl(
     id = id,
     blockIndex = blockIndex,
     charRange = charRange,
     lineRange = lineRange,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other == null || this::class != other::class) return false
-        other as RichBlockRange<*>
-        return id == other.id &&
-                blockIndex == other.blockIndex &&
-                charRange == other.charRange &&
-                lineRange == other.lineRange &&
-                attributes == other.attributes
-    }
+)
 
-    override fun hashCode(): Int {
-        var result = super.hashCode()
-        result = 31 * result + (attributes?.hashCode() ?: 0)
-        return result
-    }
+/**
+ * A resolved block range within a [RichTextRope], carrying block-level [attributes].
+ */
+public interface RichBlockRange<out Block> : BlockRange {
+    public val attributes: Block
+}
 
+internal data class RichBlockRangeImpl<out Block>(
+    override val id: BlockId,
+    override val blockIndex: Int,
+    override val charRange: IntRange,
+    override val lineRange: IntRange,
+    override val attributes: Block,
+) : RichBlockRange<Block> {
     override fun toString(): String =
         "RichBlockRange(id=$id, blockIndex=$blockIndex, charRange=$charRange, lineRange=$lineRange, attributes=$attributes)"
 }
 
+internal fun <Block> RichBlockRange(
+    id: BlockId,
+    blockIndex: Int,
+    charRange: IntRange,
+    lineRange: IntRange,
+    attributes: Block,
+): RichBlockRange<Block> = RichBlockRangeImpl(
+    id = id,
+    blockIndex = blockIndex,
+    charRange = charRange,
+    lineRange = lineRange,
+    attributes = attributes,
+)
+
 /**
  * A resolved character-offset span within a [RichTextRope] with start and end bounds and attribute [payload].
  */
-@Serializable
-public data class RichSpanRange<out Span>(
-    public val spanId: SpanId,
-    public val start: Int,
-    public val end: Int,
-    public val payload: Span,
-    public val expand: ExpandBehavior = ExpandBehavior.Both,
+public interface RichSpanRange<out Span> {
+    public val spanId: SpanId
+    public val start: Int
+    public val end: Int
+    public val payload: Span
+    public val expand: ExpandBehavior
+}
+
+internal data class RichSpanRangeImpl<out Span>(
+    override val spanId: SpanId,
+    override val start: Int,
+    override val end: Int,
+    override val payload: Span,
+    override val expand: ExpandBehavior = ExpandBehavior.Both,
+) : RichSpanRange<Span> {
+    override fun toString(): String =
+        "RichSpanRange(spanId=$spanId, start=$start, end=$end, payload=$payload, expand=$expand)"
+}
+
+internal fun <Span> RichSpanRange(
+    spanId: SpanId,
+    start: Int,
+    end: Int,
+    payload: Span,
+    expand: ExpandBehavior = ExpandBehavior.Both,
+): RichSpanRange<Span> = RichSpanRangeImpl(
+    spanId = spanId,
+    start = start,
+    end = end,
+    payload = payload,
+    expand = expand,
 )
 
 /**
