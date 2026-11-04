@@ -1,0 +1,589 @@
+package io.github.ptitjes.lava.ui.screens.editor
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.crdt.RichBlockRange
+import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
+import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.block.BlockListKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
+import io.github.ptitjes.lava.core.editor.controller.MdEditorController
+import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
+import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
+import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.ui.screens.editor.canvas.RichBlockRow
+import io.github.ptitjes.lava.ui.screens.editor.ime.editorTextInput
+import io.github.ptitjes.lava.ui.screens.editor.layout.BlockBadgeKind
+import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.screens.editor.popover.CodeLanguagePickerPopover
+import io.github.ptitjes.lava.ui.screens.editor.popover.LinkEditorPopover
+import io.github.ptitjes.lava.ui.screens.editor.popover.SlashCommandPopup
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorInlineActionBar
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorToolbarButton
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorToolbarDivider
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.delay
+
+/**
+ * Stage 2 Rich Text Markdown Editor composable (`lava:type:markdown`) backed by [MdEditorController].
+ */
+@Composable
+public fun MdEditorView(
+    controller: MdEditorController,
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    layoutRegistry: VisibleBlockLayoutRegistry = remember { VisibleBlockLayoutRegistry() },
+    showTopToolbar: Boolean = true,
+    onNavigateToUrl: ((String) -> Unit)? = null,
+    headerContent: (@Composable () -> Unit)? = null,
+    trailingToolbarActions: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val clipboardManager = LocalClipboardManager.current
+    val focusRequester = remember { FocusRequester() }
+
+    val rope by controller.rope.collectAsState()
+    val mode by controller.mode.collectAsState()
+    val selection by controller.selection.collectAsState()
+    val imeComposition by controller.imeComposition.collectAsState()
+    val activeOverlay by controller.activeOverlay.collectAsState()
+    val revealRequest by controller.revealRequest.collectAsState()
+    val canUndo by controller.canUndo.collectAsState()
+    val canRedo by controller.canRedo.collectAsState()
+
+    layoutRegistry.activeRope = rope
+    controller.visualNavigationDelegate = layoutRegistry
+
+    val pulseAlpha = remember { Animatable(0f) }
+    var pulsedBlockId by remember { mutableStateOf<BlockId?>(null) }
+
+    LaunchedEffect(revealRequest) {
+        val req = revealRequest ?: return@LaunchedEffect
+        val targetBlock = rope.blockById(req.blockId) ?: return@LaunchedEffect
+        pulsedBlockId = req.blockId
+        val itemIdx = if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
+        listState.animateScrollToItem(itemIdx)
+        pulseAlpha.snapTo(0f)
+        pulseAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+        delay(1200)
+        pulseAlpha.animateTo(0f, tween(500, easing = FastOutSlowInEasing))
+        pulsedBlockId = null
+        controller.clearRevealRequest()
+    }
+
+    val activeSpansAtCaret = remember(rope, selection) {
+        if (selection.isCollapsed) {
+            rope.spansAt(selection.focus.index.coerceIn(0, rope.length))
+        } else {
+            rope.spansIn(selection.range)
+        }
+    }
+    val activeStyles = remember(activeSpansAtCaret) {
+        activeSpansAtCaret.map { it.payload.style }
+    }
+    val activeBlock = remember(rope, selection.focus.index) {
+        rope.blockAt(selection.focus.index.coerceIn(0, rope.length))
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .testTag("md_editor_view"),
+    ) {
+        if (showTopToolbar) {
+            EditorActionToolbar(
+                mode = mode,
+                canUndo = canUndo,
+                canRedo = canRedo,
+                onUndo = { controller.undo() },
+                onRedo = { controller.redo() },
+                onModeChange = { controller.setMode(it) },
+                formattingActions = {
+                    EditorToolbarDivider()
+                    EditorToolbarButton(
+                        label = "B",
+                        isActive = MdSpanStyle.Bold in activeStyles,
+                        fontWeight = FontWeight.Bold,
+                        testTag = "toolbar_bold",
+                        onClick = { controller.toggleStyle(MdSpanStyle.Bold) },
+                    )
+                    EditorToolbarButton(
+                        label = "I",
+                        isActive = MdSpanStyle.Italic in activeStyles,
+                        fontStyle = FontStyle.Italic,
+                        testTag = "toolbar_italic",
+                        onClick = { controller.toggleStyle(MdSpanStyle.Italic) },
+                    )
+                    EditorToolbarButton(
+                        label = "U",
+                        isActive = MdSpanStyle.Underline in activeStyles,
+                        textDecoration = TextDecoration.Underline,
+                        testTag = "toolbar_underline",
+                        onClick = { controller.toggleStyle(MdSpanStyle.Underline) },
+                    )
+                    EditorToolbarButton(
+                        label = "S",
+                        isActive = MdSpanStyle.Strikethrough in activeStyles,
+                        textDecoration = TextDecoration.LineThrough,
+                        testTag = "toolbar_strikethrough",
+                        onClick = { controller.toggleStyle(MdSpanStyle.Strikethrough) },
+                    )
+                    EditorToolbarButton(
+                        label = "</>",
+                        isActive = MdSpanStyle.InlineCode in activeStyles,
+                        fontFamily = FontFamily.Monospace,
+                        testTag = "toolbar_inline_code",
+                        onClick = { controller.toggleStyle(MdSpanStyle.InlineCode) },
+                    )
+                    EditorToolbarButton(
+                        label = "Link",
+                        isActive = activeStyles.any { it is MdSpanStyle.Link },
+                        testTag = "toolbar_link",
+                        onClick = { controller.openLinkPopover() },
+                    )
+
+                    EditorToolbarDivider()
+                    for (lvl in 1..3) {
+                        EditorToolbarButton(
+                            label = "H$lvl",
+                            isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
+                            testTag = "toolbar_h$lvl",
+                            onClick = { controller.toggleHeading(lvl) },
+                        )
+                    }
+                    EditorToolbarButton(
+                        label = "• List",
+                        testTag = "toolbar_bullet_list",
+                        onClick = { controller.toggleListItem(BlockListKind.Bullet) },
+                    )
+                    EditorToolbarButton(
+                        label = "1. List",
+                        testTag = "toolbar_ordered_list",
+                        onClick = { controller.toggleListItem(BlockListKind.Ordered) },
+                    )
+                    EditorToolbarButton(
+                        label = "☑ Task",
+                        testTag = "toolbar_task_list",
+                        onClick = { controller.toggleListItem(BlockListKind.Task) },
+                    )
+                    EditorToolbarButton(
+                        label = "Quote",
+                        testTag = "toolbar_quote",
+                        onClick = { controller.toggleQuoteWrapper() },
+                    )
+                    EditorToolbarButton(
+                        label = "Callout",
+                        testTag = "toolbar_callout",
+                        onClick = { controller.wrapInCallout(BlockCalloutKind.Note, toggleIfSame = true) },
+                    )
+                    EditorToolbarButton(
+                        label = "Code",
+                        isActive = activeBlock.attributes.kind is BlockKind.CodeBlock,
+                        testTag = "toolbar_code_block",
+                        onClick = {
+                            if (activeBlock.attributes.kind is BlockKind.CodeBlock) {
+                                controller.setBlockKind(BlockKind.Paragraph)
+                            } else {
+                                controller.setBlockKind(BlockKind.CodeBlock(""))
+                            }
+                        },
+                    )
+                },
+                trailingActions = trailingToolbarActions,
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .focusable()
+                .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
+                .onPreviewKeyEvent { event ->
+                    handleMdHardwareKeyEvent(
+                        event = event,
+                        controller = controller,
+                        onCopyToClipboard = { clipboardManager.setText(AnnotatedString(it)) },
+                        onReadFromClipboard = { clipboardManager.getText()?.text },
+                    )
+                }
+                .editorPointerSelectionInput(
+                    controller = controller,
+                    layoutRegistry = layoutRegistry,
+                    listState = listState,
+                    onRequestFocus = {
+                        try {
+                            focusRequester.requestFocus()
+                        } catch (_: Exception) {
+                        }
+                    },
+                    onCustomClick = { hit, isModPressed ->
+                        // Check if click hits a Link span
+                        val linksAtHit = rope.spansAt(hit.documentIndex)
+                            .mapNotNull { (it.payload.style as? MdSpanStyle.Link)?.url }
+                        val hitUrl = linksAtHit.firstOrNull()
+                        if (hitUrl != null && (mode == EditorMode.View || isModPressed)) {
+                            onNavigateToUrl?.invoke(hitUrl)
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                )
+                .onGloballyPositioned { coords ->
+                    layoutRegistry.viewportCoordinates = coords
+                }
+                .testTag("md_editor_viewport"),
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = spacing.xl, vertical = spacing.lg),
+            ) {
+                if (headerContent != null) {
+                    item(key = "editor-header") {
+                        headerContent()
+                    }
+                }
+
+                items(
+                    items = rope.blocks,
+                    key = { block: RichBlockRange<MdBlock> -> block.id },
+                ) { block ->
+                    val blockText = rope.text(block.charRange)
+                    val styledRuns = remember(rope, block) {
+                        controller.styleProvider.provideStyledRuns(rope, block)
+                    }
+                    val blockIme = if (imeComposition?.blockId == block.id) {
+                        BlockImeOverlay(
+                            offsetInBlock = imeComposition!!.offsetInBlock,
+                            composingText = imeComposition!!.composingText,
+                            compositionSelection = imeComposition!!.compositionSelection,
+                        )
+                    } else {
+                        null
+                    }
+                    val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
+
+                    RichBlockRow(
+                        blockId = block.id,
+                        blockIndex = block.blockIndex,
+                        charRange = block.charRange,
+                        blockText = blockText,
+                        styledRuns = styledRuns,
+                        selection = selection,
+                        editorMode = mode,
+                        imeOverlay = blockIme,
+                        layoutCache = controller.layoutCache,
+                        layoutRegistry = layoutRegistry,
+                        onToggleTaskChecked = { controller.toggleTaskChecked(it) },
+                        onOpenCodeLanguagePicker = { bId ->
+                            val lang = (block.attributes.kind as? BlockKind.CodeBlock)?.language.orEmpty()
+                            controller.openOverlay(
+                                ActiveEditorOverlay.CodeLanguagePicker(
+                                    blockId = bId,
+                                    currentLanguage = lang,
+                                ),
+                            )
+                        },
+                        onCopyCodeBlock = { code ->
+                            clipboardManager.setText(AnnotatedString(code))
+                        },
+                        highlightPulseAlpha = if (isPulsed) pulseAlpha.value else 0f,
+                        isBlockPulsed = isPulsed,
+                    )
+                }
+
+                item(key = "editor-footer-spacing") {
+                    Box(modifier = Modifier.height(spacing.xxl))
+                }
+            }
+
+            // Render mutually exclusive active overlay
+            val vpBounds = layoutRegistry.viewportBoundsInWindow
+            when (val overlay = activeOverlay) {
+                is ActiveEditorOverlay.InlineActionBar -> {
+                    val selBounds = remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                        layoutRegistry.selectionAnchorBoundsInWindow(rope, overlay.selectionRange)
+                    }
+                    EditorInlineActionBar(
+                        mode = mode,
+                        selection = selection,
+                        documentLength = rope.length,
+                        selectionBoundsInWindow = selBounds,
+                        viewportBoundsInWindow = vpBounds,
+                        onCut = {
+                            controller.cutSelectionMarkdown()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                        },
+                        onCopy = {
+                            controller.copySelectionMarkdown()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                        },
+                        onPaste = {
+                            clipboardManager.getText()?.text?.let { controller.pasteMarkdown(it) }
+                        },
+                        onSelectAll = { controller.selectAll() },
+                        inlineFormattingActions = {
+                            EditorToolbarButton(
+                                label = "B",
+                                isActive = MdSpanStyle.Bold in activeStyles,
+                                fontWeight = FontWeight.Bold,
+                                testTag = "inline_bold",
+                                onClick = { controller.toggleStyle(MdSpanStyle.Bold) },
+                            )
+                            EditorToolbarButton(
+                                label = "I",
+                                isActive = MdSpanStyle.Italic in activeStyles,
+                                fontStyle = FontStyle.Italic,
+                                testTag = "inline_italic",
+                                onClick = { controller.toggleStyle(MdSpanStyle.Italic) },
+                            )
+                            EditorToolbarButton(
+                                label = "U",
+                                isActive = MdSpanStyle.Underline in activeStyles,
+                                textDecoration = TextDecoration.Underline,
+                                testTag = "inline_underline",
+                                onClick = { controller.toggleStyle(MdSpanStyle.Underline) },
+                            )
+                            EditorToolbarButton(
+                                label = "S",
+                                isActive = MdSpanStyle.Strikethrough in activeStyles,
+                                textDecoration = TextDecoration.LineThrough,
+                                testTag = "inline_strikethrough",
+                                onClick = { controller.toggleStyle(MdSpanStyle.Strikethrough) },
+                            )
+                            EditorToolbarButton(
+                                label = "</>",
+                                isActive = MdSpanStyle.InlineCode in activeStyles,
+                                fontFamily = FontFamily.Monospace,
+                                testTag = "inline_code",
+                                onClick = { controller.toggleStyle(MdSpanStyle.InlineCode) },
+                            )
+                            EditorToolbarButton(
+                                label = "Link",
+                                isActive = activeStyles.any { it is MdSpanStyle.Link },
+                                testTag = "inline_link",
+                                onClick = { controller.openLinkPopover() },
+                            )
+                            EditorToolbarButton(
+                                label = "Clear",
+                                testTag = "inline_clear",
+                                onClick = { controller.clearFormatting() },
+                            )
+                            EditorToolbarDivider()
+                        },
+                    )
+                }
+
+                is ActiveEditorOverlay.SlashCommandMenu -> {
+                    val anchorRect = remember(layoutRegistry.layoutRevision, rope, overlay.state.triggerIndex) {
+                        layoutRegistry.cursorRectInWindow(rope, overlay.state.triggerIndex)
+                    }
+                    if (vpBounds == null || anchorRect != null) {
+                        SlashCommandPopup(
+                            state = overlay.state,
+                            anchorRectInWindow = anchorRect,
+                            viewportBoundsInWindow = vpBounds,
+                            onSelectItem = { controller.executeSelectedSlashCommand(it) },
+                            onDismiss = { controller.dismissOverlay() },
+                        )
+                    }
+                }
+
+                is ActiveEditorOverlay.LinkPopover -> {
+                    val anchorRect = remember(layoutRegistry.layoutRevision, rope, overlay.state.range) {
+                        layoutRegistry.selectionAnchorBoundsInWindow(rope, overlay.state.range)?.bottomLineRect
+                            ?: layoutRegistry.cursorRectInWindow(rope, overlay.state.range.first)
+                    }
+                    if (vpBounds == null || anchorRect != null) {
+                        LinkEditorPopover(
+                            state = overlay.state,
+                            anchorRectInWindow = anchorRect,
+                            viewportBoundsInWindow = vpBounds,
+                            onApply = { url, title, carrier -> controller.applyLinkPopover(url, title, carrier) },
+                            onRemove = { controller.removeActiveLink() },
+                            onOpenUrl = onNavigateToUrl,
+                            onDismiss = { controller.dismissOverlay() },
+                        )
+                    }
+                }
+
+                is ActiveEditorOverlay.CodeLanguagePicker -> {
+                    val anchorRect = remember(layoutRegistry.layoutRevision, overlay.blockId) {
+                        layoutRegistry.badgeBoundsInWindow(overlay.blockId, BlockBadgeKind.CodeLanguage)
+                    }
+                    if (vpBounds == null || anchorRect != null) {
+                        CodeLanguagePickerPopover(
+                            blockId = overlay.blockId,
+                            currentLanguage = overlay.currentLanguage,
+                            initialQuery = overlay.query,
+                            anchorRectInWindow = anchorRect,
+                            viewportBoundsInWindow = vpBounds,
+                            onSelectLanguage = { lang -> controller.setCodeBlockLanguage(overlay.blockId, lang) },
+                            onDismiss = { controller.dismissOverlay() },
+                        )
+                    }
+                }
+
+                else -> {}
+            }
+        }
+    }
+}
+
+private fun handleMdHardwareKeyEvent(
+    event: KeyEvent,
+    controller: MdEditorController,
+    onCopyToClipboard: (String) -> Unit,
+    onReadFromClipboard: () -> String?,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+
+    val isCommand = event.isCtrlPressed || event.isMetaPressed
+    val isShift = event.isShiftPressed
+    val isAlt = event.isAltPressed
+
+    // Slash menu arrow navigation
+    if (controller.activeOverlay.value is ActiveEditorOverlay.SlashCommandMenu) {
+        when (event.key) {
+            Key.DirectionDown -> {
+                controller.moveSlashSelection(1)
+                return true
+            }
+            Key.DirectionUp -> {
+                controller.moveSlashSelection(-1)
+                return true
+            }
+            Key.Enter, Key.NumPadEnter, Key.Tab -> {
+                return controller.executeSelectedSlashCommand()
+            }
+            else -> {}
+        }
+    }
+
+    // Enter variants: Mod+Enter vs Shift+Enter vs Enter
+    if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+        when {
+            isCommand -> {
+                controller.insertContinuationBlock()
+                return true
+            }
+            isShift -> {
+                controller.insertSoftLineBreak()
+                return true
+            }
+            else -> {
+                controller.insertNewline()
+                return true
+            }
+        }
+    }
+
+    if (event.key == Key.Tab) {
+        if (controller.handleTab(isShift)) return true
+    }
+
+    // Stage 2 formatting shortcuts
+    if (isCommand && !isAlt) {
+        when (event.key) {
+            Key.B -> {
+                controller.toggleStyle(MdSpanStyle.Bold)
+                return true
+            }
+            Key.I -> {
+                controller.toggleStyle(MdSpanStyle.Italic)
+                return true
+            }
+            Key.U -> {
+                controller.toggleStyle(MdSpanStyle.Underline)
+                return true
+            }
+            Key.X -> {
+                if (isShift) {
+                    controller.toggleStyle(MdSpanStyle.Strikethrough)
+                    return true
+                }
+            }
+            Key.E -> {
+                controller.toggleStyle(MdSpanStyle.InlineCode)
+                return true
+            }
+            Key.K -> {
+                controller.openLinkPopover()
+                return true
+            }
+            Key.Backslash -> {
+                controller.clearFormatting()
+                return true
+            }
+            Key.C -> {
+                controller.copySelectionMarkdown()?.let(onCopyToClipboard)
+                return true
+            }
+            Key.V -> {
+                if (isShift) {
+                    onReadFromClipboard()?.let { controller.pastePlainText(it) }
+                } else {
+                    onReadFromClipboard()?.let { controller.pasteMarkdown(it) }
+                }
+                return true
+            }
+            else -> {}
+        }
+    }
+
+    return handleEditorHardwareKeyEvent(
+        event = event,
+        controller = controller,
+        onCopyToClipboard = { controller.copySelectionMarkdown()?.let(onCopyToClipboard) },
+        onReadFromClipboard = onReadFromClipboard,
+    )
+}
