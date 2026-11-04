@@ -1,0 +1,103 @@
+package io.github.ptitjes.lava.editor
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runComposeUiTest
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.editor.navigation.SemanticNavigationTarget
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.ui.screens.editor.MdldEditorView
+import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+val MdldEditorUiTest by testSuite {
+
+    testSuite("Stage 3 MdldEditorView zero-offset semantic pills, popups, QuadInspector, and View mode navigation") {
+        test("renders prefix cards, block LD badges, zero-offset Semantic Pill rects, @ completion, and QuadInspectorPopover.") {
+            val mdld = """
+                [ex] <http://example.org/>
+                [schema] <http://schema.org/>
+
+                # Project Lava {=ex:lava .schema:SoftwareSourceCode}
+
+                Maintained by [Alice] {+ex:alice ?schema:maintainer .schema:Person}.
+            """.trimIndent()
+
+            val doc = MDLDCodec.parse("peer-a", mdld)
+            val ctrl = MdldEditorController(document = doc, docId = "doc-lava", inlineActionBarDebounceMs = 10L)
+            val registry = VisibleBlockLayoutRegistry()
+            var navigatedTarget: SemanticNavigationTarget? = null
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        MdldEditorView(
+                            controller = ctrl,
+                            layoutRegistry = registry,
+                            onNavigateToTarget = { navigatedTarget = it },
+                        )
+                    }
+                }
+
+                waitForIdle()
+                // Prefix declaration cards and prose text render cleanly without raw MD-LD braces
+                onNodeWithTag("prefix_decl_ex").assertExists()
+                onNodeWithTag("prefix_decl_schema").assertExists()
+                onNodeWithText("Project Lava").assertExists()
+                onNodeWithText("Maintained by Alice.").assertExists()
+
+                // Verify zero-offset Semantic Pill geometry in VisibleBlockLayoutRegistry (1:1 character offsets, zero \uFFFC)
+                val paragraphBlock = ctrl.rope.value.blockByIndex(3)
+                val aliceSpan = ctrl.rope.value.spansIn(paragraphBlock.charRange)
+                    .first { it.payload is MdldSpan.Semantic }
+                val blockLayout = registry[paragraphBlock.id]
+                assertNotNull(blockLayout)
+                assertFalse(blockLayout.textLayoutResult.layoutInput.text.text.contains('\uFFFC'))
+                val pillRects = blockLayout.semanticPillRectsInCanvas[aliceSpan.spanId]
+                assertNotNull(pillRects)
+                assertTrue(pillRects.isNotEmpty())
+
+                // Click block LD badge on Heading -> opens QuadInspectorPopover with live emitted quads
+                val headingBlock = ctrl.rope.value.blockByIndex(2)
+                onNodeWithTag("block_ld_badge_${headingBlock.id.id}").performClick()
+                waitForIdle()
+                onNodeWithTag("quad_inspector_popover").assertExists()
+                onNodeWithTag("inspector_quads_preview").assertExists()
+                onNodeWithTag("inspector_cancel_button").performClick()
+                waitForIdle()
+
+                // Trigger @ EntityMention completion popup and select candidate
+                ctrl.setCollapsedCaret(ctrl.rope.value.length)
+                ctrl.typeText(" @")
+                waitForIdle()
+                onNodeWithTag("mdld_completion_popup").assertExists()
+                onNodeWithTag("mdld_candidate_ex:lava").performClick()
+                waitForIdle()
+                onNodeWithTag("mdld_completion_popup").assertDoesNotExist()
+
+                // Switch to View mode -> clicking block LD badge opens QuadInspectorPopover in read-only mode
+                onNodeWithTag("toolbar_mode_view").performClick()
+                waitForIdle()
+                assertEquals(EditorMode.View, ctrl.mode.value)
+
+                onNodeWithTag("block_ld_badge_${headingBlock.id.id}").performClick()
+                waitForIdle()
+                onNodeWithTag("quad_inspector_popover").assertExists()
+                onNodeWithTag("inspector_apply_button").assertDoesNotExist()
+            }
+
+            ctrl.close()
+        }
+    }
+}
+
+private fun assertFalse(actual: Boolean) = kotlin.test.assertFalse(actual)

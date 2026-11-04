@@ -1,6 +1,12 @@
 package io.github.ptitjes.lava.core.format.mdld
 
 import io.github.ptitjes.lava.core.crdt.RichText
+import io.github.ptitjes.lava.core.crdt.RichTextRope
+import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
+import io.github.ptitjes.lava.core.editor.navigation.resolveEntity
+import io.github.ptitjes.lava.core.format.markdown.toc
+import io.github.ptitjes.lava.core.format.markdown.tocWith
 import kotlinx.serialization.Serializable
 
 /**
@@ -46,6 +52,75 @@ public enum class FragmentType {
  * This ensures deep links navigate directly to the intended context.
  */
 public object FragmentResolver {
+
+    /**
+     * Resolve a fragment identifier (`#slug`, semantic entity IRI/CURIE, or `SpanId`) directly
+     * against a Stage 3 [MdldRichTextRope] without scanning raw text lines.
+     */
+    public fun resolve(
+        rope: MdldRichTextRope,
+        fragment: String,
+    ): FragmentResolution? {
+        val clean = fragment.removePrefix("#").trim()
+        if (clean.isEmpty()) return null
+
+        // 1. Check semantic entity IRIs first
+        val entityLoc = rope.resolveEntity(clean) ?: rope.resolveEntity("#$clean")
+        if (entityLoc != null) {
+            return FragmentResolution(
+                type = FragmentMatchType.IRI_SUBJECT,
+                spanId = entityLoc.spanId?.id,
+                charOffset = entityLoc.charRange.first,
+                matchedLabel = rope.text(entityLoc.charRange),
+            )
+        }
+
+        // 2. Check heading slugs via MarkdownToc
+        val tocEntry = rope.tocWith { it.markdown }.firstOrNull {
+            it.slug.equals(clean, ignoreCase = true) ||
+                it.title.equals(clean, ignoreCase = true)
+        }
+        if (tocEntry != null) {
+            return FragmentResolution(
+                type = FragmentMatchType.HEADING_ANCHOR,
+                charOffset = tocEntry.charRange.first,
+                matchedLabel = tocEntry.title,
+            )
+        }
+
+        // 3. Check CRDT spanId
+        val bySpanId = rope.spans.firstOrNull { it.spanId.id == clean }
+        if (bySpanId != null) {
+            return FragmentResolution(
+                type = FragmentMatchType.SPAN_ID,
+                spanId = bySpanId.spanId.id,
+                charOffset = bySpanId.start,
+                matchedLabel = rope.text(bySpanId.start..<bySpanId.end),
+            )
+        }
+
+        return null
+    }
+
+    /**
+     * Resolve a heading fragment identifier directly against a Stage 2 [RichTextRope]`<BlockAttributes, *>`.
+     */
+    public fun resolveHeading(
+        rope: RichTextRope<BlockAttributes, *>,
+        fragment: String,
+    ): FragmentResolution? {
+        val clean = fragment.removePrefix("#").trim()
+        if (clean.isEmpty()) return null
+        val tocEntry = rope.toc().firstOrNull {
+            it.slug.equals(clean, ignoreCase = true) ||
+                it.title.equals(clean, ignoreCase = true)
+        } ?: return null
+        return FragmentResolution(
+            type = FragmentMatchType.HEADING_ANCHOR,
+            charOffset = tocEntry.charRange.first,
+            matchedLabel = tocEntry.title,
+        )
+    }
 
     /**
      * Resolve a fragment identifier within a [RichText] document.
