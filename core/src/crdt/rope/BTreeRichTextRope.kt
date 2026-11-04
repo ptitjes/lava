@@ -166,7 +166,8 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
     entityIndexById: Map<FugueId, Int>,
     internal val blockMarkerEntityIndexByBlockId: Map<BlockId, Int>,
     internal val spanAnchorsById: Map<SpanId, SpanAnchorPair>,
-) : BTreeBaseTextRope<RichTextEntity, RichTextMetric, RichBlockRange<Block>>(tree, entityIndexById),
+    compactPositions: Map<FugueId, FugueId> = emptyMap(),
+) : BTreeBaseTextRope<RichTextEntity, RichTextMetric, RichBlockRange<Block>>(tree, entityIndexById, compactPositions),
     RichTextRope<Block, Span> {
 
     private fun blockAttrFor(blockId: BlockId): Block =
@@ -546,6 +547,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
             entityIndexById = newIndexMap,
             blockMarkerEntityIndexByBlockId = shiftedMarkerMap,
             spanAnchorsById = newSpanAnchors,
+            compactPositions = compactPositions,
         )
     }
 
@@ -590,6 +592,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
             entityIndexById = entityIndexById,
             blockMarkerEntityIndexByBlockId = updatedMarkerMap,
             spanAnchorsById = spanAnchorsById,
+            compactPositions = compactPositions,
         )
     }
 
@@ -616,6 +619,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
         entityIndexById = entityIndexById,
         blockMarkerEntityIndexByBlockId = blockMarkerEntityIndexByBlockId,
         spanAnchorsById = spanAnchorsById,
+        compactPositions = compactPositions,
     )
 
     /**
@@ -631,6 +635,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
         entityIndexById = entityIndexById,
         blockMarkerEntityIndexByBlockId = blockMarkerEntityIndexByBlockId,
         spanAnchorsById = spanAnchorsById,
+        compactPositions = compactPositions,
     )
 
     /**
@@ -647,6 +652,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
         entityIndexById = entityIndexById,
         blockMarkerEntityIndexByBlockId = blockMarkerEntityIndexByBlockId,
         spanAnchorsById = spanAnchorsById,
+        compactPositions = compactPositions,
     )
 
     /**
@@ -662,6 +668,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
         entityIndexById = entityIndexById,
         blockMarkerEntityIndexByBlockId = blockMarkerEntityIndexByBlockId,
         spanAnchorsById = spanAnchorsById,
+        compactPositions = compactPositions,
     )
 
     private fun reconcileBlockMarkersAround(
@@ -840,12 +847,17 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
         ): BTreeRichTextRope<Block, Span> {
             val size = baseSequence.size
+            val compactPos = extractCompactPositions(baseSequence)
             if (size == 0) {
-                return empty(
-                    defaultBlockAttributes = defaultBlockAttributes,
+                return BTreeRichTextRope(
+                    tree = MetricBTree.empty(RichTextMetricMonoid, RichTextEntityMeasurer, minDegree),
                     blockAttributes = blockAttributes,
+                    defaultBlockAttributes = defaultBlockAttributes,
                     spanAttributes = spanAttributes,
-                    minDegree = minDegree,
+                    entityIndexById = emptyMap(),
+                    blockMarkerEntityIndexByBlockId = emptyMap(),
+                    spanAnchorsById = emptyMap(),
+                    compactPositions = compactPos,
                 )
             }
             val orderedIds = extractOrderedBaseIds(baseSequence)
@@ -918,6 +930,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
                 entityIndexById = indexMap,
                 blockMarkerEntityIndexByBlockId = markerMap,
                 spanAnchorsById = spanAnchors,
+                compactPositions = compactPos,
             )
         }
     }

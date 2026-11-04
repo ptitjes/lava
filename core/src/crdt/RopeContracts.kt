@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.crdt
 
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
 import kotlin.jvm.JvmInline
@@ -184,6 +185,9 @@ public interface TextRope : CharSequence {
     fun blockByIndex(blockIndex: Int): BlockRange
     fun blockAt(index: Int): BlockRange
     fun blockAt(position: Position): BlockRange
+
+    public fun caretAnchorAt(index: Int, bias: CaretBias = CaretBias.Right): CaretAnchor
+    public fun resolveCaretAnchor(anchor: CaretAnchor): Int
 }
 
 /**

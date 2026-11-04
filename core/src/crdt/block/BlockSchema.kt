@@ -240,6 +240,7 @@ public data class BlockAttributes(
  * the immediately preceding visible block has a wrapper at [depth] with the exact same [WrapperId]
  * (`wrappers[depth].id`).
  */
+@Serializable
 public data class WrapperStepProjection(
     public val depth: Int,
     public val wrapper: BlockWrapper,
@@ -252,6 +253,7 @@ public data class WrapperStepProjection(
 /**
  * Resolved contiguous wrapper projection for a single visible block at [blockIndex].
  */
+@Serializable
 public data class BlockWrapperProjection(
     public val blockIndex: Int,
     public val kind: BlockKind,

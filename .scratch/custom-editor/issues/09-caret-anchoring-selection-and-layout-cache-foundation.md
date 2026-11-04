@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Type shapes from design specification (`ADR 0011` / `spec.md`):
 
@@ -55,8 +55,28 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
 }
 ```
 
-- [ ] `EditorMode` (`Edit`, `View`), `CaretAnchor(entityId: FugueId, bias: CaretBias)`, `CaretPosition(index, bias, anchor)`, and `EditorSelection(anchor, focus, preferredX)` are defined and serializable.
-- [ ] `TextRope` (implemented in `BTreeBaseTextRope` for both `BTreeTextRope` and `BTreeRichTextRope`) exposes $O(\log N)$ `caretAnchorAt(index: Int, bias: CaretBias = CaretBias.Right): CaretAnchor` and `resolveCaretAnchor(anchor: CaretAnchor): Int` that deterministically map between visible `Unicode Caret Index` (`0..length`) and `FugueId` across insertions, deletions, undo/redo, and causal compaction.
-- [ ] `PresenceChannel` (`CursorPosition` and `SelectionRange`) and `PresenceCaret` carry optional `CaretAnchor` fields so remote collaborator carets and selections can be resolved against the active `TextRope` without character-offset drift during concurrent typing.
-- [ ] Generic `IncrementalLayoutCache<K : Any, V : Any>` keyed by `BlockId` is implemented in `core` with `hitCount`, `missCount`, `invalidationCount`, `getOrPut`, `get`, `put`, `invalidate`, `retainAll`, and `clear`, alongside the pluggable `BlockStyleProvider<in R : TextRope, in B : BlockRange>` contract and default `PlainTextStyleProvider`.
-- [ ] `TextCaretAnchorTest` and `IncrementalLayoutCacheTest` pass across unit and property-based checks (verifying $O(1)$ cache hit/miss tracking, `retainAll` pruning, and `FugueId` caret stability under concurrent multi-peer merges and compaction).
+- [x] `EditorMode` (`Edit`, `View`), `CaretAnchor(entityId: FugueId, bias: CaretBias)`, `CaretPosition(index, bias, anchor)`, and `EditorSelection(anchor, focus, preferredX)` are defined and serializable.
+- [x] `TextRope` (implemented in `BTreeBaseTextRope` for both `BTreeTextRope` and `BTreeRichTextRope`) exposes $O(\log N)$ `caretAnchorAt(index: Int, bias: CaretBias = CaretBias.Right): CaretAnchor` and `resolveCaretAnchor(anchor: CaretAnchor): Int` that deterministically map between visible `Unicode Caret Index` (`0..length`) and `FugueId` across insertions, deletions, undo/redo, and causal compaction.
+- [x] `PresenceChannel` (`CursorPosition` and `SelectionRange`) and `PresenceCaret` carry optional `CaretAnchor` fields so remote collaborator carets and selections can be resolved against the active `TextRope` without character-offset drift during concurrent typing.
+- [x] Generic `IncrementalLayoutCache<K : Any, V : Any>` keyed by `BlockId` is implemented in `core` with `hitCount`, `missCount`, `invalidationCount`, `getOrPut`, `get`, `put`, `invalidate`, `retainAll`, and `clear`, alongside the pluggable `BlockStyleProvider<in R : TextRope, in B : BlockRange>` contract and default `PlainTextStyleProvider`.
+- [x] `TextCaretAnchorTest` and `IncrementalLayoutCacheTest` pass across unit and property-based checks (verifying $O(1)$ cache hit/miss tracking, `retainAll` pruning, and `FugueId` caret stability under concurrent multi-peer merges and compaction).
+
+## Resolution
+
+### Summary of Changes
+- Defined serializable `EditorMode`, `CaretAnchor`, `CaretPosition`, and `EditorSelection` models in `core/src/editor/model/EditorSelectionModels.kt`.
+- Implemented $O(\log N)$ `caretAnchorAt(index, bias)` and `resolveCaretAnchor(anchor)` on `TextRope` (`BTreeBaseTextRope`, `BTreeTextRope`, `BTreeRichTextRope`, and `Document`), including compaction ancestor resolution via `compactPositions`.
+- Extended `CursorPosition`, `SelectionRange`, `PresenceCaret`, and `DocumentSession` with optional `CaretAnchor` fields and reactive rope re-resolution for drift-free remote collaborator carets and selections.
+- Implemented generic `BlockId`-keyed `IncrementalLayoutCache<K : Any, V : Any>` (`core/src/editor/layout/IncrementalLayoutCache.kt`) and `BlockStyleProvider` / `PlainTextStyleProvider` / `BlockStyledRuns` (`core/src/editor/style/BlockStyleProvider.kt`).
+- Added `TextCaretAnchorTest` and `IncrementalLayoutCacheTest` covering unit, property, multi-peer convergence, and causal compaction scenarios.
+
+### Key Files Touched
+- `core/src/editor/model/EditorSelectionModels.kt`: Defines `EditorMode`, `CaretAnchor`, `CaretPosition`, and `EditorSelection`.
+- `core/src/crdt/RopeContracts.kt` & `core/src/crdt/rope/BTreeBaseTextRope.kt`: Exposes and implements $O(\log N)$ `caretAnchorAt` and `resolveCaretAnchor`.
+- `core/src/sync/PresenceChannel.kt`, `core/src/repository/DomainModels.kt` & `core/src/session/DocumentSession.kt`: Adds `CaretAnchor` support to remote collaborator presence models and session broadcasts.
+- `core/src/editor/layout/IncrementalLayoutCache.kt` & `core/src/editor/style/BlockStyleProvider.kt`: Provides `IncrementalLayoutCache<K, V>` and `BlockStyleProvider` contracts.
+- `core/test/crdt/TextCaretAnchorTest.kt` & `core/test/editor/IncrementalLayoutCacheTest.kt`: Verification suites for caret anchoring and layout caching.
+
+### Verification Evidence
+- Command: `TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m core -p jvm && TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m shared -p jvm`
+- Result: All test suites passed without regressions (478 tests in `core`, 90 tests in `shared`).

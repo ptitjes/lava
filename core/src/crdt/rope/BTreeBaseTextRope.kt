@@ -2,8 +2,10 @@ package io.github.ptitjes.lava.core.crdt.rope
 
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
+import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.Position
 import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
@@ -41,6 +43,7 @@ internal interface BaseTextMetric {
 internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric, out R : BlockRange>(
     internal val tree: MetricBTree<E, M>,
     internal val entityIndexById: Map<FugueId, Int>,
+    internal val compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) : TextRope, CharSequence {
 
     /** Total number of `baseSequence` entities (including tombstones). */
@@ -189,6 +192,78 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
             }
         }
         return found
+    }
+
+    /**
+     * Resolve a [CaretAnchor] for the visible character [index] (in `0..length`) and [bias] in $O(\log N)$ time.
+     *
+     * - Under [CaretBias.Right] (or when `index == length`), anchors to the `(index - 1)`-th visible character
+     *   (or [FugueId.HEAD] when `index == 0`), so the caret remains positioned immediately after that character.
+     * - Under [CaretBias.Left] (when `index in 0 until length`), anchors to the `index`-th visible character,
+     *   so the caret remains positioned immediately before that character.
+     */
+    override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor {
+        if (index < 0 || index > length) {
+            throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        }
+        if (length == 0) {
+            return CaretAnchor(FugueId.HEAD, bias)
+        }
+        return when (bias) {
+            CaretBias.Right -> {
+                if (index == 0) {
+                    CaretAnchor(FugueId.HEAD, CaretBias.Right)
+                } else {
+                    CaretAnchor(idAtCharIndex(index - 1), CaretBias.Right)
+                }
+            }
+            CaretBias.Left -> {
+                if (index < length) {
+                    CaretAnchor(idAtCharIndex(index), CaretBias.Left)
+                } else {
+                    CaretAnchor(idAtCharIndex(length - 1), CaretBias.Right)
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolve a [CaretAnchor] back to a visible character index (`0..length`) in $O(\log N)$ time,
+     * gracefully handling deleted tombstones and causally compacted [FugueId]s.
+     */
+    override fun resolveCaretAnchor(anchor: CaretAnchor): Int {
+        val targetId = anchor.entityId
+        if (targetId == FugueId.HEAD) return 0
+
+        var entityIdx = entityIndexOf(targetId)
+        var effectiveBias = anchor.bias
+
+        if (entityIdx < 0 && compactPositions.isNotEmpty()) {
+            var cur = targetId
+            val visited = HashSet<FugueId>()
+            while (cur != FugueId.HEAD && visited.add(cur)) {
+                cur = compactPositions[cur] ?: break
+                if (cur == FugueId.HEAD) return 0
+                val ancIdx = entityIndexOf(cur)
+                if (ancIdx >= 0) {
+                    entityIdx = ancIdx
+                    effectiveBias = CaretBias.Right
+                    break
+                }
+            }
+        }
+
+        if (entityIdx < 0) return 0
+        val entity = tree[entityIdx]
+        val charsBefore = tree.prefixSummary(entityIdx).charCount
+        return if (entity.visibleChar != null) {
+            when (effectiveBias) {
+                CaretBias.Right -> (charsBefore + 1).coerceIn(0, length)
+                CaretBias.Left -> charsBefore.coerceIn(0, length)
+            }
+        } else {
+            charsBefore.coerceIn(0, length)
+        }
     }
 
     /**
@@ -408,6 +483,17 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
     }
 
     companion object {
+        internal fun <V> extractCompactPositions(baseSequence: Fugue<V>): Map<FugueId, FugueId> {
+            var map: HashMap<FugueId, FugueId>? = null
+            for (op in baseSequence.operations()) {
+                if (op is FugueOp.Compact && op.positions.isNotEmpty()) {
+                    if (map == null) map = HashMap(op.positions.size)
+                    map.putAll(op.positions)
+                }
+            }
+            return map ?: emptyMap()
+        }
+
         /**
          * Extract the canonical sequence order of [FugueId]s in [baseSequence] by constructing
          * the Fugue tree over `baseSequence.operations()` using the exact Fugue ordering rules:

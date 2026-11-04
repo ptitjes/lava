@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -26,7 +28,21 @@ public data class PresenceCaret(
     val lastActiveTimestamp: Long = 0L,
     val pingLatencyMs: Long = 20L,
     val activeBlockId: String? = null,
-)
+    val caretAnchor: CaretAnchor? = null,
+    val selectionStartAnchor: CaretAnchor? = null,
+    val selectionEndAnchor: CaretAnchor? = null,
+) {
+    public fun resolveOffset(rope: TextRope): Int =
+        caretAnchor?.let { rope.resolveCaretAnchor(it) } ?: offset.coerceIn(0, rope.length)
+
+    public fun resolveSelectionStart(rope: TextRope): Int? =
+        selectionStartAnchor?.let { rope.resolveCaretAnchor(it) }
+            ?: selectionStart?.coerceIn(0, rope.length)
+
+    public fun resolveSelectionEnd(rope: TextRope): Int? =
+        selectionEndAnchor?.let { rope.resolveCaretAnchor(it) }
+            ?: selectionEnd?.coerceIn(0, rope.length)
+}
 
 @Serializable
 public data class PresenceState(

@@ -13,6 +13,7 @@ import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.FugueId
@@ -495,6 +496,9 @@ val MetricBTreeTest by testSuite {
                 override fun spansAt(index: Int): List<RichSpanRange<PlainSpanAttr>> = emptyList()
                 override fun spansAt(position: Position): List<RichSpanRange<PlainSpanAttr>> = emptyList()
                 override fun spansIn(range: IntRange): List<RichSpanRange<PlainSpanAttr>> = emptyList()
+                override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
+                    CaretAnchor(FugueId.HEAD, bias)
+                override fun resolveCaretAnchor(anchor: CaretAnchor): Int = 0
 
                 override fun insert(index: Int, text: CharSequence, bias: CaretBias) {
                     content.insert(index, text)
@@ -556,6 +560,9 @@ val MetricBTreeTest by testSuite {
                 override fun blockAt(index: Int): BlockRange = blocks[0]
                 override fun blockAt(position: Position): BlockRange = blocks[0]
                 override fun blockById(blockId: BlockId): BlockRange? = blocks[0].takeIf { it.id == blockId }
+                override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
+                    CaretAnchor(FugueId.HEAD, bias)
+                override fun resolveCaretAnchor(anchor: CaretAnchor): Int = 0
                 override fun insert(index: Int, text: CharSequence) {
                     sb.insert(index, text)
                 }

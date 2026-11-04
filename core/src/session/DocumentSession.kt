@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.session
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
+import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
@@ -127,7 +128,16 @@ public class DocumentSession(
      */
     public val framePacedPresence: Flow<PresenceState> = _presenceState.framePaced(16L)
 
-    private var localCaret: Triple<Int, Int?, Int?>? = null
+    private data class SavedLocalCaret(
+        val offset: Int,
+        val selectionStart: Int?,
+        val selectionEnd: Int?,
+        val caretAnchor: CaretAnchor?,
+        val selectionStartAnchor: CaretAnchor?,
+        val selectionEndAnchor: CaretAnchor?,
+    )
+
+    private var localCaret: SavedLocalCaret? = null
     private var presenceJob: Job? = null
     private var treeEventsJob: Job? = null
 
@@ -178,9 +188,14 @@ public class DocumentSession(
         val savedCaret = localCaret
         if (savedCaret != null) {
             for (ch in channels) {
-                ch.setCursor(savedCaret.first)
-                if (savedCaret.second != null && savedCaret.third != null) {
-                    ch.setSelection(savedCaret.second!!, savedCaret.third!!)
+                ch.setCursor(savedCaret.offset, savedCaret.caretAnchor)
+                if (savedCaret.selectionStart != null && savedCaret.selectionEnd != null) {
+                    ch.setSelection(
+                        savedCaret.selectionStart,
+                        savedCaret.selectionEnd,
+                        savedCaret.selectionStartAnchor,
+                        savedCaret.selectionEndAnchor,
+                    )
                 }
             }
         }
@@ -191,7 +206,12 @@ public class DocumentSession(
                 remoteCarets = emptyList(),
             )
         } else {
-            combine(channels.map { it.presence }) { presenceMaps ->
+            combine(
+                channels.map { it.presence } + listOf(document.rope)
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                val presenceMaps = values.dropLast(1).map { it as Map<String, PeerPresence> }
+                val currentRope = values.last() as io.github.ptitjes.lava.core.crdt.TextRope
                 val merged = linkedMapOf<String, PeerPresence>()
                 for (map in presenceMaps) {
                     for ((peer, p) in map) {
@@ -204,14 +224,25 @@ public class DocumentSession(
                     }
                 }
                 merged.values.map {
+                    val resolvedOffset = it.cursor.anchor?.let { a -> currentRope.resolveCaretAnchor(a) }
+                        ?: it.cursor.index
+                    val resolvedStart = it.selection?.let { sel ->
+                        sel.startAnchor?.let { a -> currentRope.resolveCaretAnchor(a) } ?: sel.start
+                    }
+                    val resolvedEnd = it.selection?.let { sel ->
+                        sel.endAnchor?.let { a -> currentRope.resolveCaretAnchor(a) } ?: sel.end
+                    }
                     PresenceCaret(
                         peerId = it.peerId,
                         displayName = it.peerId,
-                        offset = it.cursor.index,
-                        selectionStart = it.selection?.start,
-                        selectionEnd = it.selection?.end,
+                        offset = resolvedOffset,
+                        selectionStart = resolvedStart,
+                        selectionEnd = resolvedEnd,
                         colorIndex = it.peerId.hashCode().mod(12),
                         lastActiveTimestamp = it.updatedAt,
+                        caretAnchor = it.cursor.anchor,
+                        selectionStartAnchor = it.selection?.startAnchor,
+                        selectionEndAnchor = it.selection?.endAnchor,
                     )
                 }
             }.collect { remote ->
@@ -480,13 +511,31 @@ public class DocumentSession(
         offset: Int,
         selectionStart: Int? = null,
         selectionEnd: Int? = null,
+        caretAnchor: CaretAnchor? = null,
+        selectionStartAnchor: CaretAnchor? = null,
+        selectionEndAnchor: CaretAnchor? = null,
     ): Unit = withContext(dispatcher) {
-        localCaret = Triple(offset, selectionStart, selectionEnd)
+        val currentRope = document.currentRope
+        val effectiveCaretAnchor = caretAnchor ?: currentRope.caretAnchorAt(offset.coerceIn(0, currentRope.length))
+        val effectiveStartAnchor = selectionStartAnchor ?: selectionStart?.let {
+            currentRope.caretAnchorAt(it.coerceIn(0, currentRope.length))
+        }
+        val effectiveEndAnchor = selectionEndAnchor ?: selectionEnd?.let {
+            currentRope.caretAnchorAt(it.coerceIn(0, currentRope.length))
+        }
+        localCaret = SavedLocalCaret(
+            offset = offset,
+            selectionStart = selectionStart,
+            selectionEnd = selectionEnd,
+            caretAnchor = effectiveCaretAnchor,
+            selectionStartAnchor = effectiveStartAnchor,
+            selectionEndAnchor = effectiveEndAnchor,
+        )
         val channels = manager.syncRepository?.getPresenceChannels(docId).orEmpty()
         for (channel in channels) {
-            channel.setCursor(offset)
+            channel.setCursor(offset, effectiveCaretAnchor)
             if (selectionStart != null && selectionEnd != null) {
-                channel.setSelection(selectionStart, selectionEnd)
+                channel.setSelection(selectionStart, selectionEnd, effectiveStartAnchor, effectiveEndAnchor)
             } else {
                 channel.clearSelection()
             }

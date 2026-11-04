@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.crdt
 
 import io.github.ptitjes.lava.core.crdt.rope.BTreeBaseTextRope
+import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,6 +107,10 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     override fun blockAt(index: Int): BlockRange = currentRope.blockAt(index)
     override fun blockAt(position: Position): BlockRange = currentRope.blockAt(position)
     override fun blockById(blockId: BlockId): BlockRange? = currentRope.blockById(blockId)
+    override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
+        currentRope.caretAnchorAt(index, bias)
+    override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
+        currentRope.resolveCaretAnchor(anchor)
 
     internal abstract fun createTransaction(forceAtomicGroup: Boolean): BaseEditorTransaction<S, *, *, *>
 
@@ -256,6 +261,10 @@ internal abstract class BaseEditorTransaction<
     override fun blockAt(index: Int): BlockRange = workingRope.blockAt(index)
     override fun blockAt(position: Position): BlockRange = workingRope.blockAt(position)
     override fun blockById(blockId: BlockId): BlockRange? = workingRope.blockById(blockId)
+    override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
+        workingRope.caretAnchorAt(index, bias)
+    override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
+        workingRope.resolveCaretAnchor(anchor)
 
     override fun get(index: Int): Char = workingRope[index]
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =

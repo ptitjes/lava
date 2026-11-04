@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
@@ -25,26 +27,43 @@ import us.tractat.kuilt.session.Room
 import kotlin.time.Clock
 
 /**
- * A cursor position in a document, represented as a Unicode caret index.
+ * A cursor position in a document, represented as a Unicode caret index
+ * and an optional [CaretAnchor] for drift-free $O(\log N)$ resolution against a [TextRope].
  *
  * @param index the zero-based Unicode caret position
+ * @param anchor optional [CaretAnchor] pinning the caret to a logical [us.tractat.kuilt.crdt.FugueId]
  */
 @Serializable
 public data class CursorPosition(
     val index: Int,
-)
+    val anchor: CaretAnchor? = null,
+) {
+    public fun resolveIndex(rope: TextRope): Int =
+        anchor?.let { rope.resolveCaretAnchor(it) } ?: index.coerceIn(0, rope.length)
+}
 
 /**
- * A text selection range in a document, represented as Unicode caret indices.
+ * A text selection range in a document, represented as Unicode caret indices
+ * and optional [CaretAnchor]s for drift-free $O(\log N)$ resolution against a [TextRope].
  *
  * @param start the zero-based start index (inclusive)
  * @param end the zero-based end index (exclusive)
+ * @param startAnchor optional [CaretAnchor] pinning the selection start
+ * @param endAnchor optional [CaretAnchor] pinning the selection end
  */
 @Serializable
 public data class SelectionRange(
     val start: Int,
     val end: Int,
-)
+    val startAnchor: CaretAnchor? = null,
+    val endAnchor: CaretAnchor? = null,
+) {
+    public fun resolveStart(rope: TextRope): Int =
+        startAnchor?.let { rope.resolveCaretAnchor(it) } ?: start.coerceIn(0, rope.length)
+
+    public fun resolveEnd(rope: TextRope): Int =
+        endAnchor?.let { rope.resolveCaretAnchor(it) } ?: end.coerceIn(0, rope.length)
+}
 
 /**
  * Volatile presence state for a single peer in a document collaboration session.
@@ -183,19 +202,19 @@ public class PresenceChannel(
      *
      * @param index the zero-based Unicode caret position
      */
-    public fun setCursor(index: Int) {
+    public fun setCursor(index: Int, anchor: CaretAnchor? = null) {
         markActive()
         localClock++
         val current = tracker.live()[localReplica]
         val updated = if (current != null) {
             current.copy(
-                cursor = CursorPosition(index),
+                cursor = CursorPosition(index, anchor),
                 updatedAt = Clock.System.now().epochSeconds,
             )
         } else {
             PeerPresence(
                 peerId = localPeerId,
-                cursor = CursorPosition(index),
+                cursor = CursorPosition(index, anchor),
                 updatedAt = Clock.System.now().epochSeconds,
             )
         }
@@ -210,21 +229,28 @@ public class PresenceChannel(
      *
      * @param start the zero-based start index (inclusive)
      * @param end the zero-based end index (exclusive)
+     * @param startAnchor optional [CaretAnchor] pinning the selection start
+     * @param endAnchor optional [CaretAnchor] pinning the selection end
      */
-    public fun setSelection(start: Int, end: Int) {
+    public fun setSelection(
+        start: Int,
+        end: Int,
+        startAnchor: CaretAnchor? = null,
+        endAnchor: CaretAnchor? = null,
+    ) {
         markActive()
         localClock++
         val current = tracker.live()[localReplica]
         val updated = if (current != null) {
             current.copy(
-                selection = SelectionRange(start, end),
+                selection = SelectionRange(start, end, startAnchor, endAnchor),
                 updatedAt = Clock.System.now().epochSeconds,
             )
         } else {
             PeerPresence(
                 peerId = localPeerId,
-                cursor = CursorPosition(start),
-                selection = SelectionRange(start, end),
+                cursor = CursorPosition(start, startAnchor),
+                selection = SelectionRange(start, end, startAnchor, endAnchor),
                 updatedAt = Clock.System.now().epochSeconds,
             )
         }

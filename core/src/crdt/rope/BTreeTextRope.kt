@@ -83,7 +83,8 @@ internal object TextEntityMeasurer : Measurer<TextEntity, TextMetric> {
 internal class BTreeTextRope internal constructor(
     tree: MetricBTree<TextEntity, TextMetric>,
     entityIndexById: Map<FugueId, Int>,
-) : BTreeBaseTextRope<TextEntity, TextMetric, BlockRange>(tree, entityIndexById), TextRope {
+    compactPositions: Map<FugueId, FugueId> = emptyMap(),
+) : BTreeBaseTextRope<TextEntity, TextMetric, BlockRange>(tree, entityIndexById, compactPositions), TextRope {
 
     override fun createBlockRange(
         id: BlockId,
@@ -127,7 +128,7 @@ internal class BTreeTextRope internal constructor(
     fun insertEntity(entityIndex: Int, entity: TextEntity): BTreeTextRope {
         val newTree = tree.insert(entityIndex, entity)
         val newIndexMap = shiftEntityIndexMapOnInsert(entityIndex, entity.id)
-        return BTreeTextRope(newTree, newIndexMap)
+        return BTreeTextRope(newTree, newIndexMap, compactPositions)
     }
 
     /**
@@ -149,7 +150,7 @@ internal class BTreeTextRope internal constructor(
         for (i in entities.indices) {
             updated[entities[i].id] = entityIndex + i
         }
-        return BTreeTextRope(newTree, updated)
+        return BTreeTextRope(newTree, updated, compactPositions)
     }
 
     /**
@@ -159,7 +160,7 @@ internal class BTreeTextRope internal constructor(
         val existing = tree[entityIndex]
         if (existing.deleted == deleted) return this
         val newTree = tree.set(entityIndex, existing.copy(deleted = deleted))
-        return BTreeTextRope(newTree, entityIndexById)
+        return BTreeTextRope(newTree, entityIndexById, compactPositions)
     }
 
     /**
@@ -196,13 +197,15 @@ internal class BTreeTextRope internal constructor(
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
         ): BTreeTextRope {
             val size = baseSequence.size
+            val compactPos = extractCompactPositions(baseSequence)
             if (size == 0) {
-                return if (minDegree == MetricBTree.DEFAULT_MIN_DEGREE) {
+                return if (minDegree == MetricBTree.DEFAULT_MIN_DEGREE && compactPos.isEmpty()) {
                     EMPTY
                 } else {
                     BTreeTextRope(
                         tree = MetricBTree.empty(TextMetricMonoid, TextEntityMeasurer, minDegree),
                         entityIndexById = emptyMap(),
+                        compactPositions = compactPos,
                     )
                 }
             }
@@ -223,7 +226,7 @@ internal class BTreeTextRope internal constructor(
                 entities.add(TextEntity(id = id, char = ch, deleted = isDel))
             }
             val btree = MetricBTree.fromList(entities, TextMetricMonoid, TextEntityMeasurer, minDegree)
-            return BTreeTextRope(btree, indexMap)
+            return BTreeTextRope(btree, indexMap, compactPos)
         }
     }
 }
