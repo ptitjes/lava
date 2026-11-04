@@ -1,0 +1,153 @@
+package io.github.ptitjes.lava.core.format.mdld
+
+import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
+import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+val MDLDCodecAndQuadExtractorTest by testSuite {
+
+    testSuite("MDLDCodec layered over MarkdownCodec") {
+        test("round-trips prefix declarations, block-trailing {...}, inline [carrier] {...}, and styled **carrier** {...}.") {
+            val mdld = """
+                [ex] <http://example.org/>
+                [schema] <http://schema.org/>
+
+                # Project Lava {=ex:lava .schema:SoftwareSourceCode schema:name}
+
+                Lead developer is [Alice] {+ex:alice ?schema:author .schema:Person} working on **CRDT Engine** {schema:about}.
+            """.trimIndent()
+
+            val doc = MDLDCodec.parse("peer-a", mdld)
+            val rope = doc.currentRope
+
+            // Block 0: [ex] <http://example.org/>
+            // Block 1: [schema] <http://schema.org/>
+            // Block 2: # Project Lava {=ex:lava .schema:SoftwareSourceCode schema:name}
+            // Block 3: Paragraph "Lead developer is Alice working on CRDT Engine."
+            assertEquals(4, rope.blockCount)
+            assertEquals(MdldPrefixDeclaration("ex", "http://example.org/"), rope.blockByIndex(0).attributes.prefixDeclaration)
+            assertEquals(MdldPrefixDeclaration("schema", "http://schema.org/"), rope.blockByIndex(1).attributes.prefixDeclaration)
+
+            val h1 = rope.blockByIndex(2)
+            assertEquals(BlockKind.Heading(1), h1.attributes.kind)
+            assertEquals("Project Lava", rope.text(h1.charRange))
+            val h1Ld = h1.attributes.ld
+            assertNotNull(h1Ld)
+            assertEquals("ex:lava", h1Ld.iri)
+            assertEquals(SubjectDeclarationKind.PersistentSubject, h1Ld.subjectKind)
+            assertTrue(h1Ld.typeSpecs.any { it.classIri == "schema:SoftwareSourceCode" })
+            assertTrue(h1Ld.predicates.any { it.predicate == "schema:name" && it.direction == PredicateDirection.SubjectToLiteral })
+
+            val pBlock = rope.blockByIndex(3)
+            assertEquals("Lead developer is Alice working on CRDT Engine.", rope.text(pBlock.charRange))
+            val pSpans = rope.spansIn(pBlock.charRange)
+            // Should have semantic span on "Alice", Bold formatting span on "CRDT Engine", and semantic span on "CRDT Engine"
+            val semanticSpans = pSpans.filter { it.payload is MdldSpan.Semantic }
+            val formattingSpans = pSpans.filter { it.payload is MdldSpan.Formatting }
+            assertEquals(2, semanticSpans.size)
+            assertEquals(1, formattingSpans.size)
+            assertEquals("Alice", rope.text(semanticSpans[0].start..<semanticSpans[0].end))
+            assertEquals("CRDT Engine", rope.text(semanticSpans[1].start..<semanticSpans[1].end))
+            assertEquals("CRDT Engine", rope.text(formattingSpans[0].start..<formattingSpans[0].end))
+            assertEquals(MdSpanStyle.Bold, (formattingSpans[0].payload as MdldSpan.Formatting).style)
+
+            // Round-trip serialize and re-parse
+            val serialized = MDLDCodec.serialize(rope)
+            assertTrue(serialized.contains("[ex] <http://example.org/>"))
+            assertTrue(serialized.contains("# Project Lava {=ex:lava"))
+            assertTrue(serialized.contains("[Alice] {+ex:alice"))
+            assertTrue(serialized.contains("**CRDT Engine** {schema:about}"))
+
+            val reparsed = MDLDCodec.parse("peer-b", serialized)
+            assertEquals(rope.text(), reparsed.text())
+            val quads1 = QuadExtractor.extractQuads(rope, "doc-1")
+            val quads2 = QuadExtractor.extractQuads(reparsed.currentRope, "doc-1")
+            assertEquals(quads1, quads2)
+        }
+    }
+
+    testSuite("QuadExtractor document-order CURIE expansion, subject scoping, and polarity retraction") {
+        test("extracts quads in document order with CURIE expansion, fragment resolution, directional predicates, and retraction.") {
+            val mdld = """
+                [ex] <http://example.org/>
+                [schema] <http://schema.org/>
+
+                # Project Lava {=ex:lava .schema:SoftwareApplication .schema:CreativeWork schema:name}
+
+                 Maintained by [Alice] {+ex:alice ?schema:maintainer !schema:memberOf .schema:Person} in [#core] {=#core .ex:Module}.
+
+                Deprecated tag [OldType] {=ex:lava -.schema:CreativeWork}.
+            """.trimIndent()
+
+            val doc = MDLDCodec.parse("peer-a", mdld)
+            val quads = QuadExtractor.extractQuads(doc.currentRope, "doc-lava")
+
+            // 1. ex:lava rdf:type schema:SoftwareApplication (CreativeWork was retracted!)
+            assertTrue(
+                quads.any {
+                    it.subject == "http://example.org/lava" &&
+                        it.predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" &&
+                        it.obj == "http://schema.org/SoftwareApplication"
+                },
+            )
+            assertFalse(
+                quads.any {
+                    it.subject == "http://example.org/lava" &&
+                        it.predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" &&
+                        it.obj == "http://schema.org/CreativeWork"
+                },
+            )
+
+            // 2. ex:lava schema:name "Project Lava" (S -> L from heading carrier)
+            assertTrue(
+                quads.any {
+                    it.subject == "http://example.org/lava" &&
+                        it.predicate == "http://schema.org/name" &&
+                        it.obj == "Project Lava"
+                },
+            )
+
+            // 3. SoftObject +ex:alice with ?schema:maintainer (S -> O: ex:lava -> ex:alice)
+            assertTrue(
+                quads.any {
+                    it.subject == "http://example.org/lava" &&
+                        it.predicate == "http://schema.org/maintainer" &&
+                        it.obj == "http://example.org/alice"
+                },
+            )
+
+            // 4. Reverse !schema:memberOf (O -> S: ex:alice -> ex:lava)
+            assertTrue(
+                quads.any {
+                    it.subject == "http://example.org/alice" &&
+                        it.predicate == "http://schema.org/memberOf" &&
+                        it.obj == "http://example.org/lava"
+                },
+            )
+
+            // 5. SoftObject .schema:Person attaches rdf:type to ex:alice without changing currentSubject
+            assertTrue(
+                quads.any {
+                    it.subject == "http://example.org/alice" &&
+                        it.predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" &&
+                        it.obj == "http://schema.org/Person"
+                },
+            )
+
+            // 6. Fragment subject {=#core} resolves against currentSubjectBase ("http://example.org/lava#core")
+            assertTrue(
+                quads.any {
+                    it.subject == "http://example.org/lava#core" &&
+                        it.predicate == "http://www.w3.org/1999/02/22-rdf-syntax-ns#type" &&
+                        it.obj == "http://example.org/Module"
+                },
+            )
+        }
+    }
+}

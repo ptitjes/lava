@@ -96,7 +96,7 @@ public class MDLDSerializer {
                 quads.add(Quad(
                     subject = subject,
                     predicate = pred.predicate,
-                    obj = pred.`object`.ifEmpty { textCarrier },
+                    obj = pred.explicitObject.ifEmpty { textCarrier },
                     graph = docId,
                 ))
             }

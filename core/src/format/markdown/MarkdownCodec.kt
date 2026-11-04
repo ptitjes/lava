@@ -83,7 +83,7 @@ public object MarkdownParser {
         }
     }
 
-    internal fun parseBlocks(markdown: String): List<ParsedMarkdownBlock> {
+    internal fun parseBlocks(markdown: String, parseInlines: Boolean = true): List<ParsedMarkdownBlock> {
         val normalized = markdown.replace("\r\n", "\n").replace('\r', '\n')
         if (normalized.isEmpty()) return emptyList()
         val lines = normalized.split('\n')
@@ -294,7 +294,11 @@ public object MarkdownParser {
             if (headingMatch != null) {
                 val level = headingMatch.groupValues[1].length.coerceIn(1, 6)
                 val rawHeadingText = headingMatch.groupValues[2]
-                val (plain, spans) = parseInlineSpans(rawHeadingText)
+                val (plain, spans) = if (parseInlines) {
+                    parseInlineSpans(rawHeadingText)
+                } else {
+                    rawHeadingText to emptyList()
+                }
                 blocks.add(
                     ParsedMarkdownBlock(
                         kind = BlockKind.Heading(level),
@@ -325,7 +329,11 @@ public object MarkdownParser {
             }
 
             val combinedRaw = paragraphRawLines.joinToString("\n")
-            val (plain, spans) = parseInlineSpans(combinedRaw)
+            val (plain, spans) = if (parseInlines) {
+                parseInlineSpans(combinedRaw)
+            } else {
+                combinedRaw to emptyList()
+            }
             blocks.add(
                 ParsedMarkdownBlock(
                     kind = BlockKind.Paragraph,

@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.core.crdt
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
 import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
+import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.crdt.rope.BTreeRichTextRope
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
@@ -293,6 +295,16 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     )
                 }
             }
+            pruneEmptySemanticSpans()
+        }
+
+        private fun pruneEmptySemanticSpans() {
+            val emptySemanticSpans = workingRope.spans.filter { span ->
+                span.payload is MdldSpan.Semantic && span.start >= span.end
+            }
+            for (span in emptySemanticSpans) {
+                removeSpan(span.spanId)
+            }
         }
 
         override fun delete(position: Position, count: Int) {
@@ -339,8 +351,17 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             // (splitting a multi-block wrapper container where sourceBlock had w1 at depth d and
             // newBlockAttributes has w2 != w1 at depth d), update contiguous trailing continuation
             // blocks from w1 to w2 in the same transaction.
-            val srcBlockAttrs = sourceBlock.attributes as? BlockAttributes
-            val newBlockAttrsTyped = (workingState.blockAttributes[newBlockId] ?: newBlockAttributes) as? BlockAttributes
+            val srcBlockAttrs = when (val a = sourceBlock.attributes) {
+                is BlockAttributes -> a
+                is MdldBlock -> a.markdown
+                else -> null
+            }
+            val newBlockRaw = workingState.blockAttributes[newBlockId] ?: newBlockAttributes
+            val newBlockAttrsTyped = when (newBlockRaw) {
+                is BlockAttributes -> newBlockRaw
+                is MdldBlock -> newBlockRaw.markdown
+                else -> null
+            }
             if (srcBlockAttrs != null && newBlockAttrsTyped != null) {
                 rebindTrailingContinuationBlocksOnSplit(
                     sourceBlockIndex = sourceBlock.blockIndex,
@@ -373,7 +394,14 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 val oldWrapperId = sourceAttrs.wrappers[depth].id
                 val newWrapperId = newBlockAttrs.wrappers[depth].id
                 if (oldWrapperId != newWrapperId) {
-                    val blockPairs = workingRope.blocks.map { it.id to (it.attributes as BlockAttributes) }
+                    val blockPairs = workingRope.blocks.map { b ->
+                        val mdAttr = when (val a = b.attributes) {
+                            is BlockAttributes -> a
+                            is MdldBlock -> a.markdown
+                            else -> BlockAttributes.DEFAULT
+                        }
+                        b.id to mdAttr
+                    }
                     val nextLamp = maxOf(workingState.maxLamport(), sourceAttrs.lamport, newBlockAttrs.lamport) + 1L
                     val updates = WrapperProjection.rebindTrailingContiguousWrappers(
                         blocks = blockPairs,
@@ -385,7 +413,12 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         replicaId = replicaId,
                     )
                     for ((trailingBlockId, updatedAttrs) in updates) {
-                        val typedUpdated = updatedAttrs as Block
+                        val existingBlock = workingRope.blockById(trailingBlockId)?.attributes
+                        val typedUpdated: Block = if (existingBlock is MdldBlock) {
+                            existingBlock.withMarkdown(updatedAttrs) as Block
+                        } else {
+                            updatedAttrs as Block
+                        }
                         applyBlockAttributeUpdateInternal(
                             blockId = trailingBlockId,
                             attributes = typedUpdated,
@@ -447,24 +480,53 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             timestamp: Long,
         ): Boolean {
             val previousAttrs = workingState.blockAttributes[blockId] ?: defaultBlockAttributes
-            val effectiveNewAttrs: Block = if (attributes is BlockAttributes && previousAttrs is BlockAttributes) {
-                val targetLamport = maxOf(workingState.maxLamport(), previousAttrs.lamport, attributes.lamport) + 1L
-                val stampedKind = if (attributes.kind != previousAttrs.kind || attributes.kindRegister.lamport <= previousAttrs.kindRegister.lamport) {
-                    LWWRegister(attributes.kind, targetLamport, replicaId)
-                } else {
-                    attributes.kindRegister
+            val effectiveNewAttrs: Block = when {
+                attributes is BlockAttributes && previousAttrs is BlockAttributes -> {
+                    val targetLamport = maxOf(workingState.maxLamport(), previousAttrs.lamport, attributes.lamport) + 1L
+                    val stampedKind = if (attributes.kind != previousAttrs.kind || attributes.kindRegister.lamport <= previousAttrs.kindRegister.lamport) {
+                        LWWRegister(attributes.kind, targetLamport, replicaId)
+                    } else {
+                        attributes.kindRegister
+                    }
+                    val stampedWrappers = if (attributes.wrappers != previousAttrs.wrappers || attributes.wrappersRegister.lamport <= previousAttrs.wrappersRegister.lamport) {
+                        LWWRegister(attributes.wrappers, targetLamport, replicaId)
+                    } else {
+                        attributes.wrappersRegister
+                    }
+                    BlockAttributes(
+                        kindRegister = stampedKind,
+                        wrappersRegister = stampedWrappers,
+                    ) as Block
                 }
-                val stampedWrappers = if (attributes.wrappers != previousAttrs.wrappers || attributes.wrappersRegister.lamport <= previousAttrs.wrappersRegister.lamport) {
-                    LWWRegister(attributes.wrappers, targetLamport, replicaId)
-                } else {
-                    attributes.wrappersRegister
+                attributes is MdldBlock && previousAttrs is MdldBlock -> {
+                    val targetLamport = maxOf(workingState.maxLamport(), previousAttrs.lamport, attributes.lamport) + 1L
+                    val stampedKind = if (attributes.kind != previousAttrs.kind || attributes.markdown.kindRegister.lamport <= previousAttrs.markdown.kindRegister.lamport) {
+                        LWWRegister(attributes.kind, targetLamport, replicaId)
+                    } else {
+                        attributes.markdown.kindRegister
+                    }
+                    val stampedWrappers = if (attributes.wrappers != previousAttrs.wrappers || attributes.markdown.wrappersRegister.lamport <= previousAttrs.markdown.wrappersRegister.lamport) {
+                        LWWRegister(attributes.wrappers, targetLamport, replicaId)
+                    } else {
+                        attributes.markdown.wrappersRegister
+                    }
+                    val stampedLd = if (attributes.ld != previousAttrs.ld || attributes.ldRegister.lamport <= previousAttrs.ldRegister.lamport) {
+                        LWWRegister(attributes.ld, targetLamport, replicaId)
+                    } else {
+                        attributes.ldRegister
+                    }
+                    val stampedPrefix = if (attributes.prefixDeclaration != previousAttrs.prefixDeclaration || attributes.prefixRegister.lamport <= previousAttrs.prefixRegister.lamport) {
+                        LWWRegister(attributes.prefixDeclaration, targetLamport, replicaId)
+                    } else {
+                        attributes.prefixRegister
+                    }
+                    MdldBlock(
+                        markdown = BlockAttributes(kindRegister = stampedKind, wrappersRegister = stampedWrappers),
+                        ldRegister = stampedLd,
+                        prefixRegister = stampedPrefix,
+                    ) as Block
                 }
-                BlockAttributes(
-                    kindRegister = stampedKind,
-                    wrappersRegister = stampedWrappers,
-                ) as Block
-            } else {
-                attributes
+                else -> attributes
             }
 
             val res = workingState.updateBlock(replicaId, blockId, effectiveNewAttrs)
@@ -678,21 +740,40 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 RichTextEditType.UPDATE_BLOCK -> {
                     val bId = entry.blockId ?: return@undo
                     val prevAttr = entry.previousBlockAttributes
-                    val restoredAttr: Block? = if (prevAttr is BlockAttributes) {
-                        val currentAttr = workingState.blockAttributes[bId] as? BlockAttributes
-                        val nextLamp = maxOf(
-                            workingState.maxLamport(),
-                            currentAttr?.lamport ?: 0L,
-                            prevAttr.lamport,
-                        ) + 1L
-                        BlockAttributes(
-                            kind = prevAttr.kind,
-                            wrappers = prevAttr.wrappers,
-                            lamport = nextLamp,
-                            replicaId = replicaId,
-                        ) as Block
-                    } else {
-                        prevAttr
+                    val restoredAttr: Block? = when (prevAttr) {
+                        is BlockAttributes -> {
+                            val currentAttr = workingState.blockAttributes[bId] as? BlockAttributes
+                            val nextLamp = maxOf(
+                                workingState.maxLamport(),
+                                currentAttr?.lamport ?: 0L,
+                                prevAttr.lamport,
+                            ) + 1L
+                            BlockAttributes(
+                                kind = prevAttr.kind,
+                                wrappers = prevAttr.wrappers,
+                                lamport = nextLamp,
+                                replicaId = replicaId,
+                            ) as Block
+                        }
+                        is MdldBlock -> {
+                            val currentAttr = workingState.blockAttributes[bId] as? MdldBlock
+                            val nextLamp = maxOf(
+                                workingState.maxLamport(),
+                                currentAttr?.lamport ?: 0L,
+                                prevAttr.lamport,
+                            ) + 1L
+                            MdldBlock(
+                                markdown = BlockAttributes(
+                                    kind = prevAttr.kind,
+                                    wrappers = prevAttr.wrappers,
+                                    lamport = nextLamp,
+                                    replicaId = replicaId,
+                                ),
+                                ldRegister = LWWRegister(prevAttr.ld, nextLamp, replicaId),
+                                prefixRegister = LWWRegister(prevAttr.prefixDeclaration, nextLamp, replicaId),
+                            ) as Block
+                        }
+                        else -> prevAttr
                     }
                     val result = workingState.setBlock(bId, restoredAttr)
                     workingState = result.state
@@ -825,21 +906,40 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 RichTextEditType.UPDATE_BLOCK -> {
                     val bId = entry.blockId ?: return@redo
                     val newAttr = entry.newBlockAttributes
-                    val restoredAttr: Block? = if (newAttr is BlockAttributes) {
-                        val currentAttr = workingState.blockAttributes[bId] as? BlockAttributes
-                        val nextLamp = maxOf(
-                            workingState.maxLamport(),
-                            currentAttr?.lamport ?: 0L,
-                            newAttr.lamport,
-                        ) + 1L
-                        BlockAttributes(
-                            kind = newAttr.kind,
-                            wrappers = newAttr.wrappers,
-                            lamport = nextLamp,
-                            replicaId = replicaId,
-                        ) as Block
-                    } else {
-                        newAttr
+                    val restoredAttr: Block? = when (newAttr) {
+                        is BlockAttributes -> {
+                            val currentAttr = workingState.blockAttributes[bId] as? BlockAttributes
+                            val nextLamp = maxOf(
+                                workingState.maxLamport(),
+                                currentAttr?.lamport ?: 0L,
+                                newAttr.lamport,
+                            ) + 1L
+                            BlockAttributes(
+                                kind = newAttr.kind,
+                                wrappers = newAttr.wrappers,
+                                lamport = nextLamp,
+                                replicaId = replicaId,
+                            ) as Block
+                        }
+                        is MdldBlock -> {
+                            val currentAttr = workingState.blockAttributes[bId] as? MdldBlock
+                            val nextLamp = maxOf(
+                                workingState.maxLamport(),
+                                currentAttr?.lamport ?: 0L,
+                                newAttr.lamport,
+                            ) + 1L
+                            MdldBlock(
+                                markdown = BlockAttributes(
+                                    kind = newAttr.kind,
+                                    wrappers = newAttr.wrappers,
+                                    lamport = nextLamp,
+                                    replicaId = replicaId,
+                                ),
+                                ldRegister = LWWRegister(newAttr.ld, nextLamp, replicaId),
+                                prefixRegister = LWWRegister(newAttr.prefixDeclaration, nextLamp, replicaId),
+                            ) as Block
+                        }
+                        else -> newAttr
                     }
                     val result = workingState.setBlock(bId, restoredAttr)
                     workingState = result.state

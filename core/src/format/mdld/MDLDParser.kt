@@ -5,72 +5,222 @@ import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
 import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.editor.style.SemanticRole
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.VersionVector
 
 /**
+ * Subject declaration kind in an MD-LD `{...}` attribute block.
+ */
+@Serializable
+public enum class SubjectDeclarationKind {
+    /** `{=IRI}` or `{=#fragment}` — sets the persistent subject for subsequent statements. */
+    PersistentSubject,
+
+    /** `{+IRI}` or `{+#fragment}` — declares a soft/temporary object resource for the carrier. */
+    SoftObject,
+}
+
+/**
+ * Direction of a predicate assertion in an MD-LD `{...}` attribute block.
+ */
+@Serializable
+public enum class PredicateDirection {
+    /** `p` (S -> L): Subject to Literal value extracted from the attached value carrier. */
+    SubjectToLiteral,
+
+    /** `?p` (S -> O): Subject to Object resource IRI (`+IRI` or link target). */
+    SubjectToObject,
+
+    /** `!p` (O -> S): Object resource IRI (`+IRI`) to active Subject (reverse relationship). */
+    ObjectToSubject,
+}
+
+/**
+ * Statement polarity (`+` assert vs `-` retract).
+ */
+@Serializable
+public enum class StatementPolarity {
+    /** `+` (default): Asserts the quad into the knowledge graph. */
+    Assert,
+
+    /** `-`: Retracts the quad (`-p`, `-?p`, `-!p`, `-.Class`). */
+    Retract,
+}
+
+/**
+ * Directional predicate specification in an MD-LD annotation.
+ */
+@Serializable
+public data class MDLDPredicateSpec(
+    public val predicate: String,
+    public val direction: PredicateDirection = PredicateDirection.SubjectToLiteral,
+    public val explicitObject: String = "",
+    public val datatype: String = "",
+    public val lang: String = "",
+    public val polarity: StatementPolarity = StatementPolarity.Assert,
+) : Comparable<MDLDPredicateSpec> {
+    public val `object`: String get() = explicitObject
+
+    override fun compareTo(other: MDLDPredicateSpec): Int =
+        compareValuesBy(
+            this,
+            other,
+            { it.predicate },
+            { it.direction },
+            { it.explicitObject },
+            { it.datatype },
+            { it.lang },
+            { it.polarity },
+        )
+}
+
+/**
+ * Ontology class specification in an MD-LD annotation (`.Class` or `-.Class`).
+ */
+@Serializable
+public data class MDLDClassSpec(
+    public val classIri: String,
+    public val polarity: StatementPolarity = StatementPolarity.Assert,
+) : Comparable<MDLDClassSpec> {
+    override fun compareTo(other: MDLDClassSpec): Int =
+        compareValuesBy(this, other, { it.classIri }, { it.polarity })
+}
+
+/**
+ * Legacy predicate-object pair in an MD-LD annotation, retained for backwards compatibility.
+ */
+@Serializable
+public data class MDLDPredicate(
+    val predicate: String,
+    val `object`: String = "",
+) : Comparable<MDLDPredicate> {
+    override fun compareTo(other: MDLDPredicate): Int {
+        val pCmp = predicate.compareTo(other.predicate)
+        return if (pCmp != 0) pCmp else `object`.compareTo(other.`object`)
+    }
+}
+
+/**
  * Anchor payload for MD-LD (Markdown Linked Data) semantic annotations.
  *
- * Carries the IRI subject, optional predicate-object pairs, and type classes
- * for a Linked Data entity annotation. Implements [Quilted] so that
- * concurrent edits to entity attributes merge deterministically using
- * join-semilattice composition with set-union semantics for predicates and classes.
- *
- * @param iri the primary IRI subject of the entity (e.g., `http://example.org/Concept`)
- * @param predicates list of predicate-object pairs (e.g., `rdf:type` -> `schema:Person`)
- * @param classes set of type classes (e.g., `schema:Person`)
- * @param label optional human-readable label
- * @param comment optional comment text
+ * Models the complete MD-LD grammar (`=IRI`/`=#fragment` persistent subjects, `+IRI` soft objects,
+ * `p`/`?p`/`!p` directional predicates, `.Class` types, `-` retractions, `^^datatype`, `@lang`,
+ * `label`, and `comment`) and implements [Quilted] with commutative, associative, idempotent
+ * join-semilattice composition.
  */
 @Serializable
 public data class MDLDPayload(
-    val iri: String = "",
-    val predicates: List<MDLDPredicate> = emptyList(),
-    val classes: Set<String> = emptySet(),
-    val label: String = "",
-    val comment: String = "",
+    public val iri: String = "",
+    public val subjectKind: SubjectDeclarationKind? = null,
+    public val predicates: List<MDLDPredicateSpec> = emptyList(),
+    public val typeSpecs: Set<MDLDClassSpec> = emptySet(),
+    public val datatype: String = "",
+    public val lang: String = "",
+    public val label: String = "",
+    public val comment: String = "",
 ) : Quilted<MDLDPayload> {
 
+    public constructor(
+        iri: String = "",
+        predicates: List<MDLDPredicate> = emptyList(),
+        classes: Set<String> = emptySet(),
+        label: String = "",
+        comment: String = "",
+    ) : this(
+        iri = iri,
+        subjectKind = if (iri.isNotEmpty()) SubjectDeclarationKind.PersistentSubject else null,
+        predicates = predicates.map { p ->
+            MDLDPredicateSpec(
+                predicate = p.predicate,
+                direction = if (p.`object`.isNotEmpty()) PredicateDirection.SubjectToObject else PredicateDirection.SubjectToLiteral,
+                explicitObject = p.`object`,
+            )
+        },
+        typeSpecs = classes.map { MDLDClassSpec(it) }.toSet(),
+        label = label,
+        comment = comment,
+    )
+
+    /** Asserted ontology class IRIs (`polarity == StatementPolarity.Assert`). */
+    public val classes: Set<String>
+        get() = typeSpecs
+            .filter { it.polarity == StatementPolarity.Assert }
+            .map { it.classIri }
+            .toSet()
+
+    /** Primary [SemanticRole] derived deterministically for UI styling and badge rendering. */
+    public val semanticRole: SemanticRole
+        get() = when {
+            subjectKind == SubjectDeclarationKind.PersistentSubject -> SemanticRole.Subject
+            subjectKind == SubjectDeclarationKind.SoftObject || predicates.isNotEmpty() -> SemanticRole.Predicate
+            typeSpecs.isNotEmpty() -> SemanticRole.ClassAnnotation
+            iri.isNotEmpty() -> SemanticRole.Subject
+            else -> SemanticRole.Predicate
+        }
+
     override fun piece(other: MDLDPayload): MDLDPayload {
-        // Merge IRIs: prefer non-empty, deterministic tie-break
-        val mergedIri = when {
-            iri.isEmpty() -> other.iri
-            other.iri.isEmpty() -> iri
-            iri == other.iri -> iri
-            else -> minOf(iri, other.iri)
+        val mergedIri = mergeStrings(iri, other.iri)
+        val mergedSubjectKind = when {
+            subjectKind == null -> other.subjectKind
+            other.subjectKind == null -> subjectKind
+            subjectKind == other.subjectKind -> subjectKind
+            else -> minOf(subjectKind, other.subjectKind)
         }
 
-        // Merge predicates: union preserving all distinct predicates, deterministically sorted
-        val mergedPredicates = (predicates + other.predicates).distinct().sorted()
-
-        // Merge classes: set union
-        val mergedClasses = classes + other.classes
-
-        // Merge labels: prefer non-empty, deterministic tie-break
-        val mergedLabel = when {
-            label.isEmpty() -> other.label
-            other.label.isEmpty() -> label
-            label == other.label -> label
-            else -> minOf(label, other.label)
-        }
-
-        // Merge comments: prefer non-empty, deterministic tie-break
-        val mergedComment = when {
-            comment.isEmpty() -> other.comment
-            other.comment.isEmpty() -> comment
-            comment == other.comment -> comment
-            else -> minOf(comment, other.comment)
-        }
+        val mergedPredicates = mergePolarizedPredicates(predicates, other.predicates)
+        val mergedTypeSpecs = mergePolarizedClasses(typeSpecs, other.typeSpecs)
 
         return MDLDPayload(
             iri = mergedIri,
+            subjectKind = mergedSubjectKind,
             predicates = mergedPredicates,
-            classes = mergedClasses,
-            label = mergedLabel,
-            comment = mergedComment,
+            typeSpecs = mergedTypeSpecs,
+            datatype = mergeStrings(datatype, other.datatype),
+            lang = mergeStrings(lang, other.lang),
+            label = mergeStrings(label, other.label),
+            comment = mergeStrings(comment, other.comment),
         )
+    }
+
+    private fun mergePolarizedPredicates(
+        a: List<MDLDPredicateSpec>,
+        b: List<MDLDPredicateSpec>,
+    ): List<MDLDPredicateSpec> {
+        val combined = (a + b).distinct()
+        val retractedKeys = combined
+            .filter { it.polarity == StatementPolarity.Retract }
+            .map { Triple(it.predicate, it.direction, it.explicitObject) }
+            .toSet()
+        return combined
+            .filter {
+                it.polarity == StatementPolarity.Retract ||
+                    Triple(it.predicate, it.direction, it.explicitObject) !in retractedKeys
+            }
+            .sorted()
+    }
+
+    private fun mergePolarizedClasses(
+        a: Set<MDLDClassSpec>,
+        b: Set<MDLDClassSpec>,
+    ): Set<MDLDClassSpec> {
+        val combined = a + b
+        val retractedClasses = combined
+            .filter { it.polarity == StatementPolarity.Retract }
+            .map { it.classIri }
+            .toSet()
+        return combined
+            .filter { it.polarity == StatementPolarity.Retract || it.classIri !in retractedClasses }
+            .toSortedSet()
+    }
+
+    private fun mergeStrings(a: String, b: String): String = when {
+        a.isEmpty() -> b
+        b.isEmpty() -> a
+        a == b -> a
+        else -> minOf(a, b)
     }
 
     override fun causalDots(): Set<Dot> = emptySet()
@@ -78,23 +228,6 @@ public data class MDLDPayload(
 
     @Deprecated("Use piece(other) instead", ReplaceWith("piece(other)"))
     public fun merge(other: MDLDPayload): MDLDPayload = piece(other)
-}
-
-/**
- * A predicate-object pair in an MD-LD annotation.
- *
- * @param predicate the predicate IRI (e.g., `http://schema.org/name`)
- * @param object the object value (IRI or literal)
- */
-@Serializable
-public data class MDLDPredicate(
-    val predicate: String,
-    val `object`: String,
-) : Comparable<MDLDPredicate> {
-    override fun compareTo(other: MDLDPredicate): Int {
-        val pCmp = predicate.compareTo(other.predicate)
-        return if (pCmp != 0) pCmp else `object`.compareTo(other.`object`)
-    }
 }
 
 /**
