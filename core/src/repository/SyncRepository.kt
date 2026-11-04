@@ -6,17 +6,33 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
+import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
+import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.LavaTag
 import io.github.ptitjes.lava.core.net.NonClosingSeamView
 import io.github.ptitjes.lava.core.net.RootInviteState
+import io.github.ptitjes.lava.core.session.MdDocumentSession
+import io.github.ptitjes.lava.core.session.MdldDocumentSession
+import io.github.ptitjes.lava.core.session.TextDocumentSession
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.loadMdDocument
+import io.github.ptitjes.lava.core.storage.loadMdldDocument
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.save
+import io.github.ptitjes.lava.core.storage.saveMd
+import io.github.ptitjes.lava.core.storage.saveMdld
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.github.ptitjes.lava.core.sync.PresenceChannel
 import io.github.ptitjes.lava.core.sync.TreeReplicator
@@ -84,7 +100,7 @@ public interface SyncRepository : AutoCloseable {
     public val peerMetrics: StateFlow<Map<String, PeerMetricsState>>
 
     public fun getTreeReplicators(rootId: String): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> = emptyList()
-    public fun getDocumentReplicators(docId: String): List<DocumentReplicator<TextCrdt>> = emptyList()
+    public fun getDocumentReplicators(docId: String): List<DocumentReplicator<*>> = emptyList()
     public fun getPresenceChannel(docId: String): PresenceChannel? = getPresenceChannels(docId).lastOrNull()
     public fun getPresenceChannels(docId: String): List<PresenceChannel> = emptyList()
     public fun observePresenceChannels(docId: String): StateFlow<List<PresenceChannel>> = MutableStateFlow(emptyList())
@@ -100,7 +116,7 @@ public interface SyncRepository : AutoCloseable {
 
     public fun disconnectTreeChannel(rootId: String) {}
 
-    public fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator<TextCrdt>? = null
+    public fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator<*>? = null
 
     public fun disconnectDocumentChannel(docId: String) {}
 
@@ -221,7 +237,7 @@ public class LavaSyncRepository(
     private val activeRooms = AtomicReference<Map<String, Room>>(emptyMap())
     private val activeRootRooms = AtomicReference<Map<String, List<Room>>>(emptyMap())
     private val replicators = AtomicReference<Map<String, List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>>>>(emptyMap())
-    private val docReplicators = AtomicReference<Map<String, List<DocumentReplicator<TextCrdt>>>>(emptyMap())
+    private val docReplicators = AtomicReference<Map<String, List<DocumentReplicator<*>>>>(emptyMap())
     private val presenceChannels = AtomicReference<Map<String, List<PresenceChannel>>>(emptyMap())
     private val docPresenceFlows = AtomicReference<Map<String, MutableStateFlow<List<PresenceChannel>>>>(emptyMap())
     private val disconnectedRooms = AtomicReference<Set<String>>(emptySet())
@@ -678,7 +694,7 @@ public class LavaSyncRepository(
     override fun getTreeReplicators(rootId: String): List<TreeReplicator<LavaNodeKind, LavaNodeMetadata>> =
         replicators.load()[rootId] ?: emptyList()
 
-    override fun getDocumentReplicators(docId: String): List<DocumentReplicator<TextCrdt>> =
+    override fun getDocumentReplicators(docId: String): List<DocumentReplicator<*>> =
         docReplicators.load()[docId] ?: emptyList()
 
     override fun getPresenceChannels(docId: String): List<PresenceChannel> =
@@ -789,49 +805,110 @@ public class LavaSyncRepository(
         activeRootRooms.update { it - rootId }
     }
 
-    override fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator<TextCrdt>? {
-        val effectiveDocRepo = documentRepository as? LavaDocumentRepository
-        val session = effectiveDocRepo?.sessionManager?.getSession(docId)
-        val doc = session?.document
-            ?: effectiveDocRepo?.sessionManager?.getOrCreateOpenDocument(docId)
-            ?: Text(replicaId = ReplicaId(peerId))
-
+    override fun connectDocumentChannel(room: Room, docId: String): DocumentReplicator<*>? {
         val existing = docReplicators.load()[docId]?.firstOrNull { it.room === room }
         if (existing != null) return existing
 
-        val replicator = DocumentReplicator(
-            docId = docId,
-            document = doc,
-            room = room,
-            scope = scope,
-            config = us.tractat.kuilt.quilter.QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
-            onRemoteMerged = {
-                doc.save(store, docId)
-                val currentDocRepo = documentRepository as? LavaDocumentRepository
-                val currentSession = currentDocRepo?.sessionManager?.getSession(docId)
-                if (currentSession != null && currentSession.document !== doc) {
-                    currentSession.document.piece(doc.currentState)
-                }
-                currentDocRepo?.sessionManager?.updateSessionContentFromRemote(docId, doc.currentState)
-                val rootId = currentSession?.rootId ?: findRootIdForDoc(docId)
-                val title = if (rootId.isNotBlank()) {
-                    treeRepository.findDocTitle(docId) ?: docId
-                } else {
-                    docId
-                }
-                currentDocRepo?.handleRemoteDocumentMerged(docId, rootId, doc.text(), doc.lamportClock)
-                projectionPipeline?.projectDocument(
-                    docId = docId,
-                    rootId = rootId,
-                    title = title,
-                    text = doc.text(),
-                    lamport = doc.lamportClock,
-                )
-                currentSession?.updateContentState()
-            },
+        val effectiveDocRepo = documentRepository as? LavaDocumentRepository
+        val session = effectiveDocRepo?.sessionManager?.getSession(docId)
+        val rootIdForDoc = session?.rootId ?: findRootIdForDocSync(docId)
+        val docTypeId = session?.docTypeId
+            ?: effectiveDocRepo?.sessionManager?.resolveDocTypeId(rootIdForDoc, docId)
+            ?: DocTypeIds.TEXT
+
+        val qConfig = us.tractat.kuilt.quilter.QuilterConfig(
+            antiEntropyInterval = 50.milliseconds,
+            resendRetryInterval = 50.milliseconds,
         )
 
-        var duplicate: DocumentReplicator<TextCrdt>? = null
+        val replicator: DocumentReplicator<*> = when (docTypeId) {
+            DocTypeIds.MARKDOWN -> {
+                val doc = (session as? MdDocumentSession)?.document
+                    ?: (effectiveDocRepo?.sessionManager?.getOrCreateOpenDocumentByType(docId, DocTypeIds.MARKDOWN) as? MdRichText)
+                    ?: io.github.ptitjes.lava.core.crdt.markdown.mdRichText(ReplicaId(peerId))
+                DocumentReplicator(
+                    docId = docId,
+                    document = doc,
+                    room = room,
+                    blockSerializer = MdBlock.serializer(),
+                    spanSerializer = MdSpan.serializer(),
+                    scope = scope,
+                    config = qConfig,
+                    onRemoteMerged = {
+                        doc.saveMd(store, docId)
+                        val currentDocRepo = documentRepository as? LavaDocumentRepository
+                        val currentSession = currentDocRepo?.sessionManager?.getSession(docId) as? MdDocumentSession
+                        if (currentSession != null && currentSession.document !== doc) {
+                            currentSession.document.piece(doc.currentState)
+                        }
+                        val rootId = currentSession?.rootId ?: findRootIdForDoc(docId)
+                        val title = if (rootId.isNotBlank()) treeRepository.findDocTitle(docId) ?: docId else docId
+                        val mdText = MarkdownSerializer.serialize(doc.currentRope)
+                        currentDocRepo?.handleRemoteDocumentMerged(docId, rootId, mdText, doc.lamportClock)
+                        projectionPipeline?.projectDocument(
+                            docId = docId,
+                            rootId = rootId,
+                            title = title,
+                            text = doc.text(),
+                            lamport = doc.lamportClock,
+                            docTypeId = DocTypeIds.MARKDOWN,
+                        )
+                        currentSession?.updateContentState()
+                    },
+                )
+            }
+            DocTypeIds.MARKDOWN_LD -> {
+                // Check if session is actually TextDocumentSession (from legacy tests that pass a Text doc)
+                if (session is TextDocumentSession || (session == null && effectiveDocRepo?.sessionManager?.openDocuments?.get(docId) is Text)) {
+                    val doc = (session as? TextDocumentSession)?.document
+                        ?: (effectiveDocRepo?.sessionManager?.getOrCreateOpenTextDocument(docId))
+                        ?: Text(replicaId = ReplicaId(peerId))
+                    createTextDocumentReplicator(room, docId, doc, qConfig)
+                } else {
+                    val doc = (session as? MdldDocumentSession)?.document
+                        ?: (effectiveDocRepo?.sessionManager?.getOrCreateOpenDocumentByType(docId, DocTypeIds.MARKDOWN_LD) as? MdldRichText)
+                        ?: io.github.ptitjes.lava.core.crdt.mdld.mdldRichText(ReplicaId(peerId))
+                    DocumentReplicator(
+                        docId = docId,
+                        document = doc,
+                        room = room,
+                        blockSerializer = MdldBlock.serializer(),
+                        spanSerializer = MdldSpan.serializer(),
+                        scope = scope,
+                        config = qConfig,
+                        onRemoteMerged = {
+                            doc.saveMdld(store, docId)
+                            val currentDocRepo = documentRepository as? LavaDocumentRepository
+                            val currentSession = currentDocRepo?.sessionManager?.getSession(docId) as? MdldDocumentSession
+                            if (currentSession != null && currentSession.document !== doc) {
+                                currentSession.document.piece(doc.currentState)
+                            }
+                            val rootId = currentSession?.rootId ?: findRootIdForDoc(docId)
+                            val title = if (rootId.isNotBlank()) treeRepository.findDocTitle(docId) ?: docId else docId
+                            val mdldText = MDLDCodec.serialize(doc.currentRope)
+                            currentDocRepo?.handleRemoteDocumentMerged(docId, rootId, mdldText, doc.lamportClock)
+                            projectionPipeline?.projectDocument(
+                                docId = docId,
+                                rootId = rootId,
+                                title = title,
+                                text = mdldText,
+                                lamport = doc.lamportClock,
+                                docTypeId = DocTypeIds.MARKDOWN_LD,
+                            )
+                            currentSession?.updateContentState()
+                        },
+                    )
+                }
+            }
+            else -> {
+                val doc = (session as? TextDocumentSession)?.document
+                    ?: effectiveDocRepo?.sessionManager?.getOrCreateOpenTextDocument(docId)
+                    ?: Text(replicaId = ReplicaId(peerId))
+                createTextDocumentReplicator(room, docId, doc, qConfig)
+            }
+        }
+
+        var duplicate: DocumentReplicator<*>? = null
         docReplicators.update { current ->
             val list = current[docId] ?: emptyList()
             val found = list.firstOrNull { it.room === room }
@@ -849,17 +926,65 @@ public class LavaSyncRepository(
         }
 
         scope.launch(dispatcher) {
-            val loaded = loadTextDocument(store, docId, peerId)
-            if (loaded != null) {
-                doc.piece(loaded.currentState)
+            when (val rDoc = replicator.document) {
+                is Text -> {
+                    val loaded = loadTextDocument(store, docId, peerId)
+                    if (loaded != null) rDoc.piece(loaded.currentState)
+                }
+                is MdRichText -> {
+                    val loaded = loadMdDocument(store, docId, ReplicaId(peerId))
+                    if (loaded != null) rDoc.piece(loaded.currentState)
+                }
+                is MdldRichText -> {
+                    val loaded = loadMdldDocument(store, docId, ReplicaId(peerId))
+                    if (loaded != null) rDoc.piece(loaded.currentState)
+                }
             }
             runSuspendCatching { replicator.broadcast() }
         }
         return replicator
     }
 
+    private fun createTextDocumentReplicator(
+        room: Room,
+        docId: String,
+        doc: Text,
+        qConfig: us.tractat.kuilt.quilter.QuilterConfig,
+    ): DocumentReplicator<TextCrdt> = DocumentReplicator(
+        docId = docId,
+        document = doc,
+        room = room,
+        scope = scope,
+        config = qConfig,
+        onRemoteMerged = {
+            doc.save(store, docId)
+            val currentDocRepo = documentRepository as? LavaDocumentRepository
+            val currentSession = currentDocRepo?.sessionManager?.getSession(docId) as? TextDocumentSession
+            if (currentSession != null && currentSession.document !== doc) {
+                currentSession.document.piece(doc.currentState)
+            }
+            currentDocRepo?.sessionManager?.updateSessionContentFromRemote(docId, doc.currentState)
+            val rootId = currentSession?.rootId ?: findRootIdForDoc(docId)
+            val title = if (rootId.isNotBlank()) {
+                treeRepository.findDocTitle(docId) ?: docId
+            } else {
+                docId
+            }
+            currentDocRepo?.handleRemoteDocumentMerged(docId, rootId, doc.text(), doc.lamportClock)
+            projectionPipeline?.projectDocument(
+                docId = docId,
+                rootId = rootId,
+                title = title,
+                text = doc.text(),
+                lamport = doc.lamportClock,
+                docTypeId = DocTypeIds.TEXT,
+            )
+            currentSession?.updateContentState()
+        },
+    )
+
     override fun disconnectDocumentChannel(docId: String) {
-        var reps: List<DocumentReplicator<TextCrdt>>? = null
+        var reps: List<DocumentReplicator<*>>? = null
         docReplicators.update { current ->
             reps = current[docId]
             if (reps != null) current - docId else current

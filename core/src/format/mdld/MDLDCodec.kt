@@ -261,6 +261,11 @@ public object MDLDAttributeGrammar {
             return prefix.all { it.isLetterOrDigit() || it == '_' || it == '-' } &&
                 local.all { !it.isWhitespace() && it != '{' && it != '}' }
         }
+        if (colonIdx == -1 && token.isNotEmpty() && token.first().isLetter() &&
+            token.all { it.isLetterOrDigit() || it == '_' || it == '-' }
+        ) {
+            return true
+        }
         return token in WELL_KNOWN_BARE_PROPERTIES
     }
 
@@ -544,8 +549,10 @@ public object MDLDCodec {
                         rawText = rawBlock.rawText,
                         isHeading = rawBlock.kind is BlockKind.Heading,
                     )
-                    val effectiveBlockLd = rawBlock.blockLd ?: extractedBlockLd
-                    val (plain, spans) = parseMdldInlineSpans(strippedLineText)
+                    val (strippedLeadingText, leadingBlockLd) = extractBlockLeadingLdIfApplicable(strippedLineText)
+                    val effectiveBlockLd = listOfNotNull(rawBlock.blockLd, extractedBlockLd, leadingBlockLd)
+                        .reduceOrNull { a, b -> a.piece(b) }
+                    val (plain, spans) = parseMdldInlineSpans(strippedLeadingText)
                     result.add(
                         ParsedMdldBlock(
                             block = MdldBlock(
@@ -658,6 +665,23 @@ public object MDLDCodec {
         val braceContent = trimmed.substring(openBrace + 1, trimmed.length - 1)
         val payload = MDLDAttributeGrammar.parseAttributes(braceContent) ?: return rawText to null
         return beforeTrimmed to payload
+    }
+
+    /**
+     * Extract a leading `{=IRI ...}` subject/class declaration at the start of a heading or paragraph
+     * when not closed by a legacy `{/}` tag (e.g. `# {=http://example.org/Concept} Heading`).
+     */
+    private fun extractBlockLeadingLdIfApplicable(rawText: String): Pair<String, MDLDPayload?> {
+        val trimmed = rawText.trimStart()
+        if (!trimmed.startsWith("{")) return rawText to null
+        val closeBrace = trimmed.indexOf('}')
+        if (closeBrace <= 1) return rawText to null
+        val afterClose = trimmed.substring(closeBrace + 1)
+        // If there is a matching `{/}`, let legacy inline `{...}carrier{/}` handle it
+        if (afterClose.contains("{/}")) return rawText to null
+        val braceContent = trimmed.substring(1, closeBrace)
+        val payload = MDLDAttributeGrammar.parseAttributes(braceContent) ?: return rawText to null
+        return afterClose.trimStart() to payload
     }
 
     /**
@@ -1187,8 +1211,9 @@ public object QuadExtractor {
             payload: MDLDPayload,
             carrierText: String,
             linkTargetUrl: String?,
+            isBlockLevel: Boolean,
         ) {
-            if (carrierText.isEmpty()) return
+            if (carrierText.isEmpty() && !isBlockLevel) return
 
             // 1. Update or determine statement subject / soft object
             val declaredIri = if (payload.iri.isNotEmpty()) {
@@ -1239,6 +1264,7 @@ public object QuadExtractor {
                 val quad = when (predSpec.direction) {
                     PredicateDirection.SubjectToLiteral -> {
                         val litObj = predSpec.explicitObject.ifEmpty { carrierText }
+                        if (litObj.isEmpty()) continue
                         Quad(
                             subject = currentSubject,
                             predicate = expandedPred,
@@ -1252,6 +1278,7 @@ public object QuadExtractor {
                         } else {
                             objectResourceIri
                         }
+                        if (targetObj.isEmpty()) continue
                         Quad(
                             subject = currentSubject,
                             predicate = expandedPred,
@@ -1265,6 +1292,7 @@ public object QuadExtractor {
                         } else {
                             objectResourceIri
                         }
+                        if (sourceObj.isEmpty()) continue
                         Quad(
                             subject = sourceObj,
                             predicate = expandedPred,
@@ -1290,6 +1318,15 @@ public object QuadExtractor {
                     graph = docId,
                 )
                 if (q !in retracted) asserted.add(q)
+            } else if (!isSoftObject && declaredIri.isNotEmpty() && carrierText.isNotEmpty() && payload.predicates.isEmpty()) {
+                // Default rdfs:label from carrier text when a subject declaration has non-empty carrier text and no explicit predicates
+                val q = Quad(
+                    subject = typeTargetSubject,
+                    predicate = RDFS_LABEL,
+                    obj = carrierText,
+                    graph = docId,
+                )
+                if (q !in retracted) asserted.add(q)
             }
             if (payload.comment.isNotEmpty()) {
                 val q = Quad(
@@ -1306,7 +1343,7 @@ public object QuadExtractor {
             val blockLd = block.attributes.ld
             if (blockLd != null) {
                 val blockCarrier = rope.text(block.charRange).trim()
-                processPayload(blockLd, blockCarrier, linkTargetUrl = null)
+                processPayload(blockLd, blockCarrier, linkTargetUrl = null, isBlockLevel = true)
             }
 
             if (!block.charRange.isEmpty()) {
@@ -1325,7 +1362,7 @@ public object QuadExtractor {
                             (it.payload as? MdldSpan.Formatting)?.style is MdSpanStyle.Link
                     }
                     val linkUrl = ((matchingLink?.payload as? MdldSpan.Formatting)?.style as? MdSpanStyle.Link)?.url
-                    processPayload(semPayload, carrierText, linkUrl)
+                    processPayload(semPayload, carrierText, linkUrl, isBlockLevel = false)
                 }
             }
         }

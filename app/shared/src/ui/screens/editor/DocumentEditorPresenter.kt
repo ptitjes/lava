@@ -1,10 +1,12 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
-
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
@@ -14,25 +16,14 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.editor.block.BlockDecomposer
-import io.github.ptitjes.lava.core.editor.command.QuadInspectorState
-import io.github.ptitjes.lava.core.editor.command.QuadPreview
-import io.github.ptitjes.lava.core.editor.command.SlashAction
-import io.github.ptitjes.lava.core.editor.command.SlashCommandCatalog
-import io.github.ptitjes.lava.core.editor.command.SlashMenuState
-import io.github.ptitjes.lava.core.editor.coords.DualCoordinateTranslator
-import io.github.ptitjes.lava.core.editor.layout.IncrementalTextLayoutCache
-import io.github.ptitjes.lava.core.editor.model.AutoTransformRecord
-import io.github.ptitjes.lava.core.editor.model.BlockType
-import io.github.ptitjes.lava.core.editor.model.EditorBlock
-import io.github.ptitjes.lava.core.editor.model.EditorShortcut
-import io.github.ptitjes.lava.core.editor.model.EditorSpan
-import io.github.ptitjes.lava.core.editor.model.ImeCompositionState
-import io.github.ptitjes.lava.core.editor.model.ListItemType
-import io.github.ptitjes.lava.core.editor.model.SpanStyleType
-import io.github.ptitjes.lava.core.editor.transform.MarkdownAutoTransforms
-import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
-import io.github.ptitjes.lava.core.format.mdld.MDLDParser
+import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.editor.controller.MdEditorController
+import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.editor.controller.TextEditorController
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.navigation.DocumentUrlHelper
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.FollowModeCoordinator
@@ -40,49 +31,37 @@ import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
 import io.github.ptitjes.lava.core.presence.ScrollbarMarkerCalculator
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.DocumentState
+import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ApplyFormat
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CancelImeComposition
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ChangeBlockType
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ClearFormatting
+import io.github.ptitjes.lava.core.session.DocumentSessionHandle
+import io.github.ptitjes.lava.core.session.MdDocumentSession
+import io.github.ptitjes.lava.core.session.MdldDocumentSession
+import io.github.ptitjes.lava.core.session.TextDocumentSession
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ClearJumpHighlight
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CloseQuadInspector
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CloseSlashMenu
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CommitImeComposition
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CopyCanonicalUrl
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CopyPathAlias
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.DeleteText
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ExecuteSelectedSlashItem
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.FollowCollaborator
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.HandleBackspace
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.HandleShortcut
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.InsertText
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.InspectQuad
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.JumpToCollaborator
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.MoveSlashSelection
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.NavigateToFragment
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.OpenSlashMenu
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Redo
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.RemoveFormat
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.RenameDocument
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.RevealEntity
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.RevealHeading
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Save
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SelectSlashItem
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SetEditorMode
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SetPresenceDensity
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SplitBlock
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.StopFollowingCollaborator
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleFormat
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleIncognito
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleRosterPopover
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleTaskItem
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Undo
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateActiveHeading
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateCaret
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateImeComposition
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateQuadSpan
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateSlashQuery
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.launch
@@ -108,21 +87,23 @@ public class DocumentEditorPresenter(
     override fun present(): DocumentEditorScreen.State {
         val scope = rememberStableCoroutineScope()
 
-        val layoutCache = retain { IncrementalTextLayoutCache() }
-        val translator = retain { DualCoordinateTranslator() }
+        val docState by repository.observeDocument(screen.rootId, screen.docId).collectAsRetainedState(
+            DocumentState(
+                docId = screen.docId,
+                rootId = screen.rootId,
+                title = screen.docId,
+                text = "",
+                isLoaded = false,
+            ),
+        )
 
-        var currentSpans by retain {
-            mutableStateOf(repository.getDocumentSpans(screen.docId))
-        }
-        var caretOffset by retain { mutableStateOf(0) }
-        var selStart by retain { mutableStateOf<Int?>(null) }
-        var selEnd by retain { mutableStateOf<Int?>(null) }
-        var activeAutoTransform by retain { mutableStateOf<AutoTransformRecord?>(null) }
-        var activeImeComposition by retain { mutableStateOf<ImeCompositionState?>(null) }
-        var activeSlashMenu by retain { mutableStateOf<SlashMenuState?>(null) }
-        var activeQuadInspector by retain { mutableStateOf<QuadInspectorState?>(null) }
-        var pendingOverrideBlocks by retain { mutableStateOf<List<EditorBlock>?>(null) }
-        var previousBlocks by retain { mutableStateOf(listOf<EditorBlock>()) }
+        val presenceState by repository.observePresence(screen.docId).collectAsRetainedState(
+            PresenceState(
+                docId = screen.docId,
+                localPeerId = "local",
+                remoteCarets = emptyList(),
+            ),
+        )
 
         var currentDensity by retain { mutableStateOf(PresenceDensity.FullAwareness) }
         var isIncognitoMode by retain { mutableStateOf(false) }
@@ -134,1045 +115,312 @@ public class DocumentEditorPresenter(
         var currentActiveFragment by retain { mutableStateOf(screen.initialFragment) }
         var lastCopiedUrlState by retain { mutableStateOf<String?>(null) }
 
-        val docState by repository.observeDocument(screen.rootId, screen.docId).collectAsRetainedState(
-            DocumentState(
-                docId = screen.docId,
-                rootId = screen.rootId,
-                title = screen.docId,
-                text = "",
-                isLoaded = false,
-            )
-        )
+        // Resolve or create the stage-specific editor controller bound to the active DocumentSession
+        val lavaRepo = repository as? LavaDocumentRepository
+        val liveSession = remember(screen.rootId, screen.docId, docState.docTypeId) {
+            lavaRepo?.sessionManager?.getOrCreateSessionSync(screen.rootId, screen.docId)
+        }
 
-        val presenceState by repository.observePresence(screen.docId).collectAsRetainedState(
-            PresenceState(
-                docId = screen.docId,
-                localPeerId = "local",
-                remoteCarets = emptyList(),
-            )
-        )
-
-        val currentBlocks = when {
-            pendingOverrideBlocks != null && BlockDecomposer.reconstructText(pendingOverrideBlocks!!) == docState.text -> {
-                val blocks = pendingOverrideBlocks!!
-                pendingOverrideBlocks = null
-                BlockDecomposer.projectSpansToBlocks(blocks, currentSpans)
+        // Acquire a session handle for the lifetime of this presenter composition when backed by LavaDocumentRepository
+        DisposableEffect(screen.rootId, screen.docId) {
+            var acquiredHandle: DocumentSessionHandle? = null
+            if (lavaRepo != null) {
+                scope.launch {
+                    runCatching {
+                        acquiredHandle = lavaRepo.acquireSession(screen.rootId, screen.docId)
+                    }
+                }
             }
-            previousBlocks.isNotEmpty() && BlockDecomposer.reconstructText(previousBlocks) == docState.text -> {
-                BlockDecomposer.projectSpansToBlocks(previousBlocks, currentSpans)
-            }
-            else -> {
-                BlockDecomposer.decompose(docState.text, currentSpans)
+            onDispose {
+                acquiredHandle?.release()
             }
         }
 
-        layoutCache.reconcileAndInvalidate(previousBlocks, currentBlocks)
-        previousBlocks = currentBlocks
-        translator.updateBlocks(currentBlocks, currentSpans)
-
-        val blockCoord = translator.unicodeToBlockCoordinate(caretOffset)
-        val entityIdx = translator.unicodeToEntityIndex(caretOffset)
-
-        fun resolveAndJumpToFragment(fragment: String, currentText: String, blocks: List<EditorBlock>) {
-            val parser = MDLDParser()
-            val richText = parser.parse("local-resolver", currentText)
-            val resolution = FragmentResolver.resolve(richText, fragment)
-            if (resolution != null) {
-                val targetPos = resolution.unicodePosition
-                val targetBlock = blocks.find { block ->
-                    targetPos >= block.docStartIndex && targetPos <= (block.docStartIndex + block.text.length)
-                } ?: blocks.firstOrNull()
-                if (targetBlock != null) {
-                    currentJumpTargetBlockId = targetBlock.id
-                    currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
-                    currentActiveFragment = fragment
+        val stageController: StageEditorController = retain(screen.docId, liveSession?.docTypeId ?: docState.docTypeId) {
+            when (val s = liveSession) {
+                is TextDocumentSession -> StageEditorController.TextStage(
+                    TextEditorController(document = s.document),
+                )
+                is MdDocumentSession -> StageEditorController.MarkdownStage(
+                    MdEditorController(document = s.document),
+                )
+                is MdldDocumentSession -> StageEditorController.MdldStage(
+                    MdldEditorController(document = s.document, docId = screen.docId),
+                )
+                null -> {
+                    // Fallback for lightweight test doubles implementing DocumentRepository without LavaDocumentRepository
+                    val fallbackDoc = MDLDCodec.parse("local-fallback", docState.text)
+                    StageEditorController.MdldStage(
+                        MdldEditorController(document = fallbackDoc, docId = screen.docId),
+                    )
                 }
             }
         }
 
-        fun computeActiveHeading(blocks: List<EditorBlock>, currentCaret: Int): String? {
-            val coord = translator.unicodeToBlockCoordinate(currentCaret)
-            val activeBlockIndex = blocks.indexOfFirst { it.id == coord.blockId }.takeIf { it >= 0 } ?: 0
-            for (i in activeBlockIndex downTo 0) {
-                val b = blocks.getOrNull(i) ?: continue
-                if (b.type is BlockType.Heading) {
-                    return b.text
+        // If using a lightweight test double without LavaDocumentRepository, keep fallback controller synced with docState.text
+        LaunchedEffect(docState.text, liveSession == null) {
+            if (liveSession == null && stageController is StageEditorController.MdldStage) {
+                val ctrl = stageController.controller
+                val currentSerialized = MDLDCodec.serialize(ctrl.rope.value)
+                if (docState.text != currentSerialized && docState.text != ctrl.rope.value.text()) {
+                    val reparsed = MDLDCodec.parse("local-fallback", docState.text)
+                    ctrl.document.edit(coalesce = false) {
+                        replace(0..<length, "")
+                    }
+                    ctrl.document.piece(reparsed.currentState)
+                    ctrl.syncWithDocument()
                 }
             }
-            return null
         }
 
-        fun computeEmittedQuads(style: SpanStyleType, spanId: String, carrier: String): List<QuadPreview> {
-            val quads = mutableListOf<QuadPreview>()
-            if (carrier.isEmpty()) return emptyList()
-            when (style) {
-                is SpanStyleType.Subject -> {
-                    val subjectIri = style.iri.ifEmpty { "lava:entity/$spanId" }
-                    quads.add(QuadPreview(subjectIri, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "http://www.w3.org/2000/01/rdf-schema#Resource", screen.docId))
-                    quads.add(QuadPreview(subjectIri, "http://www.w3.org/2000/01/rdf-schema#label", carrier, screen.docId))
+        val baseController = stageController.baseController
+        val rope by baseController.rope.collectAsState()
+        val mode by baseController.mode.collectAsState()
+        val selection by baseController.selection.collectAsState()
+        val imeComposition by baseController.imeComposition.collectAsState()
+        val activeOverlay by baseController.activeOverlay.collectAsState()
+        val revealRequest by baseController.revealRequest.collectAsState()
+
+        val emptyToc = remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<io.github.ptitjes.lava.core.format.markdown.TocEntry>()) }
+        val emptyTocTree = remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<io.github.ptitjes.lava.core.format.markdown.TocNode>()) }
+        val emptyActiveToc = remember { kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.format.markdown.TocEntry?>(null) }
+
+        val toc by when (stageController) {
+            is StageEditorController.MarkdownStage -> stageController.controller.toc
+            is StageEditorController.MdldStage -> stageController.controller.toc
+            is StageEditorController.TextStage -> emptyToc
+        }.collectAsState()
+
+        val tocTree by when (stageController) {
+            is StageEditorController.MarkdownStage -> stageController.controller.tocTree
+            is StageEditorController.MdldStage -> stageController.controller.tocTree
+            is StageEditorController.TextStage -> emptyTocTree
+        }.collectAsState()
+
+        val activeTocEntry by when (stageController) {
+            is StageEditorController.MarkdownStage -> stageController.controller.activeTocEntry
+            is StageEditorController.MdldStage -> stageController.controller.activeTocEntry
+            is StageEditorController.TextStage -> emptyActiveToc
+        }.collectAsState()
+
+        // Wire local caret broadcast to PresenceChannel unless incognito
+        DisposableEffect(baseController, isIncognitoMode) {
+            baseController.onSelectionBroadcast = { offset, start, end ->
+                if (currentFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
+                    currentFollowingPeerId = null
                 }
-                is SpanStyleType.Predicate -> {
-                    val subjectIri = style.iri.ifEmpty { "lava:entity/$spanId" }
-                    val predIri = style.predicate.ifEmpty { "lava:property/predicate" }
-                    quads.add(QuadPreview(subjectIri, predIri, carrier, screen.docId))
+                if (!isIncognitoMode) {
+                    scope.launch {
+                        repository.updateLocalCaret(screen.docId, offset, start, end)
+                    }
                 }
-                is SpanStyleType.ClassAnnotation -> {
-                    val subjectIri = "lava:entity/$spanId"
-                    val classIri = style.className.ifEmpty { "http://schema.org/Thing" }
-                    quads.add(QuadPreview(subjectIri, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", classIri, screen.docId))
-                    quads.add(QuadPreview(subjectIri, "http://www.w3.org/2000/01/rdf-schema#label", carrier, screen.docId))
-                }
-                else -> {}
             }
-            return quads
+            onDispose {
+                baseController.onSelectionBroadcast = null
+            }
         }
 
-        fun adjustSpansOnInsert(spans: List<EditorSpan>, insertOffset: Int, insertLength: Int): List<EditorSpan> {
-            if (insertLength <= 0 || spans.isEmpty()) return spans
-            return spans.map { s ->
-                when {
-                    insertOffset < s.start -> s.copy(start = s.start + insertLength, end = s.end + insertLength)
-                    insertOffset == s.start -> {
-                        if (translator.shouldExpandSpanAt(s, insertOffset)) {
-                            s.copy(end = s.end + insertLength)
-                        } else {
-                            s.copy(start = s.start + insertLength, end = s.end + insertLength)
+        // Resolve initial fragment on load
+        LaunchedEffect(screen.initialFragment, docState.isLoaded) {
+            val frag = screen.initialFragment
+            if (frag != null && docState.isLoaded) {
+                currentActiveFragment = frag
+                when (stageController) {
+                    is StageEditorController.MdldStage -> {
+                        if (stageController.controller.revealEntity(frag)) {
+                            currentJumpTargetBlockId = stageController.controller.revealRequest.value?.blockId?.id?.toString()
+                            currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
                         }
                     }
-                    insertOffset < s.end -> s.copy(end = s.end + insertLength)
-                    insertOffset == s.end -> {
-                        if (translator.shouldExpandSpanAt(s, insertOffset)) {
-                            s.copy(end = s.end + insertLength)
-                        } else {
-                            s
+                    is StageEditorController.MarkdownStage -> {
+                        val entry = stageController.controller.toc.value.firstOrNull {
+                            it.slug.equals(frag.removePrefix("#"), ignoreCase = true)
+                        }
+                        if (entry != null) {
+                            stageController.controller.revealHeading(entry.blockId)
+                            currentJumpTargetBlockId = entry.blockId.id.toString()
+                            currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
                         }
                     }
-                    else -> s
+                    is StageEditorController.TextStage -> {}
                 }
             }
         }
 
-        fun adjustSpansOnDelete(spans: List<EditorSpan>, deleteStart: Int, deleteLength: Int): List<EditorSpan> {
-            val deleteEnd = deleteStart + deleteLength
-            val remainingSpans = mutableListOf<EditorSpan>()
-            for (s in spans) {
-                if (deleteStart <= s.start && deleteEnd >= s.end) {
-                    continue
-                }
-                if (deleteEnd <= s.start) {
-                    remainingSpans.add(s.copy(start = s.start - deleteLength, end = s.end - deleteLength))
-                } else if (deleteStart >= s.end) {
-                    remainingSpans.add(s)
-                } else {
-                    val newStart = if (deleteStart <= s.start) deleteStart else s.start
-                    val overlapWithin = (deleteEnd.coerceAtMost(s.end) - deleteStart.coerceAtLeast(s.start)).coerceAtLeast(0)
-                    val newEnd = (s.end - overlapWithin - (if (deleteStart < s.start) (s.start - deleteStart) else 0)).coerceAtLeast(newStart)
-                    if (newEnd > newStart) {
-                        remainingSpans.add(s.copy(start = newStart, end = newEnd))
-                    }
-                }
+        // Follow mode tracking
+        LaunchedEffect(currentFollowingPeerId, presenceState.remoteCarets, rope) {
+            val followedId = currentFollowingPeerId ?: return@LaunchedEffect
+            val followedCaret = presenceState.remoteCarets.firstOrNull { it.peerId == followedId } ?: return@LaunchedEffect
+            val resolvedIdx = followedCaret.resolveOffset(rope)
+            val targetBlock = rope.blockAt(resolvedIdx.coerceIn(0, rope.length))
+            val targetIdStr = targetBlock.id.id.toString()
+            if (targetIdStr != currentJumpTargetBlockId) {
+                currentJumpTargetBlockId = targetIdStr
+                currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                baseController.revealBlock(targetBlock.id)
             }
-            return remainingSpans
         }
 
-        fun computeCollaboratorsAndMarkers(
-            carets: List<PresenceCaret>,
-            blocks: List<EditorBlock>,
-            text: String,
-            followedPeerId: String?,
-        ): Pair<List<CollaboratorRosterItem>, List<ScrollbarMarker>> {
-            val blockRanges = blocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
+        val (roster, markers) = remember(presenceState.remoteCarets, rope, currentFollowingPeerId) {
+            val blockRanges = rope.blocks.map { b ->
+                val endExcl = if (b.charRange.isEmpty()) b.charRange.first + 1 else b.charRange.last + 2
+                b.id.id.toString() to (b.charRange.first until endExcl)
+            }
             val now = Clock.System.now().toEpochMilliseconds()
-
-            val roster = carets.map { caret ->
+            val rosterItems = presenceState.remoteCarets.map { caret ->
+                val resolvedOffset = caret.resolveOffset(rope)
                 val lifecycle = PresenceLifecycleCalculator.computeState(caret.lastActiveTimestamp, now)
-                val targetBlock = FollowModeCoordinator.findTargetBlockId(caret.offset, blockRanges)
+                val targetBlockId = FollowModeCoordinator.findTargetBlockId(resolvedOffset, blockRanges)
                 CollaboratorRosterItem(
                     peerId = caret.peerId,
                     displayName = caret.displayName,
                     colorSlot = caret.colorIndex,
                     pingLatencyMs = caret.pingLatencyMs,
-                    activeBlockId = targetBlock,
-                    cursorOffset = caret.offset,
+                    activeBlockId = targetBlockId,
+                    cursorOffset = resolvedOffset,
                     lastActiveTimestamp = caret.lastActiveTimestamp,
                     lifecycleState = lifecycle,
-                    isFollowed = (caret.peerId == followedPeerId),
+                    isFollowed = caret.peerId == currentFollowingPeerId,
                 )
             }
-
-            val markers = carets.map { caret ->
-                val normalizedPos = ScrollbarMarkerCalculator.calculateNormalizedPosition(caret.offset, text.length)
-                val targetBlock = FollowModeCoordinator.findTargetBlockId(caret.offset, blockRanges)
+            val scrollbarMarkers = presenceState.remoteCarets.map { caret ->
+                val resolvedOffset = caret.resolveOffset(rope)
+                val normalizedPos = ScrollbarMarkerCalculator.calculateNormalizedPosition(resolvedOffset, rope.length)
+                val targetBlockId = FollowModeCoordinator.findTargetBlockId(resolvedOffset, blockRanges)
                 ScrollbarMarker(
                     peerId = caret.peerId,
                     colorSlot = caret.colorIndex,
                     normalizedPosition = normalizedPos,
-                    blockId = targetBlock,
+                    blockId = targetBlockId,
                 )
             }
-            return roster to markers
+            rosterItems to scrollbarMarkers
         }
 
-        // Follow mode update
-        LaunchedEffect(currentFollowingPeerId, presenceState.remoteCarets, currentBlocks) {
-            if (currentFollowingPeerId != null) {
-                val followedCaret = presenceState.remoteCarets.firstOrNull { it.peerId == currentFollowingPeerId }
-                if (followedCaret != null) {
-                    val blockRanges = currentBlocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
-                    val targetBlock = FollowModeCoordinator.findTargetBlockId(followedCaret.offset, blockRanges)
-                    if (targetBlock != null && targetBlock != currentJumpTargetBlockId) {
-                        currentJumpTargetBlockId = targetBlock
-                        currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
-                    }
-                }
-            }
-        }
-
-        // Initial fragment jump
-        LaunchedEffect(screen.initialFragment, currentBlocks) {
-            if (screen.initialFragment != null && currentJumpTargetBlockId == null && currentBlocks.isNotEmpty()) {
-                resolveAndJumpToFragment(screen.initialFragment, docState.text, currentBlocks)
-            }
-        }
-
-        val (roster, markers) = computeCollaboratorsAndMarkers(
-            presenceState.remoteCarets,
-            currentBlocks,
-            docState.text,
-            currentFollowingPeerId,
-        )
-
-        val activeHeadingValue = currentActiveHeading ?: computeActiveHeading(currentBlocks, caretOffset)
-
-        fun broadcastCaret(offset: Int, start: Int? = selStart, end: Int? = selEnd) {
-            if (!isIncognitoMode) {
-                scope.launch {
-                    repository.updateLocalCaret(screen.docId, offset, start, end)
-                }
-            }
-        }
-
-        fun updateSpans(newSpans: List<EditorSpan>) {
-            currentSpans = newSpans
-            repository.setDocumentSpans(screen.docId, newSpans)
-        }
+        val effectiveTitle = liveSession?.title ?: docState.title
+        val effectiveText = if (liveSession != null) rope.text() else docState.text
+        val effectiveCanUndo = if (liveSession != null) baseController.canUndo.collectAsState().value else docState.canUndo
+        val effectiveCanRedo = if (liveSession != null) baseController.canRedo.collectAsState().value else docState.canRedo
 
         return DocumentEditorScreen.State(
             docId = screen.docId,
             rootId = screen.rootId,
-            title = docState.title,
-            text = docState.text,
-            blocks = currentBlocks,
-            spans = currentSpans,
-            activeBlockId = blockCoord.blockId,
-            caretUnicodeIndex = caretOffset,
-            caretEntityIndex = entityIdx,
-            selectionRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else null,
-            imeComposition = activeImeComposition,
-            lastAutoTransform = activeAutoTransform,
-            slashMenu = activeSlashMenu,
-            quadInspector = activeQuadInspector,
-            layoutCache = layoutCache,
-            translator = translator,
+            docTypeId = liveSession?.docTypeId ?: docState.docTypeId,
+            title = effectiveTitle,
+            text = effectiveText,
+            stageController = stageController,
+            mode = mode,
+            selection = selection,
+            imeComposition = imeComposition,
+            activeOverlay = activeOverlay,
+            toc = toc,
+            tocTree = tocTree,
+            activeTocEntry = activeTocEntry,
             lamportClock = docState.lamportClock,
             isLoaded = docState.isLoaded,
-            canUndo = docState.canUndo,
-            canRedo = docState.canRedo,
+            canUndo = effectiveCanUndo,
+            canRedo = effectiveCanRedo,
             remoteCarets = presenceState.remoteCarets,
             collaborators = roster,
             presenceDensity = currentDensity,
             isIncognito = isIncognitoMode,
             followingPeerId = currentFollowingPeerId,
-            jumpTargetBlockId = currentJumpTargetBlockId,
-            focusPulseTimestamp = currentFocusPulseTimestamp,
+            jumpTargetBlockId = revealRequest?.blockId?.id?.toString() ?: currentJumpTargetBlockId,
+            focusPulseTimestamp = revealRequest?.timestampMs ?: currentFocusPulseTimestamp,
             isRosterPopoverOpen = isRosterPopoverOpenState,
             scrollbarMarkers = markers,
-            activeHeading = activeHeadingValue,
+            activeHeading = currentActiveHeading ?: activeTocEntry?.title,
             activeFragment = currentActiveFragment,
             lastCopiedUrl = lastCopiedUrlState,
-            eventSink = eventSink@{ event ->
-                val isLocalModification = when (event) {
-                    is InsertText,
-                    is DeleteText,
-                    is UpdateCaret,
-                    is ApplyFormat,
-                    is RemoveFormat,
-                    is ToggleFormat,
-                    is ClearFormatting,
-                    is ToggleTaskItem,
-                    is ChangeBlockType,
-                    is SplitBlock,
-                    is CommitImeComposition,
-                    is HandleShortcut,
-                    is HandleBackspace,
-                    is Undo,
-                    is Redo,
-                    is SelectSlashItem,
-                    is ExecuteSelectedSlashItem -> true
-                    else -> false
-                }
-
-                if (isLocalModification && currentFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
-                    currentFollowingPeerId = null
-                }
-
+            eventSink = { event ->
                 when (event) {
                     is InsertText -> {
-                        val oldText = docState.text
-                        val clampedOffset = event.offset.coerceIn(0, oldText.length)
-                        val insertedDocText = oldText.substring(0, clampedOffset) + event.text + oldText.substring(clampedOffset)
-
-                        val blockCoordinate = translator.unicodeToBlockCoordinate(event.offset)
-                        val activeBlock = previousBlocks.firstOrNull { it.id == blockCoordinate.blockId }
-
-                        var transformHandled = false
-                        if (activeBlock != null) {
-                            val prefixResult = MarkdownAutoTransforms.checkBlockPrefixTransform(activeBlock, blockCoordinate.offsetInBlock, event.text)
-                            if (prefixResult is MarkdownAutoTransforms.PrefixTransformResult.Transformed) {
-                                val candidateBlocks = BlockDecomposer.decompose(insertedDocText, currentSpans)
-                                val strippedBlocks = candidateBlocks.map {
-                                    if (it.id == activeBlock.id) it.copy(type = prefixResult.newType, text = prefixResult.remainingText, revision = it.revision + 1) else it
-                                }
-                                pendingOverrideBlocks = strippedBlocks
-                                activeAutoTransform = prefixResult.record
-                                caretOffset = activeBlock.docStartIndex
-                                broadcastCaret(caretOffset)
-                                scope.launch {
-                                    val newText = BlockDecomposer.reconstructText(strippedBlocks)
-                                    repository.replaceText(screen.rootId, screen.docId, newText)
-                                }
-                                transformHandled = true
-                            }
-                        }
-
-                        if (!transformHandled) {
-                            val inlineResult = MarkdownAutoTransforms.checkInlineDelimiterTransform(insertedDocText, event.offset + event.text.length)
-                            if (inlineResult is MarkdownAutoTransforms.InlineDelimiterResult.Transformed) {
-                                updateSpans(currentSpans + inlineResult.newSpan)
-                                activeAutoTransform = inlineResult.record
-                                caretOffset = inlineResult.newCaretOffset
-                                broadcastCaret(caretOffset)
-                                scope.launch {
-                                    repository.insertText(screen.rootId, screen.docId, inlineResult.contentStart, inlineResult.content)
-                                }
-                                transformHandled = true
-                            }
-                        }
-
-                        if (!transformHandled) {
-                            val isTriggerChar = event.text == "/"
-                            val isBlockStart = blockCoordinate.offsetInBlock == 0
-                            val isWordBoundary = isBlockStart || (activeBlock != null && blockCoordinate.offsetInBlock > 0 && activeBlock.text.getOrNull(blockCoordinate.offsetInBlock - 1)?.isWhitespace() == true)
-
-                            if (activeSlashMenu == null && isTriggerChar && isWordBoundary) {
-                                activeSlashMenu = SlashMenuState(
-                                    blockId = blockCoordinate.blockId,
-                                    triggerOffsetInBlock = blockCoordinate.offsetInBlock,
-                                    query = "",
-                                    items = SlashCommandCatalog.filter(""),
-                                    selectedIndex = 0,
-                                )
-                            } else if (activeSlashMenu != null) {
-                                if (event.text == "\n" || event.text == "\r") {
-                                    val item = activeSlashMenu?.selectedItem
-                                    if (item != null) {
-                                        // Execute item inline
-                                        val menu = activeSlashMenu
-                                        val targetBlock = if (menu != null) previousBlocks.firstOrNull { it.id == menu.blockId } else (previousBlocks.firstOrNull())
-                                        val trigOffset = menu?.triggerOffsetInBlock ?: 0
-                                        val queryLen = menu?.query?.length ?: 0
-                                        val blockTextWithoutSlash = if (targetBlock != null && trigOffset in 0..targetBlock.text.length) {
-                                            val before = targetBlock.text.substring(0, trigOffset)
-                                            val after = if (trigOffset + 1 + queryLen <= targetBlock.text.length) targetBlock.text.substring(trigOffset + 1 + queryLen) else ""
-                                            before + after
-                                        } else {
-                                            targetBlock?.text ?: ""
-                                        }
-                                        activeSlashMenu = null
-                                        when (val action = item.action) {
-                                            is SlashAction.ChangeBlockType -> {
-                                                val updatedBlocks = previousBlocks.map {
-                                                    if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                                }
-                                                pendingOverrideBlocks = updatedBlocks
-                                                scope.launch {
-                                                    val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                                    repository.replaceText(screen.rootId, screen.docId, newText)
-                                                }
-                                                caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                                broadcastCaret(caretOffset)
-                                            }
-                                            is SlashAction.InsertBlock -> {
-                                                val updatedBlocks = previousBlocks.map {
-                                                    if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                                }
-                                                pendingOverrideBlocks = updatedBlocks
-                                                scope.launch {
-                                                    val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                                    repository.replaceText(screen.rootId, screen.docId, newText)
-                                                }
-                                                caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                                broadcastCaret(caretOffset)
-                                            }
-                                            is SlashAction.InsertTable -> {
-                                                val updatedBlocks = previousBlocks.map {
-                                                    if (it.id == targetBlock?.id) it.copy(type = BlockType.Table(action.headers, action.rows), text = "", revision = it.revision + 1) else it
-                                                }
-                                                pendingOverrideBlocks = updatedBlocks
-                                                scope.launch {
-                                                    val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                                    repository.replaceText(screen.rootId, screen.docId, newText)
-                                                }
-                                                caretOffset = targetBlock?.docStartIndex ?: 0
-                                                broadcastCaret(caretOffset)
-                                            }
-                                            is SlashAction.InsertSemanticPill -> {
-                                                val updatedBlocks = previousBlocks.map {
-                                                    if (it.id == targetBlock?.id) it.copy(text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                                }
-                                                val initialText = action.initialText.ifEmpty { "Entity" }
-                                                val insertPos = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                                val baseText = BlockDecomposer.reconstructText(updatedBlocks)
-                                                val clampedPos = insertPos.coerceIn(0, baseText.length)
-                                                val newDocText = baseText.substring(0, clampedPos) + initialText + baseText.substring(clampedPos)
-                                                val spanId = "span-${(100000..999999).random()}"
-                                                val newSpan = EditorSpan(
-                                                    spanId = spanId,
-                                                    start = clampedPos,
-                                                    end = clampedPos + initialText.length,
-                                                    style = action.style,
-                                                )
-                                                updateSpans(currentSpans + newSpan)
-                                                caretOffset = clampedPos + initialText.length
-                                                broadcastCaret(caretOffset)
-                                                scope.launch {
-                                                    repository.replaceText(screen.rootId, screen.docId, newDocText)
-                                                }
-                                                val carrier = initialText
-                                                val quads = computeEmittedQuads(newSpan.style, spanId, carrier)
-                                                activeQuadInspector = QuadInspectorState(
-                                                    spanId = spanId,
-                                                    blockId = blockCoordinate.blockId,
-                                                    style = newSpan.style,
-                                                    textCarrier = carrier,
-                                                    emittedQuads = quads,
-                                                    docId = screen.docId,
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        activeSlashMenu = null
-                                    }
-                                    return@eventSink
-                                } else if (event.text.any { it.isWhitespace() }) {
-                                    activeSlashMenu = null
-                                } else {
-                                    val newQuery = activeSlashMenu!!.query + event.text
-                                    val filtered = SlashCommandCatalog.filter(newQuery)
-                                    activeSlashMenu = activeSlashMenu!!.copy(
-                                        query = newQuery,
-                                        items = filtered,
-                                        selectedIndex = 0,
-                                    )
-                                }
-                            }
-
-                            activeAutoTransform = null
-                            updateSpans(adjustSpansOnInsert(currentSpans, clampedOffset, event.text.length))
-                            caretOffset = clampedOffset + event.text.length
-                            selStart = null
-                            selEnd = null
-                            broadcastCaret(caretOffset)
+                        if (currentFollowingPeerId != null) currentFollowingPeerId = null
+                        baseController.setCollapsedCaret(event.offset)
+                        baseController.typeText(event.text)
+                        if (liveSession == null) {
                             scope.launch {
-                                repository.insertText(screen.rootId, screen.docId, clampedOffset, event.text)
+                                repository.insertText(screen.rootId, screen.docId, event.offset, event.text)
                             }
                         }
                     }
                     is DeleteText -> {
-                        if (activeSlashMenu != null) {
-                            if (activeSlashMenu!!.query.isNotEmpty()) {
-                                val newQuery = activeSlashMenu!!.query.dropLast(1)
-                                activeSlashMenu = activeSlashMenu!!.copy(
-                                    query = newQuery,
-                                    items = SlashCommandCatalog.filter(newQuery),
-                                    selectedIndex = 0,
-                                )
-                            } else {
-                                activeSlashMenu = null
+                        if (currentFollowingPeerId != null) currentFollowingPeerId = null
+                        baseController.setSelection(event.offset, event.offset + event.length, triggerInlineBarSettle = false)
+                        baseController.deleteBackward()
+                        if (liveSession == null) {
+                            scope.launch {
+                                repository.deleteText(screen.rootId, screen.docId, event.offset, event.length)
                             }
-                        }
-
-                        val updatedSpans = adjustSpansOnDelete(currentSpans, event.offset, event.length)
-                        updateSpans(updatedSpans)
-                        if (activeQuadInspector != null && updatedSpans.none { it.spanId == activeQuadInspector!!.spanId }) {
-                            activeQuadInspector = null
-                        }
-
-                        val oldText = docState.text
-                        val start = event.offset.coerceIn(0, oldText.length)
-                        val end = (start + event.length).coerceIn(start, oldText.length)
-
-                        caretOffset = start
-                        selStart = null
-                        selEnd = null
-                        activeAutoTransform = null
-                        broadcastCaret(caretOffset)
-                        scope.launch {
-                            repository.deleteText(screen.rootId, screen.docId, start, end - start)
                         }
                     }
                     is UpdateCaret -> {
-                        caretOffset = event.offset
-                        selStart = event.selectionStart
-                        selEnd = event.selectionEnd
-                        broadcastCaret(event.offset, event.selectionStart, event.selectionEnd)
-                    }
-                    is ApplyFormat -> {
-                        val newSpan = EditorSpan(
-                            spanId = "span-${(100000..999999).random()}",
-                            start = event.start,
-                            end = event.end,
-                            style = event.style,
-                        )
-                        updateSpans(currentSpans + newSpan)
-                    }
-                    is RemoveFormat -> {
-                        updateSpans(currentSpans.filter { it.spanId != event.spanId })
-                    }
-                    is ToggleFormat -> {
-                        val targetRange = event.range ?: (if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset))
-                        if (targetRange.first <= targetRange.last && targetRange.first >= 0) {
-                            val start = targetRange.first
-                            val end = if (event.range != null || (selStart != null && selEnd != null)) targetRange.last else targetRange.first + 1
-                            val existing = currentSpans.firstOrNull { it.style == event.style && !(it.end <= start || it.start >= end) }
-                            if (existing != null) {
-                                updateSpans(currentSpans.filter { it.spanId != existing.spanId })
-                            } else {
-                                updateSpans(
-                                    currentSpans + EditorSpan(
-                                        spanId = "span-${(100000..999999).random()}",
-                                        start = start,
-                                        end = end,
-                                        style = event.style,
-                                    )
-                                )
-                            }
+                        if (currentFollowingPeerId != null) currentFollowingPeerId = null
+                        if (event.selectionStart != null && event.selectionEnd != null) {
+                            baseController.setSelection(event.selectionStart, event.selectionEnd)
+                        } else {
+                            baseController.setCollapsedCaret(event.offset)
                         }
-                    }
-                    is ClearFormatting -> {
-                        val targetRange = event.range ?: (if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(0, docState.text.length))
-                        val start = targetRange.first
-                        val end = if (event.range != null || (selStart != null && selEnd != null)) targetRange.last else docState.text.length
-                        updateSpans(currentSpans.filter { it.end <= start || it.start >= end })
-                    }
-                    is ToggleTaskItem -> {
-                        val block = previousBlocks.firstOrNull { it.id == event.blockId }
-                        val blockType = block?.type
-                        if (block != null && blockType is BlockType.ListItem && blockType.itemType == ListItemType.Task) {
-                            val newChecked = blockType.checked != true
-                            val updatedType = blockType.copy(checked = newChecked)
-                            val updatedBlocks = previousBlocks.map {
-                                if (it.id == event.blockId) it.copy(type = updatedType, revision = it.revision + 1) else it
-                            }
-                            pendingOverrideBlocks = updatedBlocks
+                        if (!isIncognitoMode) {
                             scope.launch {
-                                val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                repository.replaceText(screen.rootId, screen.docId, newText)
-                                repository.saveDocument(screen.rootId, screen.docId)
+                                repository.updateLocalCaret(screen.docId, event.offset, event.selectionStart, event.selectionEnd)
                             }
                         }
                     }
-                    is ChangeBlockType -> {
-                        val updatedBlocks = previousBlocks.map {
-                            if (it.id == event.blockId) it.copy(type = event.newType, revision = it.revision + 1) else it
-                        }
-                        pendingOverrideBlocks = updatedBlocks
-                        scope.launch {
-                            val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                            repository.replaceText(screen.rootId, screen.docId, newText)
-                        }
+                    is SetEditorMode -> {
+                        baseController.setMode(event.mode)
                     }
-                    is SplitBlock -> {
-                        val block = previousBlocks.firstOrNull { it.id == event.blockId }
-                        if (block != null) {
-                            val contentStart = BlockDecomposer.contentDocStart(block.type, block.docStartIndex)
-                            val splitDocOffset = contentStart + event.offsetInBlock
-                            caretOffset = splitDocOffset + 1
-                            selStart = null
-                            selEnd = null
-                            val oldText = docState.text
-                            val clampedOffset = splitDocOffset.coerceIn(0, oldText.length)
-                            updateSpans(adjustSpansOnInsert(currentSpans, clampedOffset, 1))
-                            broadcastCaret(caretOffset)
+                    is RenameDocument -> {
+                        val trimmed = event.newTitle.trim()
+                        if (trimmed.isNotBlank()) {
                             scope.launch {
-                                repository.insertText(screen.rootId, screen.docId, clampedOffset, "\n")
+                                repository.renameDocument(screen.rootId, screen.docId, trimmed)
                             }
                         }
                     }
-                    is UpdateImeComposition -> {
-                        activeImeComposition = ImeCompositionState(
-                            blockId = event.blockId,
-                            offsetInBlock = event.offsetInBlock,
-                            composingText = event.composingText,
-                            selectionStart = event.selectionStart,
-                            selectionEnd = event.selectionEnd,
-                        )
+                    is Undo -> {
+                        if (currentFollowingPeerId != null) currentFollowingPeerId = null
+                        baseController.undo()
+                        if (liveSession == null) {
+                            scope.launch {
+                                repository.undo(screen.rootId, screen.docId)
+                            }
+                        }
                     }
-                    is CommitImeComposition -> {
-                        activeImeComposition = null
-                        val block = previousBlocks.firstOrNull { it.id == event.blockId }
-                        val docOffset = (block?.docStartIndex ?: 0) + event.offsetInBlock
-                        val oldText = docState.text
-                        val clampedOffset = docOffset.coerceIn(0, oldText.length)
-
-                        updateSpans(adjustSpansOnInsert(currentSpans, clampedOffset, event.text.length))
-                        caretOffset = clampedOffset + event.text.length
-                        broadcastCaret(caretOffset)
+                    is Redo -> {
+                        if (currentFollowingPeerId != null) currentFollowingPeerId = null
+                        baseController.redo()
+                        if (liveSession == null) {
+                            scope.launch {
+                                repository.redo(screen.rootId, screen.docId)
+                            }
+                        }
+                    }
+                    is Save -> {
                         scope.launch {
-                            repository.insertText(screen.rootId, screen.docId, clampedOffset, event.text)
+                            repository.saveDocument(screen.rootId, screen.docId)
                         }
                     }
-                    is CancelImeComposition -> {
-                        activeImeComposition = null
-                    }
-                    is HandleShortcut -> {
-                        when (event.shortcut) {
-                            EditorShortcut.ToggleBold -> {
-                                val targetRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset)
-                                val existing = currentSpans.firstOrNull { it.style == SpanStyleType.Bold && !(it.end <= targetRange.first || it.start >= targetRange.last) }
-                                if (existing != null) updateSpans(currentSpans.filter { it.spanId != existing.spanId })
-                                else updateSpans(currentSpans + EditorSpan(spanId = "span-${(100000..999999).random()}", start = targetRange.first, end = targetRange.last, style = SpanStyleType.Bold))
-                            }
-                            EditorShortcut.ToggleItalic -> {
-                                val targetRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset)
-                                val existing = currentSpans.firstOrNull { it.style == SpanStyleType.Italic && !(it.end <= targetRange.first || it.start >= targetRange.last) }
-                                if (existing != null) updateSpans(currentSpans.filter { it.spanId != existing.spanId })
-                                else updateSpans(currentSpans + EditorSpan(spanId = "span-${(100000..999999).random()}", start = targetRange.first, end = targetRange.last, style = SpanStyleType.Italic))
-                            }
-                            EditorShortcut.ToggleUnderline -> {
-                                val targetRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset)
-                                val existing = currentSpans.firstOrNull { it.style == SpanStyleType.Underline && !(it.end <= targetRange.first || it.start >= targetRange.last) }
-                                if (existing != null) updateSpans(currentSpans.filter { it.spanId != existing.spanId })
-                                else updateSpans(currentSpans + EditorSpan(spanId = "span-${(100000..999999).random()}", start = targetRange.first, end = targetRange.last, style = SpanStyleType.Underline))
-                            }
-                            EditorShortcut.ToggleStrikethrough -> {
-                                val targetRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset)
-                                val existing = currentSpans.firstOrNull { it.style == SpanStyleType.Strikethrough && !(it.end <= targetRange.first || it.start >= targetRange.last) }
-                                if (existing != null) updateSpans(currentSpans.filter { it.spanId != existing.spanId })
-                                else updateSpans(currentSpans + EditorSpan(spanId = "span-${(100000..999999).random()}", start = targetRange.first, end = targetRange.last, style = SpanStyleType.Strikethrough))
-                            }
-                            EditorShortcut.ToggleInlineCode -> {
-                                val targetRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset)
-                                val existing = currentSpans.firstOrNull { it.style == SpanStyleType.InlineCode && !(it.end <= targetRange.first || it.start >= targetRange.last) }
-                                if (existing != null) updateSpans(currentSpans.filter { it.spanId != existing.spanId })
-                                else updateSpans(currentSpans + EditorSpan(spanId = "span-${(100000..999999).random()}", start = targetRange.first, end = targetRange.last, style = SpanStyleType.InlineCode))
-                            }
-                            EditorShortcut.InsertLink -> {
-                                val targetRange = if (selStart != null && selEnd != null) selStart!!..selEnd!! else IntRange(caretOffset, caretOffset)
-                                val linkStyle = SpanStyleType.Link("https://lava.local")
-                                updateSpans(currentSpans + EditorSpan(spanId = "span-${(100000..999999).random()}", start = targetRange.first, end = targetRange.last, style = linkStyle))
-                            }
-                            EditorShortcut.Heading1 -> {
-                                val targetBlock = blockCoord.blockId.let { id -> previousBlocks.firstOrNull { it.id == id } } ?: previousBlocks.firstOrNull()
-                                if (targetBlock != null) {
-                                    val updatedBlocks = previousBlocks.map { if (it.id == targetBlock.id) it.copy(type = BlockType.Heading(1), revision = it.revision + 1) else it }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                            }
-                            EditorShortcut.Heading2 -> {
-                                val targetBlock = blockCoord.blockId.let { id -> previousBlocks.firstOrNull { it.id == id } } ?: previousBlocks.firstOrNull()
-                                if (targetBlock != null) {
-                                    val updatedBlocks = previousBlocks.map { if (it.id == targetBlock.id) it.copy(type = BlockType.Heading(2), revision = it.revision + 1) else it }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                            }
-                            EditorShortcut.Heading3 -> {
-                                val targetBlock = blockCoord.blockId.let { id -> previousBlocks.firstOrNull { it.id == id } } ?: previousBlocks.firstOrNull()
-                                if (targetBlock != null) {
-                                    val updatedBlocks = previousBlocks.map { if (it.id == targetBlock.id) it.copy(type = BlockType.Heading(3), revision = it.revision + 1) else it }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                            }
-                            EditorShortcut.Heading4 -> {
-                                val targetBlock = blockCoord.blockId.let { id -> previousBlocks.firstOrNull { it.id == id } } ?: previousBlocks.firstOrNull()
-                                if (targetBlock != null) {
-                                    val updatedBlocks = previousBlocks.map { if (it.id == targetBlock.id) it.copy(type = BlockType.Heading(4), revision = it.revision + 1) else it }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                            }
-                            EditorShortcut.Heading5 -> {
-                                val targetBlock = blockCoord.blockId.let { id -> previousBlocks.firstOrNull { it.id == id } } ?: previousBlocks.firstOrNull()
-                                if (targetBlock != null) {
-                                    val updatedBlocks = previousBlocks.map { if (it.id == targetBlock.id) it.copy(type = BlockType.Heading(5), revision = it.revision + 1) else it }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                            }
-                            EditorShortcut.Heading6 -> {
-                                val targetBlock = blockCoord.blockId.let { id -> previousBlocks.firstOrNull { it.id == id } } ?: previousBlocks.firstOrNull()
-                                if (targetBlock != null) {
-                                    val updatedBlocks = previousBlocks.map { if (it.id == targetBlock.id) it.copy(type = BlockType.Heading(6), revision = it.revision + 1) else it }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                            }
+                    is RevealHeading -> {
+                        when (stageController) {
+                            is StageEditorController.MarkdownStage -> stageController.controller.revealHeading(event.blockId)
+                            is StageEditorController.MdldStage -> stageController.controller.revealHeading(event.blockId)
+                            is StageEditorController.TextStage -> stageController.controller.revealBlock(event.blockId)
                         }
                     }
-                    is HandleBackspace -> {
-                        val autoTransform = activeAutoTransform
-                        if (autoTransform != null) {
-                            when (autoTransform) {
-                                is AutoTransformRecord.BlockPrefix -> {
-                                    val block = previousBlocks.firstOrNull { it.id == autoTransform.blockId }
-                                    if (block != null) {
-                                        val updatedBlocks = previousBlocks.map {
-                                            if (it.id == autoTransform.blockId) it.copy(type = autoTransform.previousType, text = autoTransform.prefix + it.text, revision = it.revision + 1) else it
-                                        }
-                                        pendingOverrideBlocks = updatedBlocks
-                                        caretOffset = autoTransform.offsetInDoc + autoTransform.prefix.length
-                                        activeAutoTransform = null
-                                        broadcastCaret(caretOffset)
-                                        scope.launch {
-                                            repository.insertText(screen.rootId, screen.docId, autoTransform.offsetInDoc, autoTransform.prefix)
-                                        }
-                                    }
-                                }
-                                is AutoTransformRecord.InlineDelimiter -> {
-                                    updateSpans(currentSpans.filter { it.spanId != autoTransform.spanId })
-                                    val currentText = docState.text
-                                    val pos = autoTransform.textStartInDoc
-                                    val len = autoTransform.textLength
-                                    val content = currentText.substring(pos.coerceIn(0, currentText.length), (pos + len).coerceIn(0, currentText.length))
-                                    caretOffset = autoTransform.textStartInDoc + autoTransform.prefixDelimiter.length + autoTransform.textLength + autoTransform.suffixDelimiter.length
-                                    activeAutoTransform = null
-                                    broadcastCaret(caretOffset)
-                                    scope.launch {
-                                        repository.replaceRange(
-                                            screen.rootId,
-                                            screen.docId,
-                                            pos,
-                                            autoTransform.textLength,
-                                            autoTransform.prefixDelimiter + content + autoTransform.suffixDelimiter,
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            if (event.offset > 0) {
-                                if (activeSlashMenu != null) {
-                                    if (activeSlashMenu!!.query.isNotEmpty()) {
-                                        val newQuery = activeSlashMenu!!.query.dropLast(1)
-                                        activeSlashMenu = activeSlashMenu!!.copy(
-                                            query = newQuery,
-                                            items = SlashCommandCatalog.filter(newQuery),
-                                            selectedIndex = 0,
-                                        )
-                                    } else {
-                                        activeSlashMenu = null
-                                    }
-                                }
-
-                                val updatedSpans = adjustSpansOnDelete(currentSpans, event.offset - 1, 1)
-                                updateSpans(updatedSpans)
-                                if (activeQuadInspector != null && updatedSpans.none { it.spanId == activeQuadInspector!!.spanId }) {
-                                    activeQuadInspector = null
-                                }
-
-                                val oldText = docState.text
-                                val start = (event.offset - 1).coerceIn(0, oldText.length)
-                                val end = event.offset.coerceIn(start, oldText.length)
-
-                                caretOffset = event.offset - 1
-                                broadcastCaret(caretOffset)
-                                scope.launch {
-                                    repository.deleteText(screen.rootId, screen.docId, start, end - start)
-                                }
-                            }
+                    is RevealEntity -> {
+                        if (stageController is StageEditorController.MdldStage) {
+                            stageController.controller.revealEntity(event.iriOrFragment)
                         }
-                    }
-                    is OpenSlashMenu -> {
-                        activeSlashMenu = SlashMenuState(
-                            blockId = event.blockId,
-                            triggerOffsetInBlock = event.offsetInBlock,
-                            query = "",
-                            items = SlashCommandCatalog.filter(""),
-                            selectedIndex = 0,
-                        )
-                    }
-                    is UpdateSlashQuery -> {
-                        if (activeSlashMenu != null) {
-                            val filtered = SlashCommandCatalog.filter(event.query)
-                            activeSlashMenu = activeSlashMenu!!.copy(
-                                query = event.query,
-                                items = filtered,
-                                selectedIndex = 0,
-                            )
-                        }
-                    }
-                    is MoveSlashSelection -> {
-                        if (activeSlashMenu != null && activeSlashMenu!!.items.isNotEmpty()) {
-                            val count = activeSlashMenu!!.items.size
-                            val newIndex = (activeSlashMenu!!.selectedIndex + event.delta).mod(count)
-                            activeSlashMenu = activeSlashMenu!!.copy(selectedIndex = newIndex)
-                        }
-                    }
-                    is SelectSlashItem -> {
-                        val menu = activeSlashMenu
-                        val targetBlock = if (menu != null) previousBlocks.firstOrNull { it.id == menu.blockId } else (previousBlocks.firstOrNull())
-                        val trigOffset = menu?.triggerOffsetInBlock ?: 0
-                        val queryLen = menu?.query?.length ?: 0
-
-                        val blockTextWithoutSlash = if (targetBlock != null && trigOffset in 0..targetBlock.text.length) {
-                            val before = targetBlock.text.substring(0, trigOffset)
-                            val after = if (trigOffset + 1 + queryLen <= targetBlock.text.length) targetBlock.text.substring(trigOffset + 1 + queryLen) else ""
-                            before + after
-                        } else {
-                            targetBlock?.text ?: ""
-                        }
-
-                        activeSlashMenu = null
-
-                        when (val action = event.item.action) {
-                            is SlashAction.ChangeBlockType -> {
-                                val updatedBlocks = previousBlocks.map {
-                                    if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                }
-                                pendingOverrideBlocks = updatedBlocks
-                                caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                broadcastCaret(caretOffset)
-                                scope.launch {
-                                    val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                    repository.replaceText(screen.rootId, screen.docId, newText)
-                                }
-                            }
-                            is SlashAction.InsertBlock -> {
-                                val updatedBlocks = previousBlocks.map {
-                                    if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                }
-                                pendingOverrideBlocks = updatedBlocks
-                                caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                broadcastCaret(caretOffset)
-                                scope.launch {
-                                    val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                    repository.replaceText(screen.rootId, screen.docId, newText)
-                                }
-                            }
-                            is SlashAction.InsertTable -> {
-                                val updatedBlocks = previousBlocks.map {
-                                    if (it.id == targetBlock?.id) it.copy(type = BlockType.Table(action.headers, action.rows), text = "", revision = it.revision + 1) else it
-                                }
-                                pendingOverrideBlocks = updatedBlocks
-                                caretOffset = targetBlock?.docStartIndex ?: 0
-                                broadcastCaret(caretOffset)
-                                scope.launch {
-                                    val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                    repository.replaceText(screen.rootId, screen.docId, newText)
-                                }
-                            }
-                            is SlashAction.InsertSemanticPill -> {
-                                val updatedBlocks = previousBlocks.map {
-                                    if (it.id == targetBlock?.id) it.copy(text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                }
-                                val initialText = action.initialText.ifEmpty { "Entity" }
-                                val insertPos = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                val baseText = BlockDecomposer.reconstructText(updatedBlocks)
-                                val clampedPos = insertPos.coerceIn(0, baseText.length)
-                                val newDocText = baseText.substring(0, clampedPos) + initialText + baseText.substring(clampedPos)
-
-                                val spanId = "span-${(100000..999999).random()}"
-                                val newSpan = EditorSpan(
-                                    spanId = spanId,
-                                    start = clampedPos,
-                                    end = clampedPos + initialText.length,
-                                    style = action.style,
-                                )
-                                updateSpans(currentSpans + newSpan)
-                                caretOffset = clampedPos + initialText.length
-                                broadcastCaret(caretOffset)
-
-                                scope.launch {
-                                    repository.replaceText(screen.rootId, screen.docId, newDocText)
-                                }
-
-                                val carrier = initialText
-                                val quads = computeEmittedQuads(newSpan.style, spanId, carrier)
-                                activeQuadInspector = QuadInspectorState(
-                                    spanId = spanId,
-                                    blockId = blockCoord.blockId,
-                                    style = newSpan.style,
-                                    textCarrier = carrier,
-                                    emittedQuads = quads,
-                                    docId = screen.docId,
-                                )
-                            }
-                        }
-                    }
-                    is ExecuteSelectedSlashItem -> {
-                        val item = activeSlashMenu?.selectedItem
-                        if (item != null) {
-                            val menu = activeSlashMenu
-                            val targetBlock = if (menu != null) previousBlocks.firstOrNull { it.id == menu.blockId } else (previousBlocks.firstOrNull())
-                            val trigOffset = menu?.triggerOffsetInBlock ?: 0
-                            val queryLen = menu?.query?.length ?: 0
-
-                            val blockTextWithoutSlash = if (targetBlock != null && trigOffset in 0..targetBlock.text.length) {
-                                val before = targetBlock.text.substring(0, trigOffset)
-                                val after = if (trigOffset + 1 + queryLen <= targetBlock.text.length) targetBlock.text.substring(trigOffset + 1 + queryLen) else ""
-                                before + after
-                            } else {
-                                targetBlock?.text ?: ""
-                            }
-
-                            activeSlashMenu = null
-
-                            when (val action = item.action) {
-                                is SlashAction.ChangeBlockType -> {
-                                    val updatedBlocks = previousBlocks.map {
-                                        if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                    }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                    broadcastCaret(caretOffset)
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                                is SlashAction.InsertBlock -> {
-                                    val updatedBlocks = previousBlocks.map {
-                                        if (it.id == targetBlock?.id) it.copy(type = action.type, text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                    }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    caretOffset = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                    broadcastCaret(caretOffset)
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                                is SlashAction.InsertTable -> {
-                                    val updatedBlocks = previousBlocks.map {
-                                        if (it.id == targetBlock?.id) it.copy(type = BlockType.Table(action.headers, action.rows), text = "", revision = it.revision + 1) else it
-                                    }
-                                    pendingOverrideBlocks = updatedBlocks
-                                    caretOffset = targetBlock?.docStartIndex ?: 0
-                                    broadcastCaret(caretOffset)
-                                    scope.launch {
-                                        val newText = BlockDecomposer.reconstructText(updatedBlocks)
-                                        repository.replaceText(screen.rootId, screen.docId, newText)
-                                    }
-                                }
-                                is SlashAction.InsertSemanticPill -> {
-                                    val updatedBlocks = previousBlocks.map {
-                                        if (it.id == targetBlock?.id) it.copy(text = blockTextWithoutSlash, revision = it.revision + 1) else it
-                                    }
-                                    val initialText = action.initialText.ifEmpty { "Entity" }
-                                    val insertPos = (targetBlock?.docStartIndex ?: 0) + trigOffset
-                                    val baseText = BlockDecomposer.reconstructText(updatedBlocks)
-                                    val clampedPos = insertPos.coerceIn(0, baseText.length)
-                                    val newDocText = baseText.substring(0, clampedPos) + initialText + baseText.substring(clampedPos)
-
-                                    val spanId = "span-${(100000..999999).random()}"
-                                    val newSpan = EditorSpan(
-                                        spanId = spanId,
-                                        start = clampedPos,
-                                        end = clampedPos + initialText.length,
-                                        style = action.style,
-                                    )
-                                    updateSpans(currentSpans + newSpan)
-                                    caretOffset = clampedPos + initialText.length
-                                    broadcastCaret(caretOffset)
-
-                                    scope.launch {
-                                        repository.replaceText(screen.rootId, screen.docId, newDocText)
-                                    }
-
-                                    val carrier = initialText
-                                    val quads = computeEmittedQuads(newSpan.style, spanId, carrier)
-                                    activeQuadInspector = QuadInspectorState(
-                                        spanId = spanId,
-                                        blockId = blockCoord.blockId,
-                                        style = newSpan.style,
-                                        textCarrier = carrier,
-                                        emittedQuads = quads,
-                                        docId = screen.docId,
-                                    )
-                                }
-                            }
-                        } else {
-                            activeSlashMenu = null
-                        }
-                    }
-                    is CloseSlashMenu -> {
-                        activeSlashMenu = null
-                    }
-                    is InspectQuad -> {
-                        val span = currentSpans.firstOrNull { it.spanId == event.spanId }
-                        if (span != null) {
-                            val text = docState.text
-                            val carrier = text.substring(span.start.coerceIn(0, text.length), span.end.coerceIn(0, text.length))
-                            val quads = computeEmittedQuads(span.style, span.spanId, carrier)
-                            val coord = translator.unicodeToBlockCoordinate(span.start)
-                            activeQuadInspector = QuadInspectorState(
-                                spanId = span.spanId,
-                                blockId = coord.blockId,
-                                style = span.style,
-                                textCarrier = carrier,
-                                emittedQuads = quads,
-                                docId = screen.docId,
-                            )
-                        }
-                    }
-                    is UpdateQuadSpan -> {
-                        updateSpans(currentSpans.map { if (it.spanId == event.spanId) it.copy(style = event.newStyle) else it })
-                        val span = currentSpans.firstOrNull { it.spanId == event.spanId }
-                        if (span != null) {
-                            val text = docState.text
-                            val carrier = text.substring(span.start.coerceIn(0, text.length), span.end.coerceIn(0, text.length))
-                            val quads = computeEmittedQuads(span.style, span.spanId, carrier)
-                            val coord = translator.unicodeToBlockCoordinate(span.start)
-                            activeQuadInspector = QuadInspectorState(
-                                spanId = span.spanId,
-                                blockId = coord.blockId,
-                                style = span.style,
-                                textCarrier = carrier,
-                                emittedQuads = quads,
-                                docId = screen.docId,
-                            )
-                        }
-                    }
-                    is CloseQuadInspector -> {
-                        activeQuadInspector = null
                     }
                     is JumpToCollaborator -> {
                         val caret = presenceState.remoteCarets.firstOrNull { it.peerId == event.peerId }
                         if (caret != null) {
-                            val blockRanges = currentBlocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
-                            val targetBlock = FollowModeCoordinator.findTargetBlockId(caret.offset, blockRanges)
-                            currentJumpTargetBlockId = targetBlock
+                            val resolved = caret.resolveOffset(rope)
+                            val targetBlock = rope.blockAt(resolved.coerceIn(0, rope.length))
+                            currentJumpTargetBlockId = targetBlock.id.id.toString()
                             currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                            baseController.revealBlock(targetBlock.id)
                         }
                     }
                     is FollowCollaborator -> {
@@ -1182,10 +430,11 @@ public class DocumentEditorPresenter(
                             currentFollowingPeerId = event.peerId
                             val caret = presenceState.remoteCarets.firstOrNull { it.peerId == event.peerId }
                             if (caret != null) {
-                                val blockRanges = currentBlocks.map { it.id to (it.docStartIndex until (it.docStartIndex + it.text.length + 1)) }
-                                val targetBlock = FollowModeCoordinator.findTargetBlockId(caret.offset, blockRanges)
-                                currentJumpTargetBlockId = targetBlock
+                                val resolved = caret.resolveOffset(rope)
+                                val targetBlock = rope.blockAt(resolved.coerceIn(0, rope.length))
+                                currentJumpTargetBlockId = targetBlock.id.id.toString()
                                 currentFocusPulseTimestamp = Clock.System.now().toEpochMilliseconds()
+                                baseController.revealBlock(targetBlock.id)
                             }
                         }
                     }
@@ -1198,7 +447,15 @@ public class DocumentEditorPresenter(
                     is ToggleIncognito -> {
                         isIncognitoMode = event.enabled
                         if (!isIncognitoMode) {
-                            broadcastCaret(caretOffset, selStart, selEnd)
+                            val sel = baseController.selection.value
+                            scope.launch {
+                                repository.updateLocalCaret(
+                                    screen.docId,
+                                    sel.focus.index,
+                                    if (sel.isCollapsed) null else sel.minIndex,
+                                    if (sel.isCollapsed) null else sel.maxIndex,
+                                )
+                            }
                         }
                     }
                     is ToggleRosterPopover -> {
@@ -1206,9 +463,20 @@ public class DocumentEditorPresenter(
                     }
                     is ClearJumpHighlight -> {
                         currentJumpTargetBlockId = null
+                        baseController.clearRevealRequest()
                     }
                     is NavigateToFragment -> {
-                        resolveAndJumpToFragment(event.fragment, docState.text, currentBlocks)
+                        currentActiveFragment = event.fragment
+                        when (stageController) {
+                            is StageEditorController.MdldStage -> stageController.controller.revealEntity(event.fragment)
+                            is StageEditorController.MarkdownStage -> {
+                                val entry = stageController.controller.toc.value.firstOrNull {
+                                    it.slug.equals(event.fragment.removePrefix("#"), ignoreCase = true)
+                                }
+                                if (entry != null) stageController.controller.revealHeading(entry.blockId)
+                            }
+                            is StageEditorController.TextStage -> {}
+                        }
                     }
                     is CopyCanonicalUrl -> {
                         val url = DocumentUrlHelper.buildCanonicalUrl(screen.docId, event.fragment ?: currentActiveFragment)
@@ -1220,29 +488,6 @@ public class DocumentEditorPresenter(
                     }
                     is UpdateActiveHeading -> {
                         currentActiveHeading = event.heading
-                    }
-                    is RenameDocument -> {
-                        val trimmed = event.newTitle.trim()
-                        if (trimmed.isNotBlank()) {
-                            scope.launch {
-                                repository.renameDocument(screen.rootId, screen.docId, trimmed)
-                            }
-                        }
-                    }
-                    is Undo -> {
-                        scope.launch {
-                            repository.undo(screen.rootId, screen.docId)
-                        }
-                    }
-                    is Redo -> {
-                        scope.launch {
-                            repository.redo(screen.rootId, screen.docId)
-                        }
-                    }
-                    is Save -> {
-                        scope.launch {
-                            repository.saveDocument(screen.rootId, screen.docId)
-                        }
                     }
                 }
             },

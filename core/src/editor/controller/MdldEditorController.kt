@@ -70,6 +70,7 @@ import io.github.ptitjes.lava.core.format.mdld.QuadExtractionTarget
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.format.mdld.SubjectDeclarationKind
 import io.github.ptitjes.lava.core.format.mdld.insertMdld
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -143,12 +144,14 @@ public class MdldEditorController(
     public val linkRouter: SemanticLinkRouter = SemanticLinkRouter(),
     override val styleProvider: BlockStyleProvider<MdldRichTextRope, RichBlockRange<MdldBlock>> = MdldStyleProvider,
     initialMode: EditorMode = EditorMode.Edit,
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     inlineActionBarDebounceMs: Long = 150L,
 ) : BaseEditorController<MdldRichTextCrdt, MdldRichTextRope, MdldRichTextEditor, RichBlockRange<MdldBlock>>(
     document = document,
     styleProvider = styleProvider,
     initialMode = initialMode,
+    dispatcher = dispatcher,
     scope = scope,
     inlineActionBarDebounceMs = inlineActionBarDebounceMs,
 ) {

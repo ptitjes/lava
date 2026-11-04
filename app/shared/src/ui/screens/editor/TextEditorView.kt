@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,6 +88,7 @@ public fun TextEditorView(
     layoutRegistry: VisibleBlockLayoutRegistry = remember { VisibleBlockLayoutRegistry() },
     showTopToolbar: Boolean = true,
     headerContent: (@Composable () -> Unit)? = null,
+    viewportOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
     trailingToolbarActions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = LavaTheme.colors
@@ -244,6 +246,10 @@ public fun TextEditorView(
                 item(key = "editor-footer-spacing") {
                     Box(modifier = Modifier.height(spacing.xxl))
                 }
+            }
+
+            if (viewportOverlayContent != null) {
+                viewportOverlayContent()
             }
 
             // Render active overlay (in Stage 1, InlineActionBar)

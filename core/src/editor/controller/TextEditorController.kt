@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.model.RopeImeCompositionState
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.PlainTextStyleProvider
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,8 @@ public open class BaseEditorController<S, R : TextRope, E : TextEditor, B : Bloc
     public open val document: Document<S, R, E>,
     public open val styleProvider: BlockStyleProvider<R, B>,
     initialMode: EditorMode = EditorMode.Edit,
-    protected val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    public val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    protected val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     public val inlineActionBarDebounceMs: Long = 150L,
 ) : AutoCloseable {
 
@@ -800,12 +802,14 @@ public class TextEditorController(
     override val document: Text,
     override val styleProvider: BlockStyleProvider<TextRope, BlockRange> = PlainTextStyleProvider,
     initialMode: EditorMode = EditorMode.Edit,
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     inlineActionBarDebounceMs: Long = 150L,
 ) : BaseEditorController<TextCrdt, TextRope, TextEditor, BlockRange>(
     document = document,
     styleProvider = styleProvider,
     initialMode = initialMode,
+    dispatcher = dispatcher,
     scope = scope,
     inlineActionBarDebounceMs = inlineActionBarDebounceMs,
 )

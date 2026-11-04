@@ -46,6 +46,7 @@ import io.github.ptitjes.lava.core.format.markdown.activeTocEntryAt
 import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
 import io.github.ptitjes.lava.core.format.markdown.toc
 import io.github.ptitjes.lava.core.format.markdown.tocTree
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,12 +112,14 @@ public class MdEditorController(
     override val document: MdRichText,
     override val styleProvider: BlockStyleProvider<MdRichTextRope, RichBlockRange<MdBlock>> = MarkdownStyleProvider,
     initialMode: EditorMode = EditorMode.Edit,
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     inlineActionBarDebounceMs: Long = 150L,
 ) : BaseEditorController<MdRichTextCrdt, MdRichTextRope, MdRichTextEditor, RichBlockRange<MdBlock>>(
     document = document,
     styleProvider = styleProvider,
     initialMode = initialMode,
+    dispatcher = dispatcher,
     scope = scope,
     inlineActionBarDebounceMs = inlineActionBarDebounceMs,
 ) {

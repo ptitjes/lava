@@ -5,17 +5,32 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.crdt.Document
+import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
-import io.github.ptitjes.lava.core.editor.model.EditorSpan
-import io.github.ptitjes.lava.core.session.DocumentSession
+import io.github.ptitjes.lava.core.crdt.TextEditor
+import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
+import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
+import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.core.session.AnyDocumentSession
 import io.github.ptitjes.lava.core.session.DocumentSessionHandle
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.getOrLoadMdDocument
+import io.github.ptitjes.lava.core.storage.getOrLoadMdldDocument
 import io.github.ptitjes.lava.core.storage.getOrLoadTextDocument
-import io.github.ptitjes.lava.core.storage.loadTextDocument
-import io.github.ptitjes.lava.core.storage.save
+import io.github.ptitjes.lava.core.storage.loadDocumentByType
+import io.github.ptitjes.lava.core.storage.saveDocumentByType
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +63,9 @@ public sealed interface DocumentChangeEvent {
         val markdownText: String,
         val causalWatermark: Int,
         val isLocal: Boolean = true,
+        val docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        val plainText: String = markdownText,
+        val quads: List<Quad> = emptyList(),
     ) : DocumentChangeEvent
 
     public data class TitleChanged(
@@ -60,7 +78,7 @@ public sealed interface DocumentChangeEvent {
 
 public interface DocumentRepository : AutoCloseable {
     override fun close() {}
-    public val activeSessions: StateFlow<Map<String, DocumentSession>> get() = MutableStateFlow(emptyMap())
+    public val activeSessions: StateFlow<Map<String, AnyDocumentSession>> get() = MutableStateFlow(emptyMap())
     public val documentEvents: Flow<DocumentChangeEvent> get() = emptyFlow()
 
     public fun observeDocument(rootId: String, docId: String): StateFlow<DocumentState>
@@ -84,7 +102,7 @@ public interface DocumentRepository : AutoCloseable {
         docId: String,
         offset: Int,
         selectionStart: Int? = null,
-        selectionEnd: Int? = null
+        selectionEnd: Int? = null,
     )
 
     public suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle
@@ -93,23 +111,13 @@ public interface DocumentRepository : AutoCloseable {
     public suspend fun applyChange(
         docId: String,
         rootId: String? = null,
-        mutation: (io.github.ptitjes.lava.core.crdt.Text) -> Unit,
+        mutation: (Text) -> Unit,
     ): Boolean = false
 
     public suspend fun readDocumentText(docId: String, rootId: String? = null): String = ""
     public suspend fun encodeDocumentState(docId: String): ByteArray? = null
     public suspend fun mergeRemoteDocumentState(docId: String, rootId: String? = null, remoteBytes: ByteArray): Boolean = false
     public suspend fun compactDocument(docId: String, maxOpsThreshold: Int = 100): Boolean = false
-
-    public fun getDocumentSpans(docId: String): List<EditorSpan> = emptyList()
-    public fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {}
-    public fun setFormatting(rootId: String, docId: String, span: EditorSpan) {
-        val current = getDocumentSpans(docId).filter { it.spanId != span.spanId }
-        setDocumentSpans(docId, current + span)
-    }
-    public fun removeFormatting(rootId: String, docId: String, spanId: String) {
-        setDocumentSpans(docId, getDocumentSpans(docId).filter { it.spanId != spanId })
-    }
 }
 
 @OptIn(ExperimentalAtomicApi::class)
@@ -136,7 +144,6 @@ public class LavaDocumentRepository(
             _syncRepositoryFlow.update { value }
             sessionManager.syncRepository = value
         }
-    private val documentSpans = AtomicReference<Map<String, List<EditorSpan>>>(emptyMap())
 
     private val _documentEvents = MutableSharedFlow<DocumentChangeEvent>(
         replay = 16,
@@ -144,7 +151,7 @@ public class LavaDocumentRepository(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     override val documentEvents: Flow<DocumentChangeEvent> = _documentEvents.asSharedFlow()
-    override val activeSessions: StateFlow<Map<String, DocumentSession>> = sessionManager.activeSessions
+    override val activeSessions: StateFlow<Map<String, AnyDocumentSession>> = sessionManager.activeSessions
 
     private val documentEventListeners = AtomicReference<List<(DocumentChangeEvent) -> Unit>>(emptyList())
 
@@ -196,13 +203,14 @@ public class LavaDocumentRepository(
         clockCut: us.tractat.kuilt.crdt.VersionVector,
     ): Boolean = withContext(dispatcher) {
         val session = sessionManager.getSession(docId)
+        val docTypeId = session?.docTypeId ?: sessionManager.resolveDocTypeId(findRootIdForDoc(docId), docId)
         val doc = if (session != null && !session.isDisposed) {
             session.document
         } else {
-            loadTextDocument(store, docId, peerId) ?: return@withContext false
+            loadDocumentByType(store, docId, docTypeId, peerId) ?: return@withContext false
         }
         doc.compact(fugueCut, spanCut, clockCut)
-        doc.save(store, docId)
+        saveDocumentByType(doc, docTypeId, store, docId)
         if (session != null && !session.isDisposed) {
             session.updateContentState()
         }
@@ -212,7 +220,7 @@ public class LavaDocumentRepository(
     public fun peekDocumentText(docId: String): String? {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
-            return existingSession.document.text()
+            return existingSession.serializedText()
         }
         return null
     }
@@ -231,8 +239,11 @@ public class LavaDocumentRepository(
             _documentEvents.tryEmit(event)
         } else {
             scope.launch(dispatcher) {
+                val docTypeId = sessionManager.resolveDocTypeId(rootId, docId)
                 val text = peekDocumentText(docId)
-                    ?: runSuspendCatching { loadTextDocument(store, docId, peerId)?.text() }.getOrNull()
+                    ?: runSuspendCatching {
+                        loadDocumentByType(store, docId, docTypeId, peerId)?.text()
+                    }.getOrNull()
                     ?: ""
                 val event = DocumentChangeEvent.TitleChanged(
                     docId = docId,
@@ -245,14 +256,6 @@ public class LavaDocumentRepository(
         }
     }
 
-    override fun getDocumentSpans(docId: String): List<EditorSpan> {
-        return documentSpans.load()[docId] ?: emptyList()
-    }
-
-    override fun setDocumentSpans(docId: String, spans: List<EditorSpan>) {
-        documentSpans.update { it + (docId to spans) }
-    }
-
     override suspend fun acquireSession(rootId: String, docId: String): DocumentSessionHandle {
         return sessionManager.acquireSession(rootId, docId)
     }
@@ -261,7 +264,7 @@ public class LavaDocumentRepository(
         val session = sessionManager.getSession(docId)
         if (session != null) {
             session.document.flushActiveGroup()
-            session.document.save(store, docId)
+            session.save()
             sessionManager.releaseAndEvict(docId)
         }
     }.await()
@@ -274,24 +277,43 @@ public class LavaDocumentRepository(
         rootId: String,
         docId: String,
         isLocal: Boolean = true,
-        mutateBlock: suspend (Text) -> Boolean,
+        mutateBlock: suspend (Document<*, out TextRope, out TextEditor>, String) -> Boolean,
     ): Boolean {
-        val doc = (syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document as? Text)
-            ?: sessionManager.openDocuments[docId]
-            ?: getOrLoadTextDocument(store, docId, peerId)
+        val docTypeId = sessionManager.resolveDocTypeId(rootId, docId)
+        val repDoc = syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document
+        val openDoc = sessionManager.openDocuments[docId]
+        val doc: Document<*, out TextRope, out TextEditor> = when (docTypeId) {
+            DocTypeIds.TEXT -> (repDoc as? Text) ?: (openDoc as? Text) ?: getOrLoadTextDocument(store, docId, peerId)
+            DocTypeIds.MARKDOWN -> (repDoc as? MdRichText) ?: (openDoc as? MdRichText) ?: getOrLoadMdDocument(store, docId, peerId)
+            else -> (repDoc as? MdldRichText) ?: (openDoc as? MdldRichText) ?: getOrLoadMdldDocument(store, docId, peerId)
+        }
         sessionManager.openDocumentsRef.update { it + (docId to doc) }
-        val changed = mutateBlock(doc)
+        val changed = mutateBlock(doc, docTypeId)
         if (changed) {
             doc.flushActiveGroup()
-            doc.save(store, docId)
+            saveDocumentByType(doc, docTypeId, store, docId)
             val title = treeRepository.findDocTitle(docId) ?: docId
+            val plainText = doc.text()
+            val serializedText = when (doc) {
+                is MdldRichText -> MDLDCodec.serialize(doc.currentRope)
+                is MdRichText -> MarkdownSerializer.serialize(doc.currentRope)
+                else -> plainText
+            }
+            val quads = if (doc is MdldRichText) {
+                QuadExtractor.extractQuads(doc.currentRope, docId)
+            } else {
+                emptyList()
+            }
             val event = DocumentChangeEvent.ContentChanged(
                 docId = docId,
                 rootId = rootId,
                 title = title,
-                markdownText = doc.text(),
+                markdownText = serializedText,
                 causalWatermark = doc.lamportClock.toInt(),
                 isLocal = isLocal,
+                docTypeId = docTypeId,
+                plainText = plainText,
+                quads = quads,
             )
             _documentEvents.tryEmit(event)
             notifyDocumentEvent(event)
@@ -316,7 +338,7 @@ public class LavaDocumentRepository(
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.insertText(offset, text)
         } else {
-            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+            mutateWithoutAcquiringHandle(rootId, docId) { doc, _ ->
                 doc.edit(coalesce = false) {
                     insert(offset, text)
                 }
@@ -331,7 +353,7 @@ public class LavaDocumentRepository(
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.deleteText(offset, length)
         } else {
-            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+            mutateWithoutAcquiringHandle(rootId, docId) { doc, _ ->
                 doc.edit(coalesce = false) {
                     delete(offset..<(offset + length))
                 }
@@ -346,7 +368,7 @@ public class LavaDocumentRepository(
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.replaceRange(offset, length, replacement)
         } else {
-            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+            mutateWithoutAcquiringHandle(rootId, docId) { doc, _ ->
                 doc.edit(coalesce = false) {
                     replace(offset..<(offset + length), replacement)
                 }
@@ -361,7 +383,7 @@ public class LavaDocumentRepository(
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.replaceText(newText)
         } else {
-            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+            mutateWithoutAcquiringHandle(rootId, docId) { doc, _ ->
                 doc.edit(coalesce = false) {
                     replace(0..<length, newText)
                 }
@@ -376,7 +398,7 @@ public class LavaDocumentRepository(
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.undo()
         } else {
-            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+            mutateWithoutAcquiringHandle(rootId, docId) { doc, _ ->
                 val success = doc.undo()
                 if (success) {
                     syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
@@ -391,7 +413,7 @@ public class LavaDocumentRepository(
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.redo()
         } else {
-            mutateWithoutAcquiringHandle(rootId, docId) { doc ->
+            mutateWithoutAcquiringHandle(rootId, docId) { doc, _ ->
                 val success = doc.redo()
                 if (success) {
                     syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
@@ -431,21 +453,40 @@ public class LavaDocumentRepository(
     ): Boolean = scope.async {
         val effectiveRootId = rootId ?: findRootIdForDoc(docId)
         val existingSession = sessionManager.getSession(docId)
-        if (existingSession != null && !existingSession.isDisposed) {
-            existingSession.applyChange(mutation)
+        if (existingSession != null && !existingSession.isDisposed && existingSession.document is Text) {
+            val textDoc = existingSession.document as Text
+            mutation(textDoc)
+            textDoc.flushActiveGroup()
+            existingSession.save()
+            existingSession.updateContentState()
+            true
         } else {
-            mutateWithoutAcquiringHandle(effectiveRootId, docId) { doc ->
-                mutation(doc)
-                true
-            }
+            val textDoc = getOrLoadTextDocument(store, docId, peerId)
+            sessionManager.openDocumentsRef.update { it + (docId to textDoc) }
+            mutation(textDoc)
+            textDoc.flushActiveGroup()
+            saveDocumentByType(textDoc, DocTypeIds.TEXT, store, docId)
+            val title = treeRepository.findDocTitle(docId) ?: docId
+            val event = DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = effectiveRootId,
+                title = title,
+                markdownText = textDoc.text(),
+                causalWatermark = textDoc.lamportClock.toInt(),
+                isLocal = true,
+                docTypeId = DocTypeIds.TEXT,
+                plainText = textDoc.text(),
+            )
+            _documentEvents.tryEmit(event)
+            notifyDocumentEvent(event)
+            true
         }
     }.await()
-
 
     override suspend fun readDocumentText(docId: String, rootId: String?): String = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
-            existingSession.document.text()
+            existingSession.serializedText()
         } else {
             store.read(DurableStoreKeys.docText(docId))?.decodeToString() ?: ""
         }
@@ -454,7 +495,7 @@ public class LavaDocumentRepository(
     override suspend fun encodeDocumentState(docId: String): ByteArray? = withContext(dispatcher) {
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
-            TextCrdt.encode(existingSession.document.currentState)
+            existingSession.encodeCurrentState()
         } else {
             store.read(DurableStoreKeys.docContent(docId))
         }
@@ -470,9 +511,34 @@ public class LavaDocumentRepository(
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.mergeRemoteState(remoteBytes)
         } else {
-            mutateWithoutAcquiringHandle(effectiveRootId, docId, isLocal = false) { doc ->
-                val remoteCrdt = TextCrdt.decode(remoteBytes)
-                val success = doc.piece(remoteCrdt)
+            mutateWithoutAcquiringHandle(effectiveRootId, docId, isLocal = false) { doc, _ ->
+                val success = when (doc) {
+                    is Text -> {
+                        val remoteCrdt = TextCrdt.decode(remoteBytes)
+                        doc.piece(remoteCrdt)
+                    }
+                    is MdRichText -> {
+                        val remoteCrdt = runCatching {
+                            RichTextCrdt.decode(remoteBytes, MdBlock.serializer(), MdSpan.serializer())
+                        }.getOrNull()
+                        if (remoteCrdt != null) {
+                            doc.piece(remoteCrdt)
+                        } else {
+                            false
+                        }
+                    }
+                    is MdldRichText -> {
+                        val remoteCrdt = runCatching {
+                            RichTextCrdt.decode(remoteBytes, MdldBlock.serializer(), MdldSpan.serializer())
+                        }.getOrNull()
+                        if (remoteCrdt != null) {
+                            doc.piece(remoteCrdt)
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
                 if (success) {
                     syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
                 }
@@ -485,12 +551,13 @@ public class LavaDocumentRepository(
         val existingSession = sessionManager.getSession(docId)
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.document.flushActiveGroup()
-            existingSession.document.save(store, docId)
+            existingSession.save()
             existingSession.updateContentState()
             true
         } else {
-            val doc = loadTextDocument(store, docId, peerId) ?: return@withContext false
-            doc.save(store, docId)
+            val docTypeId = sessionManager.resolveDocTypeId(findRootIdForDoc(docId), docId)
+            val doc = loadDocumentByType(store, docId, docTypeId, peerId) ?: return@withContext false
+            saveDocumentByType(doc, docTypeId, store, docId)
             true
         }
     }
@@ -501,15 +568,20 @@ public class LavaDocumentRepository(
             ?: (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.name
             ?: docId
         existingSession?.updateContentState(title)
-        val event = DocumentChangeEvent.ContentChanged(
-            docId = docId,
-            rootId = rootId,
-            title = title,
-            markdownText = text,
-            causalWatermark = lamportClock.toInt(),
-            isLocal = false,
-        )
+        val event = if (existingSession != null) {
+            existingSession.buildContentChangedEvent(isLocal = false)
+        } else {
+            DocumentChangeEvent.ContentChanged(
+                docId = docId,
+                rootId = rootId,
+                title = title,
+                markdownText = text,
+                causalWatermark = lamportClock.toInt(),
+                isLocal = false,
+            )
+        }
         _documentEvents.tryEmit(event)
+        notifyDocumentEvent(event)
     }
 
     override fun observePresence(docId: String): StateFlow<PresenceState> {

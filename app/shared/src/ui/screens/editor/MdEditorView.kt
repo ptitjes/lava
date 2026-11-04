@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -81,6 +82,7 @@ public fun MdEditorView(
     showTopToolbar: Boolean = true,
     onNavigateToUrl: ((String) -> Unit)? = null,
     headerContent: (@Composable () -> Unit)? = null,
+    viewportOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
     trailingToolbarActions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = LavaTheme.colors
@@ -346,6 +348,10 @@ public fun MdEditorView(
                 item(key = "editor-footer-spacing") {
                     Box(modifier = Modifier.height(spacing.xxl))
                 }
+            }
+
+            if (viewportOverlayContent != null) {
+                viewportOverlayContent()
             }
 
             // Render mutually exclusive active overlay

@@ -1,9 +1,30 @@
 package io.github.ptitjes.lava.core.session
 
 import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.crdt.Document
+import io.github.ptitjes.lava.core.crdt.DocumentCrdt
+import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
+import io.github.ptitjes.lava.core.crdt.TextEditor
+import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextCrdt
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextEditor
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
+import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
+import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextCrdt
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextEditor
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
+import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.LavaTreeRepository
@@ -13,6 +34,8 @@ import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.save
+import io.github.ptitjes.lava.core.storage.saveMd
+import io.github.ptitjes.lava.core.storage.saveMdld
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.sync.PresenceChannel
 import io.github.ptitjes.lava.core.util.runSuspendCatching
@@ -51,12 +74,12 @@ public enum class DocumentSessionStatus {
 }
 
 /**
- * Handle representing an acquired reference to a [DocumentSession].
+ * Handle representing an acquired reference to an [AnyDocumentSession].
  * Multiple tabs or detached windows viewing the same document acquire independent handles
- * bound to the same underlying [DocumentSession].
+ * bound to the same underlying session.
  */
 public interface DocumentSessionHandle : AutoCloseable {
-    public val session: DocumentSession
+    public val session: AnyDocumentSession
     public val isReleased: Boolean
     public fun release()
     override fun close() {
@@ -65,68 +88,110 @@ public interface DocumentSessionHandle : AutoCloseable {
 }
 
 /**
- * An active in-memory document session coordinating CRDT synchronization,
- * collaborative presence, and UI state flows for a single document.
- *
- * Multiple tabs or windows viewing the same document share a single underlying
- * [DocumentSession] instance, avoiding duplicate CRDT instances or redundant
- * network channel subscriptions.
+ * Sealed type-erased interface over heterogeneous active [DocumentSession] instances
+ * (`TextDocumentSession`, `MdDocumentSession`, `MdldDocumentSession`).
  */
-public class DocumentSession(
-    public val rootId: String,
-    public val docId: String,
+public sealed interface AnyDocumentSession {
+    public val rootId: String
+    public val docId: String
+    public val docTypeId: String
+    public val title: String
+    public val document: Document<*, out TextRope, out TextEditor>
+    public val rope: StateFlow<TextRope>
+    public val contentState: StateFlow<DocumentState>
+    public val presenceState: StateFlow<PresenceState>
+    public val presence: StateFlow<PresenceState>
+    public val framePacedPresence: Flow<PresenceState>
+    public val status: StateFlow<DocumentSessionStatus>
+    public val refCount: StateFlow<Int>
+    public val isEvicting: Boolean
+    public val isDisposed: Boolean
+
+    public fun acquire(): DocumentSessionHandle
+    public suspend fun insertText(offset: Int, text: String)
+    public suspend fun deleteText(offset: Int, length: Int)
+    public suspend fun replaceRange(offset: Int, length: Int, replacement: String)
+    public suspend fun replaceText(newText: String)
+    public suspend fun undo(): Boolean
+    public suspend fun redo(): Boolean
+    public suspend fun rename(newName: String)
+    public suspend fun save()
+    public suspend fun mergeRemoteState(remoteBytes: ByteArray): Boolean
+    public fun encodeCurrentState(): ByteArray
+    public fun serializedText(): String
+    public fun connectPresence(room: Room): PresenceChannel
+    public fun disconnectPresence()
+    public suspend fun updateLocalCaret(
+        offset: Int,
+        selectionStart: Int? = null,
+        selectionEnd: Int? = null,
+        caretAnchor: CaretAnchor? = null,
+        selectionStartAnchor: CaretAnchor? = null,
+        selectionEndAnchor: CaretAnchor? = null,
+    )
+}
+
+/**
+ * Sealed generic document session coordinating CRDT synchronization, collaborative presence,
+ * and UI state flows for a single document of type `(S, R, E)`.
+ */
+public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : TextEditor>(
+    override val rootId: String,
+    override val docId: String,
+    override val docTypeId: String,
     initialTitle: String = docId,
-    public val document: Text,
+    abstractDocument: Document<S, R, E>,
     public val store: DurableStore,
     public val treeRepository: TreeRepository,
     public val peerId: String = "peer-default",
-    private val manager: DocumentSessionManager,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    protected val manager: DocumentSessionManager,
+    protected val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     parentJob: Job? = null,
     public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
-) {
-    private var _title: String = initialTitle
-    public val title: String get() = _title
+) : AnyDocumentSession {
 
-    private val sessionJob = SupervisorJob(parentJob)
-    private val sessionScope = CoroutineScope(sessionJob + dispatcher)
+    abstract override val document: Document<S, R, E>
+    override val rope: StateFlow<R> get() = document.rope
+
+    private var _title: String = initialTitle
+    override val title: String get() = _title
+
+    protected val sessionJob: Job = SupervisorJob(parentJob)
+    protected val sessionScope: CoroutineScope = CoroutineScope(sessionJob + dispatcher)
 
     private val _refCount = MutableStateFlow(0)
-    public val refCount: StateFlow<Int> = _refCount.asStateFlow()
+    override val refCount: StateFlow<Int> = _refCount.asStateFlow()
 
     private val _status = MutableStateFlow(DocumentSessionStatus.ACTIVE)
-    public val status: StateFlow<DocumentSessionStatus> = _status.asStateFlow()
+    override val status: StateFlow<DocumentSessionStatus> = _status.asStateFlow()
 
-    public val isEvicting: Boolean get() = _status.value == DocumentSessionStatus.EVICTING
-    public val isDisposed: Boolean get() = _status.value == DocumentSessionStatus.DISPOSED
+    override val isEvicting: Boolean get() = _status.value == DocumentSessionStatus.EVICTING
+    override val isDisposed: Boolean get() = _status.value == DocumentSessionStatus.DISPOSED
 
     private val _contentState = MutableStateFlow(
         DocumentState(
             docId = docId,
             rootId = rootId,
             title = _title,
-            text = document.text(),
-            lamportClock = document.lamportClock,
+            text = serializeDocumentText(abstractDocument),
+            lamportClock = abstractDocument.lamportClock,
             isLoaded = true,
-            canUndo = document.canUndo(),
-            canRedo = document.canRedo(),
-        )
+            canUndo = abstractDocument.canUndo(),
+            canRedo = abstractDocument.canRedo(),
+            docTypeId = docTypeId,
+        ),
     )
-    public val contentState: StateFlow<DocumentState> = _contentState.asStateFlow()
+    override val contentState: StateFlow<DocumentState> = _contentState.asStateFlow()
 
     private val _presenceState = MutableStateFlow(
         PresenceState(
             docId = docId,
             localPeerId = peerId,
-        )
+        ),
     )
-    public val presenceState: StateFlow<PresenceState> = _presenceState.asStateFlow()
-    public val presence: StateFlow<PresenceState> get() = presenceState
-
-    /**
-     * 16ms frame-paced stream of collaborator presence updates matching 60fps refresh rate.
-     */
-    public val framePacedPresence: Flow<PresenceState> = _presenceState.framePaced(16L)
+    override val presenceState: StateFlow<PresenceState> = _presenceState.asStateFlow()
+    override val presence: StateFlow<PresenceState> get() = presenceState
+    override val framePacedPresence: Flow<PresenceState> = _presenceState.framePaced(16L)
 
     private data class SavedLocalCaret(
         val offset: Int,
@@ -140,12 +205,20 @@ public class DocumentSession(
     private var localCaret: SavedLocalCaret? = null
     private var presenceJob: Job? = null
     private var treeEventsJob: Job? = null
+    private var initializedObservation: Boolean = false
 
-    init {
-        // Observe mutations from remote peers, local edits, or compactions
+    protected fun startSessionObservations() {
+        if (initializedObservation) return
+        initializedObservation = true
         sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var isFirstEmission = true
             document.rope.collect {
                 updateContentState()
+                if (isFirstEmission) {
+                    isFirstEmission = false
+                } else {
+                    emitDocumentEvent(buildContentChangedEvent(isLocal = true))
+                }
             }
         }
         treeEventsJob = sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -165,9 +238,15 @@ public class DocumentSession(
                 }
             }
         }
-        // Observe presence channels
         observePresenceChannels()
     }
+
+    public fun <T> edit(coalesce: Boolean = true, block: E.() -> T): T =
+        document.edit(coalesce = coalesce, block = block)
+
+    protected abstract suspend fun saveToStore()
+    protected abstract fun decodeRemoteState(remoteBytes: ByteArray): S
+    internal abstract fun buildContentChangedEvent(isLocal: Boolean): DocumentChangeEvent.ContentChanged
 
     private fun observePresenceChannels() {
         presenceJob?.cancel()
@@ -207,11 +286,11 @@ public class DocumentSession(
             )
         } else {
             combine(
-                channels.map { it.presence } + listOf(document.rope)
+                channels.map { it.presence } + listOf(document.rope),
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
                 val presenceMaps = values.dropLast(1).map { it as Map<String, PeerPresence> }
-                val currentRope = values.last() as io.github.ptitjes.lava.core.crdt.TextRope
+                val currentRope = values.last() as TextRope
                 val merged = linkedMapOf<String, PeerPresence>()
                 for (map in presenceMaps) {
                     for ((peer, p) in map) {
@@ -255,10 +334,7 @@ public class DocumentSession(
         }
     }
 
-    /**
-     * Acquire a reference handle to this session for a new tab or window.
-     */
-    public fun acquire(): DocumentSessionHandle {
+    override fun acquire(): DocumentSessionHandle {
         check(!isDisposed) { "Cannot acquire handle for disposed DocumentSession($docId)" }
         _refCount.value += 1
         _status.value = DocumentSessionStatus.ACTIVE
@@ -266,7 +342,7 @@ public class DocumentSession(
 
         return object : DocumentSessionHandle {
             private var released = false
-            override val session: DocumentSession get() = this@DocumentSession
+            override val session: DocumentSession<S, R, E> get() = this@DocumentSession
             override val isReleased: Boolean get() = released
 
             override fun release() {
@@ -289,203 +365,110 @@ public class DocumentSession(
         }
     }
 
-    /**
-     * Reconnect or mark the session active from eviction grace period.
-     */
     internal fun markActive() {
         _status.value = DocumentSessionStatus.ACTIVE
     }
 
-    private fun emitDocumentEvent(event: DocumentChangeEvent) {
+    internal fun emitDocumentEvent(event: DocumentChangeEvent) {
         val listener = onDocumentEvent ?: manager.onDocumentEvent
         listener?.invoke(event)
     }
 
-    public suspend fun insertText(offset: Int, text: String): Unit = sessionScope.async {
+    override suspend fun insertText(offset: Int, text: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         document.edit(coalesce = false) {
             insert(offset, text)
         }
         document.flushActiveGroup()
-        document.save(store, docId)
+        saveToStore()
         updateContentState()
-        emitDocumentEvent(
-            DocumentChangeEvent.ContentChanged(
-                docId = docId,
-                rootId = rootId,
-                title = _title,
-                markdownText = document.text(),
-                causalWatermark = document.lamportClock.toInt(),
-                isLocal = true,
-            )
-        )
     }.await()
 
-    public suspend fun deleteText(offset: Int, length: Int): Unit = sessionScope.async {
+    override suspend fun deleteText(offset: Int, length: Int): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         document.edit(coalesce = false) {
             delete(offset..<(offset + length))
         }
         document.flushActiveGroup()
-        document.save(store, docId)
+        saveToStore()
         updateContentState()
-        emitDocumentEvent(
-            DocumentChangeEvent.ContentChanged(
-                docId = docId,
-                rootId = rootId,
-                title = _title,
-                markdownText = document.text(),
-                causalWatermark = document.lamportClock.toInt(),
-                isLocal = true,
-            )
-        )
     }.await()
 
-    public suspend fun replaceRange(offset: Int, length: Int, replacement: String): Unit = sessionScope.async {
+    override suspend fun replaceRange(offset: Int, length: Int, replacement: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         document.edit(coalesce = false) {
             replace(offset..<(offset + length), replacement)
         }
         document.flushActiveGroup()
-        document.save(store, docId)
+        saveToStore()
         updateContentState()
-        emitDocumentEvent(
-            DocumentChangeEvent.ContentChanged(
-                docId = docId,
-                rootId = rootId,
-                title = _title,
-                markdownText = document.text(),
-                causalWatermark = document.lamportClock.toInt(),
-                isLocal = true,
-            )
-        )
     }.await()
 
-    public suspend fun replaceText(newText: String): Unit = sessionScope.async {
+    override suspend fun replaceText(newText: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         document.edit(coalesce = false) {
             replace(0..<length, newText)
         }
         document.flushActiveGroup()
-        document.save(store, docId)
+        saveToStore()
         updateContentState()
-        emitDocumentEvent(
-            DocumentChangeEvent.ContentChanged(
-                docId = docId,
-                rootId = rootId,
-                title = _title,
-                markdownText = document.text(),
-                causalWatermark = document.lamportClock.toInt(),
-                isLocal = true,
-            )
-        )
     }.await()
 
-    public suspend fun applyChange(mutation: (Text) -> Unit): Boolean = sessionScope.async {
+    public suspend fun applyChange(mutation: (Document<S, R, E>) -> Unit): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
         mutation(document)
         document.flushActiveGroup()
-        document.save(store, docId)
+        saveToStore()
         updateContentState()
-        emitDocumentEvent(
-            DocumentChangeEvent.ContentChanged(
-                docId = docId,
-                rootId = rootId,
-                title = _title,
-                markdownText = document.text(),
-                causalWatermark = document.lamportClock.toInt(),
-                isLocal = true,
-            )
-        )
         true
     }.await()
 
-    public suspend fun applyPatch(patch: Patch<TextCrdt>): Boolean = sessionScope.async {
+    public suspend fun applyPatch(patch: Patch<S>): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot apply patch to disposed DocumentSession($docId)" }
         val success = document.applyPatch(patch)
         if (success) {
-            document.save(store, docId)
+            saveToStore()
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
-            emitDocumentEvent(
-                DocumentChangeEvent.ContentChanged(
-                    docId = docId,
-                    rootId = rootId,
-                    title = _title,
-                    markdownText = document.text(),
-                    causalWatermark = document.lamportClock.toInt(),
-                    isLocal = false,
-                )
-            )
         }
         success
     }.await()
 
-    public suspend fun undo(): Boolean = sessionScope.async {
+    override suspend fun undo(): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot undo disposed DocumentSession($docId)" }
         val success = document.undo()
         if (success) {
-            document.save(store, docId)
+            saveToStore()
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
-            emitDocumentEvent(
-                DocumentChangeEvent.ContentChanged(
-                    docId = docId,
-                    rootId = rootId,
-                    title = _title,
-                    markdownText = document.text(),
-                    causalWatermark = document.lamportClock.toInt(),
-                    isLocal = true,
-                )
-            )
         }
         success
     }.await()
 
-    public suspend fun redo(): Boolean = sessionScope.async {
+    override suspend fun redo(): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot redo disposed DocumentSession($docId)" }
         val success = document.redo()
         if (success) {
-            document.save(store, docId)
+            saveToStore()
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
-            emitDocumentEvent(
-                DocumentChangeEvent.ContentChanged(
-                    docId = docId,
-                    rootId = rootId,
-                    title = _title,
-                    markdownText = document.text(),
-                    causalWatermark = document.lamportClock.toInt(),
-                    isLocal = true,
-                )
-            )
         }
         success
     }.await()
 
-    public suspend fun mergeRemoteState(remoteBytes: ByteArray): Boolean = sessionScope.async {
+    override suspend fun mergeRemoteState(remoteBytes: ByteArray): Boolean = sessionScope.async {
         check(!isDisposed) { "Cannot merge into disposed DocumentSession($docId)" }
-        val remoteCrdt = TextCrdt.decode(remoteBytes)
+        val remoteCrdt = decodeRemoteState(remoteBytes)
         val success = document.piece(remoteCrdt)
         if (success) {
-            document.save(store, docId)
+            saveToStore()
             manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
-            emitDocumentEvent(
-                DocumentChangeEvent.ContentChanged(
-                    docId = docId,
-                    rootId = rootId,
-                    title = _title,
-                    markdownText = document.text(),
-                    causalWatermark = document.lamportClock.toInt(),
-                    isLocal = false,
-                )
-            )
         }
         success
     }.await()
 
-    public suspend fun rename(newName: String): Unit = sessionScope.async {
+    override suspend fun rename(newName: String): Unit = sessionScope.async {
         check(!isDisposed) { "Cannot rename disposed DocumentSession($docId)" }
         _title = newName
         val nodeId = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.nodeId ?: docId
@@ -493,27 +476,27 @@ public class DocumentSession(
         updateContentState()
     }.await()
 
-    public suspend fun save(): Unit = sessionScope.async {
+    override suspend fun save(): Unit = sessionScope.async {
         document.flushActiveGroup()
-        document.save(store, docId)
+        saveToStore()
     }.await()
 
-    public fun connectPresence(room: Room): PresenceChannel {
+    override fun connectPresence(room: Room): PresenceChannel {
         return manager.syncRepository?.connectPresenceChannel(room, docId)
             ?: PresenceChannel(docId = docId, localPeerId = peerId, room = room, scope = sessionScope)
     }
 
-    public fun disconnectPresence() {
+    override fun disconnectPresence() {
         manager.syncRepository?.disconnectPresenceChannel(docId)
     }
 
-    public suspend fun updateLocalCaret(
+    override suspend fun updateLocalCaret(
         offset: Int,
-        selectionStart: Int? = null,
-        selectionEnd: Int? = null,
-        caretAnchor: CaretAnchor? = null,
-        selectionStartAnchor: CaretAnchor? = null,
-        selectionEndAnchor: CaretAnchor? = null,
+        selectionStart: Int?,
+        selectionEnd: Int?,
+        caretAnchor: CaretAnchor?,
+        selectionStartAnchor: CaretAnchor?,
+        selectionEndAnchor: CaretAnchor?,
     ): Unit = withContext(dispatcher) {
         val currentRope = document.currentRope
         val effectiveCaretAnchor = caretAnchor ?: currentRope.caretAnchorAt(offset.coerceIn(0, currentRope.length))
@@ -551,7 +534,7 @@ public class DocumentSession(
         if (newTitle != null) {
             _title = newTitle
         }
-        val text = document.text()
+        val text = serializedText()
         _contentState.value = DocumentState(
             docId = docId,
             rootId = rootId,
@@ -561,6 +544,7 @@ public class DocumentSession(
             isLoaded = true,
             canUndo = document.canUndo(),
             canRedo = document.canRedo(),
+            docTypeId = docTypeId,
         )
     }
 
@@ -570,7 +554,7 @@ public class DocumentSession(
         treeEventsJob?.cancel()
         treeEventsJob = null
         document.flushActiveGroup()
-        runSuspendCatching { document.save(store, docId) }
+        runSuspendCatching { saveToStore() }
         sessionScope.cancel()
     }
 
@@ -582,9 +566,289 @@ public class DocumentSession(
         document.flushActiveGroup()
         sessionScope.launch(dispatcher, start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
-                runSuspendCatching { document.save(store, docId) }
+                runSuspendCatching { saveToStore() }
             }
         }
         sessionScope.cancel()
+    }
+
+    public companion object {
+        internal fun serializeDocumentText(doc: Document<*, out TextRope, out TextEditor>): String =
+            when (doc) {
+                is MdldRichText -> MDLDCodec.serialize(doc.currentRope)
+                is MdRichText -> MarkdownSerializer.serialize(doc.currentRope)
+                else -> doc.text()
+            }
+
+        /**
+         * Backwards-compatible factory creating a [TextDocumentSession].
+         */
+        public operator fun invoke(
+            rootId: String,
+            docId: String,
+            initialTitle: String = docId,
+            document: Text,
+            store: DurableStore,
+            treeRepository: TreeRepository,
+            peerId: String = "peer-default",
+            manager: DocumentSessionManager,
+            dispatcher: CoroutineDispatcher = Dispatchers.Default,
+            parentJob: Job? = null,
+            onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+        ): TextDocumentSession = TextDocumentSession(
+            rootId = rootId,
+            docId = docId,
+            initialTitle = initialTitle,
+            document = document,
+            store = store,
+            treeRepository = treeRepository,
+            peerId = peerId,
+            manager = manager,
+            dispatcher = dispatcher,
+            parentJob = parentJob,
+            onDocumentEvent = onDocumentEvent,
+        )
+    }
+}
+
+/**
+ * Stage 1 (`lava:type:text`) Document Session backed by [Text].
+ */
+public class TextDocumentSession(
+    rootId: String,
+    docId: String,
+    initialTitle: String = docId,
+    override val document: Text,
+    store: DurableStore,
+    treeRepository: TreeRepository,
+    peerId: String = "peer-default",
+    manager: DocumentSessionManager,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    parentJob: Job? = null,
+    onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+) : DocumentSession<TextCrdt, TextRope, TextEditor>(
+    rootId = rootId,
+    docId = docId,
+    docTypeId = DocTypeIds.TEXT,
+    initialTitle = initialTitle,
+    abstractDocument = document,
+    store = store,
+    treeRepository = treeRepository,
+    peerId = peerId,
+    manager = manager,
+    dispatcher = dispatcher,
+    parentJob = parentJob,
+    onDocumentEvent = onDocumentEvent,
+) {
+    init {
+        startSessionObservations()
+    }
+
+    override suspend fun saveToStore() {
+        document.save(store, docId)
+    }
+
+    override fun decodeRemoteState(remoteBytes: ByteArray): TextCrdt =
+        TextCrdt.decode(remoteBytes)
+
+    override fun encodeCurrentState(): ByteArray =
+        TextCrdt.encode(document.currentState)
+
+    override fun serializedText(): String = document.text()
+
+    override fun buildContentChangedEvent(isLocal: Boolean): DocumentChangeEvent.ContentChanged {
+        val plain = document.text()
+        return DocumentChangeEvent.ContentChanged(
+            docId = docId,
+            rootId = rootId,
+            title = title,
+            markdownText = plain,
+            causalWatermark = document.lamportClock.toInt(),
+            isLocal = isLocal,
+            docTypeId = DocTypeIds.TEXT,
+            plainText = plain,
+            quads = emptyList(),
+        )
+    }
+}
+
+/**
+ * Stage 2 (`lava:type:markdown`) Document Session backed by [MdRichText].
+ */
+public class MdDocumentSession(
+    rootId: String,
+    docId: String,
+    initialTitle: String = docId,
+    override val document: MdRichText,
+    store: DurableStore,
+    treeRepository: TreeRepository,
+    peerId: String = "peer-default",
+    manager: DocumentSessionManager,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    parentJob: Job? = null,
+    onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+) : DocumentSession<MdRichTextCrdt, MdRichTextRope, MdRichTextEditor>(
+    rootId = rootId,
+    docId = docId,
+    docTypeId = DocTypeIds.MARKDOWN,
+    initialTitle = initialTitle,
+    abstractDocument = document,
+    store = store,
+    treeRepository = treeRepository,
+    peerId = peerId,
+    manager = manager,
+    dispatcher = dispatcher,
+    parentJob = parentJob,
+    onDocumentEvent = onDocumentEvent,
+) {
+    init {
+        startSessionObservations()
+    }
+
+    override suspend fun saveToStore() {
+        document.saveMd(store, docId)
+    }
+
+    override fun decodeRemoteState(remoteBytes: ByteArray): MdRichTextCrdt =
+        RichTextCrdt.decode(remoteBytes, MdBlock.serializer(), MdSpan.serializer())
+
+    override fun encodeCurrentState(): ByteArray =
+        RichTextCrdt.encode(document.currentState, MdBlock.serializer(), MdSpan.serializer())
+
+    override fun serializedText(): String =
+        MarkdownSerializer.serialize(document.currentRope)
+
+    override fun buildContentChangedEvent(isLocal: Boolean): DocumentChangeEvent.ContentChanged {
+        val ropeSnap = document.currentRope
+        val plain = ropeSnap.text()
+        val md = MarkdownSerializer.serialize(ropeSnap)
+        return DocumentChangeEvent.ContentChanged(
+            docId = docId,
+            rootId = rootId,
+            title = title,
+            markdownText = md,
+            causalWatermark = document.lamportClock.toInt(),
+            isLocal = isLocal,
+            docTypeId = DocTypeIds.MARKDOWN,
+            plainText = plain,
+            quads = emptyList(),
+        )
+    }
+}
+
+/**
+ * Stage 3 (`lava:type:markdown-ld`) Document Session backed by [MdldRichText].
+ */
+public class MdldDocumentSession(
+    rootId: String,
+    docId: String,
+    initialTitle: String = docId,
+    override val document: MdldRichText,
+    store: DurableStore,
+    treeRepository: TreeRepository,
+    peerId: String = "peer-default",
+    manager: DocumentSessionManager,
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    parentJob: Job? = null,
+    onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+) : DocumentSession<MdldRichTextCrdt, MdldRichTextRope, MdldRichTextEditor>(
+    rootId = rootId,
+    docId = docId,
+    docTypeId = DocTypeIds.MARKDOWN_LD,
+    initialTitle = initialTitle,
+    abstractDocument = document,
+    store = store,
+    treeRepository = treeRepository,
+    peerId = peerId,
+    manager = manager,
+    dispatcher = dispatcher,
+    parentJob = parentJob,
+    onDocumentEvent = onDocumentEvent,
+) {
+    init {
+        startSessionObservations()
+    }
+
+    override suspend fun insertText(offset: Int, text: String) {
+        if (containsMdldOrMarkdownMarkup(text)) {
+            check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+            document.edit(coalesce = false) {
+                io.github.ptitjes.lava.core.format.mdld.insertMdld(offset, text)
+            }
+            document.flushActiveGroup()
+            saveToStore()
+            updateContentState()
+        } else {
+            super.insertText(offset, text)
+        }
+    }
+
+    override suspend fun replaceRange(offset: Int, length: Int, replacement: String) {
+        if (containsMdldOrMarkdownMarkup(replacement)) {
+            check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+            document.edit(coalesce = false) {
+                if (length > 0) {
+                    delete(offset..<(offset + length))
+                }
+                io.github.ptitjes.lava.core.format.mdld.insertMdld(offset, replacement)
+            }
+            document.flushActiveGroup()
+            saveToStore()
+            updateContentState()
+        } else {
+            super.replaceRange(offset, length, replacement)
+        }
+    }
+
+    override suspend fun replaceText(newText: String) {
+        if (containsMdldOrMarkdownMarkup(newText)) {
+            check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+            document.edit(coalesce = false) {
+                if (length > 0) delete(0..<length)
+                io.github.ptitjes.lava.core.format.mdld.insertMdld(0, newText)
+            }
+            document.flushActiveGroup()
+            saveToStore()
+            updateContentState()
+        } else {
+            super.replaceText(newText)
+        }
+    }
+
+    private fun containsMdldOrMarkdownMarkup(text: String): Boolean =
+        (text.contains('{') && text.contains('}')) ||
+            text.startsWith("#") ||
+            text.contains("\n#") ||
+            (text.startsWith("[") && text.contains("] <"))
+
+    override suspend fun saveToStore() {
+        document.saveMdld(store, docId)
+    }
+
+    override fun decodeRemoteState(remoteBytes: ByteArray): MdldRichTextCrdt =
+        RichTextCrdt.decode(remoteBytes, MdldBlock.serializer(), MdldSpan.serializer())
+
+    override fun encodeCurrentState(): ByteArray =
+        RichTextCrdt.encode(document.currentState, MdldBlock.serializer(), MdldSpan.serializer())
+
+    override fun serializedText(): String =
+        MDLDCodec.serialize(document.currentRope)
+
+    override fun buildContentChangedEvent(isLocal: Boolean): DocumentChangeEvent.ContentChanged {
+        val ropeSnap = document.currentRope
+        val plain = ropeSnap.text()
+        val mdld = MDLDCodec.serialize(ropeSnap)
+        val quads = QuadExtractor.extractQuads(ropeSnap, docId)
+        return DocumentChangeEvent.ContentChanged(
+            docId = docId,
+            rootId = rootId,
+            title = title,
+            markdownText = mdld,
+            causalWatermark = document.lamportClock.toInt(),
+            isLocal = isLocal,
+            docTypeId = DocTypeIds.MARKDOWN_LD,
+            plainText = plain,
+            quads = quads,
+        )
     }
 }

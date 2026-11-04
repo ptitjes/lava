@@ -1,7 +1,23 @@
 package io.github.ptitjes.lava.core.storage
 
+import io.github.ptitjes.lava.core.crdt.Document
+import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
+import io.github.ptitjes.lava.core.crdt.TextEditor
+import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
+import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
+import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
+import io.github.ptitjes.lava.core.format.markdown.MarkdownParser
+import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.ReplicaId
@@ -64,3 +80,169 @@ public suspend fun getOrLoadTextDocument(
     docId: String,
     replicaId: String,
 ): Text = getOrLoadTextDocument(store, docId, ReplicaId(replicaId))
+
+/**
+ * Save a Stage 2 [MdRichText] document's CRDT state (`content.crdt`), serialized Markdown
+ * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
+ */
+public suspend fun MdRichText.saveMd(store: DurableStore, docId: String) {
+    val bytes = RichTextCrdt.encode(currentState, MdBlock.serializer(), MdSpan.serializer())
+    val mdText = MarkdownSerializer.serialize(currentRope)
+    store.write(DurableStoreKeys.docContent(docId), bytes)
+    store.write(DurableStoreKeys.docText(docId), mdText.encodeToByteArray())
+    store.write(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
+}
+
+/**
+ * Load a Stage 2 [MdRichText] document from [store] (with graceful fallback from legacy `TextCrdt`
+ * or `content.txt` via [MarkdownParser.parse]).
+ */
+public suspend fun loadMdDocument(
+    store: DurableStore,
+    docId: String,
+    replicaId: ReplicaId,
+): MdRichText? {
+    val bytes = store.read(DurableStoreKeys.docContent(docId))
+    val clockBytes = store.read(DurableStoreKeys.docFrontier(docId))
+    val clock = clockBytes?.decodeToString()?.trim()?.toLongOrNull() ?: 0L
+
+    if (bytes != null) {
+        val richCrdt = runCatching {
+            RichTextCrdt.decode(bytes, MdBlock.serializer(), MdSpan.serializer())
+        }.getOrNull()
+        if (richCrdt != null) {
+            return mdRichText(
+                replicaId = replicaId,
+                initialState = richCrdt,
+                initialLamportClock = clock,
+            )
+        }
+        // Fallback: legacy TextCrdt snapshot — migrate once and persist in MdRichTextCrdt format
+        val legacyText = runCatching { TextCrdt.decode(bytes).text() }.getOrNull()
+        if (legacyText != null) {
+            val migrated = MarkdownParser.parse(replicaId, legacyText)
+            migrated.saveMd(store, docId)
+            return migrated
+        }
+    }
+
+    val rawTxt = store.read(DurableStoreKeys.docText(docId))?.decodeToString()
+    if (rawTxt != null) {
+        val migrated = MarkdownParser.parse(replicaId, rawTxt)
+        migrated.saveMd(store, docId)
+        return migrated
+    }
+    return null
+}
+
+public suspend fun getOrLoadMdDocument(
+    store: DurableStore,
+    docId: String,
+    replicaId: ReplicaId,
+): MdRichText = loadMdDocument(store, docId, replicaId) ?: mdRichText(replicaId = replicaId)
+
+public suspend fun getOrLoadMdDocument(
+    store: DurableStore,
+    docId: String,
+    replicaId: String,
+): MdRichText = getOrLoadMdDocument(store, docId, ReplicaId(replicaId))
+
+/**
+ * Save a Stage 3 [MdldRichText] document's CRDT state (`content.crdt`), serialized MD-LD
+ * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
+ */
+public suspend fun MdldRichText.saveMdld(store: DurableStore, docId: String) {
+    val bytes = RichTextCrdt.encode(currentState, MdldBlock.serializer(), MdldSpan.serializer())
+    val mdldText = MDLDCodec.serialize(currentRope)
+    store.write(DurableStoreKeys.docContent(docId), bytes)
+    store.write(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
+    store.write(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
+}
+
+/**
+ * Load a Stage 3 [MdldRichText] document from [store] (with graceful fallback from legacy `TextCrdt`
+ * or `content.txt` via [MDLDCodec.parse]).
+ */
+public suspend fun loadMdldDocument(
+    store: DurableStore,
+    docId: String,
+    replicaId: ReplicaId,
+): MdldRichText? {
+    val bytes = store.read(DurableStoreKeys.docContent(docId))
+    val clockBytes = store.read(DurableStoreKeys.docFrontier(docId))
+    val clock = clockBytes?.decodeToString()?.trim()?.toLongOrNull() ?: 0L
+
+    if (bytes != null) {
+        val richCrdt = runCatching {
+            RichTextCrdt.decode(bytes, MdldBlock.serializer(), MdldSpan.serializer())
+        }.getOrNull()
+        if (richCrdt != null) {
+            return mdldRichText(
+                replicaId = replicaId,
+                initialState = richCrdt,
+                initialLamportClock = clock,
+            )
+        }
+        // Fallback: legacy TextCrdt snapshot — migrate once and persist in MdldRichTextCrdt format
+        val legacyText = runCatching { TextCrdt.decode(bytes).text() }.getOrNull()
+        if (legacyText != null) {
+            val migrated = MDLDCodec.parse(replicaId, legacyText)
+            migrated.saveMdld(store, docId)
+            return migrated
+        }
+    }
+
+    val rawTxt = store.read(DurableStoreKeys.docText(docId))?.decodeToString()
+    if (rawTxt != null) {
+        val migrated = MDLDCodec.parse(replicaId, rawTxt)
+        migrated.saveMdld(store, docId)
+        return migrated
+    }
+    return null
+}
+
+public suspend fun getOrLoadMdldDocument(
+    store: DurableStore,
+    docId: String,
+    replicaId: ReplicaId,
+): MdldRichText = loadMdldDocument(store, docId, replicaId) ?: mdldRichText(replicaId = replicaId)
+
+public suspend fun getOrLoadMdldDocument(
+    store: DurableStore,
+    docId: String,
+    replicaId: String,
+): MdldRichText = getOrLoadMdldDocument(store, docId, ReplicaId(replicaId))
+
+/**
+ * Load any document from [store] according to its [docTypeId] (`lava:type:text`, `lava:type:markdown`,
+ * or `lava:type:markdown-ld`).
+ */
+public suspend fun loadDocumentByType(
+    store: DurableStore,
+    docId: String,
+    docTypeId: String,
+    replicaId: String,
+): Document<*, out TextRope, out TextEditor>? = when (docTypeId) {
+    DocTypeIds.TEXT -> loadTextDocument(store, docId, replicaId)
+    DocTypeIds.MARKDOWN -> loadMdDocument(store, docId, ReplicaId(replicaId))
+    else -> loadMdldDocument(store, docId, ReplicaId(replicaId))
+}
+
+/**
+ * Save any prose [Document] to [store] according to its [docTypeId].
+ */
+@Suppress("UNCHECKED_CAST")
+public suspend fun saveDocumentByType(
+    document: Document<*, out TextRope, out TextEditor>,
+    docTypeId: String,
+    store: DurableStore,
+    docId: String,
+) {
+    when {
+        docTypeId == DocTypeIds.TEXT && document is Text -> document.save(store, docId)
+        docTypeId == DocTypeIds.MARKDOWN && document is MdRichText -> document.saveMd(store, docId)
+        document is MdldRichText -> document.saveMdld(store, docId)
+        document is MdRichText -> document.saveMd(store, docId)
+        document is Text -> document.save(store, docId)
+    }
+}

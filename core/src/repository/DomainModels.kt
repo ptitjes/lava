@@ -3,7 +3,17 @@ package io.github.ptitjes.lava.core.repository
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
+import io.github.ptitjes.lava.core.format.mdld.Quad
 import kotlinx.serialization.Serializable
+
+/**
+ * Canonical `DocTypeId` constants for Lava's 3-stage prose document architecture.
+ */
+public object DocTypeIds {
+    public const val TEXT: String = "lava:type:text"
+    public const val MARKDOWN: String = "lava:type:markdown"
+    public const val MARKDOWN_LD: String = "lava:type:markdown-ld"
+}
 
 @Serializable
 public data class DocumentState(
@@ -15,6 +25,7 @@ public data class DocumentState(
     val isLoaded: Boolean = true,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    val docTypeId: String = DocTypeIds.MARKDOWN_LD,
 )
 
 @Serializable
