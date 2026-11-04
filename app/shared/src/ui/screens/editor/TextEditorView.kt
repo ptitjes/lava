@@ -1,0 +1,567 @@
+package io.github.ptitjes.lava.ui.screens.editor
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.crdt.BlockRange
+import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
+import io.github.ptitjes.lava.core.editor.controller.TextEditorController
+import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
+import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
+import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.ui.screens.editor.canvas.BlockTextCanvas
+import io.github.ptitjes.lava.ui.screens.editor.ime.editorTextInput
+import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorInlineActionBar
+import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.time.Clock
+
+/**
+ * Stage 1 Pure Text Editor composable (`lava:type:text`) backed by [TextEditorController].
+ *
+ * Mounts a single outer focus target, hardware key handler, pointer multi-click & drag selection
+ * handler, and `EditorTextInputModifierNode` wrapping a `BlockId`-keyed `LazyColumn` of
+ * lightweight [BlockTextCanvas] items.
+ */
+@Composable
+public fun TextEditorView(
+    controller: TextEditorController,
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    layoutRegistry: VisibleBlockLayoutRegistry = remember { VisibleBlockLayoutRegistry() },
+    showTopToolbar: Boolean = true,
+    headerContent: (@Composable () -> Unit)? = null,
+    trailingToolbarActions: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = LavaTheme.colors
+    val spacing = LavaTheme.spacing
+    val typography = LavaTheme.typography
+    val clipboardManager = LocalClipboardManager.current
+    val focusRequester = remember { FocusRequester() }
+
+    val rope by controller.rope.collectAsState()
+    val mode by controller.mode.collectAsState()
+    val selection by controller.selection.collectAsState()
+    val imeComposition by controller.imeComposition.collectAsState()
+    val activeOverlay by controller.activeOverlay.collectAsState()
+    val revealRequest by controller.revealRequest.collectAsState()
+    val canUndo by controller.canUndo.collectAsState()
+    val canRedo by controller.canRedo.collectAsState()
+
+    layoutRegistry.activeRope = rope
+    controller.visualNavigationDelegate = layoutRegistry
+
+    // Reveal / pulse highlight animation
+    val pulseAlpha = remember { Animatable(0f) }
+    var pulsedBlockId by remember { mutableStateOf<BlockId?>(null) }
+
+    LaunchedEffect(revealRequest) {
+        val req = revealRequest ?: return@LaunchedEffect
+        val targetBlock = rope.blockById(req.blockId) ?: return@LaunchedEffect
+        pulsedBlockId = req.blockId
+        val itemIdx = if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
+        listState.animateScrollToItem(itemIdx)
+        pulseAlpha.snapTo(0f)
+        pulseAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+        delay(1200)
+        pulseAlpha.animateTo(0f, tween(500, easing = FastOutSlowInEasing))
+        pulsedBlockId = null
+        controller.clearRevealRequest()
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .testTag("text_editor_view"),
+    ) {
+        if (showTopToolbar) {
+            EditorActionToolbar(
+                mode = mode,
+                canUndo = canUndo,
+                canRedo = canRedo,
+                onUndo = { controller.undo() },
+                onRedo = { controller.redo() },
+                onModeChange = { controller.setMode(it) },
+                trailingActions = trailingToolbarActions,
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .focusable()
+                .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
+                .onPreviewKeyEvent { event ->
+                    handleEditorHardwareKeyEvent(
+                        event = event,
+                        controller = controller,
+                        onCopyToClipboard = { text ->
+                            clipboardManager.setText(AnnotatedString(text))
+                        },
+                        onReadFromClipboard = {
+                            clipboardManager.getText()?.text
+                        },
+                    )
+                }
+                .editorPointerSelectionInput(
+                    controller = controller,
+                    layoutRegistry = layoutRegistry,
+                    listState = listState,
+                    onRequestFocus = {
+                        try {
+                            focusRequester.requestFocus()
+                        } catch (_: Exception) {
+                        }
+                    },
+                )
+                .onGloballyPositioned { coords ->
+                    layoutRegistry.viewportCoordinates = coords
+                }
+                .testTag("text_editor_viewport"),
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = spacing.xl, vertical = spacing.lg),
+            ) {
+                if (headerContent != null) {
+                    item(key = "editor-header") {
+                        headerContent()
+                    }
+                }
+
+                items(
+                    items = rope.blocks,
+                    key = { block: BlockRange -> block.id },
+                ) { block ->
+                    val blockText = rope.text(block.charRange)
+                    val styledRuns = remember(rope, block) {
+                        controller.styleProvider.provideStyledRuns(rope, block)
+                    }
+                    val blockIme = if (imeComposition?.blockId == block.id) {
+                        BlockImeOverlay(
+                            offsetInBlock = imeComposition!!.offsetInBlock,
+                            composingText = imeComposition!!.composingText,
+                            compositionSelection = imeComposition!!.compositionSelection,
+                        )
+                    } else {
+                        null
+                    }
+                    val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
+                    val pulseMod = if (isPulsed) {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(spacing.xs))
+                            .background(colors.accentPrimary.copy(alpha = 0.12f * pulseAlpha.value))
+                            .border(
+                                1.5.dp,
+                                colors.accentPrimary.copy(alpha = 0.45f * pulseAlpha.value),
+                                RoundedCornerShape(spacing.xs),
+                            )
+                            .padding(vertical = 2.dp)
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                    }
+
+                    BlockTextCanvas(
+                        blockId = block.id,
+                        blockIndex = block.blockIndex,
+                        charRange = block.charRange,
+                        blockText = blockText,
+                        styledRuns = styledRuns,
+                        textStyle = typography.bodyLarge,
+                        selection = selection,
+                        editorMode = mode,
+                        imeOverlay = blockIme,
+                        layoutCache = controller.layoutCache,
+                        layoutRegistry = layoutRegistry,
+                        modifier = pulseMod,
+                    )
+                }
+
+                item(key = "editor-footer-spacing") {
+                    Box(modifier = Modifier.height(spacing.xxl))
+                }
+            }
+
+            // Render active overlay (in Stage 1, InlineActionBar)
+            when (val overlay = activeOverlay) {
+                is ActiveEditorOverlay.InlineActionBar -> {
+                    val selBounds = remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                        layoutRegistry.selectionAnchorBoundsInWindow(rope, overlay.selectionRange)
+                    }
+                    val vpBounds = layoutRegistry.viewportBoundsInWindow
+                    EditorInlineActionBar(
+                        mode = mode,
+                        selection = selection,
+                        documentLength = rope.length,
+                        selectionBoundsInWindow = selBounds,
+                        viewportBoundsInWindow = vpBounds,
+                        onCut = {
+                            controller.cutSelection()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                        },
+                        onCopy = {
+                            controller.copySelection()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                        },
+                        onPaste = {
+                            clipboardManager.getText()?.text?.let { controller.pastePlainText(it) }
+                        },
+                        onSelectAll = { controller.selectAll() },
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+}
+
+/**
+ * Shared hardware keyboard handler for Stage 1, Stage 2, and Stage 3 editor viewports.
+ */
+public fun handleEditorHardwareKeyEvent(
+    event: KeyEvent,
+    controller: BaseEditorController<*, *, *, *>,
+    onCopyToClipboard: (String) -> Unit,
+    onReadFromClipboard: () -> String?,
+    onCustomShortcut: ((KeyEvent) -> Boolean)? = null,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+
+    if (onCustomShortcut != null && onCustomShortcut(event)) {
+        return true
+    }
+
+    val isCommand = event.isCtrlPressed || event.isMetaPressed
+    val isShift = event.isShiftPressed
+    val isAlt = event.isAltPressed
+
+    if (event.key == Key.Escape) {
+        if (controller.activeOverlay.value !is ActiveEditorOverlay.None) {
+            controller.dismissOverlay()
+            return true
+        }
+        if (!controller.selection.value.isCollapsed) {
+            controller.setCollapsedCaret(controller.selection.value.focus.index)
+            return true
+        }
+        return false
+    }
+
+    // Command shortcuts (Mod+A, Mod+C, Mod+X, Mod+V, Mod+Z, Mod+Shift+Z, Mod+Y)
+    if (isCommand && !isAlt) {
+        when (event.key) {
+            Key.A -> {
+                controller.selectAll()
+                return true
+            }
+            Key.C -> {
+                controller.copySelection()?.let(onCopyToClipboard)
+                return true
+            }
+            Key.X -> {
+                if (!isShift) {
+                    controller.cutSelection()?.let(onCopyToClipboard)
+                    return true
+                }
+            }
+            Key.V -> {
+                onReadFromClipboard()?.let { controller.pastePlainText(it) }
+                return true
+            }
+            Key.Z -> {
+                if (isShift) {
+                    controller.redo()
+                } else {
+                    controller.undo()
+                }
+                return true
+            }
+            Key.Y -> {
+                controller.redo()
+                return true
+            }
+            Key.DirectionLeft -> {
+                controller.moveLineStart(extendSelection = isShift)
+                return true
+            }
+            Key.DirectionRight -> {
+                controller.moveLineEnd(extendSelection = isShift)
+                return true
+            }
+            else -> {}
+        }
+    }
+
+    // Navigation keys
+    when (event.key) {
+        Key.DirectionLeft -> {
+            if (isAlt || isCommand) {
+                controller.moveByWord(direction = -1, extendSelection = isShift)
+            } else {
+                controller.moveHorizontal(delta = -1, extendSelection = isShift)
+            }
+            return true
+        }
+        Key.DirectionRight -> {
+            if (isAlt || isCommand) {
+                controller.moveByWord(direction = 1, extendSelection = isShift)
+            } else {
+                controller.moveHorizontal(delta = 1, extendSelection = isShift)
+            }
+            return true
+        }
+        Key.DirectionUp -> {
+            controller.moveVertical(direction = -1, extendSelection = isShift)
+            return true
+        }
+        Key.DirectionDown -> {
+            controller.moveVertical(direction = 1, extendSelection = isShift)
+            return true
+        }
+        Key.MoveHome -> {
+            controller.moveLineStart(extendSelection = isShift)
+            return true
+        }
+        Key.MoveEnd -> {
+            controller.moveLineEnd(extendSelection = isShift)
+            return true
+        }
+        Key.Enter, Key.NumPadEnter -> {
+            controller.insertNewline()
+            return true
+        }
+        Key.Backspace -> {
+            if (isAlt || isCommand) {
+                controller.deleteWordBackward()
+            } else {
+                controller.deleteBackward()
+            }
+            return true
+        }
+        Key.Delete -> {
+            if (isAlt || isCommand) {
+                controller.deleteWordForward()
+            } else {
+                controller.deleteForward()
+            }
+            return true
+        }
+        else -> {}
+    }
+
+    // Printable character typing when no Ctrl/Meta modifier is held
+    if (!isCommand) {
+        val codePoint = event.utf16CodePoint
+        if (codePoint >= 32 && codePoint != 127) {
+            val ch = codePoint.toChar()
+            if (!ch.isISOControl()) {
+                controller.typeText(ch.toString())
+                return true
+            }
+        }
+    }
+
+    return false
+}
+
+/**
+ * Pointer gesture modifier handling single-click caret placement, double-click word selection,
+ * triple-click block selection, `Shift+Click` selection extension, secondary-click inline action
+ * bar activation, and cross-block drag selection with `32.dp` edge auto-scroll.
+ */
+@Composable
+public fun Modifier.editorPointerSelectionInput(
+    controller: BaseEditorController<*, *, *, *>,
+    layoutRegistry: VisibleBlockLayoutRegistry,
+    listState: LazyListState,
+    onRequestFocus: () -> Unit,
+    onCustomClick: ((hit: VisibleBlockLayoutRegistry.PointerHitResult, isModPressed: Boolean) -> Boolean)? = null,
+): Modifier {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val edgeThresholdPx = with(density) { 32.dp.toPx() }
+    var lastClickTimestampMs by remember { mutableLongStateOf(0L) }
+    var lastClickOffset by remember { mutableStateOf(Offset.Zero) }
+    var clickCount by remember { mutableIntStateOf(0) }
+
+    return this.pointerInput(controller, layoutRegistry) {
+        awaitPointerEventScope {
+            var dragAnchorIndex: Int? = null
+            var isDragging = false
+
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.firstOrNull() ?: continue
+
+                when (event.type) {
+                    PointerEventType.Press -> {
+                        onRequestFocus()
+                        val pos = change.position
+                        val hit = layoutRegistry.hitTestInViewport(pos) ?: continue
+
+                        if (event.buttons.isSecondaryPressed) {
+                            if (controller.selection.value.isCollapsed) {
+                                controller.setCollapsedCaret(hit.documentIndex)
+                            }
+                            controller.showInlineActionBar()
+                            continue
+                        }
+
+                        if (!event.buttons.isPrimaryPressed) continue
+
+                        val isModPressed = event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed
+                        if (onCustomClick != null && onCustomClick(hit, isModPressed)) {
+                            dragAnchorIndex = null
+                            isDragging = false
+                            continue
+                        }
+
+                        val nowMs = Clock.System.now().toEpochMilliseconds()
+                        val dist = (pos - lastClickOffset).getDistance()
+                        if (nowMs - lastClickTimestampMs <= 400L && dist <= 16f) {
+                            clickCount = (clickCount % 3) + 1
+                        } else {
+                            clickCount = 1
+                        }
+                        lastClickTimestampMs = nowMs
+                        lastClickOffset = pos
+
+                        val isShift = event.keyboardModifiers.isShiftPressed
+                        when {
+                            isShift -> {
+                                val existingAnchor = controller.selection.value.anchor.index
+                                controller.setSelection(existingAnchor, hit.documentIndex)
+                                dragAnchorIndex = existingAnchor
+                                isDragging = true
+                            }
+                            clickCount == 2 -> {
+                                controller.selectWordAt(hit.documentIndex)
+                                dragAnchorIndex = controller.selection.value.anchor.index
+                                isDragging = false
+                            }
+                            clickCount == 3 -> {
+                                controller.selectBlockAt(hit.documentIndex)
+                                dragAnchorIndex = controller.selection.value.anchor.index
+                                isDragging = false
+                            }
+                            else -> {
+                                controller.setCollapsedCaret(hit.documentIndex)
+                                dragAnchorIndex = hit.documentIndex
+                                isDragging = true
+                            }
+                        }
+                    }
+
+                    PointerEventType.Move -> {
+                        if (isDragging && event.buttons.isPrimaryPressed) {
+                            val anchorIdx = dragAnchorIndex ?: continue
+                            val pos = change.position
+                            val hit = layoutRegistry.hitTestInViewport(pos)
+                            if (hit != null) {
+                                controller.setSelection(
+                                    anchorIndex = anchorIdx,
+                                    focusIndex = hit.documentIndex,
+                                    triggerInlineBarSettle = false,
+                                )
+                            }
+
+                            // Auto-scroll when pointer is within 32.dp of top or bottom edge of viewport
+                            val vpHeight = size.height.toFloat()
+                            if (vpHeight > 0f) {
+                                when {
+                                    pos.y < edgeThresholdPx && listState.canScrollBackward -> {
+                                        scope.launch {
+                                            val firstIdx = (listState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+                                            listState.scrollToItem(firstIdx)
+                                        }
+                                    }
+                                    pos.y > vpHeight - edgeThresholdPx && listState.canScrollForward -> {
+                                        scope.launch {
+                                            listState.scrollToItem(listState.firstVisibleItemIndex + 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    PointerEventType.Release -> {
+                        if (isDragging) {
+                            isDragging = false
+                            dragAnchorIndex = null
+                            if (!controller.selection.value.isCollapsed) {
+                                controller.setSelection(
+                                    anchorIndex = controller.selection.value.anchor.index,
+                                    focusIndex = controller.selection.value.focus.index,
+                                    triggerInlineBarSettle = true,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,541 @@
+package io.github.ptitjes.lava.ui.screens.editor.layout
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupPositionProvider
+import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.editor.controller.VisualNavigationDelegate
+import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
+import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
+import kotlin.math.roundToInt
+
+/**
+ * Immutable layout cache key capturing all inputs that affect glyph measurement for a single block.
+ */
+public data class BlockLayoutKey(
+    public val text: String,
+    public val styledRuns: BlockStyledRuns,
+    public val imeComposition: BlockImeOverlay?,
+    public val textStyle: TextStyle,
+    public val maxWidthPx: Int,
+    public val density: Density,
+    public val layoutDirection: LayoutDirection,
+)
+
+/**
+ * Kind of block-level header/gutter badge for overlay anchoring.
+ */
+public enum class BlockBadgeKind {
+    SemanticLd,
+    CodeLanguage,
+}
+
+/**
+ * Bounding rectangles in window coordinates for the first and last visible lines of a selection.
+ */
+public data class SelectionOverlayBounds(
+    public val topLineRect: Rect,
+    public val bottomLineRect: Rect,
+)
+
+/**
+ * Layout snapshot for a single visible block currently mounted in the editor's `LazyColumn`.
+ */
+public data class VisibleBlockLayout(
+    public val blockId: BlockId,
+    public val blockIndex: Int,
+    public val charRange: IntRange,
+    public val textLayoutResult: TextLayoutResult,
+    public val canvasCoordinates: LayoutCoordinates,
+    public val semanticPillRectsInCanvas: Map<SpanId, List<Rect>> = emptyMap(),
+    public val semanticBadgeCoordinates: LayoutCoordinates? = null,
+    public val codeLanguageBadgeCoordinates: LayoutCoordinates? = null,
+)
+
+/**
+ * Registry of currently visible block layouts inside the editor viewport, providing
+ * coordinate projection between rope offsets, block canvases, the editor viewport, and
+ * window coordinates for pointer hit-testing, `PresenceOverlay`, and `EditorOverlayPositionProvider`.
+ */
+@Stable
+public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
+
+    private val blocks = mutableStateMapOf<BlockId, VisibleBlockLayout>()
+    public var viewportCoordinates: LayoutCoordinates? by mutableStateOf(null)
+    public var activeRope: TextRope? by mutableStateOf(null)
+    public var layoutRevision: Int by mutableIntStateOf(0)
+        private set
+
+    public val visibleBlocks: Collection<VisibleBlockLayout>
+        get() = blocks.values.filter { it.canvasCoordinates.isAttached }
+
+    public val viewportBoundsInWindow: Rect?
+        get() = viewportCoordinates?.takeIf { it.isAttached }?.boundsInWindow()
+
+    public fun registerBlock(layout: VisibleBlockLayout) {
+        blocks[layout.blockId] = layout
+        layoutRevision++
+    }
+
+    public fun unregisterBlock(blockId: BlockId) {
+        if (blocks.remove(blockId) != null) {
+            layoutRevision++
+        }
+    }
+
+    public fun updateSemanticBadgeCoordinates(blockId: BlockId, coordinates: LayoutCoordinates?) {
+        val existing = blocks[blockId] ?: return
+        blocks[blockId] = existing.copy(semanticBadgeCoordinates = coordinates)
+        layoutRevision++
+    }
+
+    public fun updateCodeLanguageBadgeCoordinates(blockId: BlockId, coordinates: LayoutCoordinates?) {
+        val existing = blocks[blockId] ?: return
+        blocks[blockId] = existing.copy(codeLanguageBadgeCoordinates = coordinates)
+        layoutRevision++
+    }
+
+    public operator fun get(blockId: BlockId): VisibleBlockLayout? =
+        blocks[blockId]?.takeIf { it.canvasCoordinates.isAttached }
+
+    /**
+     * Compute the cursor [Rect] in window coordinates for visible character [index],
+     * or `null` if the containing block is not currently visible in the viewport.
+     */
+    public fun cursorRectInWindow(rope: TextRope, index: Int): Rect? {
+        val clamped = index.coerceIn(0, rope.length)
+        val block = rope.blockAt(clamped)
+        val layout = get(block.id) ?: return null
+        val localOffset = (clamped - block.charRange.first)
+            .coerceIn(0, layout.textLayoutResult.layoutInput.text.length)
+        val localRect = layout.textLayoutResult.getCursorRect(localOffset)
+        val windowRect = localRectToWindow(layout.canvasCoordinates, localRect)
+        val vpBounds = viewportBoundsInWindow
+        if (vpBounds != null && !vpBounds.overlaps(windowRect.inflate(2f))) {
+            return null
+        }
+        return windowRect
+    }
+
+    /**
+     * Compute the cursor [Offset] in editor-viewport-local coordinates (for `PresenceOverlay`).
+     */
+    public fun cursorOffsetInViewport(rope: TextRope, index: Int): Offset? {
+        val vpCoords = viewportCoordinates?.takeIf { it.isAttached } ?: return null
+        val clamped = index.coerceIn(0, rope.length)
+        val block = rope.blockAt(clamped)
+        val layout = get(block.id) ?: return null
+        val localOffset = (clamped - block.charRange.first)
+            .coerceIn(0, layout.textLayoutResult.layoutInput.text.length)
+        val localRect = layout.textLayoutResult.getCursorRect(localOffset)
+        return vpCoords.localPositionOf(layout.canvasCoordinates, localRect.topLeft)
+    }
+
+    /**
+     * Compute per-line selection highlight bounds in editor-viewport-local coordinates (for `PresenceOverlay`).
+     */
+    public fun selectionRectsInViewport(rope: TextRope, start: Int, end: Int): List<Pair<Offset, Size>> {
+        val vpCoords = viewportCoordinates?.takeIf { it.isAttached } ?: return emptyList()
+        val s = minOf(start, end).coerceIn(0, rope.length)
+        val e = maxOf(start, end).coerceIn(s, rope.length)
+        if (s >= e) return emptyList()
+
+        val result = mutableListOf<Pair<Offset, Size>>()
+        val sortedVisible = visibleBlocks.sortedBy { it.blockIndex }
+        for (layout in sortedVisible) {
+            val bStart = layout.charRange.first
+            val bEndExclusive = if (layout.charRange.isEmpty()) bStart else layout.charRange.last + 1
+            if (bEndExclusive <= s || bStart >= e) continue
+            val textLen = layout.textLayoutResult.layoutInput.text.length
+            val localStart = (s - bStart).coerceIn(0, textLen)
+            val localEnd = (e - bStart).coerceIn(localStart, textLen)
+            if (localStart >= localEnd) continue
+
+            for (rect in computeLineSegmentRects(layout.textLayoutResult, localStart, localEnd)) {
+                val topLeftInVp = vpCoords.localPositionOf(layout.canvasCoordinates, rect.topLeft)
+                result.add(topLeftInVp to rect.size)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Compute the top and bottom selection line rects in window coordinates for anchoring `EditorInlineActionBar`.
+     */
+    public fun selectionAnchorBoundsInWindow(rope: TextRope, range: IntRange): SelectionOverlayBounds? {
+        if (range.isEmpty()) {
+            val caretRect = cursorRectInWindow(rope, range.first) ?: return null
+            return SelectionOverlayBounds(caretRect, caretRect)
+        }
+        val selStart = range.first.coerceIn(0, rope.length)
+        val selEndExclusive = (range.last + 1).coerceIn(selStart, rope.length)
+        val sortedVisible = visibleBlocks.sortedBy { it.blockIndex }
+        var firstRect: Rect? = null
+        var lastRect: Rect? = null
+
+        for (layout in sortedVisible) {
+            val bStart = layout.charRange.first
+            val bEndExclusive = if (layout.charRange.isEmpty()) bStart else layout.charRange.last + 1
+            if (bEndExclusive <= selStart || bStart >= selEndExclusive) continue
+            val textLen = layout.textLayoutResult.layoutInput.text.length
+            val localStart = (selStart - bStart).coerceIn(0, textLen)
+            val localEnd = (selEndExclusive - bStart).coerceIn(localStart, textLen)
+            val lineRects = computeLineSegmentRects(layout.textLayoutResult, localStart, localEnd)
+            for (lr in lineRects) {
+                val winRect = localRectToWindow(layout.canvasCoordinates, lr)
+                if (firstRect == null) firstRect = winRect
+                lastRect = winRect
+            }
+        }
+        val top = firstRect ?: return null
+        val bottom = lastRect ?: top
+        return SelectionOverlayBounds(top, bottom)
+    }
+
+    /**
+     * Compute the union bounding [Rect] in window coordinates for a semantic pill or link span.
+     */
+    public fun spanBoundsInWindow(blockId: BlockId, spanId: SpanId, localRange: IntRange): Rect? {
+        val layout = get(blockId) ?: return null
+        val pillRects = layout.semanticPillRectsInCanvas[spanId]
+        val localRects = if (!pillRects.isNullOrEmpty()) {
+            pillRects
+        } else {
+            val textLen = layout.textLayoutResult.layoutInput.text.length
+            val s = localRange.first.coerceIn(0, textLen)
+            val e = (localRange.last + 1).coerceIn(s, textLen)
+            computeLineSegmentRects(layout.textLayoutResult, s, e)
+        }
+        if (localRects.isEmpty()) return null
+        var union = localRectToWindow(layout.canvasCoordinates, localRects.first())
+        for (i in 1 until localRects.size) {
+            val r = localRectToWindow(layout.canvasCoordinates, localRects[i])
+            union = Rect(
+                left = minOf(union.left, r.left),
+                top = minOf(union.top, r.top),
+                right = maxOf(union.right, r.right),
+                bottom = maxOf(union.bottom, r.bottom),
+            )
+        }
+        return union
+    }
+
+    /**
+     * Compute the window [Rect] of a block's header/gutter badge (`SemanticLd` or `CodeLanguage`).
+     */
+    public fun badgeBoundsInWindow(blockId: BlockId, badgeKind: BlockBadgeKind): Rect? {
+        val layout = get(blockId) ?: return null
+        val coords = when (badgeKind) {
+            BlockBadgeKind.SemanticLd -> layout.semanticBadgeCoordinates
+            BlockBadgeKind.CodeLanguage -> layout.codeLanguageBadgeCoordinates
+        }
+        if (coords != null && coords.isAttached) {
+            return coords.boundsInWindow()
+        }
+        return layout.canvasCoordinates.boundsInWindow()
+    }
+
+    /**
+     * Hit-test a pointer position in editor-viewport-local coordinates into a document character index,
+     * plus an optional hit semantic pill [SpanId].
+     */
+    public data class PointerHitResult(
+        public val documentIndex: Int,
+        public val blockId: BlockId,
+        public val localOffset: Int,
+        public val hitSemanticPillSpanId: SpanId? = null,
+    )
+
+    public fun hitTestInViewport(viewportOffset: Offset): PointerHitResult? {
+        val vpCoords = viewportCoordinates?.takeIf { it.isAttached } ?: return null
+        val sorted = visibleBlocks.sortedBy { it.blockIndex }
+        if (sorted.isEmpty()) return null
+
+        // Find the visible block containing viewportOffset.y, or clamp to closest visible block vertically
+        var targetLayout: VisibleBlockLayout = sorted.first()
+        var bestDistance = Float.MAX_VALUE
+        for (layout in sorted) {
+            val topLeftInVp = vpCoords.localPositionOf(layout.canvasCoordinates, Offset.Zero)
+            val height = layout.canvasCoordinates.size.height.toFloat()
+            val topY = topLeftInVp.y
+            val bottomY = topY + height
+            val dist = when {
+                viewportOffset.y < topY -> topY - viewportOffset.y
+                viewportOffset.y > bottomY -> viewportOffset.y - bottomY
+                else -> 0f
+            }
+            if (dist < bestDistance) {
+                bestDistance = dist
+                targetLayout = layout
+                if (dist == 0f) break
+            }
+        }
+
+        val topLeftInVp = vpCoords.localPositionOf(targetLayout.canvasCoordinates, Offset.Zero)
+        val localPos = viewportOffset - topLeftInVp
+        val textLen = targetLayout.textLayoutResult.layoutInput.text.length
+        val localCharOffset = targetLayout.textLayoutResult
+            .getOffsetForPosition(localPos)
+            .coerceIn(0, textLen)
+        val docIdx = targetLayout.charRange.first + localCharOffset
+
+        // Check if localPos hits any semantic pill rect in this block
+        var hitPillId: SpanId? = null
+        for ((spanId, rects) in targetLayout.semanticPillRectsInCanvas) {
+            if (rects.any { it.contains(localPos) }) {
+                hitPillId = spanId
+                break
+            }
+        }
+
+        return PointerHitResult(
+            documentIndex = docIdx,
+            blockId = targetLayout.blockId,
+            localOffset = localCharOffset,
+            hitSemanticPillSpanId = hitPillId,
+        )
+    }
+
+    // =========================================================================
+    // VisualNavigationDelegate implementation
+    // =========================================================================
+
+    override fun horizontalPositionAt(index: Int): Float? {
+        val rope = activeRope ?: return null
+        val clamped = index.coerceIn(0, rope.length)
+        val block = rope.blockAt(clamped)
+        val layout = get(block.id) ?: return null
+        val localOffset = (clamped - block.charRange.first)
+            .coerceIn(0, layout.textLayoutResult.layoutInput.text.length)
+        return layout.textLayoutResult.getHorizontalPosition(localOffset, usePrimaryDirection = true)
+    }
+
+    override fun resolveVerticalMove(currentIndex: Int, direction: Int, preferredX: Float): Int? {
+        val rope = activeRope ?: return null
+        val clamped = currentIndex.coerceIn(0, rope.length)
+        val block = rope.blockAt(clamped)
+        val layout = get(block.id) ?: return null
+        val tlr = layout.textLayoutResult
+        val localOffset = (clamped - block.charRange.first).coerceIn(0, tlr.layoutInput.text.length)
+        val currentVisualLine = tlr.getLineForOffset(localOffset)
+        val targetVisualLine = currentVisualLine + direction
+
+        if (targetVisualLine in 0 until tlr.lineCount) {
+            val lineCenterY = (tlr.getLineTop(targetVisualLine) + tlr.getLineBottom(targetVisualLine)) / 2f
+            val newLocal = tlr.getOffsetForPosition(Offset(preferredX, lineCenterY))
+                .coerceIn(0, tlr.layoutInput.text.length)
+            return block.charRange.first + newLocal
+        }
+
+        // Cross into adjacent block if visible in registry
+        val adjBlockIndex = block.blockIndex + (if (direction < 0) -1 else 1)
+        if (adjBlockIndex < 0) return 0
+        if (adjBlockIndex >= rope.blockCount) return rope.length
+        val adjBlock = rope.blockByIndex(adjBlockIndex)
+        val adjLayout = get(adjBlock.id) ?: return null
+        val adjTlr = adjLayout.textLayoutResult
+        val adjVisualLine = if (direction < 0) (adjTlr.lineCount - 1).coerceAtLeast(0) else 0
+        val lineCenterY = (adjTlr.getLineTop(adjVisualLine) + adjTlr.getLineBottom(adjVisualLine)) / 2f
+        val newLocal = adjTlr.getOffsetForPosition(Offset(preferredX, lineCenterY))
+            .coerceIn(0, adjTlr.layoutInput.text.length)
+        return adjBlock.charRange.first + newLocal
+    }
+
+    override fun resolveVisualLineRange(index: Int): IntRange? {
+        val rope = activeRope ?: return null
+        val clamped = index.coerceIn(0, rope.length)
+        val block = rope.blockAt(clamped)
+        val layout = get(block.id) ?: return null
+        val tlr = layout.textLayoutResult
+        val localOffset = (clamped - block.charRange.first).coerceIn(0, tlr.layoutInput.text.length)
+        val visualLine = tlr.getLineForOffset(localOffset)
+        val lineStart = tlr.getLineStart(visualLine)
+        val lineEnd = tlr.getLineEnd(visualLine, visibleEnd = true)
+        return (block.charRange.first + lineStart)..<(block.charRange.first + lineEnd)
+    }
+
+    override fun resolveWordRange(index: Int): IntRange? {
+        val rope = activeRope ?: return null
+        val clamped = index.coerceIn(0, rope.length)
+        val block = rope.blockAt(clamped)
+        val layout = get(block.id) ?: return null
+        val tlr = layout.textLayoutResult
+        val textLen = tlr.layoutInput.text.length
+        if (textLen == 0) return block.charRange.first..<block.charRange.first
+        val localOffset = (clamped - block.charRange.first).coerceIn(0, (textLen - 1).coerceAtLeast(0))
+        val wb = tlr.getWordBoundary(localOffset)
+        return (block.charRange.first + wb.start)..<(block.charRange.first + wb.end)
+    }
+
+    private fun localRectToWindow(coords: LayoutCoordinates, localRect: Rect): Rect {
+        val topLeft = coords.localToWindow(localRect.topLeft)
+        val bottomRight = coords.localToWindow(localRect.bottomRight)
+        return Rect(topLeft, bottomRight)
+    }
+
+    public companion object {
+        /**
+         * Group contiguous characters in `[localStart, localEnd)` on the same visual line into
+         * horizontal segment [Rect]s.
+         */
+        public fun computeLineSegmentRects(
+            textLayoutResult: TextLayoutResult,
+            localStart: Int,
+            localEnd: Int,
+            verticalInsetPx: Float = 0f,
+        ): List<Rect> {
+            val textLen = textLayoutResult.layoutInput.text.length
+            val s = localStart.coerceIn(0, textLen)
+            val e = localEnd.coerceIn(s, textLen)
+            if (s >= e) return emptyList()
+
+            val startLine = textLayoutResult.getLineForOffset(s)
+            val endLine = textLayoutResult.getLineForOffset((e - 1).coerceAtLeast(s))
+            val rects = ArrayList<Rect>(endLine - startLine + 1)
+
+            for (line in startLine..endLine) {
+                val segStart = maxOf(s, textLayoutResult.getLineStart(line))
+                val segEnd = minOf(e, textLayoutResult.getLineEnd(line, visibleEnd = false))
+                if (segStart >= segEnd) continue
+
+                val firstBox = textLayoutResult.getBoundingBox(segStart)
+                val lastBox = textLayoutResult.getBoundingBox((segEnd - 1).coerceAtLeast(segStart))
+                val left = minOf(firstBox.left, lastBox.left)
+                val right = maxOf(firstBox.right, lastBox.right).coerceAtLeast(left + 2f)
+                val top = textLayoutResult.getLineTop(line) + verticalInsetPx
+                val bottom = (textLayoutResult.getLineBottom(line) - verticalInsetPx).coerceAtLeast(top + 2f)
+                rects.add(Rect(left = left, top = top, right = right, bottom = bottom))
+            }
+            return rects
+        }
+    }
+}
+
+/**
+ * Preferred placement mode for anchored editor popups.
+ */
+public enum class OverlayPreferredPlacement {
+    AboveCenter,
+    BelowStart,
+    BelowCenter,
+}
+
+/**
+ * Shared [PopupPositionProvider] for all floating editor overlays (`EditorInlineActionBar`,
+ * `SlashCommandMenuView`, `MdldCompletionPopup`, `LinkEditorPopover`, `QuadInspectorPopover`,
+ * and `CodeLanguagePickerPopover`), implementing horizontal viewport clamping and automatic
+ * vertical top/bottom flip when near viewport boundaries.
+ */
+public class EditorOverlayPositionProvider(
+    public val anchorRectInWindow: IntRect,
+    public val viewportBoundsInWindow: IntRect,
+    public val preferredPlacement: OverlayPreferredPlacement,
+    public val verticalGapPx: Int,
+    public val horizontalMarginPx: Int,
+    public val fallbackBottomAnchorY: Int = anchorRectInWindow.bottom,
+) : PopupPositionProvider {
+
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val effectiveViewport = if (viewportBoundsInWindow.width > 0 && viewportBoundsInWindow.height > 0) {
+            viewportBoundsInWindow
+        } else {
+            IntRect(0, 0, windowSize.width, windowSize.height)
+        }
+
+        // 1. Horizontal calculation & viewport clamping
+        val rawX = when (preferredPlacement) {
+            OverlayPreferredPlacement.AboveCenter,
+            OverlayPreferredPlacement.BelowCenter -> {
+                anchorRectInWindow.left + (anchorRectInWindow.width - popupContentSize.width) / 2
+            }
+            OverlayPreferredPlacement.BelowStart -> {
+                if (layoutDirection == LayoutDirection.Ltr) {
+                    anchorRectInWindow.left
+                } else {
+                    anchorRectInWindow.right - popupContentSize.width
+                }
+            }
+        }
+        val minX = effectiveViewport.left + horizontalMarginPx
+        val maxX = (effectiveViewport.right - popupContentSize.width - horizontalMarginPx)
+            .coerceAtLeast(minX)
+        val clampedX = rawX.coerceIn(minX, maxX)
+
+        // 2. Vertical calculation & automatic top/bottom flip
+        val minY = effectiveViewport.top + horizontalMarginPx
+        val maxY = (effectiveViewport.bottom - popupContentSize.height - horizontalMarginPx)
+            .coerceAtLeast(minY)
+
+        val clampedY = when (preferredPlacement) {
+            OverlayPreferredPlacement.AboveCenter -> {
+                val aboveY = anchorRectInWindow.top - verticalGapPx - popupContentSize.height
+                if (aboveY >= minY) {
+                    aboveY.coerceIn(minY, maxY)
+                } else {
+                    val belowY = fallbackBottomAnchorY + verticalGapPx
+                    belowY.coerceIn(minY, maxY)
+                }
+            }
+            OverlayPreferredPlacement.BelowStart,
+            OverlayPreferredPlacement.BelowCenter -> {
+                val belowY = anchorRectInWindow.bottom + verticalGapPx
+                if (belowY + popupContentSize.height <= effectiveViewport.bottom - horizontalMarginPx) {
+                    belowY.coerceIn(minY, maxY)
+                } else {
+                    val aboveY = anchorRectInWindow.top - verticalGapPx - popupContentSize.height
+                    aboveY.coerceIn(minY, maxY)
+                }
+            }
+        }
+
+        return IntOffset(clampedX, clampedY)
+    }
+
+    public companion object {
+        public fun fromFloatRects(
+            anchorRect: Rect,
+            viewportBounds: Rect,
+            preferredPlacement: OverlayPreferredPlacement,
+            verticalGapPx: Int,
+            horizontalMarginPx: Int,
+            fallbackBottomAnchorY: Float = anchorRect.bottom,
+        ): EditorOverlayPositionProvider = EditorOverlayPositionProvider(
+            anchorRectInWindow = anchorRect.toIntRect(),
+            viewportBoundsInWindow = viewportBounds.toIntRect(),
+            preferredPlacement = preferredPlacement,
+            verticalGapPx = verticalGapPx,
+            horizontalMarginPx = horizontalMarginPx,
+            fallbackBottomAnchorY = fallbackBottomAnchorY.roundToInt(),
+        )
+    }
+}
+
+public fun Rect.toIntRect(): IntRect = IntRect(
+    left = left.roundToInt(),
+    top = top.roundToInt(),
+    right = right.roundToInt(),
+    bottom = bottom.roundToInt(),
+)
