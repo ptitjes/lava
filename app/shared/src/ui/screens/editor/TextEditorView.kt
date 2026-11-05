@@ -420,12 +420,21 @@ public fun handleEditorHardwareKeyEvent(
         else -> {}
     }
 
+    // Ignore modifier-only key presses
+    when (event.key) {
+        Key.ShiftLeft, Key.ShiftRight,
+        Key.CtrlLeft, Key.CtrlRight,
+        Key.AltLeft, Key.AltRight,
+        Key.MetaLeft, Key.MetaRight,
+        Key.CapsLock, Key.ScrollLock, Key.NumLock -> return false
+    }
+
     // Printable character typing when no Ctrl/Meta modifier is held
     if (!isCommand) {
         val codePoint = event.utf16CodePoint
-        if (codePoint >= 32 && codePoint != 127) {
+        if (codePoint >= 32 && codePoint != 127 && codePoint != 0xFFFF && codePoint != 0xFFFE) {
             val ch = codePoint.toChar()
-            if (!ch.isISOControl()) {
+            if (!ch.isISOControl() && ch.category != CharCategory.UNASSIGNED) {
                 controller.typeText(ch.toString())
                 return true
             }

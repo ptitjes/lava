@@ -1,9 +1,12 @@
 package io.github.ptitjes.lava.editor
 
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.Text
@@ -81,6 +84,36 @@ val TextEditorUiTest by testSuite {
                 onNodeWithTag("inline_copy").assertExists()
                 onNodeWithTag("inline_cut").assertDoesNotExist()
                 onNodeWithTag("inline_paste").assertDoesNotExist()
+            }
+
+            controller.close()
+        }
+
+        @OptIn(InternalComposeUiApi::class, ExperimentalTestApi::class)
+        test("does not insert character when Shift or modifier keys are pressed.") {
+            val doc = Text(replicaId = "peer-a")
+            val controller = TextEditorController(document = doc)
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        TextEditorView(controller = controller)
+                    }
+                }
+
+                waitForIdle()
+                onNodeWithTag("text_editor_viewport").performClick()
+                waitForIdle()
+
+                onNodeWithTag("text_editor_viewport").performKeyPress(
+                    androidx.compose.ui.input.key.KeyEvent(
+                        key = Key.ShiftLeft,
+                        type = androidx.compose.ui.input.key.KeyEventType.KeyDown,
+                    )
+                )
+                waitForIdle()
+
+                assertEquals("", controller.rope.value.text())
             }
 
             controller.close()
