@@ -151,6 +151,7 @@ public fun MdEditorView(
                     EditorToolbarDivider()
                     EditorToolbarButton(
                         label = "B",
+                        tooltip = "Bold (Ctrl+B / Cmd+B)",
                         isActive = MdSpanStyle.Bold in activeStyles,
                         fontWeight = FontWeight.Bold,
                         testTag = "toolbar_bold",
@@ -158,6 +159,7 @@ public fun MdEditorView(
                     )
                     EditorToolbarButton(
                         label = "I",
+                        tooltip = "Italic (Ctrl+I / Cmd+I)",
                         isActive = MdSpanStyle.Italic in activeStyles,
                         fontStyle = FontStyle.Italic,
                         testTag = "toolbar_italic",
@@ -165,6 +167,7 @@ public fun MdEditorView(
                     )
                     EditorToolbarButton(
                         label = "U",
+                        tooltip = "Underline (Ctrl+U / Cmd+U)",
                         isActive = MdSpanStyle.Underline in activeStyles,
                         textDecoration = TextDecoration.Underline,
                         testTag = "toolbar_underline",
@@ -172,6 +175,7 @@ public fun MdEditorView(
                     )
                     EditorToolbarButton(
                         label = "S",
+                        tooltip = "Strikethrough (Ctrl+Shift+X / Cmd+Shift+X)",
                         isActive = MdSpanStyle.Strikethrough in activeStyles,
                         textDecoration = TextDecoration.LineThrough,
                         testTag = "toolbar_strikethrough",
@@ -179,6 +183,7 @@ public fun MdEditorView(
                     )
                     EditorToolbarButton(
                         label = "</>",
+                        tooltip = "Inline Code (Ctrl+` / Cmd+`)",
                         isActive = MdSpanStyle.InlineCode in activeStyles,
                         fontFamily = FontFamily.Monospace,
                         testTag = "toolbar_inline_code",
@@ -186,6 +191,7 @@ public fun MdEditorView(
                     )
                     EditorToolbarButton(
                         label = "Link",
+                        tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
                         isActive = activeStyles.any { it is MdSpanStyle.Link },
                         testTag = "toolbar_link",
                         onClick = { controller.openLinkPopover() },
@@ -195,6 +201,7 @@ public fun MdEditorView(
                     for (lvl in 1..3) {
                         EditorToolbarButton(
                             label = "H$lvl",
+                            tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
                             isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
                             testTag = "toolbar_h$lvl",
                             onClick = { controller.toggleHeading(lvl) },
@@ -202,31 +209,37 @@ public fun MdEditorView(
                     }
                     EditorToolbarButton(
                         label = "• List",
+                        tooltip = "Bulleted List",
                         testTag = "toolbar_bullet_list",
                         onClick = { controller.toggleListItem(BlockListKind.Bullet) },
                     )
                     EditorToolbarButton(
                         label = "1. List",
+                        tooltip = "Numbered List",
                         testTag = "toolbar_ordered_list",
                         onClick = { controller.toggleListItem(BlockListKind.Ordered) },
                     )
                     EditorToolbarButton(
                         label = "☑ Task",
+                        tooltip = "Task List",
                         testTag = "toolbar_task_list",
                         onClick = { controller.toggleListItem(BlockListKind.Task) },
                     )
                     EditorToolbarButton(
                         label = "Quote",
+                        tooltip = "Blockquote",
                         testTag = "toolbar_quote",
                         onClick = { controller.toggleQuoteWrapper() },
                     )
                     EditorToolbarButton(
                         label = "Callout",
+                        tooltip = "Callout Note",
                         testTag = "toolbar_callout",
                         onClick = { controller.wrapInCallout(BlockCalloutKind.Note, toggleIfSame = true) },
                     )
                     EditorToolbarButton(
                         label = "Code",
+                        tooltip = "Code Block",
                         isActive = activeBlock.attributes.kind is BlockKind.CodeBlock,
                         testTag = "toolbar_code_block",
                         onClick = {
@@ -380,6 +393,7 @@ public fun MdEditorView(
                         inlineFormattingActions = {
                             EditorToolbarButton(
                                 label = "B",
+                                tooltip = "Bold (Ctrl+B / Cmd+B)",
                                 isActive = MdSpanStyle.Bold in activeStyles,
                                 fontWeight = FontWeight.Bold,
                                 testTag = "inline_bold",
@@ -387,6 +401,7 @@ public fun MdEditorView(
                             )
                             EditorToolbarButton(
                                 label = "I",
+                                tooltip = "Italic (Ctrl+I / Cmd+I)",
                                 isActive = MdSpanStyle.Italic in activeStyles,
                                 fontStyle = FontStyle.Italic,
                                 testTag = "inline_italic",
@@ -394,6 +409,7 @@ public fun MdEditorView(
                             )
                             EditorToolbarButton(
                                 label = "U",
+                                tooltip = "Underline (Ctrl+U / Cmd+U)",
                                 isActive = MdSpanStyle.Underline in activeStyles,
                                 textDecoration = TextDecoration.Underline,
                                 testTag = "inline_underline",
@@ -401,6 +417,7 @@ public fun MdEditorView(
                             )
                             EditorToolbarButton(
                                 label = "S",
+                                tooltip = "Strikethrough (Ctrl+Shift+X / Cmd+Shift+X)",
                                 isActive = MdSpanStyle.Strikethrough in activeStyles,
                                 textDecoration = TextDecoration.LineThrough,
                                 testTag = "inline_strikethrough",
@@ -408,6 +425,7 @@ public fun MdEditorView(
                             )
                             EditorToolbarButton(
                                 label = "</>",
+                                tooltip = "Inline Code (Ctrl+` / Cmd+`)",
                                 isActive = MdSpanStyle.InlineCode in activeStyles,
                                 fontFamily = FontFamily.Monospace,
                                 testTag = "inline_code",
@@ -415,12 +433,14 @@ public fun MdEditorView(
                             )
                             EditorToolbarButton(
                                 label = "Link",
+                                tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
                                 isActive = activeStyles.any { it is MdSpanStyle.Link },
                                 testTag = "inline_link",
                                 onClick = { controller.openLinkPopover() },
                             )
                             EditorToolbarButton(
                                 label = "Clear",
+                                tooltip = "Clear Formatting",
                                 testTag = "inline_clear",
                                 onClick = { controller.clearFormatting() },
                             )

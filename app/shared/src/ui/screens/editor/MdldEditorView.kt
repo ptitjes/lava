@@ -175,6 +175,7 @@ public fun MdldEditorView(
                     EditorToolbarDivider()
                     EditorToolbarButton(
                         label = "B",
+                        tooltip = "Bold (Ctrl+B / Cmd+B)",
                         isActive = MdSpanStyle.Bold in activeStyles,
                         fontWeight = FontWeight.Bold,
                         testTag = "toolbar_bold",
@@ -182,6 +183,7 @@ public fun MdldEditorView(
                     )
                     EditorToolbarButton(
                         label = "I",
+                        tooltip = "Italic (Ctrl+I / Cmd+I)",
                         isActive = MdSpanStyle.Italic in activeStyles,
                         fontStyle = FontStyle.Italic,
                         testTag = "toolbar_italic",
@@ -189,6 +191,7 @@ public fun MdldEditorView(
                     )
                     EditorToolbarButton(
                         label = "U",
+                        tooltip = "Underline (Ctrl+U / Cmd+U)",
                         isActive = MdSpanStyle.Underline in activeStyles,
                         textDecoration = TextDecoration.Underline,
                         testTag = "toolbar_underline",
@@ -196,6 +199,7 @@ public fun MdldEditorView(
                     )
                     EditorToolbarButton(
                         label = "S",
+                        tooltip = "Strikethrough (Ctrl+Shift+X / Cmd+Shift+X)",
                         isActive = MdSpanStyle.Strikethrough in activeStyles,
                         textDecoration = TextDecoration.LineThrough,
                         testTag = "toolbar_strikethrough",
@@ -203,6 +207,7 @@ public fun MdldEditorView(
                     )
                     EditorToolbarButton(
                         label = "</>",
+                        tooltip = "Inline Code (Ctrl+` / Cmd+`)",
                         isActive = MdSpanStyle.InlineCode in activeStyles,
                         fontFamily = FontFamily.Monospace,
                         testTag = "toolbar_inline_code",
@@ -210,6 +215,7 @@ public fun MdldEditorView(
                     )
                     EditorToolbarButton(
                         label = "Link",
+                        tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
                         isActive = activeStyles.any { it is MdSpanStyle.Link },
                         testTag = "toolbar_link",
                         onClick = { controller.openLinkPopover() },
@@ -219,6 +225,7 @@ public fun MdldEditorView(
                     for (lvl in 1..3) {
                         EditorToolbarButton(
                             label = "H$lvl",
+                            tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
                             isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
                             testTag = "toolbar_h$lvl",
                             onClick = { controller.toggleHeading(lvl) },
@@ -226,16 +233,19 @@ public fun MdldEditorView(
                     }
                     EditorToolbarButton(
                         label = "• List",
+                        tooltip = "Bulleted List",
                         testTag = "toolbar_bullet_list",
                         onClick = { controller.toggleListItem(BlockListKind.Bullet) },
                     )
                     EditorToolbarButton(
                         label = "☑ Task",
+                        tooltip = "Task List",
                         testTag = "toolbar_task_list",
                         onClick = { controller.toggleListItem(BlockListKind.Task) },
                     )
                     EditorToolbarButton(
                         label = "Code",
+                        tooltip = "Code Block",
                         isActive = activeBlock.attributes.kind is BlockKind.CodeBlock,
                         testTag = "toolbar_code_block",
                         onClick = {
@@ -250,16 +260,19 @@ public fun MdldEditorView(
                     EditorToolbarDivider()
                     EditorToolbarButton(
                         label = "=Subj",
+                        tooltip = "Semantic Subject",
                         testTag = "toolbar_semantic_subject",
                         onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.Subject) },
                     )
                     EditorToolbarButton(
                         label = "?Pred",
+                        tooltip = "Semantic Predicate",
                         testTag = "toolbar_semantic_predicate",
                         onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate) },
                     )
                     EditorToolbarButton(
                         label = ".Class",
+                        tooltip = "Semantic Class",
                         testTag = "toolbar_semantic_class",
                         onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.ClassAnnotation) },
                     )
@@ -427,6 +440,7 @@ public fun MdldEditorView(
                         inlineFormattingActions = {
                             EditorToolbarButton(
                                 label = "B",
+                                tooltip = "Bold (Ctrl+B / Cmd+B)",
                                 isActive = MdSpanStyle.Bold in activeStyles,
                                 fontWeight = FontWeight.Bold,
                                 testTag = "inline_bold",
@@ -434,6 +448,7 @@ public fun MdldEditorView(
                             )
                             EditorToolbarButton(
                                 label = "I",
+                                tooltip = "Italic (Ctrl+I / Cmd+I)",
                                 isActive = MdSpanStyle.Italic in activeStyles,
                                 fontStyle = FontStyle.Italic,
                                 testTag = "inline_italic",
@@ -441,6 +456,7 @@ public fun MdldEditorView(
                             )
                             EditorToolbarButton(
                                 label = "</>",
+                                tooltip = "Inline Code (Ctrl+` / Cmd+`)",
                                 isActive = MdSpanStyle.InlineCode in activeStyles,
                                 fontFamily = FontFamily.Monospace,
                                 testTag = "inline_code",
@@ -448,22 +464,26 @@ public fun MdldEditorView(
                             )
                             EditorToolbarButton(
                                 label = "Link",
+                                tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
                                 isActive = activeStyles.any { it is MdSpanStyle.Link },
                                 testTag = "inline_link",
                                 onClick = { controller.openLinkPopover() },
                             )
                             EditorToolbarButton(
                                 label = "=Subj",
+                                tooltip = "Semantic Subject",
                                 testTag = "inline_semantic_subject",
                                 onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.Subject) },
                             )
                             EditorToolbarButton(
                                 label = "?Pred",
+                                tooltip = "Semantic Predicate",
                                 testTag = "inline_semantic_predicate",
                                 onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate) },
                             )
                             EditorToolbarButton(
                                 label = ".Class",
+                                tooltip = "Semantic Class",
                                 testTag = "inline_semantic_class",
                                 onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.ClassAnnotation) },
                             )

@@ -264,6 +264,7 @@ public fun LinkEditorPopover(
                 if (state.spanId != null || state.url.isNotEmpty()) {
                     EditorToolbarButton(
                         label = "Unlink",
+                        tooltip = "Remove Link",
                         testTag = "link_remove_button",
                         onClick = onRemove,
                     )
@@ -271,6 +272,7 @@ public fun LinkEditorPopover(
                 if (url.isNotBlank() && onOpenUrl != null) {
                     EditorToolbarButton(
                         label = "Open",
+                        tooltip = "Open Link URL",
                         testTag = "link_open_button",
                         onClick = { onOpenUrl(url.trim()) },
                     )
@@ -278,11 +280,13 @@ public fun LinkEditorPopover(
                 Spacer(modifier = Modifier.weight(1f))
                 EditorToolbarButton(
                     label = "Cancel",
+                    tooltip = "Cancel",
                     testTag = "link_cancel_button",
                     onClick = onDismiss,
                 )
                 EditorToolbarButton(
                     label = "Apply",
+                    tooltip = "Apply Link",
                     isActive = true,
                     testTag = "link_apply_button",
                     onClick = { onApply(url, title, carrier) },

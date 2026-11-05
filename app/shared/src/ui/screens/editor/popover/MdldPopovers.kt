@@ -377,12 +377,14 @@ public fun QuadInspectorPopover(
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             EditorToolbarButton(
                                 label = "=Subject",
+                                tooltip = "Canonical Subject",
                                 isActive = !isSoftObject,
                                 testTag = "inspector_kind_subject",
                                 onClick = { isSoftObject = false },
                             )
                             EditorToolbarButton(
                                 label = "+Object",
+                                tooltip = "Soft Object Reference",
                                 isActive = isSoftObject,
                                 testTag = "inspector_kind_object",
                                 onClick = { isSoftObject = true },
@@ -486,6 +488,7 @@ public fun QuadInspectorPopover(
                 if (!state.readOnly) {
                     EditorToolbarButton(
                         label = "Remove",
+                        tooltip = "Remove Annotation",
                         testTag = "inspector_remove_button",
                         onClick = onRemove,
                     )
@@ -493,6 +496,7 @@ public fun QuadInspectorPopover(
                 if (draftPayload.iri.isNotEmpty() && onNavigateToEntity != null) {
                     EditorToolbarButton(
                         label = "Navigate",
+                        tooltip = "Navigate to Entity",
                         testTag = "inspector_navigate_button",
                         onClick = { onNavigateToEntity(draftPayload.iri) },
                     )
@@ -500,12 +504,14 @@ public fun QuadInspectorPopover(
                 Spacer(modifier = Modifier.weight(1f))
                 EditorToolbarButton(
                     label = if (state.readOnly) "Close" else "Cancel",
+                    tooltip = if (state.readOnly) "Close" else "Cancel",
                     testTag = "inspector_cancel_button",
                     onClick = onDismiss,
                 )
                 if (!state.readOnly) {
                     EditorToolbarButton(
                         label = "Apply",
+                        tooltip = "Apply Annotation Changes",
                         isActive = true,
                         testTag = "inspector_apply_button",
                         onClick = { onApply(draftPayload) },

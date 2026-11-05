@@ -112,6 +112,7 @@ public fun CodeBlockHeaderBar(
 
         EditorToolbarButton(
             label = "Copy",
+            tooltip = "Copy Code",
             testTag = "code_copy_button_${blockId.id}",
             onClick = onCopyCode,
         )

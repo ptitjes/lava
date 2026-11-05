@@ -14,7 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,12 +78,14 @@ public fun EditorActionToolbar(
         if (mode == EditorMode.Edit) {
             EditorToolbarButton(
                 label = "Undo",
+                tooltip = "Undo (Ctrl+Z / Cmd+Z)",
                 enabled = canUndo,
                 testTag = "toolbar_undo",
                 onClick = onUndo,
             )
             EditorToolbarButton(
                 label = "Redo",
+                tooltip = "Redo (Ctrl+Shift+Z / Cmd+Shift+Z)",
                 enabled = canRedo,
                 testTag = "toolbar_redo",
                 onClick = onRedo,
@@ -103,12 +110,14 @@ public fun EditorActionToolbar(
         ) {
             EditorToolbarButton(
                 label = "Edit",
+                tooltip = "Edit Mode",
                 isActive = mode == EditorMode.Edit,
                 testTag = "toolbar_mode_edit",
                 onClick = { onModeChange(EditorMode.Edit) },
             )
             EditorToolbarButton(
                 label = "View",
+                tooltip = "View Mode (Read-Only)",
                 isActive = mode == EditorMode.View,
                 testTag = "toolbar_mode_view",
                 onClick = { onModeChange(EditorMode.View) },
@@ -159,23 +168,27 @@ public fun EditorInlineActionBar(
                     if (!selection.isCollapsed) {
                         EditorToolbarButton(
                             label = "Cut",
+                            tooltip = "Cut (Ctrl+X / Cmd+X)",
                             testTag = "inline_cut",
                             onClick = onCut,
                         )
                         EditorToolbarButton(
                             label = "Copy",
+                            tooltip = "Copy (Ctrl+C / Cmd+C)",
                             testTag = "inline_copy",
                             onClick = onCopy,
                         )
                     }
                     EditorToolbarButton(
                         label = "Paste",
+                        tooltip = "Paste (Ctrl+V / Cmd+V)",
                         testTag = "inline_paste",
                         onClick = onPaste,
                     )
                     if (selection.minIndex > 0 || selection.maxIndex < documentLength) {
                         EditorToolbarButton(
                             label = "Select All",
+                            tooltip = "Select All (Ctrl+A / Cmd+A)",
                             testTag = "inline_select_all",
                             onClick = onSelectAll,
                         )
@@ -185,6 +198,7 @@ public fun EditorInlineActionBar(
                     if (!selection.isCollapsed) {
                         EditorToolbarButton(
                             label = "Copy",
+                            tooltip = "Copy (Ctrl+C / Cmd+C)",
                             testTag = "inline_copy",
                             onClick = onCopy,
                         )
@@ -192,6 +206,7 @@ public fun EditorInlineActionBar(
                     if (selection.minIndex > 0 || selection.maxIndex < documentLength) {
                         EditorToolbarButton(
                             label = "Select All",
+                            tooltip = "Select All (Ctrl+A / Cmd+A)",
                             testTag = "inline_select_all",
                             onClick = onSelectAll,
                         )
@@ -234,10 +249,12 @@ public fun EditorToolbarDivider(modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 public fun EditorToolbarButton(
     label: String,
     modifier: Modifier = Modifier,
+    tooltip: String? = null,
     isActive: Boolean = false,
     enabled: Boolean = true,
     testTag: String? = null,
@@ -251,29 +268,57 @@ public fun EditorToolbarButton(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    val tagMod = if (testTag != null) modifier.testTag(testTag) else modifier
+    val buttonContent = @Composable {
+        val tagMod = if (testTag != null) modifier.testTag(testTag) else modifier
 
-    Box(
-        modifier = tagMod
-            .height(26.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isActive) colors.accentSelected else colors.surfaceContainer)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = spacing.sm)
-            .focusProperties { canFocus = false },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = typography.labelMedium.copy(
-                fontWeight = fontWeight ?: FontWeight.Medium,
-                fontStyle = fontStyle,
-                fontFamily = fontFamily,
-                textDecoration = textDecoration,
-                fontSize = 12.sp,
-            ),
-            color = if (isActive) colors.accentPrimary else colors.textPrimary,
-        )
+        Box(
+            modifier = tagMod
+                .height(26.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isActive) colors.accentSelected else colors.surfaceContainer)
+                .alpha(if (enabled) 1f else 0.45f)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = spacing.sm)
+                .focusProperties { canFocus = false },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = typography.labelMedium.copy(
+                    fontWeight = fontWeight ?: FontWeight.Medium,
+                    fontStyle = fontStyle,
+                    fontFamily = fontFamily,
+                    textDecoration = textDecoration,
+                    fontSize = 12.sp,
+                ),
+                color = if (isActive) colors.accentPrimary else colors.textPrimary,
+            )
+        }
+    }
+
+    if (!tooltip.isNullOrBlank()) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = {
+                PlainTooltip(
+                    shape = RoundedCornerShape(4.dp),
+                    containerColor = colors.surfaceElevated,
+                    contentColor = colors.textPrimary,
+                    modifier = Modifier
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                        .testTag("toolbar_button_tooltip"),
+                ) {
+                    Text(
+                        text = tooltip,
+                        style = typography.labelSmall,
+                    )
+                }
+            },
+            state = rememberTooltipState(),
+        ) {
+            buttonContent()
+        }
+    } else {
+        buttonContent()
     }
 }
