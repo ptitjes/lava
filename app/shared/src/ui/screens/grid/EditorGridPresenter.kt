@@ -82,7 +82,7 @@ public class EditorGridPresenter(
     ) : this(
         sessionManager = sessionManager,
         storage = storage,
-        treeRepository = sessionManager.treeRepository,
+        treeRepository = sessionManager.treeRepository ?: error("TreeRepository is required for EditorGridPresenter"),
         screen = screen,
         navigator = navigator,
     )

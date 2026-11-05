@@ -9,6 +9,10 @@ import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.document.DocumentLease
+import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.presence.PresenceService
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
 import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
@@ -56,11 +60,14 @@ import kotlin.concurrent.atomics.update
 @SingleIn(AppScope::class)
 public class DocumentSessionManager(
     public val store: DurableStore,
-    public val treeRepository: TreeRepository,
+    public val treeRepository: TreeRepository? = null,
     public val peerId: String = "peer-default",
     public var evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
+    public var documentStore: DocumentStore? = null,
+    public var presenceService: PresenceService? = null,
+    public var treeStore: TreeStore? = null,
 ) : AutoCloseable {
 
     @Inject
@@ -106,7 +113,14 @@ public class DocumentSessionManager(
                 }
             }
         }
-        return DocTypeIds.TEXT
+        val fromExt = when {
+            docId.endsWith(".txt") -> DocTypeIds.TEXT
+            docId.endsWith(".mdld") -> DocTypeIds.MARKDOWN_LD
+            docId.endsWith(".md") -> DocTypeIds.MARKDOWN
+            else -> null
+        }
+        if (fromExt != null) return fromExt
+        return DocTypeIds.MARKDOWN_LD
     }
 
     internal fun getOrCreateOpenTextDocument(docId: String): Text {
@@ -223,18 +237,22 @@ public class DocumentSessionManager(
         mutex.withLock {
             cancelEvictionJob(docId)
 
-            val docTypeId = explicitDocTypeId ?: resolveDocTypeId(rootId, docId)
             val existing = sessionsRef.load()[docId]
-            if (existing != null && !existing.isDisposed && existing.docTypeId == docTypeId) {
+            if (existing != null && !existing.isDisposed && (explicitDocTypeId == null || existing.docTypeId == explicitDocTypeId)) {
                 existing.markActive()
                 updateActiveSessions()
                 onSessionAcquired(existing)
                 return@withLock existing.acquire()
             }
 
+            val docTypeId = explicitDocTypeId
+                ?: documentStore?.getDocTypeIdOrNull(docId)
+                ?: resolveDocTypeId(rootId, docId)
+
             val title = (treeRepository as? LavaTreeRepository)
                 ?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.name
-                ?: treeRepository.findDocTitle(docId)
+                ?: treeRepository?.findDocTitle(docId)
+                ?: treeStore?.findDocTitle(docId)
                 ?: docId
 
             val session: DocumentSession<*, *, *> = createLoadedSession(rootId, docId, docTypeId, title)
@@ -252,12 +270,14 @@ public class DocumentSessionManager(
         docTypeId: String,
         title: String,
     ): DocumentSession<*, *, *> {
+        val lease = documentStore?.acquireLease(docId, docTypeId)
         val repDoc = syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document
         val openDoc = openDocumentsRef.load()[docId]
 
         return when (docTypeId) {
             DocTypeIds.TEXT -> {
-                val doc = (repDoc as? Text)
+                val doc = (lease?.document as? Text)
+                    ?: (repDoc as? Text)
                     ?: (openDoc as? Text)
                     ?: getOrLoadTextDocument(store, docId, peerId)
                 openDocumentsRef.update { it + (docId to doc) }
@@ -273,12 +293,15 @@ public class DocumentSessionManager(
                     dispatcher = dispatcher,
                     parentJob = managerJob,
                     onDocumentEvent = onDocumentEvent,
+                    lease = lease,
+                    presenceService = presenceService,
+                    treeStore = treeStore,
                 )
             }
             DocTypeIds.MARKDOWN -> {
                 val doc = run {
                     @Suppress("UNCHECKED_CAST")
-                    (repDoc as? MdRichText) ?: (openDoc as? MdRichText)
+                    (lease?.document as? MdRichText) ?: (repDoc as? MdRichText) ?: (openDoc as? MdRichText)
                 } ?: getOrLoadMdDocument(store, docId, peerId)
                 openDocumentsRef.update { it + (docId to doc) }
                 MdDocumentSession(
@@ -293,12 +316,15 @@ public class DocumentSessionManager(
                     dispatcher = dispatcher,
                     parentJob = managerJob,
                     onDocumentEvent = onDocumentEvent,
+                    lease = lease,
+                    presenceService = presenceService,
+                    treeStore = treeStore,
                 )
             }
             else -> {
                 val doc = run {
                     @Suppress("UNCHECKED_CAST")
-                    (repDoc as? MdldRichText) ?: (openDoc as? MdldRichText)
+                    (lease?.document as? MdldRichText) ?: (repDoc as? MdldRichText) ?: (openDoc as? MdldRichText)
                 } ?: getOrLoadMdldDocument(store, docId, peerId)
                 openDocumentsRef.update { it + (docId to doc) }
                 MdldDocumentSession(
@@ -313,6 +339,9 @@ public class DocumentSessionManager(
                     dispatcher = dispatcher,
                     parentJob = managerJob,
                     onDocumentEvent = onDocumentEvent,
+                    lease = lease,
+                    presenceService = presenceService,
+                    treeStore = treeStore,
                 )
             }
         }
@@ -333,13 +362,13 @@ public class DocumentSessionManager(
 
     public fun getOrCreateSessionSync(rootId: String, docId: String): DocumentSession<*, *, *> {
         cancelEvictionJob(docId)
-        val docTypeId = resolveDocTypeId(rootId, docId)
         val existing = sessionsRef.load()[docId]
-        if (existing != null && !existing.isDisposed && existing.docTypeId == docTypeId) {
+        if (existing != null && !existing.isDisposed) {
             existing.markActive()
             updateActiveSessions()
             return existing
         }
+        val docTypeId = resolveDocTypeId(rootId, docId)
 
         val initialTitle = (treeRepository as? LavaTreeRepository)
             ?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.name
@@ -423,7 +452,7 @@ public class DocumentSessionManager(
         onSessionAcquired(winner)
 
         managerScope.launch(dispatcher, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            val title = treeRepository.findDocTitle(docId)
+            val title = treeRepository?.findDocTitle(docId) ?: treeStore?.findDocTitle(docId)
             if (title != null) {
                 winner.updateTitle(title)
             }

@@ -51,11 +51,20 @@ public suspend fun loadTextDocument(
 ): Text? {
     val contentKey = DurableStoreKeys.docContent(docId)
     val bytes = store.read(contentKey) ?: return null
-    val crdt = TextCrdt.decode(bytes)
-    return Text(
-        replicaId = replicaId,
-        initialState = crdt,
-    )
+    val crdt = runCatching { TextCrdt.decode(bytes) }.getOrNull()
+    if (crdt != null) {
+        return Text(
+            replicaId = replicaId,
+            initialState = crdt,
+        )
+    }
+    val textBytes = store.read(DurableStoreKeys.docText(docId))
+    if (textBytes != null) {
+        val doc = Text(replicaId = replicaId)
+        doc.edit { insert(0, textBytes.decodeToString()) }
+        return doc
+    }
+    return null
 }
 
 public suspend fun loadTextDocument(

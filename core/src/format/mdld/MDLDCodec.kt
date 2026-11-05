@@ -1113,6 +1113,19 @@ public fun MdldRichTextEditor.insertMdld(index: Int, mdldText: String) {
         if (idx == 0) {
             if (startBlockWasEmptyParagraph || (parsedBlocks.size > 1 && cursor == startBlock.charRange.first)) {
                 updateBlock(startBlock.id, pBlock.block)
+            } else if (pBlock.block.ld != null || pBlock.block.prefixDeclaration != null) {
+                var updatedAttrs = startBlock.attributes
+                val newLd = pBlock.block.ld
+                if (newLd != null) {
+                    val currentLd = updatedAttrs.ld
+                    val mergedLd = if (currentLd == null) newLd else currentLd.piece(newLd)
+                    updatedAttrs = updatedAttrs.withLd(mergedLd)
+                }
+                val newPrefix = pBlock.block.prefixDeclaration
+                if (newPrefix != null) {
+                    updatedAttrs = updatedAttrs.withPrefix(newPrefix)
+                }
+                updateBlock(startBlock.id, updatedAttrs)
             }
         } else {
             splitBlock(cursor, pBlock.block)

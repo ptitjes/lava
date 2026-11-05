@@ -31,6 +31,7 @@ public object DurableStoreKeys {
     public fun docContent(docId: String): StoreKey = StoreKey("docs/$docId/content.crdt")
     public fun docText(docId: String): StoreKey = StoreKey("docs/$docId/content.txt")
     public fun docFrontier(docId: String): StoreKey = StoreKey("docs/$docId/frontier.clock")
+    public fun docMeta(docId: String): StoreKey = StoreKey("docs/$docId/meta.json")
     public fun identityDeviceKey(): StoreKey = StoreKey("identity/device-key.enc")
     public fun keyringContacts(): StoreKey = StoreKey("keyring/contacts.crdt")
 }

@@ -505,7 +505,9 @@ public class ProjectionPipeline(
         val lavaDocRepo = documentRepository as? LavaDocumentRepository
         val activeSession = lavaDocRepo?.sessionManager?.getSession(docId)
         @Suppress("UNCHECKED_CAST")
-        val liveMdldDoc = activeSession?.document as? RichText<MdldBlock, MdldSpan>
+        val liveMdldDoc = if (activeSession?.docTypeId == DocTypeIds.MARKDOWN_LD) {
+            activeSession.document as? RichText<MdldBlock, MdldSpan>
+        } else null
 
         val (ftsContent, quads, meta) = if (liveMdldDoc != null) {
             val rope = liveMdldDoc.currentRope
@@ -769,7 +771,7 @@ public class ProjectionPipeline(
             val (ftsText, quads, primaryMeta) = when {
                 docTypeId == DocTypeIds.MARKDOWN_LD -> {
                     val rawText = when {
-                        loadedDoc is RichText<*, *> -> (loadedDoc as MdldRichText).currentRope.text()
+                        loadedDoc is RichText<*, *> -> loadedDoc.currentRope.text()
                         else -> documentRepository.readDocumentText(docId, rootId)
                     }
                     val parsed = MDLDCodec.parse(peerId, rawText)

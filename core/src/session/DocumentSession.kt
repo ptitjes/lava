@@ -9,6 +9,10 @@ import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.document.DocumentLease
+import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.presence.PresenceService
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextCrdt
@@ -131,6 +135,19 @@ public sealed interface AnyDocumentSession {
         selectionStartAnchor: CaretAnchor? = null,
         selectionEndAnchor: CaretAnchor? = null,
     )
+    public suspend fun convertUnlinkedMentionToLink(
+        offset: Int,
+        length: Int,
+        mentionText: String,
+        targetDocId: String,
+    ): Boolean
+    public suspend fun convertUnlinkedMentionToEntity(
+        offset: Int,
+        length: Int,
+        mentionText: String,
+        entityIri: String,
+        predicate: String? = null,
+    ): Boolean
 }
 
 /**
@@ -144,12 +161,15 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
     initialTitle: String = docId,
     abstractDocument: Document<S, R, E>,
     public val store: DurableStore,
-    public val treeRepository: TreeRepository,
+    public val treeRepository: TreeRepository? = null,
     public val peerId: String = "peer-default",
-    protected val manager: DocumentSessionManager,
+    protected val manager: DocumentSessionManager? = null,
     protected val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     parentJob: Job? = null,
     public var onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+    public val lease: DocumentLease? = null,
+    public val presenceService: PresenceService? = null,
+    public val treeStore: TreeStore? = null,
 ) : AnyDocumentSession {
 
     abstract override val document: Document<S, R, E>
@@ -212,7 +232,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
     protected fun startSessionObservations() {
         if (initializedObservation) return
         initializedObservation = true
-        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        sessionScope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             var isFirstEmission = true
             document.rope.collect {
                 updateContentState()
@@ -223,20 +243,23 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
                 }
             }
         }
-        treeEventsJob = sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            treeRepository.treeEvents.collect { event ->
-                when (event) {
-                    is TreeChangeEvent.NodeMutated -> {
-                        if (event.docId == docId && event.title != null) {
-                            updateTitle(event.title)
+        val eventsFlow = treeStore?.treeEvents ?: treeRepository?.treeEvents
+        if (eventsFlow != null) {
+            treeEventsJob = sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                eventsFlow.collect { event ->
+                    when (event) {
+                        is TreeChangeEvent.NodeMutated -> {
+                            if (event.docId == docId && event.title != null) {
+                                updateTitle(event.title)
+                            }
                         }
-                    }
-                    is TreeChangeEvent.DocRefCreated -> {
-                        if (event.docId == docId) {
-                            updateTitle(event.title)
+                        is TreeChangeEvent.DocRefCreated -> {
+                            if (event.docId == docId) {
+                                updateTitle(event.title)
+                            }
                         }
+                        else -> {}
                     }
-                    else -> {}
                 }
             }
         }
@@ -252,20 +275,26 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
 
     private fun observePresenceChannels() {
         presenceJob?.cancel()
+        val ps = presenceService ?: manager?.presenceService
         presenceJob = sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            manager.syncRepositoryFlow.collectLatest { syncRepo ->
-                if (syncRepo == null) {
-                    collectChannelsPresence(emptyList())
-                } else {
-                    syncRepo.observePresenceChannels(docId).collectLatest { repoChannels ->
-                        collectChannelsPresence(repoChannels)
+            val syncFlow = manager?.syncRepositoryFlow
+            if (syncFlow == null) {
+                collectChannelsPresence(emptyList(), ps)
+            } else {
+                syncFlow.collectLatest { syncRepo ->
+                    if (syncRepo == null) {
+                        collectChannelsPresence(emptyList(), ps)
+                    } else {
+                        syncRepo.observePresenceChannels(docId).collectLatest { repoChannels ->
+                            collectChannelsPresence(repoChannels, ps)
+                        }
                     }
                 }
             }
         }
     }
 
-    private suspend fun collectChannelsPresence(channels: List<PresenceChannel>) {
+    private suspend fun collectChannelsPresence(channels: List<PresenceChannel>, ps: PresenceService?) {
         val savedCaret = localCaret
         if (savedCaret != null) {
             for (ch in channels) {
@@ -280,15 +309,19 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
                 }
             }
         }
-        if (channels.isEmpty()) {
+
+        val presenceFlows = channels.map { it.presence } + listOfNotNull(ps?.observePresence(docId))
+        val localEffectivePeerId = ps?.localPeerId ?: peerId
+
+        if (presenceFlows.isEmpty()) {
             _presenceState.value = PresenceState(
                 docId = docId,
-                localPeerId = peerId,
+                localPeerId = localEffectivePeerId,
                 remoteCarets = emptyList(),
             )
         } else {
             combine(
-                channels.map { it.presence } + listOf(document.rope),
+                presenceFlows + listOf(document.rope),
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
                 val presenceMaps = values.dropLast(1).map { it as Map<String, PeerPresence> }
@@ -296,7 +329,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
                 val merged = linkedMapOf<String, PeerPresence>()
                 for (map in presenceMaps) {
                     for ((peer, p) in map) {
-                        if (peer != peerId) {
+                        if (peer != localEffectivePeerId) {
                             val prev = merged[peer]
                             if (prev == null || p.updatedAt >= prev.updatedAt) {
                                 merged[peer] = p
@@ -305,13 +338,13 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
                     }
                 }
                 merged.values.map {
-                    val resolvedOffset = it.cursor.anchor?.let { a -> currentRope.resolveCaretAnchor(a) }
-                        ?: it.cursor.index
+                    val resolvedOffset = it.cursor.anchor?.let { a -> currentRope.resolveCaretAnchorOrNull(a) }
+                        ?: it.cursor.index.coerceIn(0, currentRope.length)
                     val resolvedStart = it.selection?.let { sel ->
-                        sel.startAnchor?.let { a -> currentRope.resolveCaretAnchor(a) } ?: sel.start
+                        sel.startAnchor?.let { a -> currentRope.resolveCaretAnchorOrNull(a) } ?: sel.start.coerceIn(0, currentRope.length)
                     }
                     val resolvedEnd = it.selection?.let { sel ->
-                        sel.endAnchor?.let { a -> currentRope.resolveCaretAnchor(a) } ?: sel.end
+                        sel.endAnchor?.let { a -> currentRope.resolveCaretAnchorOrNull(a) } ?: sel.end.coerceIn(0, currentRope.length)
                     }
                     PresenceCaret(
                         peerId = it.peerId,
@@ -329,7 +362,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
             }.collect { remote ->
                 _presenceState.value = PresenceState(
                     docId = docId,
-                    localPeerId = peerId,
+                    localPeerId = localEffectivePeerId,
                     remoteCarets = remote,
                 )
             }
@@ -340,7 +373,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         check(!isDisposed) { "Cannot acquire handle for disposed DocumentSession($docId)" }
         _refCount.value += 1
         _status.value = DocumentSessionStatus.ACTIVE
-        manager.onSessionAcquired(this)
+        manager?.onSessionAcquired(this)
 
         return object : DocumentSessionHandle {
             private var released = false
@@ -363,7 +396,8 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         if (_refCount.value == 0 && !isDisposed) {
             document.flushActiveGroup()
             _status.value = DocumentSessionStatus.EVICTING
-            manager.onSessionReleased(this)
+            lease?.release()
+            manager?.onSessionReleased(this)
         }
     }
 
@@ -372,7 +406,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
     }
 
     internal fun emitDocumentEvent(event: DocumentChangeEvent) {
-        val listener = onDocumentEvent ?: manager.onDocumentEvent
+        val listener = onDocumentEvent ?: manager?.onDocumentEvent
         listener?.invoke(event)
     }
 
@@ -430,7 +464,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         val success = document.applyPatch(patch)
         if (success) {
             saveToStore()
-            manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            manager?.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
         }
         success
@@ -441,7 +475,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         val success = document.undo()
         if (success) {
             saveToStore()
-            manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            manager?.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
         }
         success
@@ -452,7 +486,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         val success = document.redo()
         if (success) {
             saveToStore()
-            manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            manager?.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
         }
         success
@@ -464,7 +498,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         val success = document.piece(remoteCrdt)
         if (success) {
             saveToStore()
-            manager.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
+            manager?.syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
             updateContentState()
         }
         success
@@ -474,7 +508,11 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         check(!isDisposed) { "Cannot rename disposed DocumentSession($docId)" }
         _title = newName
         val nodeId = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.findDocNode(docId)?.nodeId ?: docId
-        treeRepository.renameNode(rootId, nodeId, newName)
+        if (treeStore != null) {
+            treeStore.renameNode(rootId, nodeId, newName)
+        } else {
+            treeRepository?.renameNode(rootId, nodeId, newName)
+        }
         updateContentState()
     }.await()
 
@@ -484,12 +522,12 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
     }.await()
 
     override fun connectPresence(room: Room): PresenceChannel {
-        return manager.syncRepository?.connectPresenceChannel(room, docId)
+        return manager?.syncRepository?.connectPresenceChannel(room, docId)
             ?: PresenceChannel(docId = docId, localPeerId = peerId, room = room, scope = sessionScope)
     }
 
     override fun disconnectPresence() {
-        manager.syncRepository?.disconnectPresenceChannel(docId)
+        manager?.syncRepository?.disconnectPresenceChannel(docId)
     }
 
     override suspend fun updateLocalCaret(
@@ -501,13 +539,29 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         selectionEndAnchor: CaretAnchor?,
     ): Unit = withContext(dispatcher) {
         val currentRope = document.currentRope
-        val effectiveCaretAnchor = caretAnchor ?: currentRope.caretAnchorAt(offset.coerceIn(0, currentRope.length))
+        val effectiveCaretAnchor = caretAnchor ?: runCatching {
+            currentRope.caretAnchorAt(offset.coerceIn(0, currentRope.length))
+        }.getOrNull()
         val effectiveStartAnchor = selectionStartAnchor ?: selectionStart?.let {
-            currentRope.caretAnchorAt(it.coerceIn(0, currentRope.length))
+            runCatching { currentRope.caretAnchorAt(it.coerceIn(0, currentRope.length)) }.getOrNull()
         }
         val effectiveEndAnchor = selectionEndAnchor ?: selectionEnd?.let {
-            currentRope.caretAnchorAt(it.coerceIn(0, currentRope.length))
+            runCatching { currentRope.caretAnchorAt(it.coerceIn(0, currentRope.length)) }.getOrNull()
         }
+
+        val ps = presenceService ?: manager?.presenceService
+        if (ps != null) {
+            ps.updateLocalCaret(
+                docId = docId,
+                offset = offset,
+                anchor = effectiveCaretAnchor,
+                selectionStart = selectionStart,
+                selectionEnd = selectionEnd,
+                selectionStartAnchor = effectiveStartAnchor,
+                selectionEndAnchor = effectiveEndAnchor,
+            )
+        }
+
         localCaret = SavedLocalCaret(
             offset = offset,
             selectionStart = selectionStart,
@@ -516,7 +570,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
             selectionStartAnchor = effectiveStartAnchor,
             selectionEndAnchor = effectiveEndAnchor,
         )
-        val channels = manager.syncRepository?.getPresenceChannels(docId).orEmpty()
+        val channels = manager?.syncRepository?.getPresenceChannels(docId).orEmpty()
         for (channel in channels) {
             channel.setCursor(offset, effectiveCaretAnchor)
             if (selectionStart != null && selectionEnd != null) {
@@ -525,6 +579,30 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
                 channel.clearSelection()
             }
         }
+    }
+
+    override suspend fun convertUnlinkedMentionToLink(
+        offset: Int,
+        length: Int,
+        mentionText: String,
+        targetDocId: String,
+    ): Boolean {
+        val replacement = "[$mentionText](lava:doc:$targetDocId)"
+        replaceRange(offset, length, replacement)
+        return true
+    }
+
+    override suspend fun convertUnlinkedMentionToEntity(
+        offset: Int,
+        length: Int,
+        mentionText: String,
+        entityIri: String,
+        predicate: String?,
+    ): Boolean {
+        val predicatePart = if (predicate != null) " {+$predicate}" else ""
+        val replacement = "{=$entityIri$predicatePart}$mentionText{/}"
+        replaceRange(offset, length, replacement)
+        return true
     }
 
     internal fun updateTitle(newTitle: String) {
@@ -556,6 +634,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         treeEventsJob?.cancel()
         treeEventsJob = null
         document.flushActiveGroup()
+        lease?.release()
         runSuspendCatching { saveToStore() }
         sessionScope.cancel()
     }
@@ -566,6 +645,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
         treeEventsJob?.cancel()
         treeEventsJob = null
         document.flushActiveGroup()
+        lease?.release()
         sessionScope.launch(dispatcher, start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 runSuspendCatching { saveToStore() }
@@ -606,12 +686,15 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
             initialTitle: String = docId,
             document: Text,
             store: DurableStore,
-            treeRepository: TreeRepository,
+            treeRepository: TreeRepository? = null,
             peerId: String = "peer-default",
-            manager: DocumentSessionManager,
+            manager: DocumentSessionManager? = null,
             dispatcher: CoroutineDispatcher = Dispatchers.Default,
             parentJob: Job? = null,
             onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+            lease: DocumentLease? = null,
+            presenceService: PresenceService? = null,
+            treeStore: TreeStore? = null,
         ): TextDocumentSession = TextDocumentSession(
             rootId = rootId,
             docId = docId,
@@ -624,6 +707,9 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
             dispatcher = dispatcher,
             parentJob = parentJob,
             onDocumentEvent = onDocumentEvent,
+            lease = lease,
+            presenceService = presenceService,
+            treeStore = treeStore,
         )
     }
 }
@@ -637,12 +723,15 @@ public class TextDocumentSession(
     initialTitle: String = docId,
     override val document: Text,
     store: DurableStore,
-    treeRepository: TreeRepository,
+    treeRepository: TreeRepository? = null,
     peerId: String = "peer-default",
-    manager: DocumentSessionManager,
+    manager: DocumentSessionManager? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     parentJob: Job? = null,
     onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+    lease: DocumentLease? = null,
+    presenceService: PresenceService? = null,
+    treeStore: TreeStore? = null,
 ) : DocumentSession<TextCrdt, TextRope, TextEditor>(
     rootId = rootId,
     docId = docId,
@@ -656,6 +745,9 @@ public class TextDocumentSession(
     dispatcher = dispatcher,
     parentJob = parentJob,
     onDocumentEvent = onDocumentEvent,
+    lease = lease,
+    presenceService = presenceService,
+    treeStore = treeStore,
 ) {
     init {
         startSessionObservations()
@@ -698,12 +790,15 @@ public class MdDocumentSession(
     initialTitle: String = docId,
     override val document: MdRichText,
     store: DurableStore,
-    treeRepository: TreeRepository,
+    treeRepository: TreeRepository? = null,
     peerId: String = "peer-default",
-    manager: DocumentSessionManager,
+    manager: DocumentSessionManager? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     parentJob: Job? = null,
     onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+    lease: DocumentLease? = null,
+    presenceService: PresenceService? = null,
+    treeStore: TreeStore? = null,
 ) : DocumentSession<MdRichTextCrdt, MdRichTextRope, MdRichTextEditor>(
     rootId = rootId,
     docId = docId,
@@ -717,6 +812,9 @@ public class MdDocumentSession(
     dispatcher = dispatcher,
     parentJob = parentJob,
     onDocumentEvent = onDocumentEvent,
+    lease = lease,
+    presenceService = presenceService,
+    treeStore = treeStore,
 ) {
     init {
         startSessionObservations()
@@ -762,12 +860,15 @@ public class MdldDocumentSession(
     initialTitle: String = docId,
     override val document: MdldRichText,
     store: DurableStore,
-    treeRepository: TreeRepository,
+    treeRepository: TreeRepository? = null,
     peerId: String = "peer-default",
-    manager: DocumentSessionManager,
+    manager: DocumentSessionManager? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     parentJob: Job? = null,
     onDocumentEvent: ((DocumentChangeEvent) -> Unit)? = null,
+    lease: DocumentLease? = null,
+    presenceService: PresenceService? = null,
+    treeStore: TreeStore? = null,
 ) : DocumentSession<MdldRichTextCrdt, MdldRichTextRope, MdldRichTextEditor>(
     rootId = rootId,
     docId = docId,
@@ -781,6 +882,9 @@ public class MdldDocumentSession(
     dispatcher = dispatcher,
     parentJob = parentJob,
     onDocumentEvent = onDocumentEvent,
+    lease = lease,
+    presenceService = presenceService,
+    treeStore = treeStore,
 ) {
     init {
         startSessionObservations()

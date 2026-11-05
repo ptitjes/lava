@@ -14,6 +14,7 @@
 - **Zero-Dependency `PresenceService`**: `PresenceService` exchanges `PeerPresence` payloads over the `Presence Sub-Seam` (`0x01`); `Document Session` resolves `CaretAnchor`s against the leased document's `Rope`.
 - **`Quilted` `RootAccessPolicy` & Ack-Gated Epoch Cutover**: `RootAccessPolicy` is a `Quilted` CRDT replicated via `Quilter` on `Root Channel` `MuxSeam` tag `0x01`, with parallel room weaving and `universalAckFlow`-gated drain on `Key Epoch` rotation.
 - **Strictly Read-Only `SearchQueryService`**: SQLite projections are written exclusively by `ProjectionPipeline` and queried read-only by `SearchQueryService`.
+- [04: Self-Contained DocumentStore, Zero-Dependency PresenceService, and UI DocumentSession](issues/04-document-store-leases-presence-service-and-session.md): Extracted self-contained `DocumentStore` managing reference-counted leases and `docTypeId` metadata persistence, zero-dependency `PresenceService` with frame-paced flows, and UI `DocumentSession` with anchor resolution and mention conversion; verified across unit tests and Circuit presenters.
 
 ## Fog
 

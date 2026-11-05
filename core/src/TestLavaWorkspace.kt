@@ -1,7 +1,9 @@
 package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
 import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
@@ -57,12 +59,27 @@ public class TestLavaWorkspace(
         dispatcher = dispatcher,
     )
 
+    public val documentStore: LavaDocumentStore = LavaDocumentStore(
+        store = store,
+        peerId = peerId,
+        evictionTimeoutMs = evictionTimeoutMs,
+        dispatcher = dispatcher,
+    )
+
+    public val presenceService: LavaPresenceService = LavaPresenceService(
+        localPeerId = peerId,
+        dispatcher = dispatcher,
+    )
+
     public val sessionManager: DocumentSessionManager = DocumentSessionManager(
         store = store,
         treeRepository = treeRepository,
         peerId = peerId,
         evictionTimeoutMs = evictionTimeoutMs,
         dispatcher = dispatcher,
+        documentStore = documentStore,
+        presenceService = presenceService,
+        treeStore = treeRepository.treeStore,
     )
 
     public val documentRepository: LavaDocumentRepository = LavaDocumentRepository(
@@ -113,6 +130,8 @@ public class TestLavaWorkspace(
         val _ = runCatching { syncRepository.close() }
         val _ = runCatching { sessionManager.close() }
         val _ = runCatching { documentRepository.close() }
+        val _ = runCatching { presenceService.close() }
+        val _ = runCatching { documentStore.close() }
         val _ = runCatching { accessRepository.close() }
         val _ = runCatching { treeRepository.close() }
         val _ = runCatching { identityRepository.close() }
