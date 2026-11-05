@@ -143,8 +143,12 @@ public class MdEditorController(
     private var pendingAutoTransformCaretIndex: Int? = null
 
     override fun onDocumentRopeUpdated(newRope: MdRichTextRope) {
+        if (newRope !== document.currentRope) return
+        val prevRope = _rope.value
         super.onDocumentRopeUpdated(newRope)
-        refreshTocState(newRope, _selection.value.focus.index)
+        if (newRope !== prevRope) {
+            refreshTocState(newRope, _selection.value.focus.index)
+        }
     }
 
     override fun updateSelectionInternal(

@@ -140,7 +140,9 @@ val MdldCompletionAndNavigationTest by testSuite {
             // 3. Block-trailing `{=ex:section1}` on Heading
             ctrl.selectAll()
             ctrl.deleteBackward()
-            ctrl.typeText("# Overview")
+            ctrl.typeText("#")
+            ctrl.typeText(" ")
+            ctrl.typeText("Overview")
             assertEquals("Overview", ctrl.rope.value.text())
             ctrl.typeText(" {=ex:section1")
             ctrl.typeText("}")

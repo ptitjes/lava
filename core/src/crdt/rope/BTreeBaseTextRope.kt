@@ -231,7 +231,10 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
      * Resolve a [CaretAnchor] back to a visible character index (`0..length`) in $O(\log N)$ time,
      * gracefully handling deleted tombstones and causally compacted [FugueId]s.
      */
-    override fun resolveCaretAnchor(anchor: CaretAnchor): Int {
+    override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
+        resolveCaretAnchorOrNull(anchor) ?: 0
+
+    override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? {
         val targetId = anchor.entityId
         if (targetId == FugueId.HEAD) return 0
 
@@ -253,7 +256,7 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
             }
         }
 
-        if (entityIdx < 0) return 0
+        if (entityIdx < 0) return null
         val entity = tree[entityIdx]
         val charsBefore = tree.prefixSummary(entityIdx).charCount
         return if (entity.visibleChar != null) {

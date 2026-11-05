@@ -162,6 +162,21 @@ val TextEditorControllerTest by testSuite {
             wordCtrl.close()
         }
 
+        test("typing fast does not insert letters at the left of the cursor.") {
+            val doc = Text(replicaId = "peer-a")
+            val controller = TextEditorController(document = doc)
+
+            for (ch in "The quick brown fox jumps over the lazy dog") {
+                controller.typeText(ch.toString())
+                kotlinx.coroutines.yield()
+            }
+            kotlinx.coroutines.delay(100)
+            assertEquals("The quick brown fox jumps over the lazy dog", controller.rope.value.text())
+            assertEquals("The quick brown fox jumps over the lazy dog".length, controller.selection.value.focus.index)
+
+            controller.close()
+        }
+
         test("enforces EditorMode.View read-only gating and ActiveEditorOverlay mutual exclusion.") {
             val doc = Text(replicaId = "peer-a")
             doc.edit(coalesce = false) { insert(0, "Read only text") }

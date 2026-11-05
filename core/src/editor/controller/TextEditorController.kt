@@ -125,7 +125,12 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
     }
 
     protected open fun onDocumentRopeUpdated(newRope: R) {
+        // If a subsequent edit has already committed a newer rope, ignore stale intermediate emissions
+        if (newRope !== document.currentRope) return
+
         val prevRope = _rope.value
+        if (newRope === prevRope) return
+
         _rope.value = newRope
         _canUndo.value = document.canUndo()
         _canRedo.value = document.canRedo()
@@ -133,12 +138,12 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         // Prune layout cache for any deleted BlockIds
         layoutCache.retainAll(newRope.blocks.map { it.id }.toSet())
 
-        if (!suppressAnchorReanchor && newRope !== prevRope) {
+        if (!suppressAnchorReanchor) {
             // Re-anchor selection via CaretAnchor
             val curSel = _selection.value
-            val resolvedAnchorIdx = curSel.anchor.anchor?.let { newRope.resolveCaretAnchor(it) }
+            val resolvedAnchorIdx = curSel.anchor.anchor?.let { newRope.resolveCaretAnchorOrNull(it) }
                 ?: curSel.anchor.index.coerceIn(0, newRope.length)
-            val resolvedFocusIdx = curSel.focus.anchor?.let { newRope.resolveCaretAnchor(it) }
+            val resolvedFocusIdx = curSel.focus.anchor?.let { newRope.resolveCaretAnchorOrNull(it) }
                 ?: curSel.focus.index.coerceIn(0, newRope.length)
 
             val newAnchorPos = makeCaretPosition(newRope, resolvedAnchorIdx, curSel.anchor.bias)
@@ -152,7 +157,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             // Re-anchor active IME composition if present
             val curIme = _imeComposition.value
             if (curIme != null) {
-                val resolvedImeIdx = newRope.resolveCaretAnchor(curIme.anchor)
+                val resolvedImeIdx = newRope.resolveCaretAnchorOrNull(curIme.anchor)
+                    ?: curIme.offsetInBlock.coerceIn(0, newRope.length)
                 val targetBlock = newRope.blockAt(resolvedImeIdx)
                 val newOffsetInBlock = (resolvedImeIdx - targetBlock.charRange.first).coerceAtLeast(0)
                 _imeComposition.value = curIme.copy(

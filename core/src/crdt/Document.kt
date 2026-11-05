@@ -111,6 +111,8 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
         currentRope.caretAnchorAt(index, bias)
     override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
         currentRope.resolveCaretAnchor(anchor)
+    override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? =
+        currentRope.resolveCaretAnchorOrNull(anchor)
 
     internal abstract fun createTransaction(forceAtomicGroup: Boolean): BaseEditorTransaction<S, *, *, *>
 
@@ -265,6 +267,8 @@ internal abstract class BaseEditorTransaction<
         workingRope.caretAnchorAt(index, bias)
     override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
         workingRope.resolveCaretAnchor(anchor)
+    override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? =
+        workingRope.resolveCaretAnchorOrNull(anchor)
 
     override fun get(index: Int): Char = workingRope[index]
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =

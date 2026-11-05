@@ -187,7 +187,8 @@ public interface TextRope : CharSequence {
     fun blockAt(position: Position): BlockRange
 
     public fun caretAnchorAt(index: Int, bias: CaretBias = CaretBias.Right): CaretAnchor
-    public fun resolveCaretAnchor(anchor: CaretAnchor): Int
+    public fun resolveCaretAnchor(anchor: CaretAnchor): Int = resolveCaretAnchorOrNull(anchor) ?: 0
+    public fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? = null
 }
 
 /**

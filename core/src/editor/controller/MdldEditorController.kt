@@ -179,8 +179,12 @@ public class MdldEditorController(
     private var pendingAutoTransformCaretIndex: Int? = null
 
     override fun onDocumentRopeUpdated(newRope: MdldRichTextRope) {
+        if (newRope !== document.currentRope) return
+        val prevRope = _rope.value
         super.onDocumentRopeUpdated(newRope)
-        refreshTocAndQuads(newRope, _selection.value.focus.index)
+        if (newRope !== prevRope) {
+            refreshTocAndQuads(newRope, _selection.value.focus.index)
+        }
     }
 
     override fun updateSelectionInternal(
@@ -200,7 +204,7 @@ public class MdldEditorController(
 
     @Suppress("SENSELESS_COMPARISON")
     private fun refreshTocAndQuads(rope: MdldRichTextRope, caretIndex: Int) {
-        if (_toc == null) return
+        if (_toc == null || _extractedQuads == null) return
         val entries = rope.tocWith { it.markdown }
         _toc.value = entries
         _tocTree.value = buildTocTree(entries)
