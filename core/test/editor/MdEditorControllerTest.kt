@@ -16,7 +16,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 val MdEditorControllerTest by testSuite {
@@ -223,45 +222,6 @@ val MdEditorControllerTest by testSuite {
 
             ctrl.revealHeading(BlockId.HEAD)
             assertEquals(BlockId.HEAD, ctrl.revealRequest.value?.blockId)
-
-            ctrl.close()
-        }
-    }
-
-    testSuite("MdEditorController selection navigation performance and TOC reactivity") {
-        test("moving caret or vertical navigation updates activeTocEntry without recomputing toc or tocTree") {
-            val doc = mdRichText("peer-a")
-            val ctrl = MdEditorController(document = doc)
-
-            ctrl.pasteMarkdown("# Heading 1\n\nParagraph 1\n\nParagraph 2\n\n## Heading 2\n\nParagraph 3")
-
-            val initialToc = ctrl.toc.value
-            val initialTocTree = ctrl.tocTree.value
-            assertEquals(2, initialToc.size)
-
-            // Start at Heading 1 (index 0)
-            ctrl.setCollapsedCaret(0)
-            assertEquals("Heading 1", ctrl.activeTocEntry.value?.title)
-            assertSame(initialToc, ctrl.toc.value)
-            assertSame(initialTocTree, ctrl.tocTree.value)
-
-            // Move vertical down through blocks
-            for (i in 1..4) {
-                ctrl.moveVertical(direction = 1, extendSelection = false)
-                assertSame(initialToc, ctrl.toc.value)
-                assertSame(initialTocTree, ctrl.tocTree.value)
-            }
-
-            // At the end, activeTocEntry should resolve to Heading 2
-            assertEquals("Heading 2", ctrl.activeTocEntry.value?.title)
-
-            // Repeated vertical moves should be instantaneous and preserve instances
-            val count = 200
-            for (i in 0 until count) {
-                ctrl.moveVertical(direction = if (i % 2 == 0) -1 else 1, extendSelection = false)
-            }
-            assertSame(initialToc, ctrl.toc.value)
-            assertSame(initialTocTree, ctrl.tocTree.value)
 
             ctrl.close()
         }

@@ -615,10 +615,11 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         val currentRope = document.currentRope
         val sel = _selection.value
         val focusIdx = sel.focus.index
+        val currentPos = currentRope.indexToPosition(focusIdx)
 
         val effectivePreferredX = sel.preferredX
             ?: visualNavigationDelegate?.horizontalPositionAt(focusIdx)
-            ?: currentRope.indexToPosition(focusIdx).column.toFloat()
+            ?: currentPos.column.toFloat()
 
         val delegateTarget = visualNavigationDelegate?.resolveVerticalMove(
             currentIndex = focusIdx,
@@ -627,7 +628,6 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         )
 
         val targetIndex = delegateTarget ?: run {
-            val currentPos = currentRope.indexToPosition(focusIdx)
             val targetLine = currentPos.line + direction
             when {
                 targetLine < 0 -> 0

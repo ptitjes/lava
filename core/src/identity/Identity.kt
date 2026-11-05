@@ -308,9 +308,19 @@ public data class SignedCommit(
     val certificate: DeviceCertificate,
 )
 
-private fun ByteArray.toHexString(): String = joinToString("") { byte ->
+internal fun ByteArray.toHexString(): String = joinToString("") { byte ->
     val hexChars = "0123456789abcdef"
     hexChars[(byte.toInt() ushr 4) and 0xF].toString() + hexChars[byte.toInt() and 0xF].toString()
+}
+
+internal fun String.hexToByteArray(): ByteArray {
+    val clean = filter { it.isLetterOrDigit() }
+    val result = ByteArray(clean.length / 2)
+    for (i in result.indices) {
+        val byteStr = clean.substring(i * 2, i * 2 + 2)
+        result[i] = byteStr.toInt(16).toByte()
+    }
+    return result
 }
 
 // -----------------------------------------------------------------------
@@ -794,8 +804,54 @@ public data class ContactCard(
     val userId: String,
     val masterPublicKey: ByteArray,
     val displayName: String,
-    val rendezvousHint: String?,
-)
+    val rendezvousHint: String? = null,
+    val encryptionPublicKey: ByteArray? = null,
+    val verifiedAt: Long = 0L,
+) {
+    public val masterPublicKeyHex: String get() = masterPublicKey.toHexString()
+    public val encryptionPublicKeyHex: String get() = encryptionPublicKey?.toHexString() ?: ""
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ContactCard) return false
+        return userId == other.userId &&
+            displayName == other.displayName &&
+            masterPublicKey.contentEquals(other.masterPublicKey) &&
+            rendezvousHint == other.rendezvousHint &&
+            (if (encryptionPublicKey == null) other.encryptionPublicKey == null else other.encryptionPublicKey != null && encryptionPublicKey.contentEquals(other.encryptionPublicKey)) &&
+            verifiedAt == other.verifiedAt
+    }
+
+    override fun hashCode(): Int {
+        var result = userId.hashCode()
+        result = 31 * result + masterPublicKey.contentHashCode()
+        result = 31 * result + displayName.hashCode()
+        result = 31 * result + (rendezvousHint?.hashCode() ?: 0)
+        result = 31 * result + (encryptionPublicKey?.contentHashCode() ?: 0)
+        result = 31 * result + verifiedAt.hashCode()
+        return result
+    }
+}
+
+public fun ContactCard.toState(): io.github.ptitjes.lava.core.repository.ContactCardState =
+    io.github.ptitjes.lava.core.repository.ContactCardState(
+        userId = userId,
+        displayName = displayName,
+        masterPublicKeyHex = masterPublicKeyHex,
+        encryptionPublicKeyHex = encryptionPublicKeyHex,
+        rendezvousHint = rendezvousHint,
+        verifiedAt = verifiedAt,
+    )
+
+public fun io.github.ptitjes.lava.core.repository.ContactCardState.toCard(): ContactCard =
+    ContactCard(
+        userId = userId,
+        masterPublicKey = masterPublicKeyHex.hexToByteArray(),
+        displayName = displayName,
+        rendezvousHint = rendezvousHint,
+        encryptionPublicKey = encryptionPublicKeyHex.takeIf { it.isNotBlank() }?.hexToByteArray(),
+        verifiedAt = verifiedAt,
+    )
 
 /**
  * A local, append-only registry of trusted user master public keys and verified

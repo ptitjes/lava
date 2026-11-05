@@ -358,7 +358,7 @@ public fun MdldEditorView(
                     items = rope.blocks,
                     key = { block: RichBlockRange<MdldBlock> -> block.id },
                 ) { block ->
-                    val blockText = remember(rope, block) { rope.text(block.charRange) }
+                    val blockText = rope.text(block.charRange)
                     val styledRuns = remember(rope, block) {
                         controller.styleProvider.provideStyledRuns(rope, block)
                     }

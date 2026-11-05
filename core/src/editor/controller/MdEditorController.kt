@@ -43,9 +43,7 @@ import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.format.markdown.activeTocEntryAt
-import io.github.ptitjes.lava.core.format.markdown.buildTocTree
 import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
-import io.github.ptitjes.lava.core.format.markdown.resolveActiveTocEntry
 import io.github.ptitjes.lava.core.format.markdown.toc
 import io.github.ptitjes.lava.core.format.markdown.tocTree
 import kotlinx.coroutines.CoroutineDispatcher
@@ -165,20 +163,17 @@ public class MdEditorController(
             pendingAutoTransformCaretIndex = null
         }
         super.updateSelectionInternal(newSelection, triggerInlineBarSettle)
-        @Suppress("SENSELESS_COMPARISON")
-        if (!isPerformingLocalEdit && _toc != null) {
-            val entries = _toc.value
-            _activeTocEntry.value = resolveActiveTocEntry(entries, newSelection.focus.index, document.currentRope.length)
+        if (!isPerformingLocalEdit) {
+            refreshTocState(document.currentRope, newSelection.focus.index)
         }
     }
 
     @Suppress("SENSELESS_COMPARISON")
     private fun refreshTocState(rope: MdRichTextRope, caretIndex: Int) {
         if (_toc == null) return
-        val entries = rope.toc()
-        _toc.value = entries
-        _tocTree.value = buildTocTree(entries)
-        _activeTocEntry.value = resolveActiveTocEntry(entries, caretIndex, rope.length)
+        _toc.value = rope.toc()
+        _tocTree.value = rope.tocTree()
+        _activeTocEntry.value = rope.activeTocEntryAt(caretIndex)
     }
 
     // =========================================================================
