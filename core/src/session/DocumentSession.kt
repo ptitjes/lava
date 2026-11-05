@@ -786,7 +786,7 @@ public class MdldDocumentSession(
         startSessionObservations()
     }
 
-    override suspend fun insertText(offset: Int, text: String) {
+    override suspend fun insertText(offset: Int, text: String): Unit = sessionScope.async {
         if (containsMdldOrMarkdownMarkup(text)) {
             check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
             document.edit(coalesce = false) {
@@ -796,11 +796,17 @@ public class MdldDocumentSession(
             saveToStore()
             updateContentState()
         } else {
-            super.insertText(offset, text)
+            check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+            document.edit(coalesce = false) {
+                insert(offset, text)
+            }
+            document.flushActiveGroup()
+            saveToStore()
+            updateContentState()
         }
-    }
+    }.await()
 
-    override suspend fun replaceRange(offset: Int, length: Int, replacement: String) {
+    override suspend fun replaceRange(offset: Int, length: Int, replacement: String): Unit = sessionScope.async {
         if (containsMdldOrMarkdownMarkup(replacement)) {
             check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
             document.edit(coalesce = false) {
@@ -813,11 +819,17 @@ public class MdldDocumentSession(
             saveToStore()
             updateContentState()
         } else {
-            super.replaceRange(offset, length, replacement)
+            check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+            document.edit(coalesce = false) {
+                replace(offset..<(offset + length), replacement)
+            }
+            document.flushActiveGroup()
+            saveToStore()
+            updateContentState()
         }
-    }
+    }.await()
 
-    override suspend fun replaceText(newText: String) {
+    override suspend fun replaceText(newText: String): Unit = sessionScope.async {
         if (containsMdldOrMarkdownMarkup(newText)) {
             check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
             document.edit(coalesce = false) {
@@ -828,9 +840,15 @@ public class MdldDocumentSession(
             saveToStore()
             updateContentState()
         } else {
-            super.replaceText(newText)
+            check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
+            document.edit(coalesce = false) {
+                replace(0..<length, newText)
+            }
+            document.flushActiveGroup()
+            saveToStore()
+            updateContentState()
         }
-    }
+    }.await()
 
     private fun containsMdldOrMarkdownMarkup(text: String): Boolean =
         (text.contains('{') && text.contains('}')) ||

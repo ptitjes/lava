@@ -154,9 +154,9 @@ public suspend fun getOrLoadMdDocument(
 public suspend fun MdldRichText.saveMdld(store: DurableStore, docId: String) {
     val bytes = encode(MdldBlock.serializer(), MdldSpan.serializer())
     val mdldText = MDLDCodec.serialize(currentRope)
-    store.write(DurableStoreKeys.docContent(docId), bytes)
-    store.write(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
-    store.write(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
+    store.writeAtomically(DurableStoreKeys.docContent(docId), bytes)
+    store.writeAtomically(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
+    store.writeAtomically(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
 }
 
 /**

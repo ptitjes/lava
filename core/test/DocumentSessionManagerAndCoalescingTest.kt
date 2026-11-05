@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import us.tractat.kuilt.crdt.ReplicaId
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.session.DocumentSessionStatus
@@ -342,7 +344,8 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             treeRepoA.createDocRef(
                 rootId = rootA.rootId,
                 docId = "doc-late-room",
-                name = "LateRoomDoc.md",
+                name = "LateRoomDoc.txt",
+                docTypeId = DocTypeIds.TEXT,
             )
             wsB.treeRepository.createRoot("Collab Workspace", rootId = "root-collab")
             val handleB = wsB.documentRepository.acquireSession("root-collab", "doc-late-room")
@@ -353,7 +356,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             val docStateFlowA = docRepoA.observeDocument("root-collab", "doc-late-room")
             val presenceFlowA = docRepoA.observePresence("doc-late-room")
             until(5.seconds) { docStateFlowA.value.isLoaded }
-            assertEquals("LateRoomDoc.md", docStateFlowA.value.title)
+            assertEquals("LateRoomDoc.txt", docStateFlowA.value.title)
             assertEquals("", docStateFlowA.value.text)
             assertTrue(presenceFlowA.value.remoteCarets.isEmpty())
 
@@ -386,6 +389,7 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             for (ch in "Hello from remote Peer B!") {
                 docB.edit { insert(length, ch.toString()) }
             }
+            repB.broadcast()
             presB.setCursor(12)
             presB.setSelection(6, 17)
 
@@ -393,7 +397,8 @@ val DocumentSessionManagerAndCoalescingTest by testSuite {
             until(5.seconds) { docStateFlowA.value.text == "Hello from remote Peer B!" }
             assertEquals("Hello from remote Peer B!", docStateFlowA.value.text)
             until(5.seconds) {
-                val persisted = io.github.ptitjes.lava.core.storage.loadTextDocument(storeA, "doc-late-room", "peer-a")
+                val persisted = io.github.ptitjes.lava.core.storage.loadMdldDocument(storeA, "doc-late-room", ReplicaId("peer-a"))
+                    ?: io.github.ptitjes.lava.core.storage.loadTextDocument(storeA, "doc-late-room", "peer-a")
                 persisted?.text() == "Hello from remote Peer B!"
             }
 

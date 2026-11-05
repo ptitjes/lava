@@ -767,31 +767,25 @@ public class ProjectionPipeline(
             val lamport = loadedDoc?.lamportClock ?: 0L
 
             val (ftsText, quads, primaryMeta) = when {
-                docTypeId == DocTypeIds.MARKDOWN_LD && loadedDoc is RichText<*, *> -> {
-                    @Suppress("UNCHECKED_CAST")
-                    val r = (loadedDoc as MdldRichText).currentRope
+                docTypeId == DocTypeIds.MARKDOWN_LD -> {
+                    val rawText = when {
+                        loadedDoc is RichText<*, *> -> (loadedDoc as MdldRichText).currentRope.text()
+                        else -> documentRepository.readDocumentText(docId, rootId)
+                    }
+                    val parsed = MDLDCodec.parse(peerId, rawText)
+                    val r = parsed.currentRope
                     Triple(
                         r.text(),
                         QuadExtractor.extractQuads(r, docId),
                         extractPrimaryMetadataFromRope(r),
                     )
                 }
-                loadedDoc == null -> {
-                    val raw = documentRepository.readDocumentText(docId, rootId)
-                    if (docTypeId == DocTypeIds.MARKDOWN_LD && raw.isNotEmpty()) {
-                        val parsed = MDLDCodec.parse(peerId, raw)
-                        val r = parsed.currentRope
-                        Triple(
-                            r.text(),
-                            QuadExtractor.extractQuads(r, docId),
-                            extractPrimaryMetadataFromRope(r),
-                        )
-                    } else {
-                        Triple(raw, emptyList(), ExtractedPrimaryMetadata(null, null, null, null))
-                    }
+                loadedDoc != null -> {
+                    Triple(loadedDoc.text(), emptyList(), ExtractedPrimaryMetadata(null, null, null, null))
                 }
                 else -> {
-                    Triple(loadedDoc.text(), emptyList(), ExtractedPrimaryMetadata(null, null, null, null))
+                    val raw = documentRepository.readDocumentText(docId, rootId)
+                    Triple(raw, emptyList(), ExtractedPrimaryMetadata(null, null, null, null))
                 }
             }
 

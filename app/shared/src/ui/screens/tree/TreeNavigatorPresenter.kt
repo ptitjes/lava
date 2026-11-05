@@ -15,11 +15,15 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.projection.SearchQueryService
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
+import io.github.ptitjes.lava.core.repository.LavaTreeRepository
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.tree.TreeViewStateStore
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
@@ -47,6 +51,24 @@ public class TreeNavigatorPresenter(
     @Assisted private val screen: TreeNavigatorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<TreeNavigatorScreen.State> {
+
+    public constructor(
+        treeStore: TreeStore,
+        treeViewStateStore: TreeViewStateStore,
+        searchQueryService: SearchQueryService,
+        accessRepository: AccessRepository,
+        identityRepository: IdentityRepository,
+        syncRepository: SyncRepository,
+        screen: TreeNavigatorScreen,
+        navigator: Navigator,
+    ) : this(
+        treeRepository = LavaTreeRepository(treeStore, treeViewStateStore, searchQueryService),
+        accessRepository = accessRepository,
+        identityRepository = identityRepository,
+        syncRepository = syncRepository,
+        screen = screen,
+        navigator = navigator,
+    )
 
     public constructor(
         treeRepository: TreeRepository,

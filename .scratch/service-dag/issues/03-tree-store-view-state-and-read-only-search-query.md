@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `TreeStore` depends only on `DurableStore` (with no `SqlDriver` parameter) and owns `ReplicatedTree` CRDT mutations, `Personal Root Catalog` manifests (`Quilted` `LWWMap` support), document title/node renames, and `Pinned Node` state, emitting reactive `TreeChangeEvent`s.
-- [ ] `TreeViewStateStore` owns local UI `Expansion State` persistence and queries for roots and folders independently of `TreeStore`.
-- [ ] `ProjectionPipeline` is the sole writer to SQLite projections (`FTS Index`, `Quad Store`, and `TreeProjection`) and exposes `rebuildAll()`, while `SearchQueryService` is a strictly read-only query service over SQLite (`observeSearch`, `queryQuads`, `resolveCanonicalUrl`, `resolvePathAlias`) with zero dependency on `DocumentStore` or `TreeStore`.
-- [ ] The Tree Navigator and Omnisearch presenters and their tests use `TreeStore`, `TreeViewStateStore`, and `SearchQueryService`, while legacy `TreeRepository` and `SearchRepository` delegate to the new services so existing callers stay green.
+- [x] `TreeStore` depends only on `DurableStore` (with no `SqlDriver` parameter) and owns `ReplicatedTree` CRDT mutations, `Personal Root Catalog` manifests (`Quilted` `LWWMap` support), document title/node renames, and `Pinned Node` state, emitting reactive `TreeChangeEvent`s.
+- [x] `TreeViewStateStore` owns local UI `Expansion State` persistence and queries for roots and folders independently of `TreeStore`.
+- [x] `ProjectionPipeline` is the sole writer to SQLite projections (`FTS Index`, `Quad Store`, and `TreeProjection`) and exposes `rebuildAll()`, while `SearchQueryService` is a strictly read-only query service over SQLite (`observeSearch`, `queryQuads`, `resolveCanonicalUrl`, `resolvePathAlias`) with zero dependency on `DocumentStore` or `TreeStore`.
+- [x] The Tree Navigator and Omnisearch presenters and their tests use `TreeStore`, `TreeViewStateStore`, and `SearchQueryService`, while legacy `TreeRepository` and `SearchRepository` delegate to the new services so existing callers stay green.
