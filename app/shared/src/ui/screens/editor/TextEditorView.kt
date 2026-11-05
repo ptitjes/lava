@@ -47,11 +47,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -464,7 +466,9 @@ public fun Modifier.editorPointerSelectionInput(
     var lastClickOffset by remember { mutableStateOf(Offset.Zero) }
     var clickCount by remember { mutableIntStateOf(0) }
 
-    return this.pointerInput(controller, layoutRegistry) {
+    return this
+        .pointerHoverIcon(PointerIcon.Text)
+        .pointerInput(controller, layoutRegistry) {
         awaitPointerEventScope {
             var dragAnchorIndex: Int? = null
             var isDragging = false

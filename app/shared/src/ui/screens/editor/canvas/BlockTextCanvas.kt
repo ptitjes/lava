@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -139,6 +141,7 @@ public fun BlockTextCanvas(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .pointerHoverIcon(PointerIcon.Text)
             .semantics(mergeDescendants = true) {
                 text = AnnotatedString(blockText)
                 contentDescription = "block_${blockIndex}_$blockText"
