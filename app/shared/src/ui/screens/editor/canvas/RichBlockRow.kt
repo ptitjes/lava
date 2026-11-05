@@ -116,7 +116,7 @@ public fun RichBlockRow(
     }
 
     Row(
-        modifier = containerBgMod.height(IntrinsicSize.Min),
+        modifier = containerBgMod,
         verticalAlignment = Alignment.Top,
     ) {
         // 1. Render wrapper indentation, continuous quote/callout bars, and list markers
