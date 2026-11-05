@@ -16,7 +16,7 @@ import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
@@ -847,7 +847,7 @@ public class LavaSyncRepository(
                         }
                         val rootId = currentSession?.rootId ?: findRootIdForDoc(docId)
                         val title = if (rootId.isNotBlank()) treeRepository.findDocTitle(docId) ?: docId else docId
-                        val mdText = MarkdownSerializer.serialize(doc.currentRope)
+                        val mdText = MarkdownCodec.serialize(doc.currentRope)
                         currentDocRepo?.handleRemoteDocumentMerged(docId, rootId, mdText, doc.lamportClock)
                         projectionPipeline?.projectDocument(
                             docId = docId,

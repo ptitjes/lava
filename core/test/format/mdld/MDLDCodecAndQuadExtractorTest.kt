@@ -70,6 +70,52 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             val quads2 = QuadExtractor.extractQuads(reparsed.currentRope, "doc-1")
             assertEquals(quads1, quads2)
         }
+
+        test("parses code fence info-string LD, block-leading {...}, nested formatting in [carrier] {...}, and underscore IRIs without emphasis leakage.") {
+            val mdld = """
+                # {=ex:guide} Developer Guide {.ex:Document}
+
+                See [**Alice_Smith**] {+ex:alice_smith ?ex:author_of} and [Lava](https://lava.dev) {ex:homepage}.
+
+                ```kotlin {=ex:snippet .ex:CodeSnippet}
+                val x = 42
+                ```
+            """.trimIndent()
+
+            val doc = MDLDCodec.parse("peer-a", mdld)
+            val rope = doc.currentRope
+
+            assertEquals(3, rope.blockCount)
+
+            val h1 = rope.blockByIndex(0)
+            assertEquals(BlockKind.Heading(1), h1.attributes.kind)
+            assertEquals("Developer Guide", rope.text(h1.charRange))
+            val h1Ld = h1.attributes.ld
+            assertNotNull(h1Ld)
+            assertEquals("ex:guide", h1Ld.iri)
+            assertTrue("ex:Document" in h1Ld.classes)
+
+            val p = rope.blockByIndex(1)
+            assertEquals("See Alice_Smith and Lava.", rope.text(p.charRange))
+            val pSpans = rope.spansIn(p.charRange)
+            val semSpans = pSpans.filter { it.payload is MdldSpan.Semantic }
+            val fmtSpans = pSpans.filter { it.payload is MdldSpan.Formatting }
+            assertEquals(2, semSpans.size)
+            assertEquals(2, fmtSpans.size)
+            assertEquals("Alice_Smith", rope.text(semSpans[0].start..<semSpans[0].end))
+            assertEquals("ex:alice_smith", (semSpans[0].payload as MdldSpan.Semantic).payload.iri)
+            assertEquals(MdSpanStyle.Bold, (fmtSpans[0].payload as MdldSpan.Formatting).style)
+            assertEquals("Lava", rope.text(semSpans[1].start..<semSpans[1].end))
+            assertTrue((fmtSpans[1].payload as MdldSpan.Formatting).style is MdSpanStyle.Link)
+
+            val code = rope.blockByIndex(2)
+            assertEquals(BlockKind.CodeBlock("kotlin"), code.attributes.kind)
+            assertEquals("val x = 42", rope.text(code.charRange))
+            val codeLd = code.attributes.ld
+            assertNotNull(codeLd)
+            assertEquals("ex:snippet", codeLd.iri)
+            assertTrue("ex:CodeSnippet" in codeLd.classes)
+        }
     }
 
     testSuite("QuadExtractor document-order CURIE expansion, subject scoping, and polarity retraction") {

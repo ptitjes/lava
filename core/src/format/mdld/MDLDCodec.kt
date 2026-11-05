@@ -20,8 +20,334 @@ import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
-import io.github.ptitjes.lava.core.format.markdown.MarkdownParser
+import io.github.ptitjes.lava.core.format.markdown.LavaGfmFlavourDescriptor
+import io.github.ptitjes.lava.core.format.markdown.LavaGfmMarkerProcessor
+import io.github.ptitjes.lava.core.format.markdown.LavaMarkdownElementTypes
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.core.format.markdown.UnderlineTagParser
+import org.intellij.markdown.IElementType
+import org.intellij.markdown.MarkdownElementType
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.findChildOfType
+import org.intellij.markdown.ast.getTextInNode
+import org.intellij.markdown.flavours.gfm.GFMConstraints
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import org.intellij.markdown.flavours.gfm.StrikeThroughDelimiterParser
+import org.intellij.markdown.flavours.gfm.lexer._GFMLexer
+import org.intellij.markdown.lexer.GeneratedLexer
+import org.intellij.markdown.lexer.MarkdownLexer
+import org.intellij.markdown.parser.CancellationToken
+import org.intellij.markdown.parser.LinkMap
+import org.intellij.markdown.parser.LookaheadText
+import org.intellij.markdown.parser.MarkerProcessor
+import org.intellij.markdown.parser.MarkerProcessorFactory
+import org.intellij.markdown.parser.ProductionHolder
+import org.intellij.markdown.parser.constraints.CommonMarkdownConstraints
+import org.intellij.markdown.parser.constraints.MarkdownConstraints
+import org.intellij.markdown.parser.markerblocks.MarkerBlock
+import org.intellij.markdown.parser.markerblocks.MarkerBlockImpl
+import org.intellij.markdown.parser.markerblocks.MarkerBlockProvider
+import org.intellij.markdown.parser.sequentialparsers.EmphasisLikeParser
+import org.intellij.markdown.parser.sequentialparsers.RangesListBuilder
+import org.intellij.markdown.parser.sequentialparsers.SequentialParser
+import org.intellij.markdown.parser.sequentialparsers.SequentialParserManager
+import org.intellij.markdown.parser.sequentialparsers.TokensCache
+import org.intellij.markdown.parser.sequentialparsers.impl.AutolinkParser
+import org.intellij.markdown.parser.sequentialparsers.impl.BacktickParser
+import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterParser
+import org.intellij.markdown.parser.sequentialparsers.impl.ImageParser
+import org.intellij.markdown.parser.sequentialparsers.impl.InlineLinkParser
+import org.intellij.markdown.parser.sequentialparsers.impl.LinkParserUtil
+import org.intellij.markdown.parser.sequentialparsers.impl.ReferenceLinkParser
 import us.tractat.kuilt.crdt.ReplicaId
+
+/**
+ * Custom `org.jetbrains:markdown` token and element types for Lava's Stage 3 MD-LD flavour.
+ */
+internal object MdldTokenTypes {
+    val LBRACE: IElementType = MarkdownElementType("{", true)
+    val RBRACE: IElementType = MarkdownElementType("}", true)
+}
+
+internal object MdldElementTypes {
+    val PREFIX_DECLARATION: IElementType = MarkdownElementType("PREFIX_DECLARATION")
+    val LD_ATTRIBUTES: IElementType = MarkdownElementType("LD_ATTRIBUTES")
+    val LEGACY_CLOSE: IElementType = MarkdownElementType("LEGACY_CLOSE")
+    val BRACKET_CARRIER: IElementType = MarkdownElementType("BRACKET_CARRIER")
+}
+
+/**
+ * Single-line marker block for MD-LD `[prefix] <namespaceIri>` prefix declarations.
+ */
+internal class MdldPrefixMarkerBlock(
+    myConstraints: MarkdownConstraints,
+    marker: ProductionHolder.Marker,
+) : MarkerBlockImpl(myConstraints, marker) {
+    override fun allowsSubBlocks(): Boolean = false
+
+    override fun isInterestingOffset(pos: LookaheadText.Position): Boolean = pos.offsetInCurrentLine == -1
+
+    override fun getDefaultAction(): MarkerBlock.ClosingAction = MarkerBlock.ClosingAction.DONE
+
+    override fun doProcessToken(
+        pos: LookaheadText.Position,
+        currentConstraints: MarkdownConstraints,
+    ): MarkerBlock.ProcessingResult {
+        if (pos.offsetInCurrentLine != -1) {
+            return MarkerBlock.ProcessingResult.CANCEL
+        }
+        return MarkerBlock.ProcessingResult.DEFAULT
+    }
+
+    override fun calcNextInterestingOffset(pos: LookaheadText.Position): Int = pos.nextLineOrEofOffset
+
+    override fun getDefaultNodeType(): IElementType = MdldElementTypes.PREFIX_DECLARATION
+}
+
+/**
+ * Block provider recognizing `[prefix] <namespaceIri>` lines ahead of paragraph and link reference providers.
+ */
+internal class MdldPrefixMarkerBlockProvider : MarkerBlockProvider<MarkerProcessor.StateInfo> {
+    override fun createMarkerBlocks(
+        pos: LookaheadText.Position,
+        productionHolder: ProductionHolder,
+        stateInfo: MarkerProcessor.StateInfo,
+    ): List<MarkerBlock> {
+        if (matches(pos, stateInfo.currentConstraints)) {
+            return listOf(MdldPrefixMarkerBlock(stateInfo.currentConstraints, productionHolder.mark()))
+        }
+        return emptyList()
+    }
+
+    override fun interruptsParagraph(pos: LookaheadText.Position, constraints: MarkdownConstraints): Boolean =
+        matches(pos, constraints)
+
+    private fun matches(pos: LookaheadText.Position, constraints: MarkdownConstraints): Boolean {
+        if (!MarkerBlockProvider.isStartOfLineWithConstraints(pos, constraints)) return false
+        return MDLDCodec.PREFIX_DECL_REGEX.matches(pos.currentLineFromPosition.trim())
+    }
+}
+
+/**
+ * Decorator around [_GFMLexer] splitting `{` and `}` into [MdldTokenTypes.LBRACE] and [MdldTokenTypes.RBRACE]
+ * outside backtick tokens so MD-LD `{...}` blocks align on exact token boundaries in [TokensCache].
+ */
+internal class MdldGeneratedLexer(
+    private val delegate: GeneratedLexer = _GFMLexer(),
+) : GeneratedLexer {
+    private var buffer: CharSequence = ""
+    private var currentBaseType: IElementType? = null
+    private var currentBaseEnd: Int = 0
+
+    override var tokenStart: Int = 0
+        private set
+
+    override var tokenEnd: Int = 0
+        private set
+
+    override val state: Int
+        get() = delegate.state
+
+    override fun reset(buffer: CharSequence, start: Int, end: Int, initialState: Int) {
+        this.buffer = buffer
+        currentBaseType = null
+        currentBaseEnd = start
+        tokenStart = start
+        tokenEnd = start
+        delegate.reset(buffer, start, end, initialState)
+    }
+
+    override fun advance(): IElementType? {
+        if (tokenEnd >= currentBaseEnd) {
+            val nextType = delegate.advance()
+            if (nextType == null) {
+                currentBaseType = null
+                tokenStart = tokenEnd
+                return null
+            }
+            currentBaseType = nextType
+            tokenStart = delegate.tokenStart
+            currentBaseEnd = delegate.tokenEnd
+            if (nextType == MarkdownTokenTypes.BACKTICK ||
+                nextType == MarkdownTokenTypes.ESCAPED_BACKTICKS ||
+                tokenStart >= currentBaseEnd
+            ) {
+                tokenEnd = currentBaseEnd
+                return nextType
+            }
+        } else {
+            tokenStart = tokenEnd
+        }
+
+        val ch = buffer[tokenStart]
+        if (ch == '{') {
+            tokenEnd = tokenStart + 1
+            return MdldTokenTypes.LBRACE
+        }
+        if (ch == '}') {
+            tokenEnd = tokenStart + 1
+            return MdldTokenTypes.RBRACE
+        }
+        var k = tokenStart + 1
+        while (k < currentBaseEnd && buffer[k] != '{' && buffer[k] != '}') {
+            k++
+        }
+        tokenEnd = k
+        return currentBaseType
+    }
+}
+
+/**
+ * Sequential parser recognizing MD-LD `{...}` attribute blocks ([MdldElementTypes.LD_ATTRIBUTES])
+ * and legacy `{/}` close markers ([MdldElementTypes.LEGACY_CLOSE]).
+ */
+internal class MdldAttributesSequentialParser : SequentialParser {
+    override fun parse(tokens: TokensCache, rangesToGlue: List<IntRange>): SequentialParser.ParsingResult {
+        val result = SequentialParser.ParsingResultBuilder()
+        val delegateIndices = RangesListBuilder()
+        var iterator: TokensCache.Iterator = tokens.RangesListIterator(rangesToGlue)
+
+        while (iterator.type != null) {
+            if (iterator.type == MdldTokenTypes.LBRACE) {
+                var probe = iterator.advance()
+                while (probe.type != null &&
+                    probe.type != MarkdownTokenTypes.EOL &&
+                    probe.type != MdldTokenTypes.LBRACE &&
+                    probe.type != MdldTokenTypes.RBRACE
+                ) {
+                    probe = probe.advance()
+                }
+                if (probe.type == MdldTokenTypes.RBRACE) {
+                    val braceContent = tokens.originalText.subSequence(iterator.end, probe.start).toString()
+                    if (braceContent.trim() == "/") {
+                        result.withNode(
+                            SequentialParser.Node(
+                                iterator.index..probe.index + 1,
+                                MdldElementTypes.LEGACY_CLOSE,
+                            ),
+                        )
+                        iterator = probe.advance()
+                        continue
+                    }
+                    if (MDLDAttributeGrammar.parseAttributes(braceContent) != null) {
+                        result.withNode(
+                            SequentialParser.Node(
+                                iterator.index..probe.index + 1,
+                                MdldElementTypes.LD_ATTRIBUTES,
+                            ),
+                        )
+                        iterator = probe.advance()
+                        continue
+                    }
+                }
+            }
+            delegateIndices.put(iterator.index)
+            iterator = iterator.advance()
+        }
+
+        return result.withFurtherProcessing(delegateIndices.get())
+    }
+}
+
+/**
+ * Sequential parser recognizing `[carrier]` brackets that are immediately followed by a valid `{...}`
+ * MD-LD attribute block, delegating the inner carrier range to subsequent inline parsers.
+ */
+internal class MdldBracketCarrierParser : SequentialParser {
+    override fun parse(tokens: TokensCache, rangesToGlue: List<IntRange>): SequentialParser.ParsingResult {
+        val result = SequentialParser.ParsingResultBuilder()
+        val delegateIndices = RangesListBuilder()
+        var iterator: TokensCache.Iterator = tokens.RangesListIterator(rangesToGlue)
+        val limitOffset = (tokens.originalTextRange.last + 1).coerceAtMost(tokens.originalText.length)
+
+        while (iterator.type != null) {
+            if (iterator.type == MarkdownTokenTypes.LBRACKET) {
+                val linkText = LinkParserUtil.parseLinkText(iterator)
+                if (linkText != null) {
+                    val rbracketIt = linkText.iteratorPosition
+                    if (hasTrailingLdAttributes(tokens.originalText, rbracketIt.end, limitOffset)) {
+                        result.withNode(
+                            SequentialParser.Node(
+                                iterator.index..rbracketIt.index + 1,
+                                MdldElementTypes.BRACKET_CARRIER,
+                            ),
+                        )
+                        for (ranges in linkText.rangesToProcessFurther) {
+                            result.withFurtherProcessing(ranges)
+                        }
+                        iterator = rbracketIt.advance()
+                        continue
+                    }
+                }
+            }
+            delegateIndices.put(iterator.index)
+            iterator = iterator.advance()
+        }
+
+        return result.withFurtherProcessing(delegateIndices.get())
+    }
+
+    private fun hasTrailingLdAttributes(text: CharSequence, fromOffset: Int, limitOffset: Int): Boolean {
+        var k = fromOffset
+        while (k < limitOffset && text[k] == ' ') {
+            k++
+        }
+        if (k >= limitOffset || text[k] != '{') return false
+        var closeBrace = k + 1
+        while (closeBrace < limitOffset && text[closeBrace] != '}' && text[closeBrace] != '\n') {
+            closeBrace++
+        }
+        if (closeBrace >= limitOffset || text[closeBrace] != '}') return false
+        val content = text.subSequence(k + 1, closeBrace).toString()
+        return MDLDAttributeGrammar.parseAttributes(content) != null
+    }
+}
+
+/**
+ * Marker processor for Lava's Stage 3 MD-LD flavour extending [LavaGfmMarkerProcessor] with
+ * [MdldPrefixMarkerBlockProvider].
+ */
+internal class MdldMarkerProcessor(
+    productionHolder: ProductionHolder,
+    constraintsBase: CommonMarkdownConstraints,
+) : LavaGfmMarkerProcessor(productionHolder, constraintsBase) {
+
+    private val mdldBlockProviders = listOf(MdldPrefixMarkerBlockProvider())
+        .plus(super.getMarkerBlockProviders())
+
+    override fun getMarkerBlockProviders(): List<MarkerBlockProvider<StateInfo>> = mdldBlockProviders
+
+    object Factory : MarkerProcessorFactory {
+        override fun createMarkerProcessor(productionHolder: ProductionHolder): MarkerProcessor<*> =
+            MdldMarkerProcessor(productionHolder, GFMConstraints.BASE)
+    }
+}
+
+/**
+ * Stage 3 MD-LD `MarkdownFlavourDescriptor` extending [LavaGfmFlavourDescriptor] with
+ * [MdldMarkerProcessor], [MdldGeneratedLexer], [MdldAttributesSequentialParser], and [MdldBracketCarrierParser].
+ */
+internal class MdldFlavourDescriptor : LavaGfmFlavourDescriptor() {
+    override val markerProcessorFactory: MarkerProcessorFactory = MdldMarkerProcessor.Factory
+
+    override fun createInlinesLexer(): MarkdownLexer = MarkdownLexer(MdldGeneratedLexer())
+
+    override val sequentialParserManager: SequentialParserManager = object : SequentialParserManager() {
+        override fun getParserSequence(): List<SequentialParser> = listOf(
+            BacktickParser(),
+            MdldAttributesSequentialParser(),
+            AutolinkParser(listOf(MarkdownTokenTypes.AUTOLINK, GFMTokenTypes.GFM_AUTOLINK)),
+            UnderlineTagParser(),
+            ImageParser(),
+            InlineLinkParser(),
+            MdldBracketCarrierParser(),
+            EmphasisLikeParser(EmphStrongDelimiterParser(), StrikeThroughDelimiterParser()),
+        )
+    }
+}
 
 /**
  * Target of an individual quad extraction preview (either a block's LD annotation or an inline semantic span).
@@ -513,51 +839,204 @@ public object MDLDCodec {
         return sb.toString()
     }
 
+    private val flavour = MdldFlavourDescriptor()
+
     internal fun parseMdldBlocks(mdldText: String): List<ParsedMdldBlock> {
         val normalized = mdldText.replace("\r\n", "\n").replace('\r', '\n')
         if (normalized.isEmpty()) return emptyList()
 
-        // First split out leading or standalone `[prefix] <IRI>` declaration lines as dedicated blocks
-        // while delegating block structure to MarkdownParser.parseBlocks on raw segments.
-        val rawLines = normalized.split('\n')
+        val tree = org.intellij.markdown.parser.MarkdownParser(
+            flavour = flavour,
+            assertionsEnabled = false,
+            cancellationToken = CancellationToken.NonCancellable,
+        ).buildMarkdownTreeFromString(normalized as CharSequence)
         val result = mutableListOf<ParsedMdldBlock>()
-        val mdBuffer = mutableListOf<String>()
 
-        fun flushMdBuffer() {
-            if (mdBuffer.isEmpty()) return
-            val chunk = mdBuffer.joinToString("\n")
-            mdBuffer.clear()
-            if (chunk.isBlank()) return
-            // Use MarkdownParser.parseBlocks by pre-protecting inline MD-LD patterns, or re-parsing inline text of each block:
-            // Wait: MarkdownParser.parseBlocks already calls parseInlineSpans on headings/paragraphs.
-            // If we pass raw lines to a block splitter or extract block-trailing `{...}` and inline `[carrier] {...}` before/during inline parsing:
-            val rawMdBlocks = parseRawMarkdownBlocksPreservingInlineSyntax(chunk)
-            for (rawBlock in rawMdBlocks) {
-                if (rawBlock.kind is BlockKind.CodeBlock || rawBlock.kind is BlockKind.HorizontalRule) {
+        fun visitBlockNode(node: ASTNode, activeWrappers: List<BlockWrapper>) {
+            when (node.type) {
+                MarkdownElementTypes.MARKDOWN_FILE,
+                MarkdownElementTypes.UNORDERED_LIST,
+                MarkdownElementTypes.ORDERED_LIST,
+                -> {
+                    for (child in node.children) {
+                        visitBlockNode(child, activeWrappers)
+                    }
+                }
+
+                MdldElementTypes.PREFIX_DECLARATION -> {
+                    val lineText = node.getTextInNode(normalized).toString().trim()
+                    val prefixMatch = PREFIX_DECL_REGEX.matchEntire(lineText)
+                    if (prefixMatch != null) {
+                        val prefix = prefixMatch.groupValues[1]
+                        val nsIri = prefixMatch.groupValues[2]
+                        result.add(
+                            ParsedMdldBlock(
+                                block = MdldBlock(
+                                    markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = activeWrappers),
+                                    prefixRegister = LWWRegister(MdldPrefixDeclaration(prefix, nsIri)),
+                                ),
+                                plainText = "",
+                                inlineSpans = emptyList(),
+                            ),
+                        )
+                    }
+                }
+
+                MarkdownElementTypes.BLOCK_QUOTE -> {
+                    val wrapper = BlockWrapper.Blockquote(id = WrapperId.random())
+                    val nextWrappers = activeWrappers + wrapper
+                    val countBefore = result.size
+                    for (child in node.children) {
+                        visitBlockNode(child, nextWrappers)
+                    }
+                    if (result.size == countBefore) {
+                        result.add(
+                            ParsedMdldBlock(
+                                block = MdldBlock(
+                                    markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = nextWrappers),
+                                ),
+                                plainText = "",
+                                inlineSpans = emptyList(),
+                            ),
+                        )
+                    }
+                }
+
+                GFMElementTypes.ALERT -> {
+                    val calloutKind = MarkdownCodec.extractCalloutKind(node, normalized)
+                    val wrapper = BlockWrapper.Callout(id = WrapperId.random(), kind = calloutKind)
+                    val nextWrappers = activeWrappers + wrapper
+                    val countBefore = result.size
+                    for (child in node.children) {
+                        if (child.type != GFMTokenTypes.ALERT_TITLE) {
+                            visitBlockNode(child, nextWrappers)
+                        }
+                    }
+                    if (result.size == countBefore) {
+                        result.add(
+                            ParsedMdldBlock(
+                                block = MdldBlock(
+                                    markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = nextWrappers),
+                                ),
+                                plainText = "",
+                                inlineSpans = emptyList(),
+                            ),
+                        )
+                    }
+                }
+
+                MarkdownElementTypes.LIST_ITEM -> {
+                    val wrapper = MarkdownCodec.extractListItemWrapper(node, normalized)
+                    val nextWrappers = activeWrappers + wrapper
+                    val countBefore = result.size
+                    for (child in node.children) {
+                        visitBlockNode(child, nextWrappers)
+                    }
+                    if (result.size == countBefore) {
+                        result.add(
+                            ParsedMdldBlock(
+                                block = MdldBlock(
+                                    markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = nextWrappers),
+                                ),
+                                plainText = "",
+                                inlineSpans = emptyList(),
+                            ),
+                        )
+                    }
+                }
+
+                MarkdownElementTypes.ATX_1,
+                MarkdownElementTypes.ATX_2,
+                MarkdownElementTypes.ATX_3,
+                MarkdownElementTypes.ATX_4,
+                MarkdownElementTypes.ATX_5,
+                MarkdownElementTypes.ATX_6,
+                MarkdownElementTypes.SETEXT_1,
+                MarkdownElementTypes.SETEXT_2,
+                -> {
+                    val level = MarkdownCodec.headingLevelOf(node.type)
+                    val contentNode = node.findChildOfType(MarkdownTokenTypes.ATX_CONTENT)
+                        ?: node.findChildOfType(MarkdownTokenTypes.SETEXT_CONTENT)
+                    val (blockLd, plain, spans) = if (contentNode != null) {
+                        extractMdldBlockAndInlines(
+                            children = MarkdownCodec.trimInlineChildren(contentNode.children),
+                            sourceText = normalized,
+                            isHeading = true,
+                        )
+                    } else {
+                        Triple(null, "", emptyList())
+                    }
                     result.add(
                         ParsedMdldBlock(
                             block = MdldBlock(
-                                markdown = BlockAttributes(kind = rawBlock.kind, wrappers = rawBlock.wrappers),
-                                ldRegister = LWWRegister(rawBlock.blockLd),
+                                markdown = BlockAttributes(kind = BlockKind.Heading(level), wrappers = activeWrappers),
+                                ldRegister = LWWRegister(blockLd),
                             ),
-                            plainText = rawBlock.rawText,
+                            plainText = plain,
+                            inlineSpans = spans,
+                        ),
+                    )
+                }
+
+                MarkdownTokenTypes.HORIZONTAL_RULE -> {
+                    result.add(
+                        ParsedMdldBlock(
+                            block = MdldBlock(
+                                markdown = BlockAttributes(kind = BlockKind.HorizontalRule, wrappers = activeWrappers),
+                            ),
+                            plainText = "",
                             inlineSpans = emptyList(),
                         ),
                     )
-                } else {
-                    val (strippedLineText, extractedBlockLd) = extractBlockTrailingLdIfApplicable(
-                        rawText = rawBlock.rawText,
-                        isHeading = rawBlock.kind is BlockKind.Heading,
-                    )
-                    val (strippedLeadingText, leadingBlockLd) = extractBlockLeadingLdIfApplicable(strippedLineText)
-                    val effectiveBlockLd = listOfNotNull(rawBlock.blockLd, extractedBlockLd, leadingBlockLd)
-                        .reduceOrNull { a, b -> a.piece(b) }
-                    val (plain, spans) = parseMdldInlineSpans(strippedLeadingText)
+                }
+
+                MarkdownElementTypes.CODE_FENCE -> {
+                    val rawInfo = node.findChildOfType(MarkdownTokenTypes.FENCE_LANG)
+                        ?.getTextInNode(normalized)
+                        ?.toString()
+                        ?.trim()
+                        .orEmpty()
+                    val (cleanLang, codeLd) = extractCodeFenceInfoLd(rawInfo)
+                    val codeText = MarkdownCodec.extractCodeFenceBody(node, normalized)
                     result.add(
                         ParsedMdldBlock(
                             block = MdldBlock(
-                                markdown = BlockAttributes(kind = rawBlock.kind, wrappers = rawBlock.wrappers),
-                                ldRegister = LWWRegister(effectiveBlockLd),
+                                markdown = BlockAttributes(
+                                    kind = BlockKind.CodeBlock(cleanLang),
+                                    wrappers = activeWrappers,
+                                ),
+                                ldRegister = LWWRegister(codeLd),
+                            ),
+                            plainText = codeText,
+                            inlineSpans = emptyList(),
+                        ),
+                    )
+                }
+
+                MarkdownElementTypes.CODE_BLOCK -> {
+                    val codeText = MarkdownCodec.extractIndentedCodeBlockBody(node, normalized)
+                    result.add(
+                        ParsedMdldBlock(
+                            block = MdldBlock(
+                                markdown = BlockAttributes(kind = BlockKind.CodeBlock(""), wrappers = activeWrappers),
+                            ),
+                            plainText = codeText,
+                            inlineSpans = emptyList(),
+                        ),
+                    )
+                }
+
+                MarkdownElementTypes.PARAGRAPH -> {
+                    val (blockLd, plain, spans) = extractMdldBlockAndInlines(
+                        children = MarkdownCodec.trimInlineChildren(node.children),
+                        sourceText = normalized,
+                        isHeading = false,
+                    )
+                    result.add(
+                        ParsedMdldBlock(
+                            block = MdldBlock(
+                                markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = activeWrappers),
+                                ldRegister = LWWRegister(blockLd),
                             ),
                             plainText = plain,
                             inlineSpans = spans,
@@ -567,390 +1046,306 @@ public object MDLDCodec {
             }
         }
 
-        for (line in rawLines) {
-            val prefixMatch = PREFIX_DECL_REGEX.matchEntire(line.trim())
-            if (prefixMatch != null) {
-                flushMdBuffer()
-                val prefix = prefixMatch.groupValues[1]
-                val nsIri = prefixMatch.groupValues[2]
-                result.add(
-                    ParsedMdldBlock(
-                        block = MdldBlock(
-                            markdown = BlockAttributes.DEFAULT,
-                            prefixRegister = LWWRegister(MdldPrefixDeclaration(prefix, nsIri)),
-                        ),
-                        plainText = "",
-                        inlineSpans = emptyList(),
-                    ),
-                )
-            } else {
-                mdBuffer.add(line)
-            }
-        }
-        flushMdBuffer()
+        visitBlockNode(tree, emptyList())
         return result
     }
 
-    private data class RawMdBlock(
-        val kind: BlockKind,
-        val wrappers: List<BlockWrapper>,
-        val rawText: String,
-        val blockLd: MDLDPayload? = null,
+    private fun extractCodeFenceInfoLd(rawInfo: String): Pair<String, MDLDPayload?> {
+        val trimmed = rawInfo.trim()
+        if (!trimmed.endsWith("}")) return trimmed to null
+        val openBrace = trimmed.lastIndexOf('{')
+        if (openBrace < 0) return trimmed to null
+        val braceContent = trimmed.substring(openBrace + 1, trimmed.length - 1)
+        val payload = MDLDAttributeGrammar.parseAttributes(braceContent) ?: return trimmed to null
+        return trimmed.substring(0, openBrace).trim() to payload
+    }
+
+    private val CARRIER_NODE_TYPES: Set<IElementType> = setOf(
+        MdldElementTypes.BRACKET_CARRIER,
+        MarkdownElementTypes.STRONG,
+        MarkdownElementTypes.EMPH,
+        GFMElementTypes.STRIKETHROUGH,
+        LavaMarkdownElementTypes.UNDERLINE,
+        MarkdownElementTypes.CODE_SPAN,
+        MarkdownElementTypes.INLINE_LINK,
     )
 
-    /**
-     * Parse block-level Markdown structure (headings, lists, quotes, callouts, code blocks, HRs, paragraphs)
-     * while preserving raw inline text for [parseMdldInlineSpans].
-     */
-    private fun parseRawMarkdownBlocksPreservingInlineSyntax(markdown: String): List<RawMdBlock> {
-        // Protect inline formatting characters by temporarily escaping or using MarkdownParser's block structure
-        // Let's check: MarkdownParser.parseBlocks only calls parseInlineSpans at the end of Heading and Paragraph!
-        // Even simpler: we can expose a flag `parseInlines: Boolean = true` on `MarkdownParser.parseBlocks`!
-        val blocks = MarkdownParser.parseBlocks(markdown, parseInlines = false)
-        return blocks.map { b ->
-            if (b.kind is BlockKind.CodeBlock) {
-                val (cleanLang, codeLd) = extractBlockTrailingLdIfApplicable(b.kind.language, isHeading = true)
-                RawMdBlock(
-                    kind = BlockKind.CodeBlock(cleanLang.trim()),
-                    wrappers = b.wrappers,
-                    rawText = b.plainText,
-                    blockLd = codeLd,
-                )
-            } else {
-                RawMdBlock(
-                    kind = b.kind,
-                    wrappers = b.wrappers,
-                    rawText = b.plainText,
-                )
-            }
-        }
-    }
-
-    /**
-     * Extract a trailing `{...}` block-level annotation if it is not attached to a `[carrier] {...}`
-     * or `**styled** {...}` inline carrier at the end of the line.
-     */
-    private fun extractBlockTrailingLdIfApplicable(
-        rawText: String,
+    private fun extractMdldBlockAndInlines(
+        children: List<ASTNode>,
+        sourceText: String,
         isHeading: Boolean,
-    ): Pair<String, MDLDPayload?> {
-        val trimmed = rawText.trimEnd()
-        if (!trimmed.endsWith("}")) return rawText to null
-        val openBrace = trimmed.lastIndexOf('{')
-        if (openBrace < 0) return rawText to null
+    ): Triple<MDLDPayload?, String, List<ParsedMdldInlineSpan>> {
+        if (children.isEmpty()) return Triple(null, "", emptyList())
 
-        // Check what precedes `{`
-        val beforeBrace = trimmed.substring(0, openBrace)
-        val beforeTrimmed = beforeBrace.trimEnd()
-        // If `beforeTrimmed` ends with `]`, `)`, `*`, `_`, `~`, `` ` ``, or `</u>`, then `{...}` is attached to an inline carrier
-        // UNLESS `isHeading` is true and `beforeTrimmed` does NOT end with `]` / `)` / `*` / `_` / `` ` ``
-        val attachedToInlineCarrier = beforeTrimmed.endsWith("]") ||
-            beforeTrimmed.endsWith(")") ||
-            beforeTrimmed.endsWith("*") ||
-            beforeTrimmed.endsWith("_") ||
-            beforeTrimmed.endsWith("~") ||
-            beforeTrimmed.endsWith("`") ||
-            beforeTrimmed.endsWith("</u>")
+        var startIdx = 0
+        var endIdxExclusive = children.size
+        var trailingLd: MDLDPayload? = null
+        var leadingLd: MDLDPayload? = null
 
-        if (attachedToInlineCarrier) {
-            return rawText to null
-        }
-
-        // For non-headings (paragraphs/lists), only treat trailing `{...}` as block-level LD if it is preceded by whitespace
-        // and not immediately attached to `[carrier]`
-        if (!isHeading && beforeBrace.isNotEmpty() && !beforeBrace.last().isWhitespace()) {
-            return rawText to null
-        }
-
-        val braceContent = trimmed.substring(openBrace + 1, trimmed.length - 1)
-        val payload = MDLDAttributeGrammar.parseAttributes(braceContent) ?: return rawText to null
-        return beforeTrimmed to payload
-    }
-
-    /**
-     * Extract a leading `{=IRI ...}` subject/class declaration at the start of a heading or paragraph
-     * when not closed by a legacy `{/}` tag (e.g. `# {=http://example.org/Concept} Heading`).
-     */
-    private fun extractBlockLeadingLdIfApplicable(rawText: String): Pair<String, MDLDPayload?> {
-        val trimmed = rawText.trimStart()
-        if (!trimmed.startsWith("{")) return rawText to null
-        val closeBrace = trimmed.indexOf('}')
-        if (closeBrace <= 1) return rawText to null
-        val afterClose = trimmed.substring(closeBrace + 1)
-        // If there is a matching `{/}`, let legacy inline `{...}carrier{/}` handle it
-        if (afterClose.contains("{/}")) return rawText to null
-        val braceContent = trimmed.substring(1, closeBrace)
-        val payload = MDLDAttributeGrammar.parseAttributes(braceContent) ?: return rawText to null
-        return afterClose.trimStart() to payload
-    }
-
-    /**
-     * Parse inline Markdown + MD-LD spans:
-     * - `[carrier] {...}`
-     * - `[label](url "title") {...}` or `[label](url "title")`
-     * - `**bold** {...}` or `**bold**`
-     * - `*italic* {...}` or `*italic*`
-     * - `~~strike~~ {...}` or `~~strike~~`
-     * - `<u>underline</u> {...}` or `<u>underline</u>`
-     * - `` `code` {...}`` or `` `code` ``
-     * - Legacy `{=IRI}carrier{/}` or standalone `{=IRI}`
-     */
-    internal fun parseMdldInlineSpans(rawText: String): Pair<String, List<ParsedMdldInlineSpan>> {
-        val sb = StringBuilder(rawText.length)
-        val spans = mutableListOf<ParsedMdldInlineSpan>()
-
-        fun consumeTrailingBraces(segment: String, fromIndex: Int): Pair<MDLDPayload, Int>? {
-            var k = fromIndex
-            while (k < segment.length && segment[k] == ' ') k++
-            if (k < segment.length && segment[k] == '{') {
-                val closeBrace = segment.indexOf('}', k + 1)
-                if (closeBrace > k + 1) {
-                    val braceContent = segment.substring(k + 1, closeBrace)
-                    val payload = MDLDAttributeGrammar.parseAttributes(braceContent)
+        // 1. Check for block-trailing LD_ATTRIBUTES node
+        if (children[endIdxExclusive - 1].type == MdldElementTypes.LD_ATTRIBUTES) {
+            var prevNonWs = endIdxExclusive - 2
+            while (prevNonWs >= 0 && children[prevNonWs].type == MarkdownTokenTypes.WHITE_SPACE) {
+                prevNonWs--
+            }
+            if (prevNonWs >= 0) {
+                val prevNode = children[prevNonWs]
+                val attachedToCarrier = prevNode.type in CARRIER_NODE_TYPES
+                val precededByWsOrHeading = isHeading || prevNonWs < endIdxExclusive - 2
+                if (!attachedToCarrier && precededByWsOrHeading) {
+                    val payload = MDLDAttributeGrammar.parseAttributes(
+                        children[endIdxExclusive - 1].getTextInNode(sourceText).toString(),
+                    )
                     if (payload != null) {
-                        return payload to (closeBrace + 1)
+                        trailingLd = payload
+                        endIdxExclusive = prevNonWs + 1
                     }
                 }
+            }
+        }
+
+        // 2. Check for block-leading LD_ATTRIBUTES node (when followed by prose and not closed by `{/}`)
+        if (startIdx < endIdxExclusive && children[startIdx].type == MdldElementTypes.LD_ATTRIBUTES) {
+            val hasLegacyClose = (startIdx + 1 until endIdxExclusive).any {
+                children[it].type == MdldElementTypes.LEGACY_CLOSE
+            }
+            var nextNonWs = startIdx + 1
+            while (nextNonWs < endIdxExclusive && children[nextNonWs].type == MarkdownTokenTypes.WHITE_SPACE) {
+                nextNonWs++
+            }
+            val hasSubsequentProse = (nextNonWs until endIdxExclusive).any {
+                children[it].type != MdldElementTypes.LD_ATTRIBUTES &&
+                    children[it].type != MarkdownTokenTypes.WHITE_SPACE
+            }
+            if (!hasLegacyClose && hasSubsequentProse) {
+                val payload = MDLDAttributeGrammar.parseAttributes(
+                    children[startIdx].getTextInNode(sourceText).toString(),
+                )
+                if (payload != null) {
+                    leadingLd = payload
+                    startIdx = nextNonWs
+                }
+            }
+        }
+
+        val effectiveBlockLd = listOfNotNull(trailingLd, leadingLd).reduceOrNull { a, b -> a.piece(b) }
+        val activeNodes = if (startIdx < endIdxExclusive) {
+            children.subList(startIdx, endIdxExclusive)
+        } else {
+            emptyList()
+        }
+        val (plain, spans) = extractMdldInlineNodes(activeNodes, sourceText)
+        return Triple(effectiveBlockLd, plain, spans)
+    }
+
+    private fun extractMdldInlineNodes(
+        children: List<ASTNode>,
+        sourceText: String,
+    ): Pair<String, List<ParsedMdldInlineSpan>> {
+        val sb = StringBuilder()
+        val spans = mutableListOf<ParsedMdldInlineSpan>()
+        var atLineStart = false
+
+        fun consumeAttachedLd(nodes: List<ASTNode>, fromIndex: Int): Pair<MDLDPayload, Int>? {
+            if (fromIndex < nodes.size && nodes[fromIndex].type == MdldElementTypes.LD_ATTRIBUTES) {
+                val payload = MDLDAttributeGrammar.parseAttributes(
+                    nodes[fromIndex].getTextInNode(sourceText).toString(),
+                )
+                if (payload != null) return payload to (fromIndex + 1)
+            }
+            if (fromIndex + 1 < nodes.size &&
+                nodes[fromIndex].type == MarkdownTokenTypes.WHITE_SPACE &&
+                nodes[fromIndex + 1].type == MdldElementTypes.LD_ATTRIBUTES
+            ) {
+                val payload = MDLDAttributeGrammar.parseAttributes(
+                    nodes[fromIndex + 1].getTextInNode(sourceText).toString(),
+                )
+                if (payload != null) return payload to (fromIndex + 2)
             }
             return null
         }
 
-        fun parseSegment(segment: String) {
+        fun walk(nodes: List<ASTNode>) {
             var i = 0
-            while (i < segment.length) {
-                // 1. Legacy `{...}carrier{/}` or standalone `{=IRI}`
-                if (segment[i] == '{') {
-                    val closeBrace = segment.indexOf('}', i + 1)
-                    if (closeBrace > i + 1) {
-                        val content = segment.substring(i + 1, closeBrace)
-                        if (content == "/") {
-                            i = closeBrace + 1
-                            continue
+            while (i < nodes.size) {
+                val child = nodes[i]
+                when (child.type) {
+                    MarkdownTokenTypes.EOL, MarkdownTokenTypes.HARD_LINE_BREAK -> {
+                        sb.append('\n')
+                        atLineStart = true
+                        i++
+                    }
+
+                    MarkdownTokenTypes.BLOCK_QUOTE -> {
+                        atLineStart = true
+                        i++
+                    }
+
+                    MarkdownTokenTypes.WHITE_SPACE -> {
+                        if (!atLineStart) {
+                            sb.append(child.getTextInNode(sourceText))
                         }
-                        val payload = MDLDAttributeGrammar.parseAttributes(content)
+                        i++
+                    }
+
+                    MdldElementTypes.BRACKET_CARRIER -> {
+                        atLineStart = false
+                        val inner = if (child.children.size >= 2) {
+                            child.children.subList(1, child.children.size - 1)
+                        } else {
+                            emptyList()
+                        }
+                        val start = sb.length
+                        walk(inner)
+                        val end = sb.length
+                        val attached = consumeAttachedLd(nodes, i + 1)
+                        if (attached != null) {
+                            if (start < end) {
+                                spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(attached.first)))
+                            }
+                            i = attached.second
+                        } else {
+                            i++
+                        }
+                    }
+
+                    MarkdownElementTypes.STRONG,
+                    MarkdownElementTypes.EMPH,
+                    GFMElementTypes.STRIKETHROUGH,
+                    LavaMarkdownElementTypes.UNDERLINE,
+                    MarkdownElementTypes.CODE_SPAN,
+                    MarkdownElementTypes.INLINE_LINK,
+                    -> {
+                        atLineStart = false
+                        val start = sb.length
+                        val style: MdSpanStyle = when (child.type) {
+                            MarkdownElementTypes.STRONG -> {
+                                val inner = if (child.children.size >= 4) {
+                                    child.children.subList(2, child.children.size - 2)
+                                } else {
+                                    emptyList()
+                                }
+                                walk(inner)
+                                MdSpanStyle.Bold
+                            }
+                            MarkdownElementTypes.EMPH -> {
+                                val inner = if (child.children.size >= 2) {
+                                    child.children.subList(1, child.children.size - 1)
+                                } else {
+                                    emptyList()
+                                }
+                                walk(inner)
+                                MdSpanStyle.Italic
+                            }
+                            GFMElementTypes.STRIKETHROUGH -> {
+                                val inner = MarkdownCodec.trimMatchingDelimiterChildren(
+                                    child.children,
+                                    GFMTokenTypes.TILDE,
+                                )
+                                walk(inner)
+                                MdSpanStyle.Strikethrough
+                            }
+                            LavaMarkdownElementTypes.UNDERLINE -> {
+                                val inner = if (child.children.size >= 2) {
+                                    child.children.subList(1, child.children.size - 1)
+                                } else {
+                                    emptyList()
+                                }
+                                walk(inner)
+                                MdSpanStyle.Underline
+                            }
+                            MarkdownElementTypes.CODE_SPAN -> {
+                                sb.append(MarkdownCodec.extractCodeSpanContent(child, sourceText))
+                                MdSpanStyle.InlineCode
+                            }
+                            else -> {
+                                val linkTextNode = child.findChildOfType(MarkdownElementTypes.LINK_TEXT)
+                                val url = child.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
+                                    ?.getTextInNode(sourceText)
+                                    ?.let { LinkMap.normalizeDestination(it, false).toString() }
+                                    .orEmpty()
+                                val title = child.findChildOfType(MarkdownElementTypes.LINK_TITLE)
+                                    ?.getTextInNode(sourceText)
+                                    ?.let { LinkMap.normalizeTitle(it).toString() }
+                                    .orEmpty()
+                                if (linkTextNode != null && linkTextNode.children.size >= 2) {
+                                    walk(linkTextNode.children.subList(1, linkTextNode.children.size - 1))
+                                }
+                                MdSpanStyle.Link(url, title)
+                            }
+                        }
+                        val end = sb.length
+                        if (start < end) {
+                            spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Formatting(MdSpan(style))))
+                        }
+                        val attached = consumeAttachedLd(nodes, i + 1)
+                        if (attached != null) {
+                            if (start < end) {
+                                spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(attached.first)))
+                            }
+                            i = attached.second
+                        } else {
+                            i++
+                        }
+                    }
+
+                    MdldElementTypes.LD_ATTRIBUTES -> {
+                        atLineStart = false
+                        val payload = MDLDAttributeGrammar.parseAttributes(
+                            child.getTextInNode(sourceText).toString(),
+                        )
                         if (payload != null) {
-                            val closeTag = segment.indexOf("{/}", closeBrace + 1)
-                            val carrier = if (closeTag >= closeBrace + 1) {
-                                segment.substring(closeBrace + 1, closeTag)
+                            val closeIdx = (i + 1 until nodes.size).firstOrNull {
+                                nodes[it].type == MdldElementTypes.LEGACY_CLOSE
+                            }
+                            if (closeIdx != null && closeIdx > i + 1) {
+                                val start = sb.length
+                                walk(nodes.subList(i + 1, closeIdx))
+                                val end = sb.length
+                                if (start < end) {
+                                    spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(payload)))
+                                }
+                                i = closeIdx + 1
                             } else {
-                                payload.iri.ifEmpty {
+                                val carrier = payload.iri.ifEmpty {
                                     payload.label.ifEmpty {
                                         payload.comment.ifEmpty {
                                             payload.classes.firstOrNull().orEmpty()
                                         }
                                     }
                                 }
-                            }
-                            val start = sb.length
-                            sb.append(carrier)
-                            val end = sb.length
-                            if (start < end) {
-                                spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(payload)))
-                            }
-                            i = if (closeTag >= 0) closeTag + 3 else closeBrace + 1
-                            continue
-                        }
-                    }
-                }
-
-                // 2. `[carrier] {...}` or `[label](url) {...}`
-                if (segment[i] == '[') {
-                    val closeBracket = findMatchingBracket(segment, i)
-                    if (closeBracket > i) {
-                        val innerRaw = segment.substring(i + 1, closeBracket)
-                        // Check if followed by `(url)`
-                        if (closeBracket + 1 < segment.length && segment[closeBracket + 1] == '(') {
-                            val closeParen = segment.indexOf(')', closeBracket + 2)
-                            if (closeParen > closeBracket + 1) {
-                                val urlAndTitle = segment.substring(closeBracket + 2, closeParen).trim()
-                                val (url, title) = parseLinkTarget(urlAndTitle)
                                 val start = sb.length
-                                parseSegment(innerRaw)
+                                sb.append(carrier)
                                 val end = sb.length
                                 if (start < end) {
-                                    spans.add(
-                                        ParsedMdldInlineSpan(
-                                            start,
-                                            end,
-                                            MdldSpan.Formatting(MdSpan(MdSpanStyle.Link(url, title))),
-                                        ),
-                                    )
+                                    spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(payload)))
                                 }
-                                val trailingLd = consumeTrailingBraces(segment, closeParen + 1)
-                                if (trailingLd != null && start < end) {
-                                    spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(trailingLd.first)))
-                                    i = trailingLd.second
-                                } else {
-                                    i = closeParen + 1
-                                }
-                                continue
+                                i = if (closeIdx != null) closeIdx + 1 else i + 1
                             }
-                        }
-                        // Check if followed by `{...}` -> `[carrier] {...}`
-                        val trailingLd = consumeTrailingBraces(segment, closeBracket + 1)
-                        if (trailingLd != null) {
-                            val start = sb.length
-                            parseSegment(innerRaw)
-                            val end = sb.length
-                            if (start < end) {
-                                spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(trailingLd.first)))
-                            }
-                            i = trailingLd.second
-                            continue
-                        }
-                    }
-                }
-
-                // 3. Inline code: `code` or `code` {...}
-                if (segment[i] == '`') {
-                    val closeIdx = segment.indexOf('`', i + 1)
-                    if (closeIdx > i + 1) {
-                        val codeContent = segment.substring(i + 1, closeIdx)
-                        val start = sb.length
-                        sb.append(codeContent)
-                        val end = sb.length
-                        spans.add(
-                            ParsedMdldInlineSpan(
-                                start,
-                                end,
-                                MdldSpan.Formatting(MdSpan(MdSpanStyle.InlineCode)),
-                            ),
-                        )
-                        val trailingLd = consumeTrailingBraces(segment, closeIdx + 1)
-                        if (trailingLd != null && start < end) {
-                            spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(trailingLd.first)))
-                            i = trailingLd.second
                         } else {
-                            i = closeIdx + 1
+                            sb.append(child.getTextInNode(sourceText))
+                            i++
                         }
-                        continue
                     }
-                }
 
-                // 4. Bold: **...** or __...__ (optionally followed by `{...}`)
-                if (segment.startsWith("**", i) || segment.startsWith("__", i)) {
-                    val delim = segment.substring(i, i + 2)
-                    val closeIdx = segment.indexOf(delim, i + 2)
-                    if (closeIdx > i + 2) {
-                        val inner = segment.substring(i + 2, closeIdx)
-                        val start = sb.length
-                        parseSegment(inner)
-                        val end = sb.length
-                        if (start < end) {
-                            spans.add(
-                                ParsedMdldInlineSpan(
-                                    start,
-                                    end,
-                                    MdldSpan.Formatting(MdSpan(MdSpanStyle.Bold)),
-                                ),
-                            )
-                        }
-                        val trailingLd = consumeTrailingBraces(segment, closeIdx + 2)
-                        if (trailingLd != null && start < end) {
-                            spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(trailingLd.first)))
-                            i = trailingLd.second
+                    MdldElementTypes.LEGACY_CLOSE -> {
+                        i++
+                    }
+
+                    else -> {
+                        atLineStart = false
+                        if (child.children.isEmpty()) {
+                            sb.append(child.getTextInNode(sourceText))
                         } else {
-                            i = closeIdx + 2
+                            walk(child.children)
                         }
-                        continue
+                        i++
                     }
                 }
-
-                // 5. Strikethrough: ~~...~~ (optionally followed by `{...}`)
-                if (segment.startsWith("~~", i)) {
-                    val closeIdx = segment.indexOf("~~", i + 2)
-                    if (closeIdx > i + 2) {
-                        val inner = segment.substring(i + 2, closeIdx)
-                        val start = sb.length
-                        parseSegment(inner)
-                        val end = sb.length
-                        if (start < end) {
-                            spans.add(
-                                ParsedMdldInlineSpan(
-                                    start,
-                                    end,
-                                    MdldSpan.Formatting(MdSpan(MdSpanStyle.Strikethrough)),
-                                ),
-                            )
-                        }
-                        val trailingLd = consumeTrailingBraces(segment, closeIdx + 2)
-                        if (trailingLd != null && start < end) {
-                            spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(trailingLd.first)))
-                            i = trailingLd.second
-                        } else {
-                            i = closeIdx + 2
-                        }
-                        continue
-                    }
-                }
-
-                // 6. Underline: <u>...</u> (optionally followed by `{...}`)
-                if (segment.startsWith("<u>", i)) {
-                    val closeIdx = segment.indexOf("</u>", i + 3)
-                    if (closeIdx > i + 3) {
-                        val inner = segment.substring(i + 3, closeIdx)
-                        val start = sb.length
-                        parseSegment(inner)
-                        val end = sb.length
-                        if (start < end) {
-                            spans.add(
-                                ParsedMdldInlineSpan(
-                                    start,
-                                    end,
-                                    MdldSpan.Formatting(MdSpan(MdSpanStyle.Underline)),
-                                ),
-                            )
-                        }
-                        val trailingLd = consumeTrailingBraces(segment, closeIdx + 4)
-                        if (trailingLd != null && start < end) {
-                            spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(trailingLd.first)))
-                            i = trailingLd.second
-                        } else {
-                            i = closeIdx + 4
-                        }
-                        continue
-                    }
-                }
-
-                // 7. Italic: *...* or _..._ (optionally followed by `{...}`)
-                if ((segment[i] == '*' || segment[i] == '_') &&
-                    !segment.startsWith(segment[i].toString().repeat(2), i)
-                ) {
-                    val ch = segment[i]
-                    val closeIdx = findSingleDelimiterClose(segment, i + 1, ch)
-                    if (closeIdx > i + 1) {
-                        val inner = segment.substring(i + 1, closeIdx)
-                        if (!inner.startsWith(" ") && !inner.endsWith(" ")) {
-                            val start = sb.length
-                            parseSegment(inner)
-                            val end = sb.length
-                            if (start < end) {
-                                spans.add(
-                                    ParsedMdldInlineSpan(
-                                        start,
-                                        end,
-                                        MdldSpan.Formatting(MdSpan(MdSpanStyle.Italic)),
-                                    ),
-                                )
-                            }
-                            val trailingLd = consumeTrailingBraces(segment, closeIdx + 1)
-                            if (trailingLd != null && start < end) {
-                                spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(trailingLd.first)))
-                                i = trailingLd.second
-                            } else {
-                                i = closeIdx + 1
-                            }
-                            continue
-                        }
-                    }
-                }
-
-                sb.append(segment[i])
-                i++
             }
         }
 
-        parseSegment(rawText)
+        walk(children)
         return sb.toString() to spans
     }
 
@@ -1052,46 +1447,7 @@ public object MDLDCodec {
         return sb.toString()
     }
 
-    private fun findMatchingBracket(text: String, openIdx: Int): Int {
-        var depth = 0
-        for (i in openIdx until text.length) {
-            when (text[i]) {
-                '[' -> depth++
-                ']' -> {
-                    depth--
-                    if (depth == 0) return i
-                }
-            }
-        }
-        return -1
-    }
-
-    private fun findSingleDelimiterClose(text: String, startIdx: Int, delim: Char): Int {
-        var i = startIdx
-        while (i < text.length) {
-            if (text[i] == '\n') return -1
-            if (text[i] == delim) {
-                val nextIsSame = i + 1 < text.length && text[i + 1] == delim
-                val prevIsSame = i > startIdx && text[i - 1] == delim
-                if (!nextIsSame && !prevIsSame) return i
-            }
-            i++
-        }
-        return -1
-    }
-
-    private fun parseLinkTarget(raw: String): Pair<String, String> {
-        val quoteStart = raw.indexOf('"')
-        return if (quoteStart > 0 && raw.endsWith('"') && raw.lastIndexOf('"') > quoteStart) {
-            val url = raw.substring(0, quoteStart).trim()
-            val title = raw.substring(quoteStart + 1, raw.length - 1)
-            url to title
-        } else {
-            raw to ""
-        }
-    }
-
-    private val PREFIX_DECL_REGEX = Regex("""^\[([A-Za-z_][A-Za-z0-9_-]*)]\s+<([^>]+)>\s*$""")
+    internal val PREFIX_DECL_REGEX = Regex("""^\[([A-Za-z_][A-Za-z0-9_-]*)]\s+<([^>]+)>\s*$""")
 }
 
 /**

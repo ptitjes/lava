@@ -18,7 +18,7 @@ import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
@@ -298,7 +298,7 @@ public class LavaDocumentRepository(
             val plainText = doc.text()
             val serializedText = when (docTypeId) {
                 DocTypeIds.MARKDOWN_LD -> (doc as? MdldRichText)?.let { MDLDCodec.serialize(it.currentRope) } ?: plainText
-                DocTypeIds.MARKDOWN -> (doc as? MdRichText)?.let { MarkdownSerializer.serialize(it.currentRope) } ?: plainText
+                DocTypeIds.MARKDOWN -> (doc as? MdRichText)?.let { MarkdownCodec.serialize(it.currentRope) } ?: plainText
                 else -> plainText
             }
             val quads = if (docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *>) {

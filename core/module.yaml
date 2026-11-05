@@ -22,6 +22,7 @@ dependencies:
   - $libs.kotlinx.serialization.cbor
   - $libs.kotlinx.io.core
   - $libs.metro.runtime
+  - $libs.jetbrains.markdown
 
 dependencies@jvm:
   - $libs.cryptography.provider.jdk

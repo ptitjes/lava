@@ -26,7 +26,7 @@ import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextEditor
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
-import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.format.mdld.insertMdld
@@ -663,13 +663,13 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
                     @Suppress("UNCHECKED_CAST")
                     when (r.blocks.firstOrNull()?.attributes) {
                         is io.github.ptitjes.lava.core.crdt.mdld.MdldBlock -> MDLDCodec.serialize(r as MdldRichTextRope)
-                        is MdBlock -> MarkdownSerializer.serialize(r as MdRichTextRope)
+                        is MdBlock -> MarkdownCodec.serialize(r as MdRichTextRope)
                         else -> {
                             // If empty or undetermined, check spans
                             if (r.spans.firstOrNull()?.payload is io.github.ptitjes.lava.core.crdt.mdld.MdldSpan) {
                                 MDLDCodec.serialize(r as MdldRichTextRope)
                             } else {
-                                MarkdownSerializer.serialize(r as MdRichTextRope)
+                                MarkdownCodec.serialize(r as MdRichTextRope)
                             }
                         }
                     }
@@ -831,12 +831,12 @@ public class MdDocumentSession(
         RichTextCrdt.encode(document.currentState, MdBlock.serializer(), MdSpan.serializer())
 
     override fun serializedText(): String =
-        MarkdownSerializer.serialize(document.currentRope)
+        MarkdownCodec.serialize(document.currentRope)
 
     override fun buildContentChangedEvent(isLocal: Boolean): DocumentChangeEvent.ContentChanged {
         val ropeSnap = document.currentRope
         val plain = ropeSnap.text()
-        val md = MarkdownSerializer.serialize(ropeSnap)
+        val md = MarkdownCodec.serialize(ropeSnap)
         return DocumentChangeEvent.ContentChanged(
             docId = docId,
             rootId = rootId,

@@ -13,6 +13,7 @@ testBalloon = "1.2.0"
 metro = "1.4.5"
 ktor = "3.5.2"
 circuit = "0.39.0"
+markdown = "0.7.18"
 
 [libraries]
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
@@ -61,3 +62,4 @@ circuit-overlay = { module = "com.slack.circuit:circuit-overlay", version.ref = 
 circuit-serialization = { module = "com.slack.circuit:circuit-serialization", version.ref = "circuit" }
 circuit-test = { module = "com.slack.circuit:circuit-test", version.ref = "circuit" }
 circuit-serialization-reflect = { module = "com.slack.circuit:circuit-serialization-reflect", version.ref = "circuit" }
+jetbrains-markdown = { module = "org.jetbrains:markdown", version.ref = "markdown" }

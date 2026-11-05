@@ -39,7 +39,7 @@ import io.github.ptitjes.lava.core.editor.model.LinkPopoverState
 import io.github.ptitjes.lava.core.editor.model.SlashCommandState
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.MarkdownStyleProvider
-import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.format.markdown.activeTocEntryAt
@@ -1081,14 +1081,14 @@ public class MdEditorController(
     public fun copySelectionMarkdown(): String? {
         val sel = _selection.value
         if (sel.isCollapsed) return null
-        return MarkdownSerializer.serialize(document.currentRope, sel.range)
+        return MarkdownCodec.serialize(document.currentRope, sel.range)
     }
 
     public fun cutSelectionMarkdown(): String? {
         if (_mode.value != EditorMode.Edit) return null
         val sel = _selection.value
         if (sel.isCollapsed) return null
-        val md = MarkdownSerializer.serialize(document.currentRope, sel.range)
+        val md = MarkdownCodec.serialize(document.currentRope, sel.range)
         val targetIdx = sel.minIndex
         performLocalEdit {
             document.edit(coalesce = false) {

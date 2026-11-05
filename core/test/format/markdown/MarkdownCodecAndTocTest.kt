@@ -42,7 +42,7 @@ val MarkdownCodecAndTocTest by testSuite {
                 > Careful with concurrent mutations
             """.trimIndent()
 
-            val doc = MarkdownParser.parse("peer-a", md)
+            val doc = MarkdownCodec.parse("peer-a", md)
             val rope = doc.currentRope
 
             // Check block kinds and count
@@ -85,8 +85,8 @@ val MarkdownCodecAndTocTest by testSuite {
             assertEquals(BlockCalloutKind.Warning, calloutWrapper.kind)
 
             // Serialize back and re-parse -> structural equivalence
-            val serialized = MarkdownSerializer.serialize(rope)
-            val reparsed = MarkdownParser.parse("peer-b", serialized)
+            val serialized = MarkdownCodec.serialize(rope)
+            val reparsed = MarkdownCodec.parse("peer-b", serialized)
             assertEquals(rope.text(), reparsed.text())
             assertEquals(rope.blocks.map { it.attributes.kind }, reparsed.blocks.map { it.attributes.kind })
             assertEquals(rope.spans.map { it.start to (it.end to it.payload.style) }, reparsed.spans.map { it.start to (it.end to it.payload.style) })
@@ -108,7 +108,7 @@ val MarkdownCodecAndTocTest by testSuite {
                 - [x] Completed task
             """.trimIndent()
 
-            val doc = MarkdownParser.parse("peer-a", md)
+            val doc = MarkdownCodec.parse("peer-a", md)
             val rope = doc.currentRope
             val projections = WrapperProjection.project(rope.blocks.map { it.attributes })
 
@@ -137,8 +137,8 @@ val MarkdownCodecAndTocTest by testSuite {
             assertEquals(true, task2.checked)
 
             // Round-trip serialization preserves multi-block list item WrapperId grouping
-            val serialized = MarkdownSerializer.serialize(rope)
-            val reparsed = MarkdownParser.parse("peer-b", serialized)
+            val serialized = MarkdownCodec.serialize(rope)
+            val reparsed = MarkdownCodec.parse("peer-b", serialized)
             val reparsedProj = WrapperProjection.project(reparsed.blocks.map { it.attributes })
             assertEquals(rope.blockCount, reparsed.blockCount)
             assertTrue(reparsedProj[0].opensContainerAt(0))
@@ -186,7 +186,7 @@ val MarkdownCodecAndTocTest by testSuite {
                 Duplicate heading title body
             """.trimIndent()
 
-            val doc = MarkdownParser.parse("peer-a", md)
+            val doc = MarkdownCodec.parse("peer-a", md)
             val rope = doc.currentRope
 
             val toc = rope.toc()

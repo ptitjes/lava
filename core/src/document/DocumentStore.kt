@@ -22,8 +22,8 @@ import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextCrdt
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
-import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.repository.DocTypeIds
@@ -381,7 +381,7 @@ public class LavaDocumentStore(
             } else plainText
             DocTypeIds.MARKDOWN -> if (doc is RichText<*, *>) {
                 @Suppress("UNCHECKED_CAST")
-                MarkdownSerializer.serialize(doc.currentRope as MdRichTextRope)
+                MarkdownCodec.serialize(doc.currentRope as MdRichTextRope)
             } else plainText
             else -> plainText
         }

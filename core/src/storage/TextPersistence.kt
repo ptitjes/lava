@@ -14,8 +14,7 @@ import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
-import io.github.ptitjes.lava.core.format.markdown.MarkdownParser
-import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -96,7 +95,7 @@ public suspend fun getOrLoadTextDocument(
  */
 public suspend fun MdRichText.saveMd(store: DurableStore, docId: String) {
     val bytes = encode(MdBlock.serializer(), MdSpan.serializer())
-    val mdText = MarkdownSerializer.serialize(currentRope)
+    val mdText = MarkdownCodec.serialize(currentRope)
     store.write(DurableStoreKeys.docContent(docId), bytes)
     store.write(DurableStoreKeys.docText(docId), mdText.encodeToByteArray())
     store.write(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
@@ -104,7 +103,7 @@ public suspend fun MdRichText.saveMd(store: DurableStore, docId: String) {
 
 /**
  * Load a Stage 2 [MdRichText] document from [store] (with graceful fallback from legacy `TextCrdt`
- * or `content.txt` via [MarkdownParser.parse]).
+ * or `content.txt` via [MarkdownCodec.parse]).
  */
 public suspend fun loadMdDocument(
     store: DurableStore,
@@ -129,7 +128,7 @@ public suspend fun loadMdDocument(
         // Fallback: legacy TextCrdt snapshot — migrate once and persist in MdRichTextCrdt format
         val legacyText = runCatching { TextCrdt.decode(bytes).text() }.getOrNull()
         if (legacyText != null) {
-            val migrated = MarkdownParser.parse(replicaId, legacyText)
+            val migrated = MarkdownCodec.parse(replicaId, legacyText)
             migrated.saveMd(store, docId)
             return migrated
         }
@@ -137,7 +136,7 @@ public suspend fun loadMdDocument(
 
     val rawTxt = store.read(DurableStoreKeys.docText(docId))?.decodeToString()
     if (rawTxt != null) {
-        val migrated = MarkdownParser.parse(replicaId, rawTxt)
+        val migrated = MarkdownCodec.parse(replicaId, rawTxt)
         migrated.saveMd(store, docId)
         return migrated
     }

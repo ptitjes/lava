@@ -11,7 +11,7 @@ import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
-import io.github.ptitjes.lava.core.format.markdown.MarkdownParser
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.ui.screens.editor.MdEditorView
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -37,7 +37,7 @@ val MdEditorUiTest by testSuite {
                 ```
             """.trimIndent()
 
-            val doc = MarkdownParser.parse("peer-a", md)
+            val doc = MarkdownCodec.parse("peer-a", md)
             val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
 
             @OptIn(ExperimentalTestApi::class)
