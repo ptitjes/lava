@@ -471,6 +471,7 @@ public fun Modifier.editorPointerSelectionInput(
         .pointerInput(controller, layoutRegistry) {
         awaitPointerEventScope {
             var dragAnchorIndex: Int? = null
+            var dragInitialWordRange: IntRange? = null
             var isDragging = false
 
             while (true) {
@@ -496,6 +497,7 @@ public fun Modifier.editorPointerSelectionInput(
                         val isModPressed = event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed
                         if (onCustomClick != null && onCustomClick(hit, isModPressed)) {
                             dragAnchorIndex = null
+                            dragInitialWordRange = null
                             isDragging = false
                             continue
                         }
@@ -516,21 +518,32 @@ public fun Modifier.editorPointerSelectionInput(
                                 val existingAnchor = controller.selection.value.anchor.index
                                 controller.setSelection(existingAnchor, hit.documentIndex)
                                 dragAnchorIndex = existingAnchor
+                                dragInitialWordRange = null
                                 isDragging = true
                             }
                             clickCount == 2 -> {
-                                controller.selectWordAt(hit.documentIndex)
-                                dragAnchorIndex = controller.selection.value.anchor.index
-                                isDragging = false
+                                val wordRange = controller.resolveWordRangeAt(hit.documentIndex)
+                                val wordStart = wordRange.first
+                                val wordEnd = wordRange.last + 1
+                                controller.setSelection(
+                                    anchorIndex = wordStart,
+                                    focusIndex = wordEnd,
+                                    triggerInlineBarSettle = true,
+                                )
+                                dragAnchorIndex = wordStart
+                                dragInitialWordRange = wordStart until wordEnd
+                                isDragging = true
                             }
                             clickCount == 3 -> {
                                 controller.selectBlockAt(hit.documentIndex)
                                 dragAnchorIndex = controller.selection.value.anchor.index
+                                dragInitialWordRange = null
                                 isDragging = false
                             }
                             else -> {
                                 controller.setCollapsedCaret(hit.documentIndex)
                                 dragAnchorIndex = hit.documentIndex
+                                dragInitialWordRange = null
                                 isDragging = true
                             }
                         }
@@ -538,15 +551,35 @@ public fun Modifier.editorPointerSelectionInput(
 
                     PointerEventType.Move -> {
                         if (isDragging && event.buttons.isPrimaryPressed) {
-                            val anchorIdx = dragAnchorIndex ?: continue
                             val pos = change.position
                             val hit = layoutRegistry.hitTestInViewport(pos)
                             if (hit != null) {
-                                controller.setSelection(
-                                    anchorIndex = anchorIdx,
-                                    focusIndex = hit.documentIndex,
-                                    triggerInlineBarSettle = false,
-                                )
+                                val initialWord = dragInitialWordRange
+                                if (initialWord != null) {
+                                    val currentWord = controller.resolveWordRangeAt(hit.documentIndex)
+                                    val currentWordStart = currentWord.first
+                                    val currentWordEnd = currentWord.last + 1
+                                    if (hit.documentIndex < initialWord.first) {
+                                        controller.setSelection(
+                                            anchorIndex = initialWord.last + 1,
+                                            focusIndex = currentWordStart,
+                                            triggerInlineBarSettle = false,
+                                        )
+                                    } else {
+                                        controller.setSelection(
+                                            anchorIndex = initialWord.first,
+                                            focusIndex = currentWordEnd,
+                                            triggerInlineBarSettle = false,
+                                        )
+                                    }
+                                } else {
+                                    val anchorIdx = dragAnchorIndex ?: continue
+                                    controller.setSelection(
+                                        anchorIndex = anchorIdx,
+                                        focusIndex = hit.documentIndex,
+                                        triggerInlineBarSettle = false,
+                                    )
+                                }
                             }
 
                             // Auto-scroll when pointer is within 32.dp of top or bottom edge of viewport
@@ -573,6 +606,7 @@ public fun Modifier.editorPointerSelectionInput(
                         if (isDragging) {
                             isDragging = false
                             dragAnchorIndex = null
+                            dragInitialWordRange = null
                             if (!controller.selection.value.isCollapsed) {
                                 controller.setSelection(
                                     anchorIndex = controller.selection.value.anchor.index,

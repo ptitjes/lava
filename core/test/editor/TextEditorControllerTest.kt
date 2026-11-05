@@ -149,7 +149,14 @@ val TextEditorControllerTest by testSuite {
             wordCtrl.moveByWord(direction = 1, extendSelection = false)
             assertEquals(5, wordCtrl.selection.value.focus.index)
             wordCtrl.moveByWord(direction = 1, extendSelection = true)
-            assertEquals(0..<10, wordCtrl.selection.value.range)
+            assertEquals(5..<10, wordCtrl.selection.value.range)
+
+            // Word selection and word range resolution
+            assertEquals(0..4, wordCtrl.resolveWordRangeAt(2))
+            assertEquals(6..9, wordCtrl.resolveWordRangeAt(7))
+            assertEquals(11..15, wordCtrl.resolveWordRangeAt(13))
+            wordCtrl.selectWordAt(7)
+            assertEquals(6..<10, wordCtrl.selection.value.range)
 
             controller.close()
             wordCtrl.close()

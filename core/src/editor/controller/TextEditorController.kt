@@ -273,11 +273,15 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         setSelection(anchorIndex = 0, focusIndex = len, triggerInlineBarSettle = true)
     }
 
-    public fun selectWordAt(index: Int) {
+    public fun resolveWordRangeAt(index: Int): IntRange {
         val currentRope = document.currentRope
         val clamped = index.coerceIn(0, currentRope.length)
-        val wordRange = visualNavigationDelegate?.resolveWordRange(clamped)
+        return visualNavigationDelegate?.resolveWordRange(clamped)
             ?: computeWordRangeInRope(currentRope, clamped)
+    }
+
+    public fun selectWordAt(index: Int) {
+        val wordRange = resolveWordRangeAt(index)
         setSelection(
             anchorIndex = wordRange.first,
             focusIndex = wordRange.last + 1,
@@ -601,7 +605,9 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                 targetLine < 0 -> 0
                 targetLine >= currentRope.lineCount -> currentRope.length
                 else -> {
-                    val targetCol = effectivePreferredX.toInt().coerceAtLeast(0)
+                    val lineRange = currentRope.lineRange(targetLine)
+                    val lineLen = if (lineRange.isEmpty()) 0 else (lineRange.last - lineRange.first + 1)
+                    val targetCol = effectivePreferredX.toInt().coerceIn(0, lineLen)
                     currentRope.positionToIndex(Position(targetLine, targetCol))
                 }
             }
