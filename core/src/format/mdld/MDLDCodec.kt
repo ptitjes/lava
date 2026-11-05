@@ -309,13 +309,13 @@ public object MDLDAttributeGrammar {
  */
 public object MDLDCodec {
 
-    private data class ParsedMdldInlineSpan(
+    internal data class ParsedMdldInlineSpan(
         val start: Int,
         val end: Int,
         val span: MdldSpan,
     )
 
-    private data class ParsedMdldBlock(
+    internal data class ParsedMdldBlock(
         val block: MdldBlock,
         val plainText: String,
         val inlineSpans: List<ParsedMdldInlineSpan>,

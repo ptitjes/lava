@@ -109,7 +109,7 @@ public typealias RichTextEditorController = MdEditorController
  * - Reactive Table of Contents (`toc`, `tocTree`, `activeTocEntry`) and `revealHeading(blockId)`
  */
 public class MdEditorController(
-    override val document: MdRichText,
+    document: MdRichText,
     override val styleProvider: BlockStyleProvider<MdRichTextRope, RichBlockRange<MdBlock>> = MarkdownStyleProvider,
     initialMode: EditorMode = EditorMode.Edit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -158,7 +158,9 @@ public class MdEditorController(
         refreshTocState(document.currentRope, newSelection.focus.index)
     }
 
+    @Suppress("SENSELESS_COMPARISON")
     private fun refreshTocState(rope: MdRichTextRope, caretIndex: Int) {
+        if (_toc == null) return
         _toc.value = rope.toc()
         _tocTree.value = rope.tocTree()
         _activeTocEntry.value = rope.activeTocEntryAt(caretIndex)
@@ -1128,13 +1130,13 @@ public class MdEditorController(
         val CODE_FENCE_PREFIX_REGEX = Regex("""^```([A-Za-z0-9_-]*)\s$""")
         val INLINE_LINK_TRANSFORM_REGEX = Regex("""\[([^\[\]]+)]\(([^()\s]+)\)$""")
 
-        val DOUBLE_DELIMITERS = listOf(
+        val DOUBLE_DELIMITERS: List<Pair<String, MdSpanStyle>> = listOf(
             "**" to MdSpanStyle.Bold,
             "__" to MdSpanStyle.Bold,
             "~~" to MdSpanStyle.Strikethrough,
         )
 
-        val SINGLE_DELIMITERS = listOf(
+        val SINGLE_DELIMITERS: List<Pair<Char, MdSpanStyle>> = listOf(
             '`' to MdSpanStyle.InlineCode,
             '*' to MdSpanStyle.Italic,
             '_' to MdSpanStyle.Italic,

@@ -224,11 +224,11 @@ val MdldCompletionAndNavigationTest by testSuite {
             // 2. FragmentResolver.resolve(rope, fragment) resolves both heading slugs and semantic IRIs
             val byHeadingSlug = FragmentResolver.resolve(rope, "overview")
             assertNotNull(byHeadingSlug)
-            assertEquals(rope.blockByIndex(2).charRange.first, byHeadingSlug.charOffset)
+            assertEquals(rope.blockByIndex(2).charRange.first, byHeadingSlug.unicodePosition)
 
             val byEntityIri = FragmentResolver.resolve(rope, "ex:alice")
             assertNotNull(byEntityIri)
-            assertEquals(aliceLoc.charRange.first, byEntityIri.charOffset)
+            assertEquals(aliceLoc.charRange.first, byEntityIri.unicodePosition)
 
             // 3. SemanticLinkRouter routes in-document, cross-document, and external targets
             val router = SemanticLinkRouter(

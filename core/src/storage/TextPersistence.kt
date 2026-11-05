@@ -86,7 +86,7 @@ public suspend fun getOrLoadTextDocument(
  * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
  */
 public suspend fun MdRichText.saveMd(store: DurableStore, docId: String) {
-    val bytes = RichTextCrdt.encode(currentState, MdBlock.serializer(), MdSpan.serializer())
+    val bytes = encode(MdBlock.serializer(), MdSpan.serializer())
     val mdText = MarkdownSerializer.serialize(currentRope)
     store.write(DurableStoreKeys.docContent(docId), bytes)
     store.write(DurableStoreKeys.docText(docId), mdText.encodeToByteArray())
@@ -152,7 +152,7 @@ public suspend fun getOrLoadMdDocument(
  * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
  */
 public suspend fun MdldRichText.saveMdld(store: DurableStore, docId: String) {
-    val bytes = RichTextCrdt.encode(currentState, MdldBlock.serializer(), MdldSpan.serializer())
+    val bytes = encode(MdldBlock.serializer(), MdldSpan.serializer())
     val mdldText = MDLDCodec.serialize(currentRope)
     store.write(DurableStoreKeys.docContent(docId), bytes)
     store.write(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
@@ -238,11 +238,9 @@ public suspend fun saveDocumentByType(
     store: DurableStore,
     docId: String,
 ) {
-    when {
-        docTypeId == DocTypeIds.TEXT && document is Text -> document.save(store, docId)
-        docTypeId == DocTypeIds.MARKDOWN && document is MdRichText -> document.saveMd(store, docId)
-        document is MdldRichText -> document.saveMdld(store, docId)
-        document is MdRichText -> document.saveMd(store, docId)
-        document is Text -> document.save(store, docId)
+    when (docTypeId) {
+        DocTypeIds.TEXT -> (document as? Text)?.save(store, docId)
+        DocTypeIds.MARKDOWN -> (document as? MdRichText)?.saveMd(store, docId)
+        else -> (document as? MdldRichText)?.saveMdld(store, docId)
     }
 }

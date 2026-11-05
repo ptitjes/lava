@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.crdt.Document
+import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
@@ -294,13 +295,14 @@ public class LavaDocumentRepository(
             saveDocumentByType(doc, docTypeId, store, docId)
             val title = treeRepository.findDocTitle(docId) ?: docId
             val plainText = doc.text()
-            val serializedText = when (doc) {
-                is MdldRichText -> MDLDCodec.serialize(doc.currentRope)
-                is MdRichText -> MarkdownSerializer.serialize(doc.currentRope)
+            val serializedText = when (docTypeId) {
+                DocTypeIds.MARKDOWN_LD -> (doc as? MdldRichText)?.let { MDLDCodec.serialize(it.currentRope) } ?: plainText
+                DocTypeIds.MARKDOWN -> (doc as? MdRichText)?.let { MarkdownSerializer.serialize(it.currentRope) } ?: plainText
                 else -> plainText
             }
-            val quads = if (doc is MdldRichText) {
-                QuadExtractor.extractQuads(doc.currentRope, docId)
+            val quads = if (docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *>) {
+                @Suppress("UNCHECKED_CAST")
+                QuadExtractor.extractQuads((doc as MdldRichText).currentRope, docId)
             } else {
                 emptyList()
             }
@@ -511,34 +513,36 @@ public class LavaDocumentRepository(
         if (existingSession != null && !existingSession.isDisposed) {
             existingSession.mergeRemoteState(remoteBytes)
         } else {
-            mutateWithoutAcquiringHandle(effectiveRootId, docId, isLocal = false) { doc, _ ->
-                val success = when (doc) {
-                    is Text -> {
-                        val remoteCrdt = TextCrdt.decode(remoteBytes)
-                        doc.piece(remoteCrdt)
-                    }
-                    is MdRichText -> {
-                        val remoteCrdt = runCatching {
-                            RichTextCrdt.decode(remoteBytes, MdBlock.serializer(), MdSpan.serializer())
-                        }.getOrNull()
-                        if (remoteCrdt != null) {
+            mutateWithoutAcquiringHandle(effectiveRootId, docId, isLocal = false) { doc, docTypeId ->
+                    val success = when {
+                        doc is Text -> {
+                            val remoteCrdt = TextCrdt.decode(remoteBytes)
                             doc.piece(remoteCrdt)
-                        } else {
-                            false
                         }
-                    }
-                    is MdldRichText -> {
-                        val remoteCrdt = runCatching {
-                            RichTextCrdt.decode(remoteBytes, MdldBlock.serializer(), MdldSpan.serializer())
-                        }.getOrNull()
-                        if (remoteCrdt != null) {
-                            doc.piece(remoteCrdt)
-                        } else {
-                            false
+                        docTypeId == DocTypeIds.MARKDOWN && doc is RichText<*, *> -> {
+                            val remoteCrdt = runCatching {
+                                RichText.decode(remoteBytes, MdBlock.serializer(), MdSpan.serializer())
+                            }.getOrNull()
+                            if (remoteCrdt != null) {
+                                @Suppress("UNCHECKED_CAST")
+                                (doc as MdRichText).piece(remoteCrdt)
+                            } else {
+                                false
+                            }
                         }
+                        docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *> -> {
+                            val remoteCrdt = runCatching {
+                                RichText.decode(remoteBytes, MdldBlock.serializer(), MdldSpan.serializer())
+                            }.getOrNull()
+                            if (remoteCrdt != null) {
+                                @Suppress("UNCHECKED_CAST")
+                                (doc as MdldRichText).piece(remoteCrdt)
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
                     }
-                    else -> false
-                }
                 if (success) {
                     syncRepository?.getDocumentReplicators(docId)?.forEach { it.broadcast() }
                 }

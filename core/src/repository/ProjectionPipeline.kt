@@ -5,6 +5,7 @@ import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -763,16 +764,17 @@ public class ProjectionPipeline(
             val loadedDoc = loadDocumentByType(store, docId, docTypeId, peerId)
             val lamport = loadedDoc?.lamportClock ?: 0L
 
-            val (ftsText, quads, primaryMeta) = when (loadedDoc) {
-                is MdldRichText -> {
-                    val r = loadedDoc.currentRope
+            val (ftsText, quads, primaryMeta) = when {
+                docTypeId == DocTypeIds.MARKDOWN_LD && loadedDoc is RichText<*, *> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val r = (loadedDoc as MdldRichText).currentRope
                     Triple(
                         r.text(),
                         QuadExtractor.extractQuads(r, docId),
                         extractPrimaryMetadataFromRope(r),
                     )
                 }
-                null -> {
+                loadedDoc == null -> {
                     val raw = documentRepository.readDocumentText(docId, rootId)
                     if (docTypeId == DocTypeIds.MARKDOWN_LD && raw.isNotEmpty()) {
                         val parsed = MDLDCodec.parse(peerId, raw)
@@ -899,8 +901,11 @@ public class ProjectionPipeline(
                 }
             }
 
-            val text = when (doc) {
-                is MdldRichText -> MDLDCodec.serialize(doc.currentRope)
+            val text = when {
+                docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    MDLDCodec.serialize((doc as MdldRichText).currentRope)
+                }
                 else -> doc.text()
             }
             projectDocument(

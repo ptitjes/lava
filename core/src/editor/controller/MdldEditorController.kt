@@ -138,7 +138,7 @@ public object MdldSlashCommandCatalog {
  * - `SemanticLinkRouter` and `revealEntity(iriOrFragment)`
  */
 public class MdldEditorController(
-    override val document: MdldRichText,
+    document: MdldRichText,
     public val docId: String = "active-doc",
     public val completionProvider: MdldCompletionProvider = CompositeMdldCompletionProvider(),
     public val linkRouter: SemanticLinkRouter = SemanticLinkRouter(),
@@ -191,11 +191,16 @@ public class MdldEditorController(
             pendingAutoTransformCaretIndex = null
         }
         super.updateSelectionInternal(newSelection, triggerInlineBarSettle)
-        val entries = _toc.value
-        _activeTocEntry.value = resolveActiveTocEntry(entries, newSelection.focus.index, document.currentRope.length)
+        @Suppress("SENSELESS_COMPARISON")
+        if (_toc != null) {
+            val entries = _toc.value
+            _activeTocEntry.value = resolveActiveTocEntry(entries, newSelection.focus.index, document.currentRope.length)
+        }
     }
 
+    @Suppress("SENSELESS_COMPARISON")
     private fun refreshTocAndQuads(rope: MdldRichTextRope, caretIndex: Int) {
+        if (_toc == null) return
         val entries = rope.tocWith { it.markdown }
         _toc.value = entries
         _tocTree.value = buildTocTree(entries)
@@ -1616,13 +1621,13 @@ public class MdldEditorController(
         val CODE_FENCE_PREFIX_REGEX = Regex("""^```([A-Za-z0-9_-]*)\s$""")
         val INLINE_LINK_TRANSFORM_REGEX = Regex("""\[([^\[\]]+)]\(([^()\s]+)\)$""")
 
-        val DOUBLE_DELIMITERS = listOf(
+        val DOUBLE_DELIMITERS: List<Pair<String, MdSpanStyle>> = listOf(
             "**" to MdSpanStyle.Bold,
             "__" to MdSpanStyle.Bold,
             "~~" to MdSpanStyle.Strikethrough,
         )
 
-        val SINGLE_DELIMITERS = listOf(
+        val SINGLE_DELIMITERS: List<Pair<Char, MdSpanStyle>> = listOf(
             '`' to MdSpanStyle.InlineCode,
             '*' to MdSpanStyle.Italic,
             '_' to MdSpanStyle.Italic,

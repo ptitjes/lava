@@ -739,6 +739,24 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     public companion object {
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> empty(): RichTextCrdt<Block, Span> = RichTextCrdt()
 
+        public fun <Block : Quilted<Block>, Span : Quilted<Span>> encode(
+            crdt: RichTextCrdt<Block, Span>,
+            blockSerializer: KSerializer<Block>,
+            spanSerializer: KSerializer<Span>,
+        ): ByteArray = RichText.cbor.encodeToByteArray(
+            RichTextCrdt.serializer(blockSerializer, spanSerializer),
+            crdt,
+        )
+
+        public fun <Block : Quilted<Block>, Span : Quilted<Span>> decode(
+            bytes: ByteArray,
+            blockSerializer: KSerializer<Block>,
+            spanSerializer: KSerializer<Span>,
+        ): RichTextCrdt<Block, Span> = RichText.cbor.decodeFromByteArray(
+            RichTextCrdt.serializer(blockSerializer, spanSerializer),
+            bytes,
+        )
+
         public fun <Span : Quilted<Span>> serializer(
             spanSerializer: KSerializer<Span>,
         ): KSerializer<RichTextCrdt<NoBlock, Span>> =

@@ -156,8 +156,8 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             assertEquals(BlockKind.Paragraph, doc.blockById(BlockId.HEAD)?.attributes?.kind)
 
             // Create 3 paragraphs in a single multi-block ListItem sharing WrapperId w1
-            lateinit var b1: BlockId
-            lateinit var b2: BlockId
+            var b1: BlockId = BlockId.HEAD
+            var b2: BlockId = BlockId.HEAD
             doc.edit(coalesce = false) {
                 toggleListItem(BlockId.HEAD, BlockListKind.Task, checked = false)
                 val w1Wrappers = blockById(BlockId.HEAD)!!.attributes.wrappers

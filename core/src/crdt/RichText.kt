@@ -1030,7 +1030,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     public companion object {
-        private val cbor = kotlinx.serialization.cbor.Cbor { ignoreUnknownKeys = true }
+        internal val cbor = kotlinx.serialization.cbor.Cbor { ignoreUnknownKeys = true }
 
         @kotlin.jvm.JvmName("ofNoBlock")
         public operator fun <Span : Quilted<Span>> invoke(

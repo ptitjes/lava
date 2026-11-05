@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.session
 import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.crdt.Document
 import io.github.ptitjes.lava.core.crdt.DocumentCrdt
+import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
@@ -24,6 +25,7 @@ import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.core.format.mdld.insertMdld
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
@@ -575,8 +577,23 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
     public companion object {
         internal fun serializeDocumentText(doc: Document<*, out TextRope, out TextEditor>): String =
             when (doc) {
-                is MdldRichText -> MDLDCodec.serialize(doc.currentRope)
-                is MdRichText -> MarkdownSerializer.serialize(doc.currentRope)
+                is Text -> doc.text()
+                is RichText<*, *> -> {
+                    val r = doc.currentRope
+                    @Suppress("UNCHECKED_CAST")
+                    when (r.blocks.firstOrNull()?.attributes) {
+                        is io.github.ptitjes.lava.core.crdt.mdld.MdldBlock -> MDLDCodec.serialize(r as MdldRichTextRope)
+                        is MdBlock -> MarkdownSerializer.serialize(r as MdRichTextRope)
+                        else -> {
+                            // If empty or undetermined, check spans
+                            if (r.spans.firstOrNull()?.payload is io.github.ptitjes.lava.core.crdt.mdld.MdldSpan) {
+                                MDLDCodec.serialize(r as MdldRichTextRope)
+                            } else {
+                                MarkdownSerializer.serialize(r as MdRichTextRope)
+                            }
+                        }
+                    }
+                }
                 else -> doc.text()
             }
 
@@ -773,7 +790,7 @@ public class MdldDocumentSession(
         if (containsMdldOrMarkdownMarkup(text)) {
             check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
             document.edit(coalesce = false) {
-                io.github.ptitjes.lava.core.format.mdld.insertMdld(offset, text)
+                insertMdld(offset, text)
             }
             document.flushActiveGroup()
             saveToStore()
@@ -790,7 +807,7 @@ public class MdldDocumentSession(
                 if (length > 0) {
                     delete(offset..<(offset + length))
                 }
-                io.github.ptitjes.lava.core.format.mdld.insertMdld(offset, replacement)
+                insertMdld(offset, replacement)
             }
             document.flushActiveGroup()
             saveToStore()
@@ -805,7 +822,7 @@ public class MdldDocumentSession(
             check(!isDisposed) { "Cannot mutate disposed DocumentSession($docId)" }
             document.edit(coalesce = false) {
                 if (length > 0) delete(0..<length)
-                io.github.ptitjes.lava.core.format.mdld.insertMdld(0, newText)
+                insertMdld(0, newText)
             }
             document.flushActiveGroup()
             saveToStore()

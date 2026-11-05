@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.crdt.Document
+import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.crdt.TextEditor
@@ -25,6 +26,7 @@ import io.github.ptitjes.lava.core.storage.loadMdDocument
 import io.github.ptitjes.lava.core.storage.loadMdldDocument
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
+import io.github.ptitjes.lava.core.tree.LavaTreeNode
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -88,12 +90,20 @@ public class DocumentSessionManager(
         val treeRepo = treeRepository as? LavaTreeRepository
         if (treeRepo != null) {
             if (rootId.isNotEmpty()) {
-                val docRef = treeRepo.getInternalRootForTesting(rootId)?.findDocNode(docId)
-                if (docRef != null) return docRef.docTypeId
+                val node = treeRepo.getInternalRootForTesting(rootId)?.findDocNode(docId)
+                when (node) {
+                    is LavaTreeNode.DocRefNode -> return node.docTypeId
+                    is LavaTreeNode.DocAliasNode -> return node.docTypeId
+                    else -> {}
+                }
             }
             for (r in treeRepo.roots.value) {
-                val docRef = treeRepo.getInternalRootForTesting(r.rootId)?.findDocNode(docId)
-                if (docRef != null) return docRef.docTypeId
+                val node = treeRepo.getInternalRootForTesting(r.rootId)?.findDocNode(docId)
+                when (node) {
+                    is LavaTreeNode.DocRefNode -> return node.docTypeId
+                    is LavaTreeNode.DocAliasNode -> return node.docTypeId
+                    else -> {}
+                }
             }
         }
         return DocTypeIds.TEXT
@@ -126,8 +136,7 @@ public class DocumentSessionManager(
         openDocumentsRef.load()[docId]?.let { existing ->
             val matches = when (docTypeId) {
                 DocTypeIds.TEXT -> existing is Text
-                DocTypeIds.MARKDOWN -> existing is MdRichText
-                else -> existing is MdldRichText
+                else -> existing is RichText<*, *>
             }
             if (matches) return existing
         }
@@ -143,8 +152,7 @@ public class DocumentSessionManager(
             val existing = current[docId]
             val matches = existing != null && when (docTypeId) {
                 DocTypeIds.TEXT -> existing is Text
-                DocTypeIds.MARKDOWN -> existing is MdRichText
-                else -> existing is MdldRichText
+                else -> existing is RichText<*, *>
             }
             if (matches && existing != null) return existing
             if (openDocumentsRef.compareAndSet(current, current + (docId to candidate))) {
@@ -154,18 +162,24 @@ public class DocumentSessionManager(
         }
         if (won) {
             managerScope.launch(dispatcher) {
-                when (candidate) {
-                    is Text -> {
+                when {
+                    candidate is Text -> {
                         val loaded = loadTextDocument(store, docId, peerId)
                         if (loaded != null) candidate.piece(loaded.currentState)
                     }
-                    is MdRichText -> {
+                    docTypeId == DocTypeIds.MARKDOWN && candidate is RichText<*, *> -> {
                         val loaded = loadMdDocument(store, docId, repId)
-                        if (loaded != null) candidate.piece(loaded.currentState)
+                        if (loaded != null) {
+                            @Suppress("UNCHECKED_CAST")
+                            (candidate as MdRichText).piece(loaded.currentState)
+                        }
                     }
-                    is MdldRichText -> {
+                    docTypeId == DocTypeIds.MARKDOWN_LD && candidate is RichText<*, *> -> {
                         val loaded = loadMdldDocument(store, docId, repId)
-                        if (loaded != null) candidate.piece(loaded.currentState)
+                        if (loaded != null) {
+                            @Suppress("UNCHECKED_CAST")
+                            (candidate as MdldRichText).piece(loaded.currentState)
+                        }
                     }
                 }
             }
@@ -517,13 +531,17 @@ public class DocumentSessionManager(
                     repDoc.piece(session.document.currentState)
                     session.document.piece(repDoc.currentState)
                 }
-                session is MdDocumentSession && repDoc is MdRichText && repDoc !== session.document -> {
-                    repDoc.piece(session.document.currentState)
-                    session.document.piece(repDoc.currentState)
+                session is MdDocumentSession && repDoc is RichText<*, *> && repDoc !== session.document -> {
+                    @Suppress("UNCHECKED_CAST")
+                    (repDoc as MdRichText).piece(session.document.currentState)
+                    @Suppress("UNCHECKED_CAST")
+                    session.document.piece((repDoc as MdRichText).currentState)
                 }
-                session is MdldDocumentSession && repDoc is MdldRichText && repDoc !== session.document -> {
-                    repDoc.piece(session.document.currentState)
-                    session.document.piece(repDoc.currentState)
+                session is MdldDocumentSession && repDoc is RichText<*, *> && repDoc !== session.document -> {
+                    @Suppress("UNCHECKED_CAST")
+                    (repDoc as MdldRichText).piece(session.document.currentState)
+                    @Suppress("UNCHECKED_CAST")
+                    session.document.piece((repDoc as MdldRichText).currentState)
                 }
             }
         }

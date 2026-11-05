@@ -137,7 +137,7 @@ public fun MdldCompletionPopup(
                         ) {
                             Text(
                                 text = cand.tokenToInsert,
-                                style = typography.monoSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                style = typography.codeMono.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                                 color = badgeFg,
                             )
                         }
@@ -340,12 +340,12 @@ public fun QuadInspectorPopover(
             ) {
                 Text(
                     text = if (state.readOnly) "Semantic Annotation" else "Edit Semantic Annotation",
-                    style = typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary,
                 )
                 Text(
                     text = "\"${state.carrierText.take(24)}\"",
-                    style = typography.monoSmall,
+                    style = typography.codeMono,
                     color = colors.textSecondary,
                 )
             }
@@ -354,14 +354,14 @@ public fun QuadInspectorPopover(
                 if (state.payload.iri.isNotEmpty()) {
                     Text(
                         text = "IRI: ${state.payload.iri}",
-                        style = typography.monoSmall,
+                        style = typography.codeMono,
                         color = colors.pillSubjectForeground,
                     )
                 }
                 if (state.payload.classes.isNotEmpty()) {
                     Text(
                         text = "Types: ${state.payload.classes.joinToString(", ")}",
-                        style = typography.monoSmall,
+                        style = typography.codeMono,
                         color = colors.pillClassForeground,
                     )
                 }
@@ -393,7 +393,7 @@ public fun QuadInspectorPopover(
                         value = iri,
                         onValueChange = { iri = it },
                         singleLine = true,
-                        textStyle = typography.monoSmall.copy(color = colors.textPrimary),
+                        textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -412,7 +412,7 @@ public fun QuadInspectorPopover(
                         value = classesInput,
                         onValueChange = { classesInput = it },
                         singleLine = true,
-                        textStyle = typography.monoSmall.copy(color = colors.textPrimary),
+                        textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -431,7 +431,7 @@ public fun QuadInspectorPopover(
                         value = predicatesInput,
                         onValueChange = { predicatesInput = it },
                         singleLine = true,
-                        textStyle = typography.monoSmall.copy(color = colors.textPrimary),
+                        textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -470,7 +470,7 @@ public fun QuadInspectorPopover(
                     for (q in liveQuads.take(4)) {
                         Text(
                             text = "${q.subject.substringAfterLast('/').substringAfterLast('#')} → ${q.predicate.substringAfterLast('/').substringAfterLast('#')} → ${q.obj.take(24)}",
-                            style = typography.monoSmall.copy(fontSize = 10.sp),
+                            style = typography.codeMono.copy(fontSize = 10.sp),
                             color = colors.textSecondary,
                         )
                     }

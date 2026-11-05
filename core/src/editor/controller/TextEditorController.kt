@@ -4,6 +4,7 @@ import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.Document
+import io.github.ptitjes.lava.core.crdt.DocumentCrdt
 import io.github.ptitjes.lava.core.crdt.Position
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
@@ -65,7 +66,7 @@ public interface VisualNavigationDelegate {
  * Base rope-backed editor controller shared across Stage 1 (`TextEditorController`),
  * Stage 2 (`RichTextEditorController`), and Stage 3 (`MdldEditorController`).
  */
-public open class BaseEditorController<S, R : TextRope, E : TextEditor, B : BlockRange>(
+public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : TextEditor, B : BlockRange>(
     public open val document: Document<S, R, E>,
     public open val styleProvider: BlockStyleProvider<R, B>,
     initialMode: EditorMode = EditorMode.Edit,
@@ -94,10 +95,10 @@ public open class BaseEditorController<S, R : TextRope, E : TextEditor, B : Bloc
     protected val _revealRequest: MutableStateFlow<EditorRevealRequest?> = MutableStateFlow(null)
     public val revealRequest: StateFlow<EditorRevealRequest?> = _revealRequest.asStateFlow()
 
-    protected val _canUndo: MutableStateFlow<Boolean> = MutableStateFlow(document.canUndo)
+    protected val _canUndo: MutableStateFlow<Boolean> = MutableStateFlow(document.canUndo())
     public val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
 
-    protected val _canRedo: MutableStateFlow<Boolean> = MutableStateFlow(document.canRedo)
+    protected val _canRedo: MutableStateFlow<Boolean> = MutableStateFlow(document.canRedo())
     public val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
 
     public val layoutCache: IncrementalLayoutCache<Any, Any> = IncrementalLayoutCache()
@@ -109,7 +110,7 @@ public open class BaseEditorController<S, R : TextRope, E : TextEditor, B : Bloc
     private var suppressAnchorReanchor: Boolean = false
 
     init {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        scope.launch {
             document.rope.collect { newRope ->
                 onDocumentRopeUpdated(newRope)
             }
@@ -126,8 +127,8 @@ public open class BaseEditorController<S, R : TextRope, E : TextEditor, B : Bloc
     protected open fun onDocumentRopeUpdated(newRope: R) {
         val prevRope = _rope.value
         _rope.value = newRope
-        _canUndo.value = document.canUndo
-        _canRedo.value = document.canRedo
+        _canUndo.value = document.canUndo()
+        _canRedo.value = document.canRedo()
 
         // Prune layout cache for any deleted BlockIds
         layoutCache.retainAll(newRope.blocks.map { it.id }.toSet())
@@ -296,13 +297,13 @@ public open class BaseEditorController<S, R : TextRope, E : TextEditor, B : Bloc
     // Keyboard Editing, Line/Block Split, Backspace/Delete, Undo/Redo, Clipboard
     // =========================================================================
 
-    protected inline fun <T> performLocalEdit(block: () -> T): T {
+    protected fun <T> performLocalEdit(block: () -> T): T {
         suppressAnchorReanchor = true
         return try {
             val res = block()
             _rope.value = document.currentRope
-            _canUndo.value = document.canUndo
-            _canRedo.value = document.canRedo
+            _canUndo.value = document.canUndo()
+            _canRedo.value = document.canRedo()
             layoutCache.retainAll(_rope.value.blocks.map { it.id }.toSet())
             res
         } finally {
@@ -325,7 +326,7 @@ public open class BaseEditorController<S, R : TextRope, E : TextEditor, B : Bloc
                 if (!sel.isCollapsed) {
                     delete(sel.range)
                 }
-                insert(targetStart, text, insertBias)
+                insert(targetStart, text)
             }
         }
         setCollapsedCaret(targetStart + text.length, CaretBias.Right, preferredX = null)
@@ -799,7 +800,7 @@ public open class BaseEditorController<S, R : TextRope, E : TextEditor, B : Bloc
  * Stage 1 Pure Text Editor Controller bound directly to [Text] (`Document<TextCrdt, TextRope, TextEditor>`).
  */
 public class TextEditorController(
-    override val document: Text,
+    document: Text,
     override val styleProvider: BlockStyleProvider<TextRope, BlockRange> = PlainTextStyleProvider,
     initialMode: EditorMode = EditorMode.Edit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,

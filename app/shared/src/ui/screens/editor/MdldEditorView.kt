@@ -529,12 +529,13 @@ public fun MdldEditorView(
                 is ActiveEditorOverlay.QuadInspector -> {
                     val state = overlay.state
                     val anchorRect = remember(layoutRegistry.layoutRevision, rope, state) {
-                        if (state.targetSpanId != null) {
-                            val sp = rope.spanById(state.targetSpanId)
+                        val targetSpanId = state.targetSpanId
+                        if (targetSpanId != null) {
+                            val sp = rope.spanById(targetSpanId)
                             val blk = rope.blockById(state.targetBlockId)
                             if (sp != null && blk != null) {
                                 val localRange = (sp.start - blk.charRange.first)..<(sp.end - blk.charRange.first)
-                                layoutRegistry.spanBoundsInWindow(state.targetBlockId, state.targetSpanId, localRange)
+                                layoutRegistry.spanBoundsInWindow(state.targetBlockId, targetSpanId, localRange)
                             } else {
                                 null
                             }

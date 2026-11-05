@@ -213,7 +213,8 @@ public data class MDLDPayload(
             .toSet()
         return combined
             .filter { it.polarity == StatementPolarity.Retract || it.classIri !in retractedClasses }
-            .toSortedSet()
+            .sorted()
+            .toSet()
     }
 
     private fun mergeStrings(a: String, b: String): String = when {

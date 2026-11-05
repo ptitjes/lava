@@ -166,8 +166,8 @@ val TextDocumentTest by testSuite {
             // Both peers open the same document
             val handleA = wsA.documentRepository.acquireSession("root-1", "doc-1")
             val handleB = wsB.documentRepository.acquireSession("root-1", "doc-1")
-            val docA = handleA.session.document
-            val docB = handleB.session.document
+            val docA = handleA.session.document as Text
+            val docB = handleB.session.document as Text
 
             // Initial sync: both empty
             docB.piece(docA.currentState)
@@ -197,8 +197,8 @@ val TextDocumentTest by testSuite {
 
             val handleA = wsA.documentRepository.acquireSession("root-1", "doc-1")
             val handleB = wsB.documentRepository.acquireSession("root-1", "doc-1")
-            val docA = handleA.session.document
-            val docB = handleB.session.document
+            val docA = handleA.session.document as Text
+            val docB = handleB.session.document as Text
 
             // Pre-partition sync
             docA.piece(docB.currentState)

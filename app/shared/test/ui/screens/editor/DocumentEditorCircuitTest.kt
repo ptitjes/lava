@@ -93,9 +93,9 @@ val DocumentEditorCircuitTest by testSuite {
                     ws.projectionPipeline.flush()
 
                     // Verify FTS5 indexes clean plain text and QuadStore indexes extracted quads
-                    val searchHits = ws.searchRepository.search("Alice", rootIds = listOf("root-1"))
+                    val searchHits = ws.searchRepository.search("Alice")
                     assertTrue(searchHits.any { it.docId == "doc-mdld" })
-                    val quads = ws.projectionPipeline.getDocumentQuads("doc-mdld")
+                    val quads = ws.projectionPipeline.quadsForDocument("doc-mdld")
                     assertTrue(quads.any { it.subject == "http://example.org/lava" && it.obj == "http://example.org/Project" })
                     assertTrue(quads.any { it.subject == "http://example.org/lava" && it.predicate == "http://example.org/author" && it.obj == "http://example.org/alice" })
 

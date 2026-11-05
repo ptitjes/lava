@@ -12,4 +12,7 @@ public inline fun <T : Any> retain(crossinline init: () -> T): T = rememberRetai
 public inline fun <T : Any> retain(key: String, crossinline init: () -> T): T = rememberRetained(key) { init() }
 
 @Composable
+public inline fun <T : Any> retain(vararg keys: Any?, crossinline init: () -> T): T = rememberRetained(*keys) { init() }
+
+@Composable
 public fun rememberStableCoroutineScope(): CoroutineScope = rememberCoroutineScope()

@@ -5,6 +5,7 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.XDH
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
+import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.storage.CrashSimulatedDurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -29,7 +30,7 @@ val CrashSimulationPersistenceTest by testSuite {
             ws.treeRepository.createRoot("Project Alpha", "root-alpha")
             ws.treeRepository.createDocRef("root-alpha", "doc-1", "Notes", "markdown")
             val handle = ws.documentRepository.acquireSession("root-alpha", "doc-1")
-            val doc = handle.session.document
+            val doc = handle.session.document as Text
             for (ch in "Initial stable content") {
                 doc.edit { insert(length, ch.toString()) }
             }
@@ -205,7 +206,7 @@ val CrashSimulationPersistenceTest by testSuite {
 
             // 2. Setup document with multiple edits and deletions
             val handle = ws.documentRepository.acquireSession("root-compact", "doc-c")
-            val doc = handle.session.document
+            val doc = handle.session.document as Text
             for (ch in "Hello World") {
                 doc.edit { insert(length, ch.toString()) }
             }

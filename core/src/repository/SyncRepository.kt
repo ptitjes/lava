@@ -6,6 +6,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
@@ -926,18 +927,24 @@ public class LavaSyncRepository(
         }
 
         scope.launch(dispatcher) {
-            when (val rDoc = replicator.document) {
-                is Text -> {
+            when {
+                replicator.document is Text -> {
                     val loaded = loadTextDocument(store, docId, peerId)
-                    if (loaded != null) rDoc.piece(loaded.currentState)
+                    if (loaded != null) (replicator.document as Text).piece(loaded.currentState)
                 }
-                is MdRichText -> {
+                docTypeId == DocTypeIds.MARKDOWN && replicator.document is RichText<*, *> -> {
                     val loaded = loadMdDocument(store, docId, ReplicaId(peerId))
-                    if (loaded != null) rDoc.piece(loaded.currentState)
+                    if (loaded != null) {
+                        @Suppress("UNCHECKED_CAST")
+                        (replicator.document as MdRichText).piece(loaded.currentState)
+                    }
                 }
-                is MdldRichText -> {
+                docTypeId == DocTypeIds.MARKDOWN_LD && replicator.document is RichText<*, *> -> {
                     val loaded = loadMdldDocument(store, docId, ReplicaId(peerId))
-                    if (loaded != null) rDoc.piece(loaded.currentState)
+                    if (loaded != null) {
+                        @Suppress("UNCHECKED_CAST")
+                        (replicator.document as MdldRichText).piece(loaded.currentState)
+                    }
                 }
             }
             runSuspendCatching { replicator.broadcast() }

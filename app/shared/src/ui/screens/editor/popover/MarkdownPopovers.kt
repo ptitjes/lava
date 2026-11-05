@@ -206,7 +206,7 @@ public fun LinkEditorPopover(
         ) {
             Text(
                 text = if (state.spanId != null) "Edit Link" else "Insert Link",
-                style = typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
             )
 

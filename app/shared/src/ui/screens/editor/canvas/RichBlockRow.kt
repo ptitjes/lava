@@ -241,7 +241,7 @@ public fun RichBlockRow(
                                 charRange = charRange,
                                 blockText = blockText,
                                 styledRuns = styledRuns,
-                                textStyle = typography.monoMedium,
+                                textStyle = typography.codeMono,
                                 selection = selection,
                                 editorMode = editorMode,
                                 imeOverlay = imeOverlay,
@@ -415,7 +415,7 @@ private fun BlockLdGutterBadge(
     ) {
         Text(
             text = summary,
-            style = typography.monoSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+            style = typography.codeMono.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
             color = fg,
         )
     }
@@ -442,17 +442,17 @@ private fun PrefixDeclarationCard(
     ) {
         Text(
             text = "@prefix",
-            style = typography.monoSmall.copy(fontWeight = FontWeight.Bold),
+            style = typography.codeMono.copy(fontWeight = FontWeight.Bold),
             color = colors.syntaxAnnotation,
         )
         Text(
             text = "[$prefix]",
-            style = typography.monoSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = typography.codeMono.copy(fontWeight = FontWeight.SemiBold),
             color = colors.pillSubjectForeground,
         )
         Text(
             text = "<$namespaceIri>",
-            style = typography.monoSmall,
+            style = typography.codeMono,
             color = colors.textSecondary,
         )
     }
@@ -461,24 +461,24 @@ private fun PrefixDeclarationCard(
 private fun resolveBlockTextStyle(kind: BlockKind, typography: LavaTypography): TextStyle =
     when (kind) {
         is BlockKind.Heading -> when (kind.level) {
-            1 -> typography.heading1
-            2 -> typography.heading2
-            3 -> typography.heading3
+            1 -> typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
+            2 -> typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp)
+            3 -> typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp)
             4 -> typography.bodyLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp)
             5 -> typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
             else -> typography.bodySmall.copy(fontWeight = FontWeight.Bold)
         }
-        is BlockKind.CodeBlock -> typography.monoMedium
+        is BlockKind.CodeBlock -> typography.codeMono
         else -> typography.bodyLarge
     }
 
 private fun calloutAccentColor(kind: BlockCalloutKind, colors: LavaColors): Color =
     when (kind) {
         BlockCalloutKind.Note -> colors.accentPrimary
-        BlockCalloutKind.Tip -> colors.statusSynced
+        BlockCalloutKind.Tip -> colors.syncSynced
         BlockCalloutKind.Info -> colors.pillSubjectForeground
-        BlockCalloutKind.Warning -> colors.statusSyncing
-        BlockCalloutKind.Danger -> colors.statusError
+        BlockCalloutKind.Warning -> colors.syncConnecting
+        BlockCalloutKind.Danger -> colors.error
     }
 
 private fun calloutIconFor(kind: BlockCalloutKind): String =

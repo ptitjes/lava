@@ -68,10 +68,10 @@ public object FragmentResolver {
         val entityLoc = rope.resolveEntity(clean) ?: rope.resolveEntity("#$clean")
         if (entityLoc != null) {
             return FragmentResolution(
-                type = FragmentMatchType.IRI_SUBJECT,
-                spanId = entityLoc.spanId?.id,
-                charOffset = entityLoc.charRange.first,
-                matchedLabel = rope.text(entityLoc.charRange),
+                type = FragmentType.ENTITY_IRI,
+                spanId = entityLoc.spanId?.value,
+                unicodePosition = entityLoc.charRange.first,
+                label = rope.text(entityLoc.charRange),
             )
         }
 
@@ -82,20 +82,21 @@ public object FragmentResolver {
         }
         if (tocEntry != null) {
             return FragmentResolution(
-                type = FragmentMatchType.HEADING_ANCHOR,
-                charOffset = tocEntry.charRange.first,
-                matchedLabel = tocEntry.title,
+                type = FragmentType.HEADING_SLUG,
+                spanId = null,
+                unicodePosition = tocEntry.charRange.first,
+                label = tocEntry.title,
             )
         }
 
         // 3. Check CRDT spanId
-        val bySpanId = rope.spans.firstOrNull { it.spanId.id == clean }
+        val bySpanId = rope.spans.firstOrNull { it.spanId.value == clean }
         if (bySpanId != null) {
             return FragmentResolution(
-                type = FragmentMatchType.SPAN_ID,
-                spanId = bySpanId.spanId.id,
-                charOffset = bySpanId.start,
-                matchedLabel = rope.text(bySpanId.start..<bySpanId.end),
+                type = FragmentType.SPAN_ID,
+                spanId = bySpanId.spanId.value,
+                unicodePosition = bySpanId.start,
+                label = rope.text(bySpanId.start..<bySpanId.end),
             )
         }
 
@@ -116,9 +117,10 @@ public object FragmentResolver {
                 it.title.equals(clean, ignoreCase = true)
         } ?: return null
         return FragmentResolution(
-            type = FragmentMatchType.HEADING_ANCHOR,
-            charOffset = tocEntry.charRange.first,
-            matchedLabel = tocEntry.title,
+            type = FragmentType.HEADING_SLUG,
+            spanId = null,
+            unicodePosition = tocEntry.charRange.first,
+            label = tocEntry.title,
         )
     }
 
