@@ -6,7 +6,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.Text
@@ -89,7 +89,7 @@ val TextEditorUiTest by testSuite {
             controller.close()
         }
 
-        @OptIn(InternalComposeUiApi::class, ExperimentalTestApi::class)
+        @OptIn(ExperimentalTestApi::class)
         test("does not insert character when Shift or modifier keys are pressed.") {
             val doc = Text(replicaId = "peer-a")
             val controller = TextEditorController(document = doc)
@@ -105,12 +105,7 @@ val TextEditorUiTest by testSuite {
                 onNodeWithTag("text_editor_viewport").performClick()
                 waitForIdle()
 
-                onNodeWithTag("text_editor_viewport").performKeyPress(
-                    androidx.compose.ui.input.key.KeyEvent(
-                        key = Key.ShiftLeft,
-                        type = androidx.compose.ui.input.key.KeyEventType.KeyDown,
-                    )
-                )
+                onNodeWithTag("text_editor_viewport").performKeyInput { keyDown(Key.ShiftLeft) }
                 waitForIdle()
 
                 assertEquals("", controller.rope.value.text())
