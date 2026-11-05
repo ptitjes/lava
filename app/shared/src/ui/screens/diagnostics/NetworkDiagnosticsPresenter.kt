@@ -14,7 +14,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
+import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.repository.SyncRepository
+import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.CancellationException
@@ -23,21 +25,55 @@ import kotlinx.coroutines.launch
 @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
 @Inject
 public class NetworkDiagnosticsPresenter(
-    public val repository: SyncRepository,
+    public val diagnosticsService: NetworkDiagnosticsService,
+    public val projectionPipeline: ProjectionPipeline? = null,
     private val navigator: Navigator? = null,
 ) : Presenter<NetworkDiagnosticsScreen.State> {
+
+    public constructor(
+        repository: SyncRepository,
+        navigator: Navigator? = null,
+    ) : this(
+        diagnosticsService = object : NetworkDiagnosticsService {
+            override val syncState = repository.syncState
+            override val peerMetrics = repository.peerMetrics
+            override suspend fun forceResync(rootId: String?) = repository.forceResync(rootId ?: "")
+            override suspend fun triggerAntiEntropyResync(rootId: String) = repository.forceResync(rootId)
+            override suspend fun updatePeerMetrics(peerId: String, metrics: io.github.ptitjes.lava.core.repository.PeerMetricsState) = repository.updatePeerMetrics(peerId, metrics)
+            override suspend fun removePeerMetrics(peerId: String) {}
+            override suspend fun updateChannelMetrics(channelMetrics: List<io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState>) = repository.updateChannelMetrics(channelMetrics)
+        },
+        projectionPipeline = null,
+        navigator = navigator,
+    )
+
+    public val repository: SyncRepository? get() = null
 
     @ContributesIntoSet(AppScope::class)
     @Inject
     public class Factory(
-        private val repository: SyncRepository,
+        private val diagnosticsService: NetworkDiagnosticsService,
+        private val projectionPipeline: ProjectionPipeline? = null,
     ) : Presenter.Factory {
+        public constructor(repository: SyncRepository) : this(
+            diagnosticsService = object : NetworkDiagnosticsService {
+                override val syncState = repository.syncState
+                override val peerMetrics = repository.peerMetrics
+                override suspend fun forceResync(rootId: String?) = repository.forceResync(rootId ?: "")
+                override suspend fun triggerAntiEntropyResync(rootId: String) = repository.forceResync(rootId)
+                override suspend fun updatePeerMetrics(peerId: String, metrics: io.github.ptitjes.lava.core.repository.PeerMetricsState) = repository.updatePeerMetrics(peerId, metrics)
+                override suspend fun removePeerMetrics(peerId: String) {}
+                override suspend fun updateChannelMetrics(channelMetrics: List<io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState>) = repository.updateChannelMetrics(channelMetrics)
+            },
+            projectionPipeline = null,
+        )
+
         override fun create(
             screen: Screen,
             navigator: Navigator,
             context: CircuitContext,
         ): Presenter<*>? = when (screen) {
-            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(repository, navigator)
+            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(diagnosticsService, projectionPipeline, navigator)
             else -> null
         }
     }
@@ -51,8 +87,8 @@ public class NetworkDiagnosticsPresenter(
         var lastActionStatus by retain { mutableStateOf<String?>(null) }
         var selectedPeerId by retain { mutableStateOf<String?>(null) }
 
-        val syncState by repository.syncState.collectAsRetainedState(NetworkSyncState())
-        val peerMetrics by repository.peerMetrics.collectAsRetainedState(emptyMap())
+        val syncState by diagnosticsService.syncState.collectAsRetainedState(NetworkSyncState())
+        val peerMetrics by diagnosticsService.peerMetrics.collectAsRetainedState(emptyMap())
 
         return NetworkDiagnosticsScreen.State(
             isOpen = isOpen,
@@ -69,7 +105,7 @@ public class NetworkDiagnosticsPresenter(
                             isResyncing = true
                             lastActionStatus = "Executing Merkle anti-entropy resync..."
                             try {
-                                repository.forceResync(event.rootId)
+                                diagnosticsService.forceResync(event.rootId)
                                 lastActionStatus = "Anti-entropy resync completed successfully for ${event.rootId}"
                             } catch (c: CancellationException) {
                                 throw c
@@ -85,7 +121,7 @@ public class NetworkDiagnosticsPresenter(
                             isResyncing = true
                             lastActionStatus = "Executing Merkle anti-entropy resync..."
                             try {
-                                repository.forceResync(event.rootId)
+                                diagnosticsService.forceResync(event.rootId)
                                 lastActionStatus = "Anti-entropy resync completed successfully for ${event.rootId}"
                             } catch (c: CancellationException) {
                                 throw c
@@ -101,7 +137,7 @@ public class NetworkDiagnosticsPresenter(
                             isRebuildingProjections = true
                             lastActionStatus = "Reconstructing SQLite indices from authoritative CRDT snapshots..."
                             try {
-                                repository.rebuildProjections()
+                                projectionPipeline?.rebuildAll()
                                 lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store"
                             } catch (c: CancellationException) {
                                 throw c
@@ -117,7 +153,7 @@ public class NetworkDiagnosticsPresenter(
                             isRebuildingProjections = true
                             lastActionStatus = "Reconstructing SQLite indices from authoritative CRDT snapshots..."
                             try {
-                                repository.rebuildProjections()
+                                projectionPipeline?.rebuildAll()
                                 lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store"
                             } catch (c: CancellationException) {
                                 throw c

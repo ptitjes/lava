@@ -1,0 +1,119 @@
+package io.github.ptitjes.lava.core.sync
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
+import io.github.ptitjes.lava.core.repository.NetworkSyncState
+import io.github.ptitjes.lava.core.repository.NetworkTransportMode
+import io.github.ptitjes.lava.core.repository.PeerMetricsState
+import io.github.ptitjes.lava.core.tree.TreeStore
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Concrete implementation of [NetworkDiagnosticsService] tracking active rooms,
+ * peer metrics, and orchestrating anti-entropy resync passes.
+ */
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class, binding = binding<NetworkDiagnosticsService>())
+@Inject
+public class LavaNetworkDiagnosticsService(
+    private val networkRoomManager: NetworkRoomManager,
+    private val syncCoordinator: SyncCoordinator,
+    private val treeStore: TreeStore,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : NetworkDiagnosticsService, AutoCloseable {
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    private val _syncState = MutableStateFlow(
+        NetworkSyncState(
+            isConnected = false,
+            connectedPeerCount = 0,
+            activeRooms = emptyList(),
+            transportMode = NetworkTransportMode.Offline,
+            pendingSyncOperations = 0,
+            channelMetrics = emptyList(),
+        )
+    )
+    override val syncState: StateFlow<NetworkSyncState> = _syncState.asStateFlow()
+
+    private val _peerMetrics = MutableStateFlow<Map<String, PeerMetricsState>>(emptyMap())
+    override val peerMetrics: StateFlow<Map<String, PeerMetricsState>> = _peerMetrics.asStateFlow()
+
+    init {
+        scope.launch {
+            networkRoomManager.activeRooms.collect { roomsMap ->
+                val activeRoomNames = roomsMap.keys.toList()
+                val isConnected = activeRoomNames.isNotEmpty()
+                val mode = if (isConnected) NetworkTransportMode.DirectP2P else NetworkTransportMode.Offline
+
+                _syncState.update { current ->
+                    current.copy(
+                        isConnected = isConnected,
+                        activeRooms = activeRoomNames,
+                        transportMode = mode,
+                    )
+                }
+            }
+        }
+    }
+
+    override suspend fun forceResync(rootId: String?): Unit = withContext(dispatcher) {
+        if (rootId != null) {
+            syncCoordinator.triggerAntiEntropyResync(rootId)
+        } else {
+            val roots = treeStore.roots.value
+            for (root in roots) {
+                syncCoordinator.triggerAntiEntropyResync(root.rootId)
+            }
+        }
+    }
+
+    override suspend fun triggerAntiEntropyResync(rootId: String): Unit = withContext(dispatcher) {
+        forceResync(rootId)
+    }
+
+    override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState): Unit = withContext(dispatcher) {
+        _peerMetrics.update { current ->
+            current + (peerId to metrics)
+        }
+        val peerCount = _peerMetrics.value.values.count { it.isConnected }
+        _syncState.update { current ->
+            current.copy(connectedPeerCount = peerCount)
+        }
+    }
+
+    override suspend fun removePeerMetrics(peerId: String): Unit = withContext(dispatcher) {
+        _peerMetrics.update { current ->
+            current - peerId
+        }
+        val peerCount = _peerMetrics.value.values.count { it.isConnected }
+        _syncState.update { current ->
+            current.copy(connectedPeerCount = peerCount)
+        }
+    }
+
+    override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>): Unit = withContext(dispatcher) {
+        _syncState.update { current ->
+            current.copy(channelMetrics = channelMetrics)
+        }
+    }
+
+    override fun close() {
+        scope.cancel()
+    }
+}

@@ -23,6 +23,8 @@ import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Replicates a Root's [TreeState] over tag 0x00 of the Root Channel (`lava:root:<rootId>`) [MuxSeam].
@@ -71,11 +73,16 @@ public class TreeReplicationService(
             TreeState()
         }
 
+        val qConfig = QuilterConfig(
+            antiEntropyInterval = 50.milliseconds,
+            resendRetryInterval = 50.milliseconds,
+        )
         val quilter = Quilter(
             seam = seam,
             initial = initialTree,
             valueSerializer = serializer,
             scope = scope,
+            config = qConfig,
         )
         treeQuilter = quilter
 

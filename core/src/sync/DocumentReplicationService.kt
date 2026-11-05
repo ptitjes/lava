@@ -35,6 +35,8 @@ import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Replicates a document and its live presence over the Document Channel (`lava:doc:<docId>`) [MuxSeam]:
@@ -88,6 +90,10 @@ public class DocumentReplicationService(
 
     @Suppress("UNCHECKED_CAST")
     private fun setupContentReplication(docLease: DocumentLease, seam: Seam) {
+        val qConfig = QuilterConfig(
+            antiEntropyInterval = 50.milliseconds,
+            resendRetryInterval = 50.milliseconds,
+        )
         when (docLease.docTypeId) {
             DocTypeIds.MARKDOWN_LD -> {
                 val doc = docLease.document as MdldRichText
@@ -96,6 +102,7 @@ public class DocumentReplicationService(
                     initial = doc.currentState,
                     valueSerializer = RichTextCrdt.serializer(MdldBlock.serializer(), MdldSpan.serializer()),
                     scope = scope,
+                    config = qConfig,
                 )
                 quilter = q
 
@@ -117,6 +124,7 @@ public class DocumentReplicationService(
                     initial = doc.currentState,
                     valueSerializer = RichTextCrdt.serializer(MdBlock.serializer(), MdSpan.serializer()),
                     scope = scope,
+                    config = qConfig,
                 )
                 quilter = q
 
@@ -138,6 +146,7 @@ public class DocumentReplicationService(
                     initial = doc.currentState,
                     valueSerializer = io.github.ptitjes.lava.core.crdt.TextCrdt.serializer(),
                     scope = scope,
+                    config = qConfig,
                 )
                 quilter = q
 

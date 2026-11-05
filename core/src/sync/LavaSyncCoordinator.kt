@@ -1,0 +1,283 @@
+package io.github.ptitjes.lava.core.sync
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.access.AccessPolicyEvent
+import io.github.ptitjes.lava.core.access.AccessPolicyStore
+import io.github.ptitjes.lava.core.access.KeyManagementService
+import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.presence.PresenceService
+import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Concrete implementation of [SyncCoordinator] coordinating replication services
+ * reactively over the single-responsibility domain store DAG.
+ */
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class, binding = binding<SyncCoordinator>())
+@Inject
+public class LavaSyncCoordinator(
+    private val networkRoomManager: NetworkRoomManager,
+    private val identityStore: IdentityStore,
+    private val deviceRegistryStore: DeviceRegistryStore,
+    private val contactStore: ContactStore,
+    private val treeStore: TreeStore,
+    private val accessPolicyStore: AccessPolicyStore,
+    private val documentStore: DocumentStore,
+    private val keyManagementService: KeyManagementService,
+    private val presenceService: PresenceService,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : SyncCoordinator, AutoCloseable {
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val mutex = Mutex()
+    private var isStarted = false
+
+    private val userCatalogServices = mutableMapOf<String, UserCatalogReplicationService>()
+    private val treeServices = mutableMapOf<String, TreeReplicationService>()
+    private val accessPolicyServices = mutableMapOf<String, AccessPolicyReplicationService>()
+    private val documentServices = mutableMapOf<String, DocumentReplicationService>()
+
+    override val activeUserReplicationServices: Map<String, UserCatalogReplicationService>
+        get() = userCatalogServices.toMap()
+
+    override val activeTreeReplicationServices: Map<String, TreeReplicationService>
+        get() = treeServices.toMap()
+
+    override val activeAccessPolicyReplicationServices: Map<String, AccessPolicyReplicationService>
+        get() = accessPolicyServices.toMap()
+
+    override val activeDocumentReplicationServices: Map<String, DocumentReplicationService>
+        get() = documentServices.toMap()
+
+    init {
+        start()
+    }
+
+    override fun start() {
+        if (isStarted) return
+        isStarted = true
+
+        observeIdentityAndUserCatalog()
+        observeTreesAndSharedRoots()
+        observeDocumentLeases()
+        observeEpochRotations()
+    }
+
+    private fun observeIdentityAndUserCatalog() {
+        scope.launch {
+            identityStore.identityState.collect { identity ->
+                if (identity != null) {
+                    val userId = identity.userId
+                    mutex.withLock {
+                        if (!userCatalogServices.containsKey(userId)) {
+                            val service = UserCatalogReplicationService(
+                                userId = userId,
+                                networkRoomManager = networkRoomManager,
+                                treeStore = treeStore,
+                                deviceRegistryStore = deviceRegistryStore,
+                                contactStore = contactStore,
+                                dispatcher = dispatcher,
+                            )
+                            userCatalogServices[userId] = service
+                            service.start()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeTreesAndSharedRoots() {
+        scope.launch {
+            treeStore.roots.collect { rootList ->
+                val activeRootIds = rootList.map { it.rootId }.toSet()
+                val sharedRootIds = rootList.filter { it.isShared }.map { it.rootId }.toSet()
+
+                mutex.withLock {
+                    for (root in rootList) {
+                        if (!treeServices.containsKey(root.rootId)) {
+                            val treeService = TreeReplicationService(
+                                rootId = root.rootId,
+                                networkRoomManager = networkRoomManager,
+                                treeStore = treeStore,
+                                dispatcher = dispatcher,
+                            )
+                            treeServices[root.rootId] = treeService
+                            treeService.start()
+                        }
+                    }
+
+                    for (sharedRootId in sharedRootIds) {
+                        if (!accessPolicyServices.containsKey(sharedRootId)) {
+                            val accessService = AccessPolicyReplicationService(
+                                rootId = sharedRootId,
+                                networkRoomManager = networkRoomManager,
+                                accessPolicyStore = accessPolicyStore,
+                                keyManagementService = keyManagementService,
+                                identityStore = identityStore,
+                                dispatcher = dispatcher,
+                            )
+                            accessPolicyServices[sharedRootId] = accessService
+                            accessService.start()
+                        }
+                    }
+
+                    val removedTreeRoots = treeServices.keys - activeRootIds
+                    for (removedId in removedTreeRoots) {
+                        treeServices.remove(removedId)?.close()
+                    }
+
+                    val removedSharedRoots = accessPolicyServices.keys - sharedRootIds
+                    for (removedId in removedSharedRoots) {
+                        accessPolicyServices.remove(removedId)?.close()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeDocumentLeases() {
+        val refreshTrigger = MutableSharedFlow<Unit>(replay = 1, extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        refreshTrigger.tryEmit(Unit)
+
+        scope.launch {
+            documentStore.activeLeases.collect {
+                refreshTrigger.emit(Unit)
+            }
+        }
+
+        scope.launch {
+            treeStore.roots.collect {
+                refreshTrigger.emit(Unit)
+            }
+        }
+
+        scope.launch {
+            treeStore.treeEvents.collect {
+                refreshTrigger.emit(Unit)
+            }
+        }
+
+        scope.launch {
+            refreshTrigger.collect {
+                val activeLeases = documentStore.activeLeases.value
+                val eagerDocs = mutableSetOf<String>()
+                eagerDocs.addAll(activeLeases)
+                val roots = treeStore.roots.value
+                for (r in roots) {
+                    val docs = runSuspendCatching { treeStore.getEagerDocIds(r.rootId) }.getOrNull()
+                    if (docs != null) {
+                        eagerDocs.addAll(docs)
+                    }
+                }
+
+                mutex.withLock {
+                    for (docId in eagerDocs) {
+                        if (!documentServices.containsKey(docId)) {
+                            val docService = DocumentReplicationService(
+                                docId = docId,
+                                networkRoomManager = networkRoomManager,
+                                documentStore = documentStore,
+                                presenceService = presenceService,
+                                dispatcher = dispatcher,
+                            )
+                            documentServices[docId] = docService
+                            docService.start()
+                        }
+                    }
+
+                    val removedDocs = documentServices.keys - eagerDocs
+                    for (removedDocId in removedDocs) {
+                        documentServices.remove(removedDocId)?.close()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeEpochRotations() {
+        scope.launch {
+            accessPolicyStore.accessPolicyEvents.collect { event ->
+                if (event is AccessPolicyEvent.EpochRotated) {
+                    handleEpochRotation(event)
+                }
+            }
+        }
+    }
+
+    private fun handleEpochRotation(event: AccessPolicyEvent.EpochRotated) {
+        scope.launch {
+            val rootId = event.rootId
+            val newEpoch = event.newEpoch
+            val previousEpoch = event.previousEpoch
+
+            val policyService = mutex.withLock { accessPolicyServices[rootId] }
+
+            // Broadcast new epoch policy
+            val currentPolicy = accessPolicyStore.getAccessPolicy(rootId)
+            if (currentPolicy != null && policyService != null) {
+                policyService.broadcastPolicy(currentPolicy)
+            }
+
+            // Drain previous epoch channel/room once acknowledged on universalAckFlow or timed out
+            val ackFlow = policyService?.universalAckFlow
+            if (ackFlow != null) {
+                withTimeoutOrNull(2.seconds) {
+                    runSuspendCatching {
+                        ackFlow.first()
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun triggerAntiEntropyResync(rootId: String) {
+        val state = treeStore.encodeTreeState(rootId)
+        if (state != null) {
+            treeStore.mergeRemoteTreeState(rootId, state)
+        }
+    }
+
+    override fun close() {
+        scope.cancel()
+        for ((_, service) in userCatalogServices) {
+            service.close()
+        }
+        for ((_, service) in treeServices) {
+            service.close()
+        }
+        for ((_, service) in accessPolicyServices) {
+            service.close()
+        }
+        for ((_, service) in documentServices) {
+            service.close()
+        }
+        userCatalogServices.clear()
+        treeServices.clear()
+        accessPolicyServices.clear()
+        documentServices.clear()
+        isStarted = false
+    }
+}

@@ -62,6 +62,7 @@ public object WasmJsAppGraphs {
         )
         graph.searchRepository
         graph.syncRepository
+        graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }

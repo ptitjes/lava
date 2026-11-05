@@ -57,6 +57,9 @@ public data class StoredProfileIdentity(
 
 public interface IdentityRepository : AutoCloseable {
     override fun close() {}
+    public val identityStore: IdentityStore get() = error("Not supported")
+    public val deviceRegistryStore: DeviceRegistryStore get() = error("Not supported")
+    public val contactStore: ContactStore get() = error("Not supported")
     public val identityState: StateFlow<UserIdentityState?>
     public suspend fun getOrCreateIdentity(): UserIdentityState
     public suspend fun createDeviceCertificate(deviceSigningPubKeyHex: String, deviceEncryptionPubKeyHex: String, deviceName: String? = null): DeviceCertificateState
@@ -91,9 +94,9 @@ public interface IdentityRepository : AutoCloseable {
 @ContributesBinding(AppScope::class, binding = binding<IdentityRepository>())
 @Inject
 public class LavaIdentityRepository(
-    public val identityStore: IdentityStore,
-    public val deviceRegistryStore: DeviceRegistryStore,
-    public val contactStore: ContactStore,
+    override val identityStore: IdentityStore,
+    override val deviceRegistryStore: DeviceRegistryStore,
+    override val contactStore: ContactStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : IdentityRepository, AutoCloseable {
 

@@ -13,6 +13,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
+import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.DevicePairingSession
 import io.github.ptitjes.lava.core.repository.DevicePairingState
@@ -29,10 +32,30 @@ import kotlinx.coroutines.launch
 
 @AssistedInject
 public class DevicePairingPresenter(
-    private val identityRepository: IdentityRepository,
-    private val syncRepository: SyncRepository,
+    private val identityStore: IdentityStore,
+    private val deviceRegistryStore: DeviceRegistryStore,
+    private val devicePairingCoordinator: DevicePairingCoordinator,
     @Assisted private val screen: DevicePairingScreen,
 ) : Presenter<DevicePairingScreen.State> {
+
+    public constructor(
+        identityRepository: IdentityRepository,
+        syncRepository: SyncRepository,
+        screen: DevicePairingScreen,
+    ) : this(
+        identityStore = identityRepository.identityStore,
+        deviceRegistryStore = identityRepository.deviceRegistryStore,
+        devicePairingCoordinator = object : DevicePairingCoordinator {
+            override suspend fun generatePairingPayload(ttlSeconds: Long) = identityRepository.generatePairingPayload(ttlSeconds)
+            override suspend fun startPairingHostSession(payload: PairingPayloadState) = syncRepository.startPairingHostSession(payload)
+            override suspend fun createPairingJoinerSession(payload: PairingPayloadState) = syncRepository.createPairingJoinerSession(payload)
+            override suspend fun createPairingJoinerSession(pairingUri: String) = syncRepository.createPairingJoinerSession(pairingUri)
+            override suspend fun executeHost(payload: PairingPayloadState, onPairingCompleted: (suspend () -> Unit)?) =
+                syncRepository.startPairingHost(payload, { _, _, _ -> }, onPairingCompleted ?: {})
+            override suspend fun executeJoin(pairingUri: String, deviceName: String) = syncRepository.executeJoinPairing(pairingUri, deviceName)
+        },
+        screen = screen,
+    )
 
     @CircuitInject(DevicePairingScreen::class, AppScope::class)
     @AssistedFactory
@@ -70,8 +93,8 @@ public class DevicePairingPresenter(
         var joinerSessionCollectorJob by retain { mutableStateOf<Job?>(null) }
         var pendingConfirmDeviceName by retain { mutableStateOf<String?>(null) }
 
-        val localUser by identityRepository.identityState.collectAsRetainedState(null)
-        val enrolledDevices by identityRepository.enrolledDevices.collectAsRetainedState(emptyList())
+        val localUser by identityStore.identityState.collectAsRetainedState(null)
+        val enrolledDevices by deviceRegistryStore.enrolledDevices.collectAsRetainedState(emptyList())
         val currentDeviceName = enrolledDevices.firstOrNull { it.isCurrentDevice }?.deviceName ?: "Lava Device"
 
         fun startCountdown(ttlSeconds: Int) {
@@ -90,7 +113,7 @@ public class DevicePairingPresenter(
             hostSessionCollectorJob?.cancel()
             hostSession?.close()
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                val session = syncRepository.startPairingHostSession(payload)
+                val session = devicePairingCoordinator.startPairingHostSession(payload)
                 hostSession = session
                 hostSessionCollectorJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     session.state.collect { sessionState: DevicePairingState ->
@@ -115,7 +138,7 @@ public class DevicePairingPresenter(
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 errorMessage = null
                 isPairingSuccessful = false
-                val payload = identityRepository.generatePairingPayload(ttlSeconds)
+                val payload = devicePairingCoordinator.generatePairingPayload(ttlSeconds)
                 pairingPayload = payload
                 startCountdown(ttlSeconds.toInt())
                 startHostListener(payload)
@@ -127,7 +150,7 @@ public class DevicePairingPresenter(
             joinerSession?.close()
             joinerSession = null
             joinerSessionCollectorJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                val session = syncRepository.createPairingJoinerSession(payload)
+                val session = devicePairingCoordinator.createPairingJoinerSession(payload)
                 joinerSession = session
                 val pendingName = pendingConfirmDeviceName
                 if (pendingName != null) {
@@ -208,7 +231,7 @@ public class DevicePairingPresenter(
                 when (event) {
                     is DevicePairingScreen.Event.UpdateCurrentDeviceName -> {
                         scope.launch {
-                            identityRepository.updateCurrentDeviceName(event.name)
+                            deviceRegistryStore.updateCurrentDeviceName(event.name)
                         }
                     }
                     is DevicePairingScreen.Event.SetMode -> {
@@ -244,9 +267,7 @@ public class DevicePairingPresenter(
                         sasInput = event.code
                         val currentPayload = pairingPayload ?: scannedPayload
                         if (currentPayload != null) {
-                            scope.launch {
-                                isSasValid = identityRepository.verifySasCode(event.code, currentPayload)
-                            }
+                            isSasValid = (event.code.trim().equals(currentPayload.sasCode.trim(), ignoreCase = true))
                         }
                     }
                     is DevicePairingScreen.Event.SetDeviceNameInput -> {
@@ -268,7 +289,7 @@ public class DevicePairingPresenter(
                     }
                     is DevicePairingScreen.Event.RevokeDevice -> {
                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                            identityRepository.revokeDevice(event.deviceId)
+                            deviceRegistryStore.revokeDevice(event.deviceId)
                         }
                     }
                     is DevicePairingScreen.Event.ToggleTorch -> {

@@ -559,21 +559,17 @@ public class TreeNavigatorPresenter(
                             try {
                                 val uri = event.uri.ifBlank { joinRootUriInput }.trim()
                                 val parsed = LavaRendezvous.parseRootInviteUri(uri)
-                                val created = if (parsed != null && syncRepository !== io.github.ptitjes.lava.core.repository.NoOpSyncRepository) {
-                                    syncRepository.joinSharedRoot(parsed)
+                                val (targetRootId, targetRootName) = if (parsed != null) {
+                                    parsed.rootId to parsed.name
+                                } else if (uri.isNotBlank()) {
+                                    uri to uri
                                 } else {
-                                    val (targetRootId, targetRootName) = if (parsed != null) {
-                                        parsed.rootId to parsed.name
-                                    } else if (uri.isNotBlank()) {
-                                        uri to uri
-                                    } else {
-                                        null to "Joined Root"
-                                    }
-                                    val c = treeRepository.createRoot(name = targetRootName, rootId = targetRootId)
-                                    treeRepository.setRootShared(c.rootId, true)
-                                    c.copy(isShared = true)
+                                    null to "Joined Root"
                                 }
-                                expandedNodeIds = expandedNodeIds + created.rootId
+                                val created = treeRepository.createRoot(name = targetRootName, rootId = targetRootId)
+                                treeRepository.setRootShared(created.rootId, true)
+                                val resultRoot = created.copy(isShared = true)
+                                expandedNodeIds = expandedNodeIds + resultRoot.rootId
                                 isJoinRootDialogOpen = false
                                 joinRootUriInput = ""
                             } catch (c: CancellationException) {
@@ -587,11 +583,7 @@ public class TreeNavigatorPresenter(
                     }
                     is TreeNavigatorScreen.Event.OpenShareRoot -> {
                         scope.launch {
-                            if (syncRepository !== io.github.ptitjes.lava.core.repository.NoOpSyncRepository) {
-                                syncRepository.hostSharedRoot(event.rootId)
-                            } else {
-                                treeRepository.setRootShared(event.rootId, true)
-                            }
+                            treeRepository.setRootShared(event.rootId, true)
                         }
                         navigator.goTo(RootAccessPolicyScreen(event.rootId))
                     }

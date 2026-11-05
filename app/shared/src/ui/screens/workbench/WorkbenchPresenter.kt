@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.SearchRepository
 import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
@@ -30,9 +31,31 @@ public class WorkbenchPresenter(
     private val treeRepository: TreeRepository,
     private val documentRepository: DocumentRepository,
     private val searchRepository: SearchRepository,
-    private val syncRepository: SyncRepository,
+    private val networkDiagnosticsService: NetworkDiagnosticsService,
     @Assisted private val screen: WorkbenchScreen,
 ) : Presenter<WorkbenchScreen.State> {
+
+    public constructor(
+        treeRepository: TreeRepository,
+        documentRepository: DocumentRepository,
+        searchRepository: SearchRepository,
+        syncRepository: SyncRepository,
+        screen: WorkbenchScreen,
+    ) : this(
+        treeRepository = treeRepository,
+        documentRepository = documentRepository,
+        searchRepository = searchRepository,
+        networkDiagnosticsService = object : NetworkDiagnosticsService {
+            override val syncState = syncRepository.syncState
+            override val peerMetrics = syncRepository.peerMetrics
+            override suspend fun forceResync(rootId: String?) = syncRepository.forceResync(rootId ?: "")
+            override suspend fun triggerAntiEntropyResync(rootId: String) = syncRepository.forceResync(rootId)
+            override suspend fun updatePeerMetrics(peerId: String, metrics: io.github.ptitjes.lava.core.repository.PeerMetricsState) = syncRepository.updatePeerMetrics(peerId, metrics)
+            override suspend fun removePeerMetrics(peerId: String) {}
+            override suspend fun updateChannelMetrics(channelMetrics: List<io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState>) = syncRepository.updateChannelMetrics(channelMetrics)
+        },
+        screen = screen,
+    )
 
     @CircuitInject(WorkbenchScreen::class, AppScope::class)
     @AssistedFactory
@@ -119,7 +142,7 @@ public class WorkbenchPresenter(
             }
         }.collectAsRetainedState(initial = null)
 
-        val syncState by syncRepository.syncState.collectAsRetainedState(initial = null)
+        val syncState by networkDiagnosticsService.syncState.collectAsRetainedState(initial = null)
 
         // Breadcrumbs calculation
         val breadcrumbSegments = remember(activeRootId, activeDocId, activeHeading, roots, activeDocState) {
@@ -355,7 +378,7 @@ public class WorkbenchPresenter(
                     }
                     is WorkbenchScreen.Event.OpenShareRoot -> {
                         scope.launch {
-                            syncRepository.hostSharedRoot(event.rootId)
+                            treeRepository.setRootShared(event.rootId, true)
                         }
                         activeShareRootId = event.rootId
                     }

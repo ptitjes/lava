@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.net
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.session.Room
 
@@ -10,6 +12,8 @@ import us.tractat.kuilt.session.Room
  * and Document Channels (`lava:doc:<docId>`).
  */
 public interface NetworkRoomManager : AutoCloseable {
+    public val activeRooms: StateFlow<Map<String, Room>> get() = MutableStateFlow(emptyMap())
+
     override fun close() {}
 
     /**

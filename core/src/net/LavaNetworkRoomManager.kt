@@ -15,6 +15,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -53,8 +55,15 @@ public class LavaNetworkRoomManager(
 
     private val roomJobs = mutableMapOf<String, Job>()
     private val roomRuntimes = mutableMapOf<String, RoomRuntime>()
-    private val activeRooms = mutableMapOf<String, MutableStateFlow<Room?>>()
+    private val roomFlows = mutableMapOf<String, MutableStateFlow<Room?>>()
     private val muxSeams = mutableMapOf<String, MuxSeam>()
+
+    private val _activeRoomsState = MutableStateFlow<Map<String, Room>>(emptyMap())
+    override val activeRooms: StateFlow<Map<String, Room>> = _activeRoomsState.asStateFlow()
+
+    private fun updateActiveRoomsState() {
+        _activeRoomsState.value = roomFlows.mapNotNull { (k, v) -> v.value?.let { k to it } }.toMap()
+    }
 
     private class RoomRuntime(
         val roomJob: Job,
@@ -64,7 +73,7 @@ public class LavaNetworkRoomManager(
 
     override suspend fun getOrCreateRoom(channelId: String): Room = withContext(dispatcher) {
         val roomFlow = mutex.withLock {
-            activeRooms.getOrPut(channelId) {
+            roomFlows.getOrPut(channelId) {
                 MutableStateFlow<Room?>(null).also { flow ->
                     startRoomLifecycle(channelId, flow)
                 }
@@ -90,8 +99,9 @@ public class LavaNetworkRoomManager(
         val (job, runtime, roomFlow, muxSeam) = mutex.withLock {
             val j = roomJobs.remove(channelId)
             val rt = roomRuntimes.remove(channelId)
-            val flow = activeRooms.remove(channelId)
+            val flow = roomFlows.remove(channelId)
             val mux = muxSeams.remove(channelId)
+            updateActiveRoomsState()
             Tuple4(j, rt, flow, mux)
         }
         muxSeam?.let { runSuspendCatching { it.closeBase() } }
@@ -163,6 +173,7 @@ public class LavaNetworkRoomManager(
 
                         currentRoom = room
                         roomFlow.value = room
+                        updateActiveRoomsState()
                     }
                 }
             } finally {
@@ -185,7 +196,7 @@ public class LavaNetworkRoomManager(
             rt.seamView.shutdown()
             scope.launch { runSuspendCatching { rt.rawSeam.close(CloseReason.Normal) } }
         }
-        for ((_, flow) in activeRooms) {
+        for ((_, flow) in roomFlows) {
             flow.value?.let { room ->
                 scope.launch { runSuspendCatching { room.leave(LeaveReason.Normal) } }
             }
@@ -193,6 +204,7 @@ public class LavaNetworkRoomManager(
         muxSeams.clear()
         roomRuntimes.clear()
         roomJobs.clear()
-        activeRooms.clear()
+        roomFlows.clear()
+        updateActiveRoomsState()
     }
 }

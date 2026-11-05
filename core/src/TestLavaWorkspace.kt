@@ -2,7 +2,9 @@ package io.github.ptitjes.lava.core
 
 import app.cash.sqldelight.db.SqlDriver
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
+import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.net.LavaNetworkRoomManager
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
 import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
@@ -14,6 +16,8 @@ import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.sync.LavaNetworkDiagnosticsService
+import io.github.ptitjes.lava.core.sync.LavaSyncCoordinator
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -121,11 +125,48 @@ public class TestLavaWorkspace(
         dispatcher = dispatcher,
     )
 
+    public val networkRoomManager: LavaNetworkRoomManager = LavaNetworkRoomManager(
+        loom = loom,
+        peerId = peerId,
+        dispatcher = dispatcher,
+    )
+
+    public val syncCoordinator: LavaSyncCoordinator = LavaSyncCoordinator(
+        networkRoomManager = networkRoomManager,
+        identityStore = identityRepository.identityStore,
+        deviceRegistryStore = identityRepository.deviceRegistryStore,
+        contactStore = identityRepository.contactStore,
+        treeStore = treeRepository.treeStore,
+        accessPolicyStore = accessRepository.accessPolicyStore,
+        documentStore = documentStore,
+        keyManagementService = accessRepository.keyManagementService,
+        presenceService = presenceService,
+        dispatcher = dispatcher,
+    )
+
+    public val devicePairingCoordinator: LavaDevicePairingCoordinator = LavaDevicePairingCoordinator(
+        loom = loom,
+        identityStore = identityRepository.identityStore,
+        deviceRegistryStore = identityRepository.deviceRegistryStore,
+        dispatcher = dispatcher,
+    )
+
+    public val networkDiagnosticsService: LavaNetworkDiagnosticsService = LavaNetworkDiagnosticsService(
+        networkRoomManager = networkRoomManager,
+        syncCoordinator = syncCoordinator,
+        treeStore = treeRepository.treeStore,
+        dispatcher = dispatcher,
+    )
+
     init {
         documentRepository.syncRepository = syncRepository
     }
 
     override fun close() {
+        val _ = runCatching { networkDiagnosticsService.close() }
+        val _ = runCatching { devicePairingCoordinator.close() }
+        val _ = runCatching { syncCoordinator.close() }
+        val _ = runCatching { networkRoomManager.close() }
         val _ = runCatching { projectionPipeline.close() }
         val _ = runCatching { syncRepository.close() }
         val _ = runCatching { sessionManager.close() }

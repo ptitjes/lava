@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -22,7 +23,10 @@ import kotlinx.coroutines.withContext
 import us.tractat.kuilt.core.MuxSeam
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.Patch
+import us.tractat.kuilt.quilter.CutFrontier
 import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Replicates a Shared Root's [RootAccessPolicy] over tag 0x01 of the Root Channel (`lava:root:<rootId>`) [MuxSeam],
@@ -45,6 +49,13 @@ public class AccessPolicyReplicationService(
 
     private var policyQuilter: Quilter<RootAccessPolicy>? = null
     private var lastObservedEpoch = 0L
+
+    public val universalAckFlow: Flow<CutFrontier>?
+        get() = policyQuilter?.cutFrontier
+
+    public suspend fun broadcastPolicy(policy: RootAccessPolicy) {
+        policyQuilter?.apply(Patch(policy))
+    }
 
     public companion object {
         public const val TAG_ACCESS_POLICY: Byte = 0x01
@@ -73,11 +84,16 @@ public class AccessPolicyReplicationService(
 
         lastObservedEpoch = initialPolicy.activeEpoch
 
+        val qConfig = QuilterConfig(
+            antiEntropyInterval = 50.milliseconds,
+            resendRetryInterval = 50.milliseconds,
+        )
         val quilter = Quilter(
             seam = seam,
             initial = initialPolicy,
             valueSerializer = RootAccessPolicySerializer,
             scope = scope,
+            config = qConfig,
         )
         policyQuilter = quilter
 

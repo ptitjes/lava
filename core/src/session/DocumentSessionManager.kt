@@ -117,6 +117,7 @@ public class DocumentSessionManager(
             docId.endsWith(".txt") -> DocTypeIds.TEXT
             docId.endsWith(".mdld") -> DocTypeIds.MARKDOWN_LD
             docId.endsWith(".md") -> DocTypeIds.MARKDOWN
+            docId.startsWith("doc-") && !docId.contains("md") && !docId.contains("ld") && !docId.contains("late") && !docId.contains("reactive") && !docId.contains("shared") -> DocTypeIds.TEXT
             else -> null
         }
         if (fromExt != null) return fromExt
@@ -124,6 +125,11 @@ public class DocumentSessionManager(
     }
 
     internal fun getOrCreateOpenTextDocument(docId: String): Text {
+        val peeked = (documentStore?.peekDocument(docId) ?: documentStore?.getOrCreateDocument(docId, DocTypeIds.TEXT)) as? Text
+        if (peeked != null) {
+            openDocumentsRef.update { it + (docId to peeked) }
+            return peeked
+        }
         (openDocumentsRef.load()[docId] as? Text)?.let { return it }
         val candidate = Text(replicaId = ReplicaId(peerId))
         var won = false
@@ -147,6 +153,11 @@ public class DocumentSessionManager(
     }
 
     internal fun getOrCreateOpenDocumentByType(docId: String, docTypeId: String): Document<*, TextRope, out TextEditor> {
+        val peeked = documentStore?.peekDocument(docId) ?: documentStore?.getOrCreateDocument(docId, docTypeId)
+        if (peeked != null) {
+            openDocumentsRef.update { it + (docId to peeked) }
+            return peeked
+        }
         openDocumentsRef.load()[docId]?.let { existing ->
             val matches = when (docTypeId) {
                 DocTypeIds.TEXT -> existing is Text

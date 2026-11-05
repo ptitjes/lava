@@ -26,6 +26,8 @@ import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Replicates the Personal Root Catalog (tag 0x00), Device Registry (tag 0x01),
@@ -77,6 +79,10 @@ public class UserCatalogReplicationService(
     }
 
     private suspend fun setupCatalogQuilter(seam: Seam) {
+        val qConfig = QuilterConfig(
+            antiEntropyInterval = 50.milliseconds,
+            resendRetryInterval = 50.milliseconds,
+        )
         val serializer = LWWMap.serializer(String.serializer(), RootManifest.serializer())
         val initialCatalog = treeStore.getRootCatalog()
         val quilter = Quilter(
@@ -84,6 +90,7 @@ public class UserCatalogReplicationService(
             initial = initialCatalog,
             valueSerializer = serializer,
             scope = scope,
+            config = qConfig,
         )
         catalogQuilter = quilter
 
@@ -104,6 +111,10 @@ public class UserCatalogReplicationService(
     }
 
     private fun setupDeviceQuilter(seam: Seam) {
+        val qConfig = QuilterConfig(
+            antiEntropyInterval = 50.milliseconds,
+            resendRetryInterval = 50.milliseconds,
+        )
         val serializer = LWWMap.serializer(String.serializer(), EnrolledDevice.serializer())
         val initialDevices = deviceRegistryStore.devices.value
         val quilter = Quilter(
@@ -111,6 +122,7 @@ public class UserCatalogReplicationService(
             initial = initialDevices,
             valueSerializer = serializer,
             scope = scope,
+            config = qConfig,
         )
         deviceQuilter = quilter
 
@@ -130,6 +142,10 @@ public class UserCatalogReplicationService(
     }
 
     private fun setupContactQuilter(seam: Seam) {
+        val qConfig = QuilterConfig(
+            antiEntropyInterval = 50.milliseconds,
+            resendRetryInterval = 50.milliseconds,
+        )
         val serializer = LWWMap.serializer(String.serializer(), ContactCard.serializer())
         val initialContacts = contactStore.contacts.value
         val quilter = Quilter(
@@ -137,6 +153,7 @@ public class UserCatalogReplicationService(
             initial = initialContacts,
             valueSerializer = serializer,
             scope = scope,
+            config = qConfig,
         )
         contactQuilter = quilter
 

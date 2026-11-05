@@ -108,6 +108,7 @@ public object JvmAppGraphs {
         // Eagerly initialize search and sync repositories to connect reactive flows
         graph.searchRepository
         graph.syncRepository
+        graph.syncCoordinator
 
         // Trigger projection catch-up asynchronously on the pipeline's scope
         graph.projectionPipeline.scope.launch {
@@ -134,6 +135,7 @@ public object JvmAppGraphs {
         )
         graph.searchRepository
         graph.syncRepository
+        graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }

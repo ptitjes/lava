@@ -74,6 +74,7 @@ public object IosAppGraphs {
         )
         graph.searchRepository
         graph.syncRepository
+        graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }
@@ -97,6 +98,7 @@ public object IosAppGraphs {
         )
         graph.searchRepository
         graph.syncRepository
+        graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }

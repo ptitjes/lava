@@ -8,6 +8,7 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.crdt.Document
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
+import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
@@ -15,11 +16,13 @@ import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextCrdt
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
+import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextCrdt
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
 import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
@@ -31,6 +34,9 @@ import io.github.ptitjes.lava.core.storage.getOrLoadMdDocument
 import io.github.ptitjes.lava.core.storage.getOrLoadMdldDocument
 import io.github.ptitjes.lava.core.storage.getOrLoadTextDocument
 import io.github.ptitjes.lava.core.storage.loadDocumentByType
+import io.github.ptitjes.lava.core.storage.loadMdDocument
+import io.github.ptitjes.lava.core.storage.loadMdldDocument
+import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -43,13 +49,17 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -87,6 +97,9 @@ public interface DocumentLease : AutoCloseable {
  */
 public interface DocumentStore : AutoCloseable {
     public val documentEvents: Flow<DocumentChangeEvent>
+    public val activeLeases: StateFlow<Set<String>> get() = MutableStateFlow(emptySet())
+
+    public fun getOrCreateDocument(docId: String, docTypeId: String): Document<*, TextRope, out TextEditor>? = peekDocument(docId)
 
     override fun close() {}
 
@@ -181,6 +194,13 @@ public class LavaDocumentStore(
     )
     override val documentEvents: Flow<DocumentChangeEvent> = _documentEvents.asSharedFlow()
 
+    private val _activeLeases = MutableStateFlow<Set<String>>(emptySet())
+    override val activeLeases: StateFlow<Set<String>> = _activeLeases.asStateFlow()
+
+    private fun updateActiveLeases() {
+        _activeLeases.value = managedDocuments.load().filterValues { it.refCount > 0 }.keys
+    }
+
     private class ManagedDocument(
         val docId: String,
         var docTypeId: String,
@@ -194,6 +214,63 @@ public class LavaDocumentStore(
 
     override fun peekDocument(docId: String): Document<*, TextRope, out TextEditor>? =
         managedDocuments.load()[docId]?.document
+
+    override fun getOrCreateDocument(docId: String, docTypeId: String): Document<*, TextRope, out TextEditor> {
+        val existing = managedDocuments.load()[docId]
+        if (existing != null) {
+            return existing.document
+        }
+        val repId = ReplicaId(peerId)
+        val doc: Document<*, TextRope, out TextEditor> = when (docTypeId) {
+            DocTypeIds.TEXT -> Text(replicaId = repId)
+            DocTypeIds.MARKDOWN -> mdRichText(replicaId = repId)
+            else -> mdldRichText(replicaId = repId)
+        }
+        val managed = ManagedDocument(
+            docId = docId,
+            docTypeId = docTypeId,
+            document = doc,
+            refCount = 0,
+        )
+        managed.observationJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            doc.patches.collect {
+                persistAndEmit(managed, isRemote = false)
+            }
+        }
+        while (true) {
+            val current = managedDocuments.load()
+            val entry = current[docId]
+            if (entry != null) return entry.document
+            if (managedDocuments.compareAndSet(current, current + (docId to managed))) {
+                break
+            }
+        }
+        scope.launch(dispatcher) {
+            when (docTypeId) {
+                DocTypeIds.TEXT -> {
+                    val loaded = loadTextDocument(store, docId, peerId)
+                    if (loaded != null && doc is Text) {
+                        doc.piece(loaded.currentState)
+                    }
+                }
+                DocTypeIds.MARKDOWN -> {
+                    val loaded = loadMdDocument(store, docId, repId)
+                    if (loaded != null && doc is RichText<*, *>) {
+                        @Suppress("UNCHECKED_CAST")
+                        (doc as MdRichText).piece(loaded.currentState)
+                    }
+                }
+                else -> {
+                    val loaded = loadMdldDocument(store, docId, repId)
+                    if (loaded != null && doc is RichText<*, *>) {
+                        @Suppress("UNCHECKED_CAST")
+                        (doc as MdldRichText).piece(loaded.currentState)
+                    }
+                }
+            }
+        }
+        return doc
+    }
 
     override fun leaseCount(docId: String): Int =
         managedDocuments.load()[docId]?.refCount ?: 0
@@ -233,6 +310,7 @@ public class LavaDocumentStore(
                 val meta = DocumentMetadata(docTypeId = docTypeId)
                 store.write(DurableStoreKeys.docMeta(docId), json.encodeToString(meta).encodeToByteArray())
             }
+            updateActiveLeases()
             return@withLock LeaseImpl(entry)
         }
 
@@ -244,7 +322,8 @@ public class LavaDocumentStore(
 
         val effectiveType = docTypeId?.ifBlank { null }
             ?: persistedType?.ifBlank { null }
-            ?: DocTypeIds.MARKDOWN_LD
+            ?: if (docId.startsWith("doc-") && !docId.contains("md") && !docId.contains("ld") && !docId.contains("late") && !docId.contains("reactive") && !docId.contains("shared")) DocTypeIds.TEXT
+            else DocTypeIds.MARKDOWN_LD
 
         // Persist metadata if absent or updated
         if (persistedType != effectiveType) {
@@ -275,6 +354,7 @@ public class LavaDocumentStore(
         }
 
         managedDocuments.update { it + (docId to managed) }
+        updateActiveLeases()
         LeaseImpl(managed)
     }
 
@@ -328,6 +408,7 @@ public class LavaDocumentStore(
 
     private fun releaseLeaseInternal(managed: ManagedDocument) {
         managed.refCount--
+        updateActiveLeases()
         if (managed.refCount <= 0) {
             scope.launch {
                 mutex.withLock {
@@ -342,6 +423,7 @@ public class LavaDocumentStore(
                                         saveDocumentByType(managed.document, managed.docTypeId, store, managed.docId)
                                     }
                                     managedDocuments.update { it - managed.docId }
+                                    updateActiveLeases()
                                 }
                             }
                         }

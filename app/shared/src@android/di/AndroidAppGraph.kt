@@ -81,6 +81,7 @@ public object AndroidAppGraphs {
         )
         graph.searchRepository
         graph.syncRepository
+        graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }
@@ -106,6 +107,7 @@ public object AndroidAppGraphs {
         )
         graph.searchRepository
         graph.syncRepository
+        graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
         }

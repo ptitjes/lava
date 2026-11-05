@@ -10,6 +10,8 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
+import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.repository.AccessRepository
 import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.IdentityRepository
@@ -19,6 +21,8 @@ import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.repository.TreeRepository
 import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
+import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
 import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
@@ -62,6 +66,10 @@ public interface AppGraph : AutoCloseable {
     public val identityRepository: IdentityRepository
     public val accessRepository: AccessRepository
     public val syncRepository: SyncRepository
+    public val networkRoomManager: NetworkRoomManager
+    public val syncCoordinator: SyncCoordinator
+    public val devicePairingCoordinator: DevicePairingCoordinator
+    public val networkDiagnosticsService: NetworkDiagnosticsService
     public val sessionManager: DocumentSessionManager
     public val projectionPipeline: ProjectionPipeline
     public val loom: Loom
@@ -70,6 +78,10 @@ public interface AppGraph : AutoCloseable {
     public val workspaceGeometryStorage: WorkspaceGeometryStorage
 
     override fun close() {
+        val _ = runCatching { networkDiagnosticsService.close() }
+        val _ = runCatching { devicePairingCoordinator.close() }
+        val _ = runCatching { syncCoordinator.close() }
+        val _ = runCatching { networkRoomManager.close() }
         val _ = runCatching { projectionPipeline.close() }
         val _ = runCatching { searchRepository.close() }
         val _ = runCatching { syncRepository.close() }
