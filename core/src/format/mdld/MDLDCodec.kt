@@ -5,10 +5,6 @@ import io.github.ptitjes.lava.core.crdt.LWWRegister
 import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
 import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
-import io.github.ptitjes.lava.core.crdt.block.WrapperId
-import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
@@ -22,25 +18,28 @@ import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.format.markdown.LavaGfmFlavourDescriptor
 import io.github.ptitjes.lava.core.format.markdown.LavaGfmMarkerProcessor
-import io.github.ptitjes.lava.core.format.markdown.LavaMarkdownElementTypes
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
+import io.github.ptitjes.lava.core.format.markdown.ParsedRichBlock
+import io.github.ptitjes.lava.core.format.markdown.ParsedRichSpan
 import io.github.ptitjes.lava.core.format.markdown.UnderlineTagParser
+import io.github.ptitjes.lava.core.format.markdown.applyParsedRichBlocksAtStart
+import io.github.ptitjes.lava.core.format.markdown.closeDelimiter
+import io.github.ptitjes.lava.core.format.markdown.insertParsedRichBlocks
+import io.github.ptitjes.lava.core.format.markdown.openDelimiter
+import io.github.ptitjes.lava.core.format.markdown.priority
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
-import org.intellij.markdown.ast.findChildOfType
 import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMConstraints
-import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.flavours.gfm.StrikeThroughDelimiterParser
 import org.intellij.markdown.flavours.gfm.lexer._GFMLexer
 import org.intellij.markdown.lexer.GeneratedLexer
 import org.intellij.markdown.lexer.MarkdownLexer
-import org.intellij.markdown.parser.CancellationToken
-import org.intellij.markdown.parser.LinkMap
 import org.intellij.markdown.parser.LookaheadText
 import org.intellij.markdown.parser.MarkerProcessor
 import org.intellij.markdown.parser.MarkerProcessorFactory
@@ -633,19 +632,12 @@ public object MDLDAttributeGrammar {
  * - Styled/link carriers immediately followed by `{...}` (`**carrier** {...}`, `*carrier* {...}`, `` `carrier` {...}``, `[label](url) {...}`)
  * - Legacy `{=IRI}carrier{/}` compatibility
  */
+internal typealias ParsedMdldInlineSpan = ParsedRichSpan<MdldSpan>
+internal typealias ParsedMdldBlock = ParsedRichBlock<MdldBlock, MdldSpan>
+
 public object MDLDCodec {
 
-    internal data class ParsedMdldInlineSpan(
-        val start: Int,
-        val end: Int,
-        val span: MdldSpan,
-    )
-
-    internal data class ParsedMdldBlock(
-        val block: MdldBlock,
-        val plainText: String,
-        val inlineSpans: List<ParsedMdldInlineSpan>,
-    )
+    private val flavour = MdldFlavourDescriptor()
 
     public fun parse(replicaId: ReplicaId, mdldText: String): MdldRichText {
         val doc = mdldRichText(replicaId)
@@ -653,28 +645,7 @@ public object MDLDCodec {
         if (parsedBlocks.isEmpty()) return doc
 
         doc.edit(coalesce = false) {
-            for ((idx, b) in parsedBlocks.withIndex()) {
-                if (idx == 0) {
-                    updateBlock(BlockId.HEAD, b.block)
-                } else {
-                    splitBlock(length, b.block)
-                }
-                val blockStart = length
-                if (b.plainText.isNotEmpty()) {
-                    insert(blockStart, b.plainText)
-                }
-                for (sp in b.inlineSpans) {
-                    val s = (blockStart + sp.start).coerceIn(blockStart, length)
-                    val e = (blockStart + sp.end).coerceIn(s, length)
-                    if (s < e) {
-                        addSpan(
-                            range = s..<e,
-                            attributes = sp.span,
-                            expand = sp.span.expandBehavior,
-                        )
-                    }
-                }
-            }
+            applyParsedRichBlocksAtStart(parsedBlocks)
         }
         return doc
     }
@@ -685,370 +656,87 @@ public object MDLDCodec {
     public fun serialize(
         rope: MdldRichTextRope,
         range: IntRange = 0..<rope.length,
-    ): String {
-        val allBlocks = rope.blocks
-        if (allBlocks.isEmpty()) return ""
-        val projections = WrapperProjection.project(allBlocks.map { it.attributes.markdown })
-
-        val targetBlocks = if (range.first <= 0 && range.last >= rope.length - 1) {
-            allBlocks
-        } else {
-            allBlocks.filter { b ->
-                if (b.charRange.isEmpty()) {
-                    b.charRange.first in range.first..(range.last + 1)
-                } else {
-                    b.charRange.last >= range.first && b.charRange.first <= range.last
-                }
-            }
-        }
-        if (targetBlocks.isEmpty()) return ""
-
-        val orderedCounters = HashMap<Pair<Int, List<WrapperId>>, Int>()
-        val outputBlocks = ArrayList<String>(targetBlocks.size)
-
-        for (block in targetBlocks) {
-            val prefixDecl = block.attributes.prefixDeclaration
-            if (prefixDecl != null && rope.text(block.charRange).isBlank()) {
-                outputBlocks.add("[${prefixDecl.prefix}] <${prefixDecl.namespaceIri}>")
-                continue
-            }
-
-            val proj = projections[block.blockIndex]
-            val clipStart = if (block.charRange.isEmpty()) block.charRange.first else maxOf(block.charRange.first, range.first)
-            val clipEndExclusive = if (block.charRange.isEmpty()) block.charRange.first else minOf(block.charRange.last + 1, range.last + 1)
-            val blockPlainText = if (clipStart < clipEndExclusive) rope.text(clipStart..<clipEndExclusive) else ""
-            val blockSpans = if (clipStart < clipEndExclusive) {
-                rope.spansIn(clipStart..<clipEndExclusive)
+    ): String = MarkdownSerializer.serializeRichTextRope(
+        rope = rope,
+        range = range,
+        markdownAttributes = { it.markdown },
+        serializeInlines = ::serializeMdldInlineSpans,
+        serializeCustomBlock = { attrs, blockPlainText ->
+            val prefixDecl = attrs.prefixDeclaration
+            if (prefixDecl != null && blockPlainText.isBlank()) {
+                "[${prefixDecl.prefix}] <${prefixDecl.namespaceIri}>"
             } else {
-                emptyList()
+                null
             }
+        },
+        blockTrailingSuffix = { attrs ->
+            attrs.ld?.let { " ${MDLDAttributeGrammar.formatAttributes(it)}" }.orEmpty()
+        },
+        customSeparator = { prev, curr ->
+            if (prev.prefixDeclaration != null && curr.prefixDeclaration != null) "\n" else null
+        },
+    )
 
-            val formattedInline = serializeMdldInlineSpans(
-                plainText = blockPlainText,
-                blockStartOffset = clipStart,
-                spans = blockSpans,
-            )
-
-            val firstLinePrefix = StringBuilder()
-            val continuationLinePrefix = StringBuilder()
-            var calloutHeaderLinePrefix: String? = null
-
-            for (step in proj.steps) {
-                val depth = step.depth
-                when (val w = step.wrapper) {
-                    is BlockWrapper.ListItem -> {
-                        if (step.opensNewContainer) {
-                            val marker = when (w.kind) {
-                                BlockListKind.Bullet -> "- "
-                                BlockListKind.Ordered -> {
-                                    val parentIds = proj.wrappers.subList(0, depth).map { it.id }
-                                    val key = depth to parentIds
-                                    val nextNum = (orderedCounters[key] ?: ((w.ordinal ?: 1) - 1)) + 1
-                                    orderedCounters[key] = nextNum
-                                    "$nextNum. "
-                                }
-                                BlockListKind.Task -> if (w.checked == true) "- [x] " else "- [ ] "
-                            }
-                            firstLinePrefix.append(marker)
-                            continuationLinePrefix.append(" ".repeat(marker.length))
-                        } else {
-                            val indent = if (w.kind == BlockListKind.Ordered) "   " else "  "
-                            firstLinePrefix.append(indent)
-                            continuationLinePrefix.append(indent)
-                        }
-                    }
-                    is BlockWrapper.Blockquote -> {
-                        firstLinePrefix.append("> ")
-                        continuationLinePrefix.append("> ")
-                    }
-                    is BlockWrapper.Callout -> {
-                        if (step.opensNewContainer) {
-                            calloutHeaderLinePrefix = "$firstLinePrefix> [!${w.kind.name.uppercase()}]"
-                        }
-                        firstLinePrefix.append("> ")
-                        continuationLinePrefix.append("> ")
-                    }
-                }
-            }
-
-            val activeDepths = proj.steps.filter { it.wrapper is BlockWrapper.ListItem }.map { it.depth }.toSet()
-            orderedCounters.keys.removeAll { (d, _) -> d !in activeDepths }
-
-            val blockLdSuffix = block.attributes.ld?.let { " ${MDLDAttributeGrammar.formatAttributes(it)}" }.orEmpty()
-            val blockLines = mutableListOf<String>()
-            if (calloutHeaderLinePrefix != null) {
-                blockLines.add(calloutHeaderLinePrefix)
-            }
-
-            when (val kind = block.attributes.kind) {
-                is BlockKind.Heading -> {
-                    val hashes = "#".repeat(kind.level)
-                    val pre = if (calloutHeaderLinePrefix != null) continuationLinePrefix else firstLinePrefix
-                    blockLines.add("$pre$hashes $formattedInline$blockLdSuffix")
-                }
-                is BlockKind.HorizontalRule -> {
-                    val pre = if (calloutHeaderLinePrefix != null) continuationLinePrefix else firstLinePrefix
-                    blockLines.add("${pre}---")
-                }
-                is BlockKind.CodeBlock -> {
-                    val firstPre = if (calloutHeaderLinePrefix != null) continuationLinePrefix else firstLinePrefix
-                    blockLines.add("$firstPre```${kind.language}$blockLdSuffix")
-                    for (codeLine in blockPlainText.split('\n')) {
-                        blockLines.add("$continuationLinePrefix$codeLine")
-                    }
-                    blockLines.add("$continuationLinePrefix```")
-                }
-                else -> {
-                    val lines = formattedInline.split('\n')
-                    for ((lineIdx, lineStr) in lines.withIndex()) {
-                        val pre = if (lineIdx == 0 && calloutHeaderLinePrefix == null) firstLinePrefix else continuationLinePrefix
-                        val suffix = if (lineIdx == lines.lastIndex) blockLdSuffix else ""
-                        blockLines.add("$pre$lineStr$suffix")
-                    }
-                }
-            }
-
-            outputBlocks.add(blockLines.joinToString("\n"))
-        }
-
-        val sb = StringBuilder()
-        for (i in outputBlocks.indices) {
-            if (i > 0) {
-                val prevBlock = targetBlocks[i - 1]
-                val currBlock = targetBlocks[i]
-                val currProj = projections[currBlock.blockIndex]
-                val prevIsPrefix = prevBlock.attributes.prefixDeclaration != null
-                val currIsPrefix = currBlock.attributes.prefixDeclaration != null
-                val separator = when {
-                    prevIsPrefix && currIsPrefix -> "\n"
-                    currProj.steps.any {
-                        (it.wrapper is BlockWrapper.Blockquote || it.wrapper is BlockWrapper.Callout) && it.continuesPreceding
-                    } -> {
-                        val q = currProj.steps.count { it.wrapper is BlockWrapper.Blockquote || it.wrapper is BlockWrapper.Callout }
-                        "\n${">".repeat(q)}\n"
-                    }
-                    currProj.steps.any { it.wrapper is BlockWrapper.ListItem && it.continuesPreceding } -> "\n\n"
-                    prevBlock.attributes.wrappers.lastOrNull() is BlockWrapper.ListItem &&
-                        currBlock.attributes.wrappers.lastOrNull() is BlockWrapper.ListItem -> "\n"
-                    else -> "\n\n"
-                }
-                sb.append(separator)
-            }
-            sb.append(outputBlocks[i])
-        }
-        return sb.toString()
-    }
-
-    private val flavour = MdldFlavourDescriptor()
-
-    internal fun parseMdldBlocks(mdldText: String): List<ParsedMdldBlock> {
-        val normalized = mdldText.replace("\r\n", "\n").replace('\r', '\n')
-        if (normalized.isEmpty()) return emptyList()
-
-        val tree = org.intellij.markdown.parser.MarkdownParser(
+    internal fun parseMdldBlocks(mdldText: String): List<ParsedMdldBlock> =
+        MarkdownCodec.parseRichBlocks(
+            text = mdldText,
             flavour = flavour,
-            assertionsEnabled = false,
-            cancellationToken = CancellationToken.NonCancellable,
-        ).buildMarkdownTreeFromString(normalized as CharSequence)
-        val result = mutableListOf<ParsedMdldBlock>()
-
-        fun visitBlockNode(node: ASTNode, activeWrappers: List<BlockWrapper>) {
-            when (node.type) {
-                MarkdownElementTypes.MARKDOWN_FILE,
-                MarkdownElementTypes.UNORDERED_LIST,
-                MarkdownElementTypes.ORDERED_LIST,
-                -> {
-                    for (child in node.children) {
-                        visitBlockNode(child, activeWrappers)
-                    }
-                }
-
-                MdldElementTypes.PREFIX_DECLARATION -> {
-                    val lineText = node.getTextInNode(normalized).toString().trim()
+            buildLeafBlock = { kind, wrappers, plainText ->
+                ParsedRichBlock(
+                    block = MdldBlock(markdown = BlockAttributes(kind = kind, wrappers = wrappers)),
+                    plainText = plainText,
+                    inlineSpans = emptyList(),
+                )
+            },
+            buildCodeFenceBlock = { rawInfo, codeText, wrappers ->
+                val (cleanLang, codeLd) = extractCodeFenceInfoLd(rawInfo)
+                ParsedRichBlock(
+                    block = MdldBlock(
+                        markdown = BlockAttributes(kind = BlockKind.CodeBlock(cleanLang), wrappers = wrappers),
+                        ldRegister = LWWRegister(codeLd),
+                    ),
+                    plainText = codeText,
+                    inlineSpans = emptyList(),
+                )
+            },
+            buildInlineBlock = { kind, wrappers, trimmedChildren, sourceText ->
+                val (blockLd, plain, spans) = extractMdldBlockAndInlines(
+                    children = trimmedChildren,
+                    sourceText = sourceText,
+                    isHeading = kind is BlockKind.Heading,
+                )
+                ParsedRichBlock(
+                    block = MdldBlock(
+                        markdown = BlockAttributes(kind = kind, wrappers = wrappers),
+                        ldRegister = LWWRegister(blockLd),
+                    ),
+                    plainText = plain,
+                    inlineSpans = spans,
+                )
+            },
+            onCustomBlockNode = { node, wrappers, sourceText ->
+                if (node.type == MdldElementTypes.PREFIX_DECLARATION) {
+                    val lineText = node.getTextInNode(sourceText).toString().trim()
                     val prefixMatch = PREFIX_DECL_REGEX.matchEntire(lineText)
                     if (prefixMatch != null) {
                         val prefix = prefixMatch.groupValues[1]
                         val nsIri = prefixMatch.groupValues[2]
-                        result.add(
-                            ParsedMdldBlock(
-                                block = MdldBlock(
-                                    markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = activeWrappers),
-                                    prefixRegister = LWWRegister(MdldPrefixDeclaration(prefix, nsIri)),
-                                ),
-                                plainText = "",
-                                inlineSpans = emptyList(),
-                            ),
-                        )
-                    }
-                }
-
-                MarkdownElementTypes.BLOCK_QUOTE -> {
-                    val wrapper = BlockWrapper.Blockquote(id = WrapperId.random())
-                    val nextWrappers = activeWrappers + wrapper
-                    val countBefore = result.size
-                    for (child in node.children) {
-                        visitBlockNode(child, nextWrappers)
-                    }
-                    if (result.size == countBefore) {
-                        result.add(
-                            ParsedMdldBlock(
-                                block = MdldBlock(
-                                    markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = nextWrappers),
-                                ),
-                                plainText = "",
-                                inlineSpans = emptyList(),
-                            ),
-                        )
-                    }
-                }
-
-                GFMElementTypes.ALERT -> {
-                    val calloutKind = MarkdownCodec.extractCalloutKind(node, normalized)
-                    val wrapper = BlockWrapper.Callout(id = WrapperId.random(), kind = calloutKind)
-                    val nextWrappers = activeWrappers + wrapper
-                    val countBefore = result.size
-                    for (child in node.children) {
-                        if (child.type != GFMTokenTypes.ALERT_TITLE) {
-                            visitBlockNode(child, nextWrappers)
-                        }
-                    }
-                    if (result.size == countBefore) {
-                        result.add(
-                            ParsedMdldBlock(
-                                block = MdldBlock(
-                                    markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = nextWrappers),
-                                ),
-                                plainText = "",
-                                inlineSpans = emptyList(),
-                            ),
-                        )
-                    }
-                }
-
-                MarkdownElementTypes.LIST_ITEM -> {
-                    val wrapper = MarkdownCodec.extractListItemWrapper(node, normalized)
-                    val nextWrappers = activeWrappers + wrapper
-                    val countBefore = result.size
-                    for (child in node.children) {
-                        visitBlockNode(child, nextWrappers)
-                    }
-                    if (result.size == countBefore) {
-                        result.add(
-                            ParsedMdldBlock(
-                                block = MdldBlock(
-                                    markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = nextWrappers),
-                                ),
-                                plainText = "",
-                                inlineSpans = emptyList(),
-                            ),
-                        )
-                    }
-                }
-
-                MarkdownElementTypes.ATX_1,
-                MarkdownElementTypes.ATX_2,
-                MarkdownElementTypes.ATX_3,
-                MarkdownElementTypes.ATX_4,
-                MarkdownElementTypes.ATX_5,
-                MarkdownElementTypes.ATX_6,
-                MarkdownElementTypes.SETEXT_1,
-                MarkdownElementTypes.SETEXT_2,
-                -> {
-                    val level = MarkdownCodec.headingLevelOf(node.type)
-                    val contentNode = node.findChildOfType(MarkdownTokenTypes.ATX_CONTENT)
-                        ?: node.findChildOfType(MarkdownTokenTypes.SETEXT_CONTENT)
-                    val (blockLd, plain, spans) = if (contentNode != null) {
-                        extractMdldBlockAndInlines(
-                            children = MarkdownCodec.trimInlineChildren(contentNode.children),
-                            sourceText = normalized,
-                            isHeading = true,
-                        )
-                    } else {
-                        Triple(null, "", emptyList())
-                    }
-                    result.add(
-                        ParsedMdldBlock(
+                        ParsedRichBlock(
                             block = MdldBlock(
-                                markdown = BlockAttributes(kind = BlockKind.Heading(level), wrappers = activeWrappers),
-                                ldRegister = LWWRegister(blockLd),
-                            ),
-                            plainText = plain,
-                            inlineSpans = spans,
-                        ),
-                    )
-                }
-
-                MarkdownTokenTypes.HORIZONTAL_RULE -> {
-                    result.add(
-                        ParsedMdldBlock(
-                            block = MdldBlock(
-                                markdown = BlockAttributes(kind = BlockKind.HorizontalRule, wrappers = activeWrappers),
+                                markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = wrappers),
+                                prefixRegister = LWWRegister(MdldPrefixDeclaration(prefix, nsIri)),
                             ),
                             plainText = "",
                             inlineSpans = emptyList(),
-                        ),
-                    )
+                        )
+                    } else {
+                        null
+                    }
+                } else {
+                    null
                 }
-
-                MarkdownElementTypes.CODE_FENCE -> {
-                    val rawInfo = node.findChildOfType(MarkdownTokenTypes.FENCE_LANG)
-                        ?.getTextInNode(normalized)
-                        ?.toString()
-                        ?.trim()
-                        .orEmpty()
-                    val (cleanLang, codeLd) = extractCodeFenceInfoLd(rawInfo)
-                    val codeText = MarkdownCodec.extractCodeFenceBody(node, normalized)
-                    result.add(
-                        ParsedMdldBlock(
-                            block = MdldBlock(
-                                markdown = BlockAttributes(
-                                    kind = BlockKind.CodeBlock(cleanLang),
-                                    wrappers = activeWrappers,
-                                ),
-                                ldRegister = LWWRegister(codeLd),
-                            ),
-                            plainText = codeText,
-                            inlineSpans = emptyList(),
-                        ),
-                    )
-                }
-
-                MarkdownElementTypes.CODE_BLOCK -> {
-                    val codeText = MarkdownCodec.extractIndentedCodeBlockBody(node, normalized)
-                    result.add(
-                        ParsedMdldBlock(
-                            block = MdldBlock(
-                                markdown = BlockAttributes(kind = BlockKind.CodeBlock(""), wrappers = activeWrappers),
-                            ),
-                            plainText = codeText,
-                            inlineSpans = emptyList(),
-                        ),
-                    )
-                }
-
-                MarkdownElementTypes.PARAGRAPH -> {
-                    val (blockLd, plain, spans) = extractMdldBlockAndInlines(
-                        children = MarkdownCodec.trimInlineChildren(node.children),
-                        sourceText = normalized,
-                        isHeading = false,
-                    )
-                    result.add(
-                        ParsedMdldBlock(
-                            block = MdldBlock(
-                                markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = activeWrappers),
-                                ldRegister = LWWRegister(blockLd),
-                            ),
-                            plainText = plain,
-                            inlineSpans = spans,
-                        ),
-                    )
-                }
-            }
-        }
-
-        visitBlockNode(tree, emptyList())
-        return result
-    }
+            },
+        )
 
     private fun extractCodeFenceInfoLd(rawInfo: String): Pair<String, MDLDPayload?> {
         val trimmed = rawInfo.trim()
@@ -1060,15 +748,8 @@ public object MDLDCodec {
         return trimmed.substring(0, openBrace).trim() to payload
     }
 
-    private val CARRIER_NODE_TYPES: Set<IElementType> = setOf(
-        MdldElementTypes.BRACKET_CARRIER,
-        MarkdownElementTypes.STRONG,
-        MarkdownElementTypes.EMPH,
-        GFMElementTypes.STRIKETHROUGH,
-        LavaMarkdownElementTypes.UNDERLINE,
-        MarkdownElementTypes.CODE_SPAN,
-        MarkdownElementTypes.INLINE_LINK,
-    )
+    private val CARRIER_NODE_TYPES: Set<IElementType> =
+        MarkdownCodec.INLINE_FORMATTING_NODE_TYPES + MdldElementTypes.BRACKET_CARRIER
 
     private fun extractMdldBlockAndInlines(
         children: List<ASTNode>,
@@ -1138,6 +819,9 @@ public object MDLDCodec {
         return Triple(effectiveBlockLd, plain, spans)
     }
 
+    private fun mdldSpanOf(span: MdldSpan): Pair<MdldSpan, ExpandBehavior> =
+        span to span.expandBehavior
+
     private fun extractMdldInlineNodes(
         children: List<ASTNode>,
         sourceText: String,
@@ -1145,6 +829,13 @@ public object MDLDCodec {
         val sb = StringBuilder()
         val spans = mutableListOf<ParsedMdldInlineSpan>()
         var atLineStart = false
+
+        fun addSpanRange(start: Int, end: Int, mdldSpan: MdldSpan) {
+            if (start < end) {
+                val (attr, expand) = mdldSpanOf(mdldSpan)
+                spans.add(ParsedRichSpan(start, end, attr, expand))
+            }
+        }
 
         fun consumeAttachedLd(nodes: List<ASTNode>, fromIndex: Int): Pair<MDLDPayload, Int>? {
             if (fromIndex < nodes.size && nodes[fromIndex].type == MdldElementTypes.LD_ATTRIBUTES) {
@@ -1200,89 +891,27 @@ public object MDLDCodec {
                         val end = sb.length
                         val attached = consumeAttachedLd(nodes, i + 1)
                         if (attached != null) {
-                            if (start < end) {
-                                spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(attached.first)))
-                            }
+                            addSpanRange(start, end, MdldSpan.Semantic(attached.first))
                             i = attached.second
                         } else {
                             i++
                         }
                     }
 
-                    MarkdownElementTypes.STRONG,
-                    MarkdownElementTypes.EMPH,
-                    GFMElementTypes.STRIKETHROUGH,
-                    LavaMarkdownElementTypes.UNDERLINE,
-                    MarkdownElementTypes.CODE_SPAN,
-                    MarkdownElementTypes.INLINE_LINK,
-                    -> {
+                    in MarkdownCodec.INLINE_FORMATTING_NODE_TYPES -> {
                         atLineStart = false
                         val start = sb.length
-                        val style: MdSpanStyle = when (child.type) {
-                            MarkdownElementTypes.STRONG -> {
-                                val inner = if (child.children.size >= 4) {
-                                    child.children.subList(2, child.children.size - 2)
-                                } else {
-                                    emptyList()
-                                }
-                                walk(inner)
-                                MdSpanStyle.Bold
-                            }
-                            MarkdownElementTypes.EMPH -> {
-                                val inner = if (child.children.size >= 2) {
-                                    child.children.subList(1, child.children.size - 1)
-                                } else {
-                                    emptyList()
-                                }
-                                walk(inner)
-                                MdSpanStyle.Italic
-                            }
-                            GFMElementTypes.STRIKETHROUGH -> {
-                                val inner = MarkdownCodec.trimMatchingDelimiterChildren(
-                                    child.children,
-                                    GFMTokenTypes.TILDE,
-                                )
-                                walk(inner)
-                                MdSpanStyle.Strikethrough
-                            }
-                            LavaMarkdownElementTypes.UNDERLINE -> {
-                                val inner = if (child.children.size >= 2) {
-                                    child.children.subList(1, child.children.size - 1)
-                                } else {
-                                    emptyList()
-                                }
-                                walk(inner)
-                                MdSpanStyle.Underline
-                            }
-                            MarkdownElementTypes.CODE_SPAN -> {
-                                sb.append(MarkdownCodec.extractCodeSpanContent(child, sourceText))
-                                MdSpanStyle.InlineCode
-                            }
-                            else -> {
-                                val linkTextNode = child.findChildOfType(MarkdownElementTypes.LINK_TEXT)
-                                val url = child.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
-                                    ?.getTextInNode(sourceText)
-                                    ?.let { LinkMap.normalizeDestination(it, false).toString() }
-                                    .orEmpty()
-                                val title = child.findChildOfType(MarkdownElementTypes.LINK_TITLE)
-                                    ?.getTextInNode(sourceText)
-                                    ?.let { LinkMap.normalizeTitle(it).toString() }
-                                    .orEmpty()
-                                if (linkTextNode != null && linkTextNode.children.size >= 2) {
-                                    walk(linkTextNode.children.subList(1, linkTextNode.children.size - 1))
-                                }
-                                MdSpanStyle.Link(url, title)
-                            }
-                        }
+                        val style = MarkdownCodec.extractFormattingNodeStyle(
+                            child = child,
+                            sourceText = sourceText,
+                            appendPlain = { sb.append(it) },
+                            walkInner = ::walk,
+                        )
                         val end = sb.length
-                        if (start < end) {
-                            spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Formatting(MdSpan(style))))
-                        }
+                        addSpanRange(start, end, MdldSpan.Formatting(MdSpan(style)))
                         val attached = consumeAttachedLd(nodes, i + 1)
                         if (attached != null) {
-                            if (start < end) {
-                                spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(attached.first)))
-                            }
+                            addSpanRange(start, end, MdldSpan.Semantic(attached.first))
                             i = attached.second
                         } else {
                             i++
@@ -1302,9 +931,7 @@ public object MDLDCodec {
                                 val start = sb.length
                                 walk(nodes.subList(i + 1, closeIdx))
                                 val end = sb.length
-                                if (start < end) {
-                                    spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(payload)))
-                                }
+                                addSpanRange(start, end, MdldSpan.Semantic(payload))
                                 i = closeIdx + 1
                             } else {
                                 val carrier = payload.iri.ifEmpty {
@@ -1317,9 +944,7 @@ public object MDLDCodec {
                                 val start = sb.length
                                 sb.append(carrier)
                                 val end = sb.length
-                                if (start < end) {
-                                    spans.add(ParsedMdldInlineSpan(start, end, MdldSpan.Semantic(payload)))
-                                }
+                                addSpanRange(start, end, MdldSpan.Semantic(payload))
                                 i = if (closeIdx != null) closeIdx + 1 else i + 1
                             }
                         } else {
@@ -1359,15 +984,6 @@ public object MDLDCodec {
         data class LocalFmt(val start: Int, val end: Int, val style: MdSpanStyle, val priority: Int)
         data class LocalSem(val start: Int, val end: Int, val payload: MDLDPayload)
 
-        fun stylePriority(style: MdSpanStyle): Int = when (style) {
-            is MdSpanStyle.Link -> 1
-            MdSpanStyle.Bold -> 2
-            MdSpanStyle.Italic -> 3
-            MdSpanStyle.Strikethrough -> 4
-            MdSpanStyle.Underline -> 5
-            MdSpanStyle.InlineCode -> 6
-        }
-
         val fmtSpans = mutableListOf<LocalFmt>()
         val semSpans = mutableListOf<LocalSem>()
 
@@ -1376,7 +992,7 @@ public object MDLDCodec {
             val en = (s.end - blockStartOffset).coerceIn(st, plainText.length)
             if (st >= en) continue
             when (val p = s.payload) {
-                is MdldSpan.Formatting -> fmtSpans.add(LocalFmt(st, en, p.style, stylePriority(p.style)))
+                is MdldSpan.Formatting -> fmtSpans.add(LocalFmt(st, en, p.style, p.style.priority))
                 is MdldSpan.Semantic -> semSpans.add(LocalSem(st, en, p.payload))
             }
         }
@@ -1394,28 +1010,6 @@ public object MDLDCodec {
         val semStartsAt = standaloneSem.groupBy { it.start }
         val semEndsAt = standaloneSem.groupBy { it.end }
 
-        fun openFmt(style: MdSpanStyle): String = when (style) {
-            MdSpanStyle.Bold -> "**"
-            MdSpanStyle.Italic -> "*"
-            MdSpanStyle.Strikethrough -> "~~"
-            MdSpanStyle.Underline -> "<u>"
-            MdSpanStyle.InlineCode -> "`"
-            is MdSpanStyle.Link -> "["
-        }
-
-        fun closeFmt(style: MdSpanStyle): String = when (style) {
-            MdSpanStyle.Bold -> "**"
-            MdSpanStyle.Italic -> "*"
-            MdSpanStyle.Strikethrough -> "~~"
-            MdSpanStyle.Underline -> "</u>"
-            MdSpanStyle.InlineCode -> "`"
-            is MdSpanStyle.Link -> if (style.title.isNotEmpty()) {
-                "](${style.url} \"${style.title}\")"
-            } else {
-                "](${style.url})"
-            }
-        }
-
         val sb = StringBuilder(plainText.length + spans.size * 8)
         for (i in 0..plainText.length) {
             // Close standalone semantic spans `[carrier] {...}`
@@ -1426,7 +1020,7 @@ public object MDLDCodec {
             val endingFmts = fmtEndsAt[i]
             if (endingFmts != null) {
                 for (fmt in endingFmts) {
-                    sb.append(closeFmt(fmt.style))
+                    sb.append(fmt.style.closeDelimiter())
                 }
                 attachedSemByEnd[i]?.forEach { sem ->
                     sb.append(" ${MDLDAttributeGrammar.formatAttributes(sem.payload)}")
@@ -1438,7 +1032,7 @@ public object MDLDCodec {
             }
             // Open formatting spans
             fmtStartsAt[i]?.forEach { fmt ->
-                sb.append(openFmt(fmt.style))
+                sb.append(fmt.style.openDelimiter())
             }
             if (i < plainText.length) {
                 sb.append(plainText[i])
@@ -1455,55 +1049,34 @@ public object MDLDCodec {
  */
 public fun MdldRichTextEditor.insertMdld(index: Int, mdldText: String) {
     val parsedBlocks = MDLDCodec.parseMdldBlocks(mdldText)
-    if (parsedBlocks.isEmpty()) return
-
-    var cursor = index.coerceIn(0, length)
-    val startBlock = blockAt(cursor)
-    val startBlockWasEmptyParagraph = startBlock.charRange.isEmpty() &&
-        startBlock.attributes.kind == BlockKind.Paragraph &&
-        startBlock.attributes.wrappers.isEmpty() &&
-        startBlock.attributes.ld == null &&
-        startBlock.attributes.prefixDeclaration == null
-
-    for ((idx, pBlock) in parsedBlocks.withIndex()) {
-        if (idx == 0) {
-            if (startBlockWasEmptyParagraph || (parsedBlocks.size > 1 && cursor == startBlock.charRange.first)) {
-                updateBlock(startBlock.id, pBlock.block)
-            } else if (pBlock.block.ld != null || pBlock.block.prefixDeclaration != null) {
-                var updatedAttrs = startBlock.attributes
-                val newLd = pBlock.block.ld
+    insertParsedRichBlocks(
+        index = index,
+        parsedBlocks = parsedBlocks,
+        isEmptyDefaultBlock = {
+            it.kind == BlockKind.Paragraph &&
+                it.wrappers.isEmpty() &&
+                it.ld == null &&
+                it.prefixDeclaration == null
+        },
+        mergeFirstBlockWhenNonEmpty = { existing, incoming ->
+            if (incoming.ld == null && incoming.prefixDeclaration == null) {
+                null
+            } else {
+                var updatedAttrs = existing
+                val newLd = incoming.ld
                 if (newLd != null) {
                     val currentLd = updatedAttrs.ld
                     val mergedLd = if (currentLd == null) newLd else currentLd.piece(newLd)
                     updatedAttrs = updatedAttrs.withLd(mergedLd)
                 }
-                val newPrefix = pBlock.block.prefixDeclaration
+                val newPrefix = incoming.prefixDeclaration
                 if (newPrefix != null) {
                     updatedAttrs = updatedAttrs.withPrefix(newPrefix)
                 }
-                updateBlock(startBlock.id, updatedAttrs)
+                updatedAttrs
             }
-        } else {
-            splitBlock(cursor, pBlock.block)
-            cursor += 1
-        }
-        val blockInsertStart = cursor
-        if (pBlock.plainText.isNotEmpty()) {
-            insert(blockInsertStart, pBlock.plainText)
-            cursor += pBlock.plainText.length
-        }
-        for (sp in pBlock.inlineSpans) {
-            val s = (blockInsertStart + sp.start).coerceIn(blockInsertStart, cursor)
-            val e = (blockInsertStart + sp.end).coerceIn(s, cursor)
-            if (s < e) {
-                addSpan(
-                    range = s..<e,
-                    attributes = sp.span,
-                    expand = sp.span.expandBehavior,
-                )
-            }
-        }
-    }
+        },
+    )
 }
 
 /**
