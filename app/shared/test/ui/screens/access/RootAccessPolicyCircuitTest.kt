@@ -9,6 +9,8 @@ import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.repository.LavaAccessRepository
+import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.access.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
@@ -49,9 +51,11 @@ val RootAccessPolicyCircuitTest by testSuite {
                 accessRepo.grantAccess(rootId, localIdentity.userId, AccessRole.Owner)
 
                 val presenter = RootAccessPolicyPresenter(
-                    accessRepository = accessRepo,
-                    identityRepository = identityRepo,
-                    syncRepository = graph.syncRepository,
+                    accessPolicyStore = (accessRepo as LavaAccessRepository).accessPolicyStore,
+                    keyManagementService = accessRepo.keyManagementService,
+                    inviteService = accessRepo.inviteService,
+                    identityStore = (identityRepo as LavaIdentityRepository).identityStore,
+                    contactStore = identityRepo.contactStore,
                     screen = screen,
                 )
 
@@ -65,7 +69,6 @@ val RootAccessPolicyCircuitTest by testSuite {
                     assertEquals(rootId, initial.rootId)
                     assertTrue(initial.inviteUri.startsWith("lava:root?id=$rootId"))
                     assertTrue(initial.inviteUri.contains("key="))
-                    assertTrue(graph.syncRepository.syncState.value.activeRooms.contains(rootId))
                     assertTrue(initial.isOwner)
                     assertEquals(1L, initial.activeEpoch)
                     assertEquals(1, initial.members.size)

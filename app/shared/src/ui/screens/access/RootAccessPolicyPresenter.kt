@@ -13,24 +13,45 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.CommitAuthorizationResult
+import io.github.ptitjes.lava.core.access.EncryptedKeyBox
+import io.github.ptitjes.lava.core.access.InviteService
+import io.github.ptitjes.lava.core.access.KeyManagementService
+import io.github.ptitjes.lava.core.access.LavaInviteService
+import io.github.ptitjes.lava.core.access.RootAccessPolicy
+import io.github.ptitjes.lava.core.identity.ContactCard
+import io.github.ptitjes.lava.core.identity.ContactStore
+import io.github.ptitjes.lava.core.identity.DeviceCertificate
+import io.github.ptitjes.lava.core.identity.DeviceKeyPair
+import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.identity.UserIdentity
+import io.github.ptitjes.lava.core.identity.toState
 import io.github.ptitjes.lava.core.repository.AccessRepository
+import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.LavaAccessRepository
+import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
-import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import us.tractat.kuilt.crdt.LWWMap
 
 @AssistedInject
 public class RootAccessPolicyPresenter(
-    private val accessRepository: AccessRepository,
-    private val identityRepository: IdentityRepository,
-    private val syncRepository: SyncRepository,
+    private val accessPolicyStore: AccessPolicyStore,
+    private val keyManagementService: KeyManagementService,
+    private val inviteService: InviteService,
+    private val identityStore: IdentityStore,
+    private val contactStore: ContactStore,
     @Assisted private val screen: RootAccessPolicyScreen,
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<RootAccessPolicyScreen.State> {
@@ -38,13 +59,79 @@ public class RootAccessPolicyPresenter(
     public constructor(
         accessRepository: AccessRepository,
         identityRepository: IdentityRepository,
+        syncRepository: io.github.ptitjes.lava.core.repository.SyncRepository? = null,
         screen: RootAccessPolicyScreen,
         navigator: Navigator? = null,
     ) : this(
         accessRepository = accessRepository,
         identityRepository = identityRepository,
-        syncRepository = (accessRepository as? LavaAccessRepository)?.syncRepository
-            ?: io.github.ptitjes.lava.core.repository.NoOpSyncRepository,
+        screen = screen,
+        navigator = navigator,
+    )
+
+    public constructor(
+        accessRepository: AccessRepository,
+        identityRepository: IdentityRepository,
+        screen: RootAccessPolicyScreen,
+        navigator: Navigator? = null,
+    ) : this(
+        accessPolicyStore = (accessRepository as? LavaAccessRepository)?.accessPolicyStore
+            ?: object : AccessPolicyStore {
+                override val accessPolicyEvents = MutableSharedFlow<io.github.ptitjes.lava.core.access.AccessPolicyEvent>()
+                override fun observePolicy(rootId: String) = accessRepository.observePolicy(rootId)
+                override suspend fun getAccessPolicy(rootId: String) = (accessRepository as? LavaAccessRepository)?.getAccessPolicy(rootId)
+                override suspend fun setAccessPolicy(rootId: String, policy: RootAccessPolicy) { (accessRepository as? LavaAccessRepository)?.setAccessPolicy(rootId, policy) }
+                override suspend fun grantAccess(rootId: String, userId: String, role: AccessRole) = accessRepository.grantAccess(rootId, userId, role)
+                override suspend fun revokeAccess(rootId: String, userId: String) = accessRepository.revokeAccess(rootId, userId)
+                override suspend fun mergeRemotePolicy(rootId: String, remoteBytes: ByteArray) = accessRepository.mergeRemotePolicy(rootId, remoteBytes)
+                override suspend fun compactPolicy(rootId: String, maxLamport: Long) = (accessRepository as? LavaAccessRepository)?.compactPolicy(rootId, maxLamport) ?: false
+                override suspend fun canWrite(rootId: String, authorPublicKeyHex: String) = accessRepository.checkWriteAccess(rootId, authorPublicKeyHex)
+                override suspend fun verifyCommitAuthorized(rootId: String, authorPublicKeyHex: String) = CommitAuthorizationResult.Authorized
+                override suspend fun getRootInviteUri(rootId: String, wsEndpoint: String) = accessRepository.getRootInviteUri(rootId, wsEndpoint)
+                override fun close() {}
+            },
+        keyManagementService = (accessRepository as? LavaAccessRepository)?.keyManagementService
+            ?: object : KeyManagementService {
+                override suspend fun generateAndStoreRootContentKey(rootId: String, epoch: Long) = accessRepository.getOrCreateRootContentKey(rootId)
+                override suspend fun getOrCreateRootContentKey(rootId: String, epoch: Long) = accessRepository.getOrCreateRootContentKey(rootId)
+                override suspend fun getRootContentKey(rootId: String, epoch: Long?) = accessRepository.getRootContentKey(rootId)
+                override suspend fun storeRootContentKey(rootId: String, epoch: Long, key: ByteArray) = accessRepository.setRootContentKey(rootId, key)
+                override suspend fun sealKeyBox(rootContentKey: ByteArray, epoch: Long, recipientEncryptionPublicKey: ByteArray): EncryptedKeyBox = error("Not supported in stub")
+                override suspend fun unsealKeyBox(keyBox: EncryptedKeyBox, recipientPrivateKey: ByteArray?): ByteArray? = null
+            },
+        inviteService = (accessRepository as? LavaAccessRepository)?.inviteService
+            ?: LavaInviteService(),
+        identityStore = (identityRepository as? LavaIdentityRepository)?.identityStore ?: object : IdentityStore {
+            override val identityState = identityRepository.identityState
+            override suspend fun getOrLoadIdentity(): Pair<UserIdentity, DeviceKeyPair> =
+                UserIdentity.generate() to identityRepository.getLocalDeviceKeyPair()
+            override suspend fun getOrCreateIdentity() = identityRepository.getOrCreateIdentity()
+            override suspend fun getPeerId(): String = identityRepository.getPeerId()
+            override suspend fun getDeviceCertificate(): DeviceCertificate? = identityRepository.getDeviceCertificate()
+            override suspend fun issueDeviceCertificate(): DeviceCertificate = identityRepository.issueDeviceCertificate()
+            override suspend fun issueCertificateForDevice(signingPubKeyHex: String, encryptionPubKeyHex: String): DeviceCertificate =
+                identityRepository.issueCertificateForDevice(signingPubKeyHex, encryptionPubKeyHex)
+            override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair = identityRepository.getLocalDeviceKeyPair()
+            override suspend fun getPersonalSyncSecret(): ByteArray = identityRepository.getPersonalSyncSecret()
+            override suspend fun setPersonalSyncSecret(secret: ByteArray) = identityRepository.setPersonalSyncSecret(secret)
+            override suspend fun createDeviceCertificate(deviceSigningPubKeyHex: String, deviceEncryptionPubKeyHex: String, deviceName: String?) =
+                identityRepository.createDeviceCertificate(deviceSigningPubKeyHex, deviceEncryptionPubKeyHex, deviceName)
+            override suspend fun importDelegatedIdentity(masterPublicKeyHex: String, deviceCertificate: DeviceCertificate): Boolean =
+                identityRepository.importDelegatedIdentity(masterPublicKeyHex, deviceCertificate)
+        },
+        contactStore = (identityRepository as? LavaIdentityRepository)?.contactStore ?: object : ContactStore {
+            override val contacts = MutableStateFlow(LWWMap.empty<String, ContactCard>())
+            override val trustedContacts = identityRepository.trustedContacts
+            override suspend fun addContact(contact: ContactCard) { identityRepository.addTrustedContact(contact.toState()) }
+            override suspend fun addContact(contact: ContactCardState) { identityRepository.addTrustedContact(contact) }
+            override suspend fun removeContact(userId: String): Boolean {
+                identityRepository.removeTrustedContact(userId)
+                return true
+            }
+            override suspend fun getContact(userId: String): ContactCard? = null
+            override suspend fun loadContacts(): LWWMap<String, ContactCard> = LWWMap.empty()
+            override suspend fun merge(remote: LWWMap<String, ContactCard>) {}
+        },
         screen = screen,
         navigator = navigator,
     )
@@ -71,18 +158,16 @@ public class RootAccessPolicyPresenter(
         var lastRatchetResult by retain { mutableStateOf<KeyRatchetState?>(null) }
         var inviteUri by retain { mutableStateOf("") }
 
-        val identityState by identityRepository.identityState.collectAsRetainedState(null)
+        val identityState by identityStore.identityState.collectAsRetainedState(null)
         val currentUserId = identityState?.userId ?: "self"
 
-        val policy by accessRepository.observePolicy(screen.rootId).collectAsRetainedState(
+        val policy by accessPolicyStore.observePolicy(screen.rootId).collectAsRetainedState(
             RootAccessPolicyState(rootId = screen.rootId)
         )
-        val contacts by identityRepository.trustedContacts.collectAsRetainedState(emptyList())
+        val contacts by contactStore.trustedContacts.collectAsRetainedState(emptyList())
 
         LaunchedEffect(screen.rootId) {
-            val hostedUri = syncRepository.hostSharedRoot(screen.rootId).takeIf { it.isNotBlank() }
-            val uri = hostedUri
-                ?: accessRepository.getRootInviteUri(screen.rootId)
+            val uri = accessPolicyStore.getRootInviteUri(screen.rootId)
                 ?: "lava:root?id=${screen.rootId}&name=SharedRoot&addr=ws://127.0.0.1:8080&key=defaultKey"
             inviteUri = uri
         }
@@ -137,12 +222,12 @@ public class RootAccessPolicyPresenter(
                 when (event) {
                     is RootAccessPolicyScreen.Event.GrantRole -> {
                         scope.launch {
-                            accessRepository.grantAccess(screen.rootId, event.userId, event.role)
+                            accessPolicyStore.grantAccess(screen.rootId, event.userId, event.role)
                         }
                     }
                     is RootAccessPolicyScreen.Event.RevokeRole -> {
                         scope.launch {
-                            accessRepository.revokeAccess(screen.rootId, event.userId)
+                            accessPolicyStore.revokeAccess(screen.rootId, event.userId)
                         }
                     }
                     is RootAccessPolicyScreen.Event.OpenAddMemberDialog -> {
@@ -170,7 +255,7 @@ public class RootAccessPolicyPresenter(
                     }
                     is RootAccessPolicyScreen.Event.AddMember -> {
                         scope.launch {
-                            accessRepository.grantAccess(screen.rootId, event.userId, event.role)
+                            accessPolicyStore.grantAccess(screen.rootId, event.userId, event.role)
                             isAddMemberDialogOpen = false
                             addMemberUserIdInput = ""
                             selectedContactToAdd = null
@@ -189,11 +274,10 @@ public class RootAccessPolicyPresenter(
                         scope.launch {
                             isRevoking = true
                             try {
-                                val ratchet = accessRepository.revokeAccess(screen.rootId, event.userId)
+                                val ratchet = accessPolicyStore.revokeAccess(screen.rootId, event.userId)
                                 lastRatchetResult = ratchet
                                 revocationTarget = null
-                                val updatedUri = syncRepository.hostSharedRoot(screen.rootId).takeIf { it.isNotBlank() }
-                                    ?: accessRepository.getRootInviteUri(screen.rootId)
+                                val updatedUri = accessPolicyStore.getRootInviteUri(screen.rootId)
                                 if (updatedUri != null) {
                                     inviteUri = updatedUri
                                 }

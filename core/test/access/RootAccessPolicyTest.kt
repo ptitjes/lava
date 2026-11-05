@@ -869,10 +869,10 @@ val RootAccessPolicyTest by testSuite {
             val policyB = RootAccessPolicy(
                 rootId = basePolicy.rootId,
                 ownerId = basePolicy.ownerId,
-                initialMembers = basePolicy.members,
-                initialActiveEpoch = basePolicy.activeEpoch,
-                initialKeyDistribution = basePolicy.getKeyDistribution(),
-                initialLamportClock = basePolicy.lamportClock,
+                members = basePolicy.members,
+                activeEpoch = basePolicy.activeEpoch,
+                keyDistribution = basePolicy.keyDistribution,
+                lamportClock = basePolicy.lamportClock,
             )
             policyB.updateMemberRole(
                 replicaId = "peer-b",
@@ -919,10 +919,10 @@ val RootAccessPolicyTest by testSuite {
             val policyB = RootAccessPolicy(
                 rootId = policyA.rootId,
                 ownerId = policyA.ownerId,
-                initialMembers = policyA.members,
-                initialActiveEpoch = policyA.activeEpoch,
-                initialKeyDistribution = policyA.getKeyDistribution(),
-                initialLamportClock = policyA.lamportClock,
+                members = policyA.members,
+                activeEpoch = policyA.activeEpoch,
+                keyDistribution = policyA.keyDistribution,
+                lamportClock = policyA.lamportClock,
             )
 
             // Member decrypts using the key box from peer B's copy

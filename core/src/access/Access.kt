@@ -11,8 +11,12 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.crdt.VersionVector
+import kotlin.jvm.JvmName
 import kotlin.random.Random
 
 /**
@@ -121,34 +125,92 @@ public data class KeyRatchetResult(
  * [keyDistribution] maps each member's hex-encoded public key to their [EncryptedKeyBox].
  * [lamportClock] tracks the causal ordering of policy mutations.
  */
-public class RootAccessPolicy(
+public data class RootAccessPolicy(
     public val rootId: String,
     public val ownerId: ByteArray,
-    initialMembers: LWWMap<String, MemberPolicy> = LWWMap.empty(),
-    initialActiveEpoch: Long = 1L,
-    initialKeyDistribution: Map<String, EncryptedKeyBox> = emptyMap(),
-    initialLamportClock: Long = 0L,
-    initialEpochKeyStore: List<EpochKeyRecord> = emptyList(),
-) {
-    public var members: LWWMap<String, MemberPolicy> = initialMembers
-        private set
+    public var members: LWWMap<String, MemberPolicy> = LWWMap.empty(),
+    public var activeEpoch: Long = 1L,
+    @get:JvmName("keyDistributionMap")
+    public var keyDistribution: Map<String, EncryptedKeyBox> = emptyMap(),
+    public var lamportClock: Long = 0L,
+    public var epochKeyStore: List<EpochKeyRecord> = emptyList(),
+) : Quilted<RootAccessPolicy> {
 
-    public var activeEpoch: Long = initialActiveEpoch
-        private set
+    public fun getKeyDistribution(): Map<String, EncryptedKeyBox> = keyDistribution
 
-    private val keyDistribution: MutableMap<String, EncryptedKeyBox> =
-        initialKeyDistribution.toMutableMap()
+    override fun causalDots(): Set<Dot> = members.causalDots()
+    override fun causalFloor(): VersionVector = members.causalFloor()
 
-    public var lamportClock: Long = initialLamportClock
-        private set
+    override fun piece(other: RootAccessPolicy): RootAccessPolicy {
+        val mergedMembers = members.piece(other.members)
+        val mergedEpoch = maxOf(activeEpoch, other.activeEpoch)
+        val mergedLamport = maxOf(lamportClock, other.lamportClock)
 
-    /**
-     * Historical epoch keys for decrypting content encrypted under previous epochs.
-     *
-     * When the key epoch advances, the previous key is appended here so that
-     * historical commits remain decryptable without full re-encryption.
-     */
-    public val epochKeyStore: List<EpochKeyRecord> = initialEpochKeyStore
+        val allKeys = keyDistribution.keys + other.keyDistribution.keys
+        val mergedDistribution = mutableMapOf<String, EncryptedKeyBox>()
+        for (k in allKeys) {
+            val a = keyDistribution[k]
+            val b = other.keyDistribution[k]
+            val chosen = when {
+                a == null -> b!!
+                b == null -> a
+                a.epoch > b.epoch -> a
+                b.epoch > a.epoch -> b
+                else -> {
+                    val cmp = compareByteArrays(a.ciphertext, b.ciphertext)
+                    if (cmp >= 0) a else b
+                }
+            }
+            mergedDistribution[k] = chosen
+        }
+
+        val mergedEpochKeys = (epochKeyStore + other.epochKeyStore)
+            .distinctBy { it.epoch }
+            .sortedBy { it.epoch }
+
+        return RootAccessPolicy(
+            rootId = rootId,
+            ownerId = ownerId,
+            members = mergedMembers,
+            activeEpoch = mergedEpoch,
+            keyDistribution = mergedDistribution,
+            lamportClock = mergedLamport,
+            epochKeyStore = mergedEpochKeys,
+        )
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is RootAccessPolicy) return false
+        if (rootId != other.rootId) return false
+        if (!ownerId.contentEquals(other.ownerId)) return false
+        if (members != other.members) return false
+        if (activeEpoch != other.activeEpoch) return false
+        if (keyDistribution != other.keyDistribution) return false
+        if (lamportClock != other.lamportClock) return false
+        if (epochKeyStore != other.epochKeyStore) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = rootId.hashCode()
+        result = 31 * result + ownerId.contentHashCode()
+        result = 31 * result + members.hashCode()
+        result = 31 * result + activeEpoch.hashCode()
+        result = 31 * result + keyDistribution.hashCode()
+        result = 31 * result + lamportClock.hashCode()
+        result = 31 * result + epochKeyStore.hashCode()
+        return result
+    }
+
+    private fun compareByteArrays(a: ByteArray, b: ByteArray): Int {
+        val minLen = minOf(a.size, b.size)
+        for (i in 0 until minLen) {
+            val cmp = (a[i].toInt() and 0xFF).compareTo(b[i].toInt() and 0xFF)
+            if (cmp != 0) return cmp
+        }
+        return a.size.compareTo(b.size)
+    }
 
     private val xdh = run {
         KuiltCryptoProviderInitializer.init()
@@ -196,7 +258,7 @@ public class RootAccessPolicy(
         members = members.piece(patch.delta)
 
         val keyBox = encryptKeyBox(rootContentKey, activeEpoch, memberEncryptionPublicKey)
-        keyDistribution[memberKeyHex] = keyBox
+        keyDistribution = keyDistribution + (memberKeyHex to keyBox)
         return keyBox
     }
 
@@ -245,7 +307,7 @@ public class RootAccessPolicy(
         lamportClock++
         val patch = members.remove(ReplicaId(replicaId), lamportClock, memberKeyHex)
         members = members.piece(patch.delta)
-        keyDistribution.remove(memberKeyHex)
+        keyDistribution = keyDistribution - memberKeyHex
         return true
     }
 
@@ -284,7 +346,7 @@ public class RootAccessPolicy(
         members = members.piece(patch.delta)
 
         // Remove the revoked member's key box
-        keyDistribution.remove(memberKeyHex)
+        keyDistribution = keyDistribution - memberKeyHex
 
         // Advance the epoch
         val previousEpoch = activeEpoch
@@ -302,7 +364,7 @@ public class RootAccessPolicy(
             val keyBox = encryptKeyBox(newRootContentKey, activeEpoch, recipientPublicKey)
             newKeyBoxes[keyHex] = keyBox
         }
-        keyDistribution.putAll(newKeyBoxes)
+        keyDistribution = newKeyBoxes
 
         return KeyRatchetResult(
             newEpoch = activeEpoch,
@@ -444,7 +506,7 @@ public class RootAccessPolicy(
         if (epochChanged) {
             activeEpoch = remoteEpoch
         }
-        keyDistribution.putAll(remoteKeyDistribution)
+        keyDistribution = keyDistribution + remoteKeyDistribution
 
         return membersChanged || epochChanged || distChanged
     }
@@ -467,7 +529,7 @@ public class RootAccessPolicy(
             }
         }
         for (memberKeyHex in toRemove) {
-            keyDistribution.remove(memberKeyHex)
+            keyDistribution = keyDistribution - memberKeyHex
             lamportClock++
             val patch = members.remove(ReplicaId("local"), lamportClock, memberKeyHex)
             members = members.piece(patch.delta)
@@ -475,11 +537,6 @@ public class RootAccessPolicy(
         }
         return changed
     }
-
-    /**
-     * Return the key distribution map for merging purposes.
-     */
-    public fun getKeyDistribution(): Map<String, EncryptedKeyBox> = keyDistribution.toMap()
 
     // -- Internal crypto helpers --
 
@@ -586,7 +643,7 @@ public class RootAccessPolicy(
                 activeEpoch = policy.activeEpoch,
                 keyDistributionJson = json.encodeToString(
                     MapSerializer(String.serializer(), EncryptedKeyBox.serializer()),
-                    policy.getKeyDistribution()
+                    policy.keyDistribution
                 ),
                 lamportClock = policy.lamportClock,
                 epochKeyStoreJson = json.encodeToString(
@@ -617,11 +674,11 @@ public class RootAccessPolicy(
             return RootAccessPolicy(
                 rootId = state.rootId,
                 ownerId = state.ownerId.hexToByteArray(),
-                initialMembers = members,
-                initialActiveEpoch = state.activeEpoch,
-                initialKeyDistribution = keyDistribution,
-                initialLamportClock = state.lamportClock,
-                initialEpochKeyStore = epochKeyStore,
+                members = members,
+                activeEpoch = state.activeEpoch,
+                keyDistribution = keyDistribution,
+                lamportClock = state.lamportClock,
+                epochKeyStore = epochKeyStore,
             )
         }
     }
