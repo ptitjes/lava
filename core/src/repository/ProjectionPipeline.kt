@@ -6,6 +6,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.crdt.RichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -503,7 +504,8 @@ public class ProjectionPipeline(
         // If an active MdldDocumentSession exists for docId, read directly from its live rope without re-parsing!
         val lavaDocRepo = documentRepository as? LavaDocumentRepository
         val activeSession = lavaDocRepo?.sessionManager?.getSession(docId)
-        val liveMdldDoc = activeSession?.document as? MdldRichText
+        @Suppress("UNCHECKED_CAST")
+        val liveMdldDoc = activeSession?.document as? RichText<MdldBlock, MdldSpan>
 
         val (ftsContent, quads, meta) = if (liveMdldDoc != null) {
             val rope = liveMdldDoc.currentRope

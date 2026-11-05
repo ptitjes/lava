@@ -99,6 +99,7 @@ public fun TextEditorView(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
+    @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
 

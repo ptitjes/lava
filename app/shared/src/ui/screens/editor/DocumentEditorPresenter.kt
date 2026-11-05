@@ -126,7 +126,7 @@ public class DocumentEditorPresenter(
             var acquiredHandle: DocumentSessionHandle? = null
             if (lavaRepo != null) {
                 scope.launch {
-                    runCatching {
+                    val _ = runCatching {
                         acquiredHandle = lavaRepo.acquireSession(screen.rootId, screen.docId)
                     }
                 }

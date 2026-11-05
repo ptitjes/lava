@@ -57,6 +57,8 @@ public object AndroidAppGraphs {
         }
     }
 
+    public fun createForFilesDir(filesDir: String): AndroidAppGraph = create(filesDir = filesDir)
+
     public fun create(
         filesDir: String = "lava-android",
         driver: SqlDriver? = null,
@@ -84,6 +86,8 @@ public object AndroidAppGraphs {
         }
         return graph
     }
+
+    public fun createInMemoryDefault(): AndroidAppGraph = createInMemory()
 
     public fun createInMemory(
         peerId: String = "peer-android-1",

@@ -739,6 +739,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     public companion object {
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> empty(): RichTextCrdt<Block, Span> = RichTextCrdt()
 
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> encode(
             crdt: RichTextCrdt<Block, Span>,
             blockSerializer: KSerializer<Block>,
@@ -748,6 +749,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             crdt,
         )
 
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> decode(
             bytes: ByteArray,
             blockSerializer: KSerializer<Block>,

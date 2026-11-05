@@ -82,8 +82,8 @@ public class DocumentSessionManager(
     }
 
     internal val openDocumentsRef =
-        AtomicReference<Map<String, Document<*, out TextRope, out TextEditor>>>(emptyMap())
-    internal val openDocuments: Map<String, Document<*, out TextRope, out TextEditor>>
+        AtomicReference<Map<String, Document<*, TextRope, out TextEditor>>>(emptyMap())
+    internal val openDocuments: Map<String, Document<*, TextRope, out TextEditor>>
         get() = openDocumentsRef.load()
 
     public fun resolveDocTypeId(rootId: String, docId: String): String {
@@ -132,7 +132,7 @@ public class DocumentSessionManager(
         return candidate
     }
 
-    internal fun getOrCreateOpenDocumentByType(docId: String, docTypeId: String): Document<*, out TextRope, out TextEditor> {
+    internal fun getOrCreateOpenDocumentByType(docId: String, docTypeId: String): Document<*, TextRope, out TextEditor> {
         openDocumentsRef.load()[docId]?.let { existing ->
             val matches = when (docTypeId) {
                 DocTypeIds.TEXT -> existing is Text
@@ -141,7 +141,7 @@ public class DocumentSessionManager(
             if (matches) return existing
         }
         val repId = ReplicaId(peerId)
-        val candidate: Document<*, out TextRope, out TextEditor> = when (docTypeId) {
+        val candidate: Document<*, TextRope, out TextEditor> = when (docTypeId) {
             DocTypeIds.TEXT -> Text(replicaId = repId)
             DocTypeIds.MARKDOWN -> mdRichText(replicaId = repId)
             else -> mdldRichText(replicaId = repId)
@@ -150,11 +150,13 @@ public class DocumentSessionManager(
         while (true) {
             val current = openDocumentsRef.load()
             val existing = current[docId]
-            val matches = existing != null && when (docTypeId) {
-                DocTypeIds.TEXT -> existing is Text
-                else -> existing is RichText<*, *>
+            if (existing != null) {
+                val matches = when (docTypeId) {
+                    DocTypeIds.TEXT -> existing is Text
+                    else -> existing is RichText<*, *>
+                }
+                if (matches) return existing
             }
-            if (matches && existing != null) return existing
             if (openDocumentsRef.compareAndSet(current, current + (docId to candidate))) {
                 won = true
                 break
@@ -274,9 +276,10 @@ public class DocumentSessionManager(
                 )
             }
             DocTypeIds.MARKDOWN -> {
-                val doc = (repDoc as? MdRichText)
-                    ?: (openDoc as? MdRichText)
-                    ?: getOrLoadMdDocument(store, docId, peerId)
+                val doc = run {
+                    @Suppress("UNCHECKED_CAST")
+                    (repDoc as? MdRichText) ?: (openDoc as? MdRichText)
+                } ?: getOrLoadMdDocument(store, docId, peerId)
                 openDocumentsRef.update { it + (docId to doc) }
                 MdDocumentSession(
                     rootId = rootId,
@@ -293,9 +296,10 @@ public class DocumentSessionManager(
                 )
             }
             else -> {
-                val doc = (repDoc as? MdldRichText)
-                    ?: (openDoc as? MdldRichText)
-                    ?: getOrLoadMdldDocument(store, docId, peerId)
+                val doc = run {
+                    @Suppress("UNCHECKED_CAST")
+                    (repDoc as? MdldRichText) ?: (openDoc as? MdldRichText)
+                } ?: getOrLoadMdldDocument(store, docId, peerId)
                 openDocumentsRef.update { it + (docId to doc) }
                 MdldDocumentSession(
                     rootId = rootId,
@@ -363,7 +367,10 @@ public class DocumentSessionManager(
                 )
             }
             DocTypeIds.MARKDOWN -> {
-                val doc = (repDoc as? MdRichText) ?: (openDoc as? MdRichText) ?: mdRichText(replicaId = repId)
+                val doc = run {
+                    @Suppress("UNCHECKED_CAST")
+                    (repDoc as? MdRichText) ?: (openDoc as? MdRichText)
+                } ?: mdRichText(replicaId = repId)
                 openDocumentsRef.update { it + (docId to doc) }
                 MdDocumentSession(
                     rootId = rootId,
@@ -380,7 +387,10 @@ public class DocumentSessionManager(
                 )
             }
             else -> {
-                val doc = (repDoc as? MdldRichText) ?: (openDoc as? MdldRichText) ?: mdldRichText(replicaId = repId)
+                val doc = run {
+                    @Suppress("UNCHECKED_CAST")
+                    (repDoc as? MdldRichText) ?: (openDoc as? MdldRichText)
+                } ?: mdldRichText(replicaId = repId)
                 openDocumentsRef.update { it + (docId to doc) }
                 MdldDocumentSession(
                     rootId = rootId,
@@ -533,15 +543,15 @@ public class DocumentSessionManager(
                 }
                 session is MdDocumentSession && repDoc is RichText<*, *> && repDoc !== session.document -> {
                     @Suppress("UNCHECKED_CAST")
-                    (repDoc as MdRichText).piece(session.document.currentState)
-                    @Suppress("UNCHECKED_CAST")
-                    session.document.piece((repDoc as MdRichText).currentState)
+                    val mdRepDoc = repDoc as MdRichText
+                    mdRepDoc.piece(session.document.currentState)
+                    session.document.piece(mdRepDoc.currentState)
                 }
                 session is MdldDocumentSession && repDoc is RichText<*, *> && repDoc !== session.document -> {
                     @Suppress("UNCHECKED_CAST")
-                    (repDoc as MdldRichText).piece(session.document.currentState)
-                    @Suppress("UNCHECKED_CAST")
-                    session.document.piece((repDoc as MdldRichText).currentState)
+                    val mdldRepDoc = repDoc as MdldRichText
+                    mdldRepDoc.piece(session.document.currentState)
+                    session.document.piece(mdldRepDoc.currentState)
                 }
             }
         }

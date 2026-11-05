@@ -38,10 +38,10 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
         val current = entriesRef.load()
         val existing = current[blockId]
         if (existing != null && existing.key == key) {
-            _hitCount.addAndFetch(1L)
+            val _ = _hitCount.addAndFetch(1L)
             return existing.value
         }
-        _missCount.addAndFetch(1L)
+        val _ = _missCount.addAndFetch(1L)
         val computed = compute(key)
         val newEntry = CachedEntry(key, computed)
         entriesRef.update { prev ->
@@ -56,10 +56,10 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
     public fun get(blockId: BlockId, key: K): V? {
         val existing = entriesRef.load()[blockId]
         return if (existing != null && existing.key == key) {
-            _hitCount.addAndFetch(1L)
+            val _ = _hitCount.addAndFetch(1L)
             existing.value
         } else {
-            _missCount.addAndFetch(1L)
+            val _ = _missCount.addAndFetch(1L)
             null
         }
     }
@@ -88,7 +88,7 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
             }
         }
         if (removed) {
-            _invalidationCount.addAndFetch(1L)
+            val _ = _invalidationCount.addAndFetch(1L)
         }
         return removed
     }
@@ -113,7 +113,7 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
             }
         }
         if (evicted.isNotEmpty()) {
-            _invalidationCount.addAndFetch(evicted.size.toLong())
+            val _ = _invalidationCount.addAndFetch(evicted.size.toLong())
         }
         return evicted
     }

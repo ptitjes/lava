@@ -9,7 +9,7 @@ import io.github.ptitjes.lava.ui.di.WasmJsAppGraphs
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     ComposeViewport {
-        val graph = remember { WasmJsAppGraphs.create() }
+        val graph = remember { WasmJsAppGraphs.createDefault() }
         App(graph = graph)
     }
 }

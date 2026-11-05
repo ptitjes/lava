@@ -93,6 +93,7 @@ public fun MdldEditorView(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
+    @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
 

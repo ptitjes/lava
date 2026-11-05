@@ -825,7 +825,10 @@ public class LavaSyncRepository(
         val replicator: DocumentReplicator<*> = when (docTypeId) {
             DocTypeIds.MARKDOWN -> {
                 val doc = (session as? MdDocumentSession)?.document
-                    ?: (effectiveDocRepo?.sessionManager?.getOrCreateOpenDocumentByType(docId, DocTypeIds.MARKDOWN) as? MdRichText)
+                    ?: run {
+                        @Suppress("UNCHECKED_CAST")
+                        effectiveDocRepo?.sessionManager?.getOrCreateOpenDocumentByType(docId, DocTypeIds.MARKDOWN) as? MdRichText
+                    }
                     ?: io.github.ptitjes.lava.core.crdt.markdown.mdRichText(ReplicaId(peerId))
                 DocumentReplicator(
                     docId = docId,
@@ -860,14 +863,18 @@ public class LavaSyncRepository(
             }
             DocTypeIds.MARKDOWN_LD -> {
                 // Check if session is actually TextDocumentSession (from legacy tests that pass a Text doc)
-                if (session is TextDocumentSession || (session == null && effectiveDocRepo?.sessionManager?.openDocuments?.get(docId) is Text)) {
-                    val doc = (session as? TextDocumentSession)?.document
-                        ?: (effectiveDocRepo?.sessionManager?.getOrCreateOpenTextDocument(docId))
-                        ?: Text(replicaId = ReplicaId(peerId))
+                if (session is TextDocumentSession) {
+                    val doc = session.document
+                    createTextDocumentReplicator(room, docId, doc, qConfig)
+                } else if (session == null && effectiveDocRepo?.sessionManager?.openDocuments?.get(docId) is Text) {
+                    val doc = effectiveDocRepo.sessionManager.getOrCreateOpenTextDocument(docId)
                     createTextDocumentReplicator(room, docId, doc, qConfig)
                 } else {
                     val doc = (session as? MdldDocumentSession)?.document
-                        ?: (effectiveDocRepo?.sessionManager?.getOrCreateOpenDocumentByType(docId, DocTypeIds.MARKDOWN_LD) as? MdldRichText)
+                        ?: run {
+                            @Suppress("UNCHECKED_CAST")
+                            effectiveDocRepo?.sessionManager?.getOrCreateOpenDocumentByType(docId, DocTypeIds.MARKDOWN_LD) as? MdldRichText
+                        }
                         ?: io.github.ptitjes.lava.core.crdt.mdld.mdldRichText(ReplicaId(peerId))
                     DocumentReplicator(
                         docId = docId,
@@ -927,23 +934,24 @@ public class LavaSyncRepository(
         }
 
         scope.launch(dispatcher) {
+            val replicatorDoc = replicator.document
             when {
-                replicator.document is Text -> {
+                replicatorDoc is Text -> {
                     val loaded = loadTextDocument(store, docId, peerId)
-                    if (loaded != null) (replicator.document as Text).piece(loaded.currentState)
+                    if (loaded != null) replicatorDoc.piece(loaded.currentState)
                 }
-                docTypeId == DocTypeIds.MARKDOWN && replicator.document is RichText<*, *> -> {
+                docTypeId == DocTypeIds.MARKDOWN && replicatorDoc is RichText<*, *> -> {
                     val loaded = loadMdDocument(store, docId, ReplicaId(peerId))
                     if (loaded != null) {
                         @Suppress("UNCHECKED_CAST")
-                        (replicator.document as MdRichText).piece(loaded.currentState)
+                        (replicatorDoc as MdRichText).piece(loaded.currentState)
                     }
                 }
-                docTypeId == DocTypeIds.MARKDOWN_LD && replicator.document is RichText<*, *> -> {
+                docTypeId == DocTypeIds.MARKDOWN_LD && replicatorDoc is RichText<*, *> -> {
                     val loaded = loadMdldDocument(store, docId, ReplicaId(peerId))
                     if (loaded != null) {
                         @Suppress("UNCHECKED_CAST")
-                        (replicator.document as MdldRichText).piece(loaded.currentState)
+                        (replicatorDoc as MdldRichText).piece(loaded.currentState)
                     }
                 }
             }

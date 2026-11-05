@@ -274,16 +274,17 @@ public class LavaDocumentRepository(
         return sessionManager.observeDocument(rootId, docId)
     }
 
+    @Suppress("UNCHECKED_CAST")
     private suspend fun mutateWithoutAcquiringHandle(
         rootId: String,
         docId: String,
         isLocal: Boolean = true,
-        mutateBlock: suspend (Document<*, out TextRope, out TextEditor>, String) -> Boolean,
+        mutateBlock: suspend (Document<*, TextRope, out TextEditor>, String) -> Boolean,
     ): Boolean {
         val docTypeId = sessionManager.resolveDocTypeId(rootId, docId)
         val repDoc = syncRepository?.getDocumentReplicators(docId)?.firstOrNull()?.document
         val openDoc = sessionManager.openDocuments[docId]
-        val doc: Document<*, out TextRope, out TextEditor> = when (docTypeId) {
+        val doc: Document<*, TextRope, out TextEditor> = when (docTypeId) {
             DocTypeIds.TEXT -> (repDoc as? Text) ?: (openDoc as? Text) ?: getOrLoadTextDocument(store, docId, peerId)
             DocTypeIds.MARKDOWN -> (repDoc as? MdRichText) ?: (openDoc as? MdRichText) ?: getOrLoadMdDocument(store, docId, peerId)
             else -> (repDoc as? MdldRichText) ?: (openDoc as? MdldRichText) ?: getOrLoadMdldDocument(store, docId, peerId)

@@ -297,8 +297,9 @@ public fun EditorToolbarButton(
     }
 
     if (!tooltip.isNullOrBlank()) {
+        @Suppress("DEPRECATION")
         TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
             tooltip = {
                 PlainTooltip(
                     shape = RoundedCornerShape(4.dp),

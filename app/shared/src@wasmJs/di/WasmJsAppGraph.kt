@@ -41,6 +41,8 @@ public object WasmJsAppGraphs {
         return InMemoryMeshLoom(selfPeerId = PeerId(peerId))
     }
 
+    public fun createDefault(): WasmJsAppGraph = create()
+
     public fun create(
         store: DurableStore = InMemoryDurableStore(),
         driver: SqlDriver? = null,

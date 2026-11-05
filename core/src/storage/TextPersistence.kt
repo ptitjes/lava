@@ -222,7 +222,7 @@ public suspend fun loadDocumentByType(
     docId: String,
     docTypeId: String,
     replicaId: String,
-): Document<*, out TextRope, out TextEditor>? = when (docTypeId) {
+): Document<*, TextRope, out TextEditor>? = when (docTypeId) {
     DocTypeIds.TEXT -> loadTextDocument(store, docId, replicaId)
     DocTypeIds.MARKDOWN -> loadMdDocument(store, docId, ReplicaId(replicaId))
     else -> loadMdldDocument(store, docId, ReplicaId(replicaId))
@@ -233,7 +233,7 @@ public suspend fun loadDocumentByType(
  */
 @Suppress("UNCHECKED_CAST")
 public suspend fun saveDocumentByType(
-    document: Document<*, out TextRope, out TextEditor>,
+    document: Document<*, TextRope, out TextEditor>,
     docTypeId: String,
     store: DurableStore,
     docId: String,

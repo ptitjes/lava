@@ -1521,7 +1521,7 @@ public class MdldEditorController(
         }
         setCollapsedCaret(deleteStart, CaretBias.Right, preferredX = null)
         if (createdSpanId != null) {
-            openQuadInspectorForSpan(createdSpanId!!)
+            openQuadInspectorForSpan(createdSpanId)
         }
         return true
     }

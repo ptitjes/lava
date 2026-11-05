@@ -98,7 +98,7 @@ public sealed interface AnyDocumentSession {
     public val docId: String
     public val docTypeId: String
     public val title: String
-    public val document: Document<*, out TextRope, out TextEditor>
+    public val document: Document<*, TextRope, out TextEditor>
     public val rope: StateFlow<TextRope>
     public val contentState: StateFlow<DocumentState>
     public val presenceState: StateFlow<PresenceState>
@@ -575,7 +575,7 @@ public sealed class DocumentSession<S : DocumentCrdt<S>, out R : TextRope, E : T
     }
 
     public companion object {
-        internal fun serializeDocumentText(doc: Document<*, out TextRope, out TextEditor>): String =
+        internal fun serializeDocumentText(doc: Document<*, TextRope, out TextEditor>): String =
             when (doc) {
                 is Text -> doc.text()
                 is RichText<*, *> -> {

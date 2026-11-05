@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val graph = AndroidAppGraphs.create(filesDir = filesDir.absolutePath)
+        val graph = AndroidAppGraphs.createForFilesDir(filesDir = filesDir.absolutePath)
         setContent {
             App(graph = graph)
         }
@@ -23,5 +23,5 @@ class MainActivity : ComponentActivity() {
 @Preview
 @Composable
 fun AppAndroidPreview() {
-    App()
+    App(graph = AndroidAppGraphs.createInMemoryDefault())
 }
