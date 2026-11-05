@@ -5,6 +5,10 @@ import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.style.PlainTextStyleProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.random.Random
@@ -173,6 +177,33 @@ val IncrementalLayoutCacheTest by testSuite {
                 layoutVisibleBlocks()
                 assertEquals(prevMeasures + 1, measureCount, "Only the edited block should be re-measured at step $step")
                 assertEquals(prevHits + (blocks.size - 1), cache.hitCount, "All 19 untouched blocks must hit cache at step $step")
+            }
+        }
+
+        test("concurrent access across threads does not throw ConcurrentModificationException.") {
+            val cache = IncrementalLayoutCache<String, String>()
+            val allIds = (0 until 100).map { BlockId(FugueId(it.toLong(), ReplicaId("peer-a"), it.toLong())) }
+
+            // Pre-fill cache
+            for (id in allIds) {
+                cache.put(id, "key", "val")
+            }
+
+            coroutineScope {
+                val jobs = (0 until 8).map { worker ->
+                    async(Dispatchers.Default) {
+                        for (i in 0 until 500) {
+                            if (worker % 2 == 0) {
+                                val active = allIds.filterIndexed { idx, _ -> (idx + i) % 2 == 0 }.toSet()
+                                cache.retainAll(active)
+                            } else {
+                                val id = allIds[i % allIds.size]
+                                cache.getOrPut(id, "key-$i") { "computed-$it" }
+                            }
+                        }
+                    }
+                }
+                jobs.awaitAll()
             }
         }
     }
