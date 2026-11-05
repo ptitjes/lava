@@ -15,6 +15,7 @@
 - **`Quilted` `RootAccessPolicy` & Ack-Gated Epoch Cutover**: `RootAccessPolicy` is a `Quilted` CRDT replicated via `Quilter` on `Root Channel` `MuxSeam` tag `0x01`, with parallel room weaving and `universalAckFlow`-gated drain on `Key Epoch` rotation.
 - **Strictly Read-Only `SearchQueryService`**: SQLite projections are written exclusively by `ProjectionPipeline` and queried read-only by `SearchQueryService`.
 - [04: Self-Contained DocumentStore, Zero-Dependency PresenceService, and UI DocumentSession](issues/04-document-store-leases-presence-service-and-session.md): Extracted self-contained `DocumentStore` managing reference-counted leases and `docTypeId` metadata persistence, zero-dependency `PresenceService` with frame-paced flows, and UI `DocumentSession` with anchor resolution and mention conversion; verified across unit tests and Circuit presenters.
+- [05: NetworkRoomManager and Entity-Scoped MuxSeam Replication Services](issues/05-network-room-manager-and-mux-seam-replication-services.md): Introduced `NetworkRoomManager` and entity-scoped `MuxSeam` replication services (`UserCatalogReplicationService`, `TreeReplicationService`, `AccessPolicyReplicationService`, and `DocumentReplicationService`) with assigned 1-byte tags and automatic unsealing; verified across targeted TestBalloon test suites.
 
 ## Fog
 
