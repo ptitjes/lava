@@ -142,11 +142,15 @@ public class MdEditorController(
      */
     private var pendingAutoTransformCaretIndex: Int? = null
 
+    override fun onLocalRopeUpdated(newRope: MdRichTextRope) {
+        refreshTocState(newRope, _selection.value.focus.index)
+    }
+
     override fun onDocumentRopeUpdated(newRope: MdRichTextRope) {
         if (newRope !== document.currentRope) return
         val prevRope = _rope.value
         super.onDocumentRopeUpdated(newRope)
-        if (newRope !== prevRope) {
+        if (_rope.value === newRope && newRope !== prevRope) {
             refreshTocState(newRope, _selection.value.focus.index)
         }
     }
@@ -159,7 +163,9 @@ public class MdEditorController(
             pendingAutoTransformCaretIndex = null
         }
         super.updateSelectionInternal(newSelection, triggerInlineBarSettle)
-        refreshTocState(document.currentRope, newSelection.focus.index)
+        if (!isPerformingLocalEdit) {
+            refreshTocState(document.currentRope, newSelection.focus.index)
+        }
     }
 
     @Suppress("SENSELESS_COMPARISON")
@@ -243,8 +249,8 @@ public class MdEditorController(
                     delete(blockStart..<caretAfter)
                     updateBlock(block.id, block.attributes.withKind(BlockKind.Heading(level)))
                 }
+                setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             pendingAutoTransformCaretIndex = blockStart
             return true
         }
@@ -257,8 +263,8 @@ public class MdEditorController(
                     delete(blockStart..<caretAfter)
                     toggleListItem(block.id, BlockListKind.Task, checked = checked)
                 }
+                setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             pendingAutoTransformCaretIndex = blockStart
             return true
         }
@@ -270,8 +276,8 @@ public class MdEditorController(
                     delete(blockStart..<caretAfter)
                     toggleListItem(block.id, BlockListKind.Bullet)
                 }
+                setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             pendingAutoTransformCaretIndex = blockStart
             return true
         }
@@ -284,8 +290,8 @@ public class MdEditorController(
                     delete(blockStart..<caretAfter)
                     toggleListItem(block.id, BlockListKind.Ordered, ordinal = ord)
                 }
+                setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             pendingAutoTransformCaretIndex = blockStart
             return true
         }
@@ -304,8 +310,8 @@ public class MdEditorController(
                     delete(blockStart..<caretAfter)
                     wrapInCallout(block.id, flavor)
                 }
+                setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             pendingAutoTransformCaretIndex = blockStart
             return true
         }
@@ -316,8 +322,8 @@ public class MdEditorController(
                     delete(blockStart..<caretAfter)
                     toggleQuoteWrapper(block.id)
                 }
+                setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             pendingAutoTransformCaretIndex = blockStart
             return true
         }
@@ -330,8 +336,8 @@ public class MdEditorController(
                     delete(blockStart..<caretAfter)
                     updateBlock(block.id, block.attributes.withKind(BlockKind.CodeBlock(lang)))
                 }
+                setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             pendingAutoTransformCaretIndex = blockStart
             return true
         }
@@ -339,15 +345,15 @@ public class MdEditorController(
         if ((prefixText == "--- " || prefixText == "*** " || prefixText == "___ ") &&
             caretAfter == (if (block.charRange.isEmpty()) blockStart else block.charRange.last + 1)
         ) {
+            val newCaret = blockStart + 1
             performLocalEdit {
                 document.edit(coalesce = false) {
                     delete(blockStart..<caretAfter)
                     updateBlock(block.id, block.attributes.withKind(BlockKind.HorizontalRule))
                     splitBlock(blockStart, BlockAttributes.paragraph(wrappers = block.attributes.wrappers))
                 }
+                setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
             }
-            val newCaret = blockStart + 1
-            setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
             pendingAutoTransformCaretIndex = newCaret
             return true
         }
@@ -378,6 +384,7 @@ public class MdEditorController(
                 if (label.isNotEmpty() && url.isNotEmpty()) {
                     val matchDocStart = blockStart + linkMatch.range.first
                     val openParenDocIdx = matchDocStart + 1 + label.length // index of ']'
+                    val newCaret = matchDocStart + label.length
                     performLocalEdit {
                         document.edit(coalesce = false) {
                             // Delete `](url)` first, then leading `[` so inner label characters keep their FugueIds!
@@ -391,10 +398,9 @@ public class MdEditorController(
                                 expand = MdSpanStyle.Link(url).defaultExpandBehavior,
                             )
                         }
+                        // Anchor with CaretBias.Right outside the ExpandBehavior.None link span
+                        setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
                     }
-                    val newCaret = matchDocStart + label.length
-                    // Anchor with CaretBias.Right outside the ExpandBehavior.None link span
-                    setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
                     pendingAutoTransformCaretIndex = newCaret
                     return true
                 }
@@ -412,6 +418,7 @@ public class MdEditorController(
                     if (inner.isNotBlank() && !inner.startsWith(" ") && !inner.endsWith(" ")) {
                         val openDocIdx = blockStart + openInBlock
                         val closeDocIdx = blockStart + searchEnd
+                        val newCaret = openDocIdx + inner.length
                         performLocalEdit {
                             document.edit(coalesce = false) {
                                 // Delete closing delimiter, then opening delimiter
@@ -425,9 +432,8 @@ public class MdEditorController(
                                     expand = style.defaultExpandBehavior,
                                 )
                             }
+                            setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
                         }
-                        val newCaret = openDocIdx + inner.length
-                        setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
                         pendingAutoTransformCaretIndex = newCaret
                         return true
                     }
@@ -457,6 +463,7 @@ public class MdEditorController(
                     if (inner.isNotEmpty() && (delimChar == '`' || (!inner.startsWith(" ") && !inner.endsWith(" ")))) {
                         val openDocIdx = blockStart + foundOpen
                         val closeDocIdx = blockStart + searchEnd
+                        val newCaret = openDocIdx + inner.length
                         performLocalEdit {
                             document.edit(coalesce = false) {
                                 delete(closeDocIdx..<caretAfter)
@@ -469,9 +476,8 @@ public class MdEditorController(
                                     expand = style.defaultExpandBehavior,
                                 )
                             }
+                            setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
                         }
-                        val newCaret = openDocIdx + inner.length
-                        setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
                         pendingAutoTransformCaretIndex = newCaret
                         return true
                     }
@@ -527,8 +533,8 @@ public class MdEditorController(
                         delete((targetStart - 1)..<targetStart)
                         splitBlock(targetStart - 1, BlockAttributes.paragraph(wrappers = wrappers))
                     }
+                    setCollapsedCaret(targetStart, CaretBias.Right, preferredX = null)
                 }
-                setCollapsedCaret(targetStart, CaretBias.Right, preferredX = null)
             } else {
                 // Insert bare '\n' inside CodeBlock
                 performLocalEdit {
@@ -536,8 +542,8 @@ public class MdEditorController(
                         if (!sel.isCollapsed) delete(sel.range)
                         insert(targetStart, "\n")
                     }
+                    setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
                 }
-                setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
             }
             return
         }
@@ -592,8 +598,8 @@ public class MdEditorController(
                     newBlockAttributes = BlockAttributes(kind = nextKind, wrappers = nextWrappers),
                 )
             }
+            setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
     }
 
     /**
@@ -619,8 +625,8 @@ public class MdEditorController(
                 document.edit(coalesce = false) {
                     splitBlock(blockEndExclusive, BlockAttributes.paragraph(wrappers = wrappers))
                 }
+                setCollapsedCaret(blockEndExclusive + 1, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(blockEndExclusive + 1, CaretBias.Right, preferredX = null)
             return
         }
 
@@ -634,8 +640,8 @@ public class MdEditorController(
                     newBlockAttributes = BlockAttributes(kind = BlockKind.Paragraph, wrappers = wrappers),
                 )
             }
+            setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
     }
 
     /**
@@ -656,8 +662,8 @@ public class MdEditorController(
                 }
                 insert(targetStart, "\n")
             }
+            setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
     }
 
     /**
@@ -677,15 +683,18 @@ public class MdEditorController(
         val sel = _selection.value
         if (sel.isCollapsed && pendingAutoTransformCaretIndex != null && sel.focus.index == pendingAutoTransformCaretIndex) {
             pendingAutoTransformCaretIndex = null
-            if (document.undo()) {
-                onDocumentRopeUpdated(document.currentRope)
-                val restoredRope = document.currentRope
-                // Place caret at end of restored syntax in the active block
-                val restoredBlock = restoredRope.blockAt(sel.focus.index.coerceIn(0, restoredRope.length))
-                val restoredEnd = if (restoredBlock.charRange.isEmpty()) restoredBlock.charRange.first else restoredBlock.charRange.last + 1
-                setCollapsedCaret(restoredEnd, CaretBias.Right, preferredX = null)
-                return
+            var undone = false
+            performLocalEdit {
+                undone = document.undo()
+                if (undone) {
+                    val restoredRope = document.currentRope
+                    // Place caret at end of restored syntax in the active block
+                    val restoredBlock = restoredRope.blockAt(sel.focus.index.coerceIn(0, restoredRope.length))
+                    val restoredEnd = if (restoredBlock.charRange.isEmpty()) restoredBlock.charRange.first else restoredBlock.charRange.last + 1
+                    setCollapsedCaret(restoredEnd, CaretBias.Right, preferredX = null)
+                }
             }
+            if (undone) return
         }
         pendingAutoTransformCaretIndex = null
 
@@ -724,8 +733,8 @@ public class MdEditorController(
                     document.edit(coalesce = false) {
                         joinBlock(block.id)
                     }
+                    setCollapsedCaret(targetCaret, CaretBias.Right, preferredX = null)
                 }
-                setCollapsedCaret(targetCaret, CaretBias.Right, preferredX = null)
                 return
             }
             return
@@ -759,8 +768,8 @@ public class MdEditorController(
                         document.edit(coalesce = false) {
                             delete(lr.first..<(lr.first + leadingSpaces))
                         }
+                        setCollapsedCaret((focusIdx - leadingSpaces).coerceAtLeast(lr.first))
                     }
-                    setCollapsedCaret((focusIdx - leadingSpaces).coerceAtLeast(lr.first))
                 }
             }
             return true
@@ -1039,6 +1048,7 @@ public class MdEditorController(
 
         val caretNow = _selection.value.focus.index.coerceIn(0, document.currentRope.length)
         val deleteStart = state.triggerIndex.coerceIn(0, caretNow)
+        val finalCaret = if (targetItem.action is EditorSlashAction.InsertHorizontalRule) deleteStart + 1 else deleteStart
         performLocalEdit {
             document.edit(coalesce = false) {
                 if (deleteStart < caretNow) {
@@ -1059,9 +1069,8 @@ public class MdEditorController(
                     else -> {}
                 }
             }
+            setCollapsedCaret(finalCaret, CaretBias.Right, preferredX = null)
         }
-        val finalCaret = if (targetItem.action is EditorSlashAction.InsertHorizontalRule) deleteStart + 1 else deleteStart
-        setCollapsedCaret(finalCaret, CaretBias.Right, preferredX = null)
         return true
     }
 
@@ -1085,8 +1094,8 @@ public class MdEditorController(
             document.edit(coalesce = false) {
                 delete(sel.range)
             }
+            setCollapsedCaret(targetIdx, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetIdx, CaretBias.Right, preferredX = null)
         return md
     }
 
@@ -1108,9 +1117,9 @@ public class MdEditorController(
                 }
                 insertMarkdown(targetStart, markdownText)
             }
+            val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
+            setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
         }
-        val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
-        setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
     }
 
     /**

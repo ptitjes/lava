@@ -163,16 +163,27 @@ val TextEditorControllerTest by testSuite {
         }
 
         test("typing fast does not insert letters at the left of the cursor.") {
-            val doc = Text(replicaId = "peer-a")
-            val controller = TextEditorController(document = doc)
+            val doc = io.github.ptitjes.lava.core.crdt.mdld.mdldRichText(replicaId = "peer-a")
+            val controller = io.github.ptitjes.lava.core.editor.controller.MdldEditorController(document = doc)
 
-            for (ch in "The quick brown fox jumps over the lazy dog") {
-                controller.typeText(ch.toString())
-                kotlinx.coroutines.yield()
+            val expected = StringBuilder()
+            val sample = "The quick brown fox jumps over the lazy dog. "
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                repeat(20) {
+                    for (ch in sample) {
+                        controller.typeText(ch.toString())
+                        expected.append(ch)
+                        // Busy-wait briefly to simulate real key event cadence on UI thread while Dispatchers.Default runs
+                        val start = kotlin.time.TimeSource.Monotonic.markNow()
+                        while (start.elapsedNow().inWholeMicroseconds < 20) {
+                            // spin
+                        }
+                    }
+                }
             }
-            kotlinx.coroutines.delay(100)
-            assertEquals("The quick brown fox jumps over the lazy dog", controller.rope.value.text())
-            assertEquals("The quick brown fox jumps over the lazy dog".length, controller.selection.value.focus.index)
+            kotlinx.coroutines.delay(50)
+            assertEquals(expected.toString(), controller.rope.value.text())
+            assertEquals(expected.length, controller.selection.value.focus.index)
 
             controller.close()
         }

@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * Callback allowing the Compose UI layer (`VisibleBlockLayoutRegistry`) to provide exact
@@ -66,6 +69,7 @@ public interface VisualNavigationDelegate {
  * Base rope-backed editor controller shared across Stage 1 (`TextEditorController`),
  * Stage 2 (`RichTextEditorController`), and Stage 3 (`MdldEditorController`).
  */
+@OptIn(ExperimentalAtomicApi::class)
 public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : TextEditor, B : BlockRange>(
     public open val document: Document<S, R, E>,
     public open val styleProvider: BlockStyleProvider<R, B>,
@@ -107,7 +111,11 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
     public var onSelectionBroadcast: ((offset: Int, selectionStart: Int?, selectionEnd: Int?) -> Unit)? = null
 
     private var inlineBarSettleJob: Job? = null
-    private var suppressAnchorReanchor: Boolean = false
+    private val activeLocalEdits: AtomicInt = AtomicInt(0)
+    private val localMutationEpoch: AtomicLong = AtomicLong(0L)
+
+    protected val isPerformingLocalEdit: Boolean
+        get() = activeLocalEdits.load() > 0
 
     init {
         scope.launch {
@@ -124,12 +132,18 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         onDocumentRopeUpdated(document.currentRope)
     }
 
+    protected open fun onLocalRopeUpdated(newRope: R) {}
+
     protected open fun onDocumentRopeUpdated(newRope: R) {
+        if (activeLocalEdits.load() > 0) return
+        val epochBefore = localMutationEpoch.load()
         // If a subsequent edit has already committed a newer rope, ignore stale intermediate emissions
         if (newRope !== document.currentRope) return
 
         val prevRope = _rope.value
         if (newRope === prevRope) return
+
+        if (activeLocalEdits.load() > 0 || localMutationEpoch.load() != epochBefore || newRope !== document.currentRope) return
 
         _rope.value = newRope
         _canUndo.value = document.canUndo()
@@ -138,7 +152,7 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         // Prune layout cache for any deleted BlockIds
         layoutCache.retainAll(newRope.blocks.map { it.id }.toSet())
 
-        if (!suppressAnchorReanchor) {
+        if (activeLocalEdits.load() == 0 && localMutationEpoch.load() == epochBefore && newRope === document.currentRope) {
             // Re-anchor selection via CaretAnchor
             val curSel = _selection.value
             val resolvedAnchorIdx = curSel.anchor.anchor?.let { newRope.resolveCaretAnchorOrNull(it) }
@@ -148,6 +162,7 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
 
             val newAnchorPos = makeCaretPosition(newRope, resolvedAnchorIdx, curSel.anchor.bias)
             val newFocusPos = makeCaretPosition(newRope, resolvedFocusIdx, curSel.focus.bias)
+            if (activeLocalEdits.load() > 0 || localMutationEpoch.load() != epochBefore || newRope !== document.currentRope) return
             _selection.value = EditorSelection(
                 anchor = newAnchorPos,
                 focus = newFocusPos,
@@ -161,11 +176,13 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                     ?: curIme.offsetInBlock.coerceIn(0, newRope.length)
                 val targetBlock = newRope.blockAt(resolvedImeIdx)
                 val newOffsetInBlock = (resolvedImeIdx - targetBlock.charRange.first).coerceAtLeast(0)
-                _imeComposition.value = curIme.copy(
-                    blockId = targetBlock.id,
-                    offsetInBlock = newOffsetInBlock,
-                    anchor = newRope.caretAnchorAt(resolvedImeIdx, curIme.anchor.bias),
-                )
+                if (activeLocalEdits.load() == 0 && localMutationEpoch.load() == epochBefore && newRope === document.currentRope) {
+                    _imeComposition.value = curIme.copy(
+                        blockId = targetBlock.id,
+                        offsetInBlock = newOffsetInBlock,
+                        anchor = newRope.caretAnchorAt(resolvedImeIdx, curIme.anchor.bias),
+                    )
+                }
             }
         }
     }
@@ -246,6 +263,7 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         newSelection: EditorSelection,
         triggerInlineBarSettle: Boolean = true,
     ) {
+        val _ = localMutationEpoch.addAndFetch(1L)
         _selection.value = newSelection
         notifySelectionBroadcast(newSelection)
 
@@ -308,16 +326,20 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
     // =========================================================================
 
     protected fun <T> performLocalEdit(block: () -> T): T {
-        suppressAnchorReanchor = true
+        val _ = activeLocalEdits.addAndFetch(1)
+        val _ = localMutationEpoch.addAndFetch(1L)
         return try {
             val res = block()
-            _rope.value = document.currentRope
+            val updatedRope = document.currentRope
+            _rope.value = updatedRope
             _canUndo.value = document.canUndo()
             _canRedo.value = document.canRedo()
-            layoutCache.retainAll(_rope.value.blocks.map { it.id }.toSet())
+            layoutCache.retainAll(updatedRope.blocks.map { it.id }.toSet())
+            onLocalRopeUpdated(updatedRope)
             res
         } finally {
-            suppressAnchorReanchor = false
+            val _ = localMutationEpoch.addAndFetch(1L)
+            val _ = activeLocalEdits.addAndFetch(-1)
         }
     }
 
@@ -338,8 +360,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                 }
                 insert(targetStart, text)
             }
+            setCollapsedCaret(targetStart + text.length, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetStart + text.length, CaretBias.Right, preferredX = null)
     }
 
     /**
@@ -354,8 +376,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             document.edit(coalesce = false) {
                 replace(sel.range, "\n")
             }
+            setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
     }
 
     /**
@@ -371,8 +393,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                 document.edit(coalesce = false) {
                     delete(sel.range)
                 }
+                setCollapsedCaret(targetIndex, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(targetIndex, CaretBias.Right, preferredX = null)
             return
         }
 
@@ -383,8 +405,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             document.edit(coalesce = true) {
                 delete(prevIdx..<focusIdx)
             }
+            setCollapsedCaret(prevIdx, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(prevIdx, CaretBias.Right, preferredX = null)
     }
 
     /**
@@ -400,8 +422,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                 document.edit(coalesce = false) {
                     delete(sel.range)
                 }
+                setCollapsedCaret(targetIndex, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(targetIndex, CaretBias.Right, preferredX = null)
             return
         }
 
@@ -413,8 +435,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             document.edit(coalesce = true) {
                 delete(focusIdx..<nextIdx)
             }
+            setCollapsedCaret(focusIdx, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(focusIdx, CaretBias.Right, preferredX = null)
     }
 
     public open fun deleteWordBackward() {
@@ -431,8 +453,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             document.edit(coalesce = false) {
                 delete(wordStart..<focusIdx)
             }
+            setCollapsedCaret(wordStart, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(wordStart, CaretBias.Right, preferredX = null)
     }
 
     public open fun deleteWordForward() {
@@ -450,8 +472,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             document.edit(coalesce = false) {
                 delete(focusIdx..<wordEnd)
             }
+            setCollapsedCaret(focusIdx, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(focusIdx, CaretBias.Right, preferredX = null)
     }
 
     public open fun undo(): Boolean {
@@ -490,8 +512,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             document.edit(coalesce = false) {
                 delete(sel.range)
             }
+            setCollapsedCaret(targetIdx, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetIdx, CaretBias.Right, preferredX = null)
         return copied
     }
 
@@ -505,8 +527,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             document.edit(coalesce = false) {
                 replace(sel.range, normalized)
             }
+            setCollapsedCaret(targetStart + normalized.length, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetStart + normalized.length, CaretBias.Right, preferredX = null)
     }
 
     // =========================================================================
@@ -655,8 +677,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                     document.edit(coalesce = true) {
                         delete(sel.range)
                     }
+                    setCollapsedCaret(sel.minIndex)
                 }
-                setCollapsedCaret(sel.minIndex)
             }
             val updatedRope = document.currentRope
             val caretIdx = _selection.value.focus.index.coerceIn(0, updatedRope.length)
@@ -695,9 +717,11 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                 document.edit(coalesce = true) {
                     insert(targetIndex.coerceIn(0, length), committedText)
                 }
+                setCollapsedCaret(targetIndex + committedText.length, CaretBias.Right, preferredX = null)
             }
+        } else {
+            setCollapsedCaret(targetIndex, CaretBias.Right, preferredX = null)
         }
-        setCollapsedCaret(targetIndex + committedText.length, CaretBias.Right, preferredX = null)
     }
 
     public fun cancelImeComposition() {
@@ -716,8 +740,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                 document.edit(coalesce = true) {
                     delete(start..<end)
                 }
+                setCollapsedCaret(start, CaretBias.Right, preferredX = null)
             }
-            setCollapsedCaret(start, CaretBias.Right, preferredX = null)
         }
     }
 

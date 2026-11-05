@@ -604,12 +604,17 @@ public class LavaDocumentRepository(
         selectionStart: Int?,
         selectionEnd: Int?,
     ): Unit = withContext(dispatcher) {
-        val rootId = findRootIdForDoc(docId)
-        val handle = sessionManager.acquireSession(rootId, docId)
-        try {
-            handle.session.updateLocalCaret(offset, selectionStart, selectionEnd)
-        } finally {
-            handle.release()
+        val existingSession = sessionManager.getSession(docId)
+        if (existingSession != null && !existingSession.isDisposed) {
+            existingSession.updateLocalCaret(offset, selectionStart, selectionEnd)
+        } else {
+            val rootId = findRootIdForDoc(docId)
+            val handle = sessionManager.acquireSession(rootId, docId)
+            try {
+                handle.session.updateLocalCaret(offset, selectionStart, selectionEnd)
+            } finally {
+                handle.release()
+            }
         }
     }
 
