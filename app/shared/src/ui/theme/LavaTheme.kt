@@ -30,7 +30,7 @@ public object LavaTheme {
 public fun LavaTheme(
     isDark: Boolean = isSystemInDarkTheme(),
     spacing: LavaSpacing = LavaSpacing(),
-    typography: LavaTypography = LavaTypography(),
+    typography: LavaTypography = defaultLavaTypography(),
     content: @Composable () -> Unit,
 ) {
     val colors = if (isDark) LavaColors.Dark else LavaColors.Light
