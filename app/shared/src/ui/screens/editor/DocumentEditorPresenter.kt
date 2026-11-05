@@ -298,7 +298,9 @@ public class DocumentEditorPresenter(
         }
 
         val effectiveTitle = liveSession?.title ?: docState.title
-        val effectiveText = if (liveSession != null) rope.text() else docState.text
+        val effectiveText = remember(rope, liveSession, docState.text) {
+            if (liveSession != null) rope.text() else docState.text
+        }
         val effectiveCanUndo = if (liveSession != null) baseController.canUndo.collectAsState().value else docState.canUndo
         val effectiveCanRedo = if (liveSession != null) baseController.canRedo.collectAsState().value else docState.canRedo
 
