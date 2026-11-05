@@ -84,8 +84,12 @@ _Avoid_: User key, session token, client secret
 A cryptographic attestation signed by the User Master Identity delegating authoring and replication authority to a specific Device Key.
 _Avoid_: API token, bearer token, auth header
 
+**Device Registry**:
+A replicated `LWWMap` registry tracking all enrolled physical devices, display names, and revocation states associated with a User Master Identity.
+_Avoid_: Device list, active sessions, client table
+
 **Peer Keyring**:
-A local, decentralized registry of trusted user master public keys and verified contact cards stored on each peer.
+A replicated `LWWMap` registry of trusted user master public keys and verified contact cards synchronized across a user's enrolled devices.
 _Avoid_: User directory, contacts database, address book
 
 **Pairing QR**:
@@ -93,23 +97,39 @@ An ephemeral, high-utility QR code containing a short-lived rendezvous token and
 _Avoid_: Login barcode, auth code, sync link
 
 **Sync Room**:
-A Kuilt `SeamRoom` instance bound to either a user's paired personal devices (`lava:user:<userId>`) or a specific Shared Root (`lava:root:<rootId>`), converging symmetrically via deterministic host election (`min(PeerId)`) over a long-lived `CompositeLoom` mesh `Seam` and multiplexing tree, policy, document content, and presence `RoomChannel`s.
+A Kuilt `SeamRoom` instance bound to either a user's paired personal devices (`lava:user:<userId>`) or a specific Shared Root (`lava:root:<rootId>`), converging symmetrically via deterministic host election (`min(PeerId)`) over a long-lived `CompositeLoom` mesh `Seam` and multiplexing entity-scoped `RoomChannel`s.
 _Avoid_: Sync socket, collaboration session, network hub
 
 **Personal Sync Room**:
-The shared `Sync Room` (`lava:user:<userId>`) woven across all of a user's enrolled devices, multiplexing structural tree synchronization (`lava:root:<rootId>:tree`) and document replication (`lava:doc:<docId>:content` and `:presence`) for all personal Roots.
+The shared `Sync Room` (`lava:user:<userId>`) woven across all of a user's enrolled devices, multiplexing the User Channel (`lava:user:<userId>`), per-root channels (`lava:root:<rootId>`), and per-document channels (`lava:doc:<docId>`) across all personal Roots.
 _Avoid_: Account room, device hub, cloud sync socket
 
 **Shared Root Sync Room**:
-A dedicated `Sync Room` (`lava:root:<rootId>`) woven symmetrically by all collaborators holding the epoch-bound capability for a specific Shared Root, isolating admission, transport bearer secrets (`roomKey`), and multiplexed root/document channels to that Root.
+A dedicated `Sync Room` (`lava:root:<rootId>`) woven symmetrically by all collaborators holding the epoch-bound capability for a specific Shared Root, isolating admission, transport bearer secrets (`roomKey`), and multiplexed root and document channels to that Root.
 _Avoid_: Workspace room, host server room, folder session
 
-**Content Channel**:
-A durable sub-channel within a Sync Room replicating `Fugue` document mutations or `MovableTree` structural changes via `Quilter` with causal stability and Merkle anti-entropy.
+**User Channel**:
+An entity-scoped channel (`lava:user:<userId>`) within a Personal Sync Room multiplexed via a `MuxSeam` into a personal root catalog sub-seam, a device registry sub-seam, and a peer keyring sub-seam.
+_Avoid_: Personal roots socket, account channel, device poll loop
+
+**Personal Root Catalog**:
+A replicated `LWWMap` registry of personal `RootManifest`s synchronized across a user's enrolled devices over the User Channel.
+_Avoid_: Workspace list, root poll payload, folder index
+
+**Root Channel**:
+An entity-scoped channel (`lava:root:<rootId>`) within a Sync Room multiplexed via a `MuxSeam` into a structural tree sub-seam and an access policy sub-seam.
+_Avoid_: Tree socket, root pipe, workspace stream
+
+**Document Channel**:
+An entity-scoped channel (`lava:doc:<docId>`) within a Sync Room multiplexed via a `MuxSeam` into a durable content sub-seam and an ephemeral presence sub-seam.
+_Avoid_: Document socket, file stream, editor pipe
+
+**Content Sub-Seam**:
+A durable multiplexed sub-seam replicating `Document` mutations, `MovableTree` hierarchies, or `RootAccessPolicy` state via `Quilter` with causal stability and Merkle anti-entropy.
 _Avoid_: Data stream, CRDT channel, sync pipe
 
-**Presence Channel**:
-An ephemeral, high-frequency sub-channel within a Sync Room replicating volatile collaborator awareness (cursor positions, selection ranges, viewports) via `EphemeralMap`.
+**Presence Sub-Seam**:
+An ephemeral, high-frequency multiplexed sub-seam within a Document Channel replicating volatile collaborator awareness (cursor positions, selection ranges, viewports) via `EphemeralMap`.
 _Avoid_: Cursor socket, awareness channel, UI stream
 
 **Pinned Node**:
@@ -145,7 +165,7 @@ A secondary, non-authoritative relational or search index (maintained in SQLite 
 _Avoid_: Source of truth, persistent state, master record
 
 **Projection Pipeline**:
-An asynchronous, backpressured event processing pipeline that subscribes reactively to domain repository change flows, debounces CRDT mutations, and incrementally updates SQLite full-text, graph, and tree watermark indices.
+An asynchronous, backpressured event processing pipeline that subscribes reactively to Domain Store change flows, debounces CRDT mutations, and incrementally updates SQLite full-text, graph, and tree watermark indices.
 _Avoid_: Background sync, batch exporter, indexing script
 
 **FTS Index**:
@@ -204,13 +224,21 @@ _Avoid_: Auth module, crypto service, login manager
 The pure CRDT package in `core` providing decentralized access control via replicated access policy CRDTs, pairwise X25519 encrypted key boxes, and lazy epoch ratchets.
 _Avoid_: Permission manager, ACL module, authz service
 
-**Domain Repository**:
-A deep domain module in `core` bound directly to infrastructure seams (`DurableStore`, `SqlDriver`, `Loom`) that decouples Circuit Presenters from low-level Kuilt CRDT stores and SQLite projections, exposing read-optimized `StateFlow` streams, reactive domain change flows, and self-contained mutation methods.
-_Avoid_: UseCase, Interactor, Gateway, LavaEngine
+**Domain Store**:
+An authoritative local domain state and persistence module owning a single domain aggregate's CRDT lifecycle, reference-counted in-memory caching, atomic persistence to `DurableStore`, and reactive domain change events, with zero networking awareness.
+_Avoid_: Domain Repository, UseCase, Interactor, Gateway, LavaEngine
+
+**Replication Service**:
+A seam-bound synchronization module that bridges a single Domain Store with a multiplexed transport sub-seam to exchange CRDT deltas and anti-entropy state across peers.
+_Avoid_: SyncRepository, NetworkStore, ReplicatorManager
+
+**Coordinator**:
+An application-level orchestration module that subscribes to Domain Store events and manages cross-service workflows such as room lifecycle, seam multiplexing, and interactive device pairing.
+_Avoid_: LavaEngine, SyncRepository, GodService, Interactor
 
 **Document Session**:
-A reference-counted, lifecycle-managed runtime container that serves as the sole in-memory owner of an active document CRDT instance, encapsulating atomic persistence, local undo/redo group management, and reactive change emission.
-_Avoid_: Document controller, editor instance, document handle
+An interactive editing handle over a leased `Document` instance from `DocumentStore`, binding local editor state and resolving collaborator `CaretAnchor`s against the document's `Rope`.
+_Avoid_: Document controller, editor instance, document owner
 
 **Frame-Paced Presence Flow**:
 A conflated state flow for volatile collaborator presence updates aligned with display vsync (16ms) to prevent recomposition thrashing.
