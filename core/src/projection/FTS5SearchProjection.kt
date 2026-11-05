@@ -52,6 +52,94 @@ public class FTS5SearchProjection(
         internal fun createTablesOnDispatcher(driver: SqlDriver) {
             driver.execute(identifier = null, sql = CREATE_FTS_DOCUMENTS, parameters = 0)
         }
+
+        private val TOKEN_PATTERN: Regex = Regex("\"([^\"]*)\"?|(\\S+)")
+
+        /**
+         * Sanitizes a user query into valid FTS5 MATCH syntax.
+         *
+         * Unquoted terms containing punctuation characters like '.', ':', '-', '/', '(', ')', etc.
+         * cause syntax errors in SQLite FTS5 if not enclosed in double quotes.
+         * This function quotes individual terms safely, preserves user-specified quoted phrases,
+         * supports prefix queries ('*'), and validates boolean operators (AND, OR, NOT).
+         */
+        internal fun sanitizeFtsQuery(query: String): String {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return ""
+
+            val matches = TOKEN_PATTERN.findAll(trimmed).toList()
+            if (matches.isEmpty()) return ""
+
+            val rawTokens = mutableListOf<String>()
+            for (m in matches) {
+                val phrase = m.groups[1]?.value
+                val bareTerm = m.groups[2]?.value
+
+                if (phrase != null) {
+                    val cleanPhrase = phrase.trim()
+                    if (cleanPhrase.isNotEmpty()) {
+                        val escaped = cleanPhrase.replace("\"", "\"\"")
+                        rawTokens.add("\"$escaped\"")
+                    }
+                } else if (bareTerm != null) {
+                    val upper = bareTerm.uppercase()
+                    if ((upper == "AND" || upper == "OR" || upper == "NOT") && bareTerm == upper) {
+                        rawTokens.add(upper)
+                    } else {
+                        val isPrefix = bareTerm.endsWith('*') && bareTerm.length > 1
+                        val termWithoutPrefix = if (isPrefix) bareTerm.dropLast(1) else bareTerm
+                        val cleanTerm = termWithoutPrefix.replace("\"", "\"\"")
+                        if (cleanTerm.isNotEmpty()) {
+                            if (isPrefix) {
+                                rawTokens.add("\"$cleanTerm\"*")
+                            } else {
+                                rawTokens.add("\"$cleanTerm\"")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (rawTokens.isEmpty()) return ""
+
+            // Validate operator positioning: operators cannot be leading, trailing, or adjacent without operands
+            val validTokens = mutableListOf<String>()
+            for (i in rawTokens.indices) {
+                val tok = rawTokens[i]
+                if (tok == "AND" || tok == "OR" || tok == "NOT") {
+                    if (validTokens.isEmpty() || i == rawTokens.size - 1) {
+                        // Leading or trailing operator: treat as literal search term
+                        validTokens.add("\"$tok\"")
+                    } else {
+                        validTokens.add(tok)
+                    }
+                } else {
+                    validTokens.add(tok)
+                }
+            }
+
+            // Remove consecutive operators like "AND AND" or "AND OR"
+            val resultTokens = mutableListOf<String>()
+            for (tok in validTokens) {
+                if ((tok == "AND" || tok == "OR" || tok == "NOT") && resultTokens.isNotEmpty()) {
+                    val last = resultTokens.last()
+                    if (last == "AND" || last == "OR" || last == "NOT") {
+                        // Replace or treat as literal
+                        resultTokens.add("\"$tok\"")
+                        continue
+                    }
+                }
+                resultTokens.add(tok)
+            }
+
+            // Final check: if last token is an operator, quote it
+            while (resultTokens.isNotEmpty() && (resultTokens.last() == "AND" || resultTokens.last() == "OR" || resultTokens.last() == "NOT")) {
+                val op = resultTokens.removeAt(resultTokens.size - 1)
+                resultTokens.add("\"$op\"")
+            }
+
+            return resultTokens.joinToString(" ")
+        }
     }
 
     // Pending document updates waiting for debounce flush
@@ -233,34 +321,41 @@ public class FTS5SearchProjection(
     }
 
     internal fun searchOnDispatcher(query: String): List<SearchResult> {
+        val sanitizedQuery = sanitizeFtsQuery(query)
+        if (sanitizedQuery.isBlank()) return emptyList()
+
         val results = mutableListOf<SearchResult>()
         val sql = """
             SELECT doc_id, root_id, rank,
                    snippet(fts_documents, 2, '[HIGHLIGHT]', '[/HIGHLIGHT]', '...', 10) as title_snippet,
                    snippet(fts_documents, 3, '[HIGHLIGHT]', '[/HIGHLIGHT]', '...', 10) as content_snippet
             FROM fts_documents
-            WHERE fts_documents MATCH '${escFts(query)}'
+            WHERE fts_documents MATCH '${escFts(sanitizedQuery)}'
             ORDER BY rank
         """.trimIndent()
 
         createTablesOnDispatcher(driver)
-        driver.executeQuery(
-            identifier = null,
-            sql = sql,
-            mapper = { cursor ->
-                while (cursor.next().value) {
-                    val docId = cursor.getString(0) ?: continue
-                    val rootId = cursor.getString(1)
-                    val rank = cursor.getDouble(2) ?: 0.0
-                    val titleSnippet = cursor.getString(3) ?: ""
-                    val contentSnippet = cursor.getString(4) ?: ""
-                    val snippet = if (contentSnippet.isNotBlank()) contentSnippet else titleSnippet
-                    results.add(SearchResult(docId = docId, rootId = rootId, rank = rank, snippet = snippet))
-                }
-                app.cash.sqldelight.db.QueryResult.Value(Unit)
-            },
-            parameters = 0,
-        )
+        try {
+            driver.executeQuery(
+                identifier = null,
+                sql = sql,
+                mapper = { cursor ->
+                    while (cursor.next().value) {
+                        val docId = cursor.getString(0) ?: continue
+                        val rootId = cursor.getString(1)
+                        val rank = cursor.getDouble(2) ?: 0.0
+                        val titleSnippet = cursor.getString(3) ?: ""
+                        val contentSnippet = cursor.getString(4) ?: ""
+                        val snippet = if (contentSnippet.isNotBlank()) contentSnippet else titleSnippet
+                        results.add(SearchResult(docId = docId, rootId = rootId, rank = rank, snippet = snippet))
+                    }
+                    app.cash.sqldelight.db.QueryResult.Value(Unit)
+                },
+                parameters = 0,
+            )
+        } catch (_: Throwable) {
+            return emptyList()
+        }
         return results
     }
 

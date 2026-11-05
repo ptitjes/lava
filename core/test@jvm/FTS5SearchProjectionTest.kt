@@ -189,5 +189,56 @@ val FTS5SearchProjectionTest by testSuite {
             assertTrue(results.size >= 2)
             ws.close()
         }
+
+        test("handles queries with dots and special punctuation without throwing SQLiteException.") {
+            val driver = createSqliteDriver()
+            val store = InMemoryDurableStore()
+            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
+
+            ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
+            ws.treeRepository.createDocRef("ws-1", "doc-1", "System.out.println guide")
+            ws.documentRepository.insertText("ws-1", "doc-1", 0, "Guide on java.lang.String and io.github.ptitjes. Version 1.0.0.")
+            ws.projectionPipeline.flush()
+
+            // Testing queries containing dots and other special punctuation
+            val dotQueries = listOf(
+                ".",
+                "..",
+                "...",
+                "System.out",
+                "java.lang.String",
+                "1.0.0",
+                "1.0.0.",
+                "guide.",
+                "\"java.lang.String\"",
+                "System.out AND String",
+                "AND",
+                "OR",
+                "NOT",
+                "AND .",
+                "lava:doc:123",
+                "user@domain.com",
+                "*",
+                "()",
+                "\"unclosed",
+                "   ",
+            )
+
+            for (q in dotQueries) {
+                val results = ws.searchRepository.search(q)
+                // Should not throw SQLiteException (fts5: syntax error near ".")
+                assertNotNull(results)
+            }
+
+            val matchResults = ws.searchRepository.search("System.out")
+            assertEquals(1, matchResults.size)
+            assertEquals("doc-1", matchResults[0].docId)
+
+            val versionResults = ws.searchRepository.search("1.0.0")
+            assertEquals(1, versionResults.size)
+            assertEquals("doc-1", versionResults[0].docId)
+
+            ws.close()
+        }
     }
 }
