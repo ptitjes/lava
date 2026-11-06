@@ -4,7 +4,6 @@ import app.cash.sqldelight.db.SqlDriver
 import com.slack.circuit.foundation.Circuit
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.runtime.ui.Ui
-import com.slack.circuit.runtime.ui.ui
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Multibinds
@@ -25,33 +24,6 @@ import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
 import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
 import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
-import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
-import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
-import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUi
-import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
-import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
-import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsUi
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUi
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridPresenter
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
-import io.github.ptitjes.lava.ui.screens.grid.EditorGridUi
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringPresenter
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUi
-import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingPresenter
-import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingScreen
-import io.github.ptitjes.lava.ui.screens.pairing.DevicePairingUi
-import io.github.ptitjes.lava.ui.screens.search.OmnisearchPresenter
-import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
-import io.github.ptitjes.lava.ui.screens.search.OmnisearchUi
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorPresenter
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
-import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorUi
-import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchPresenter
-import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchScreen
-import io.github.ptitjes.lava.ui.screens.workbench.WorkbenchUi
 import kotlinx.coroutines.CoroutineDispatcher
 import us.tractat.kuilt.core.Loom
 
@@ -108,51 +80,10 @@ public interface CircuitGraphModule {
     public fun provideCircuit(
         presenterFactories: Set<Presenter.Factory>,
         uiFactories: Set<Ui.Factory>,
-        workbenchFactory: WorkbenchPresenter.Factory,
-        treeNavigatorFactory: TreeNavigatorPresenter.Factory,
-        documentEditorFactory: DocumentEditorPresenter.Factory,
-        omnisearchFactory: OmnisearchPresenter.Factory,
-        peerKeyringPresenter: PeerKeyringPresenter,
-        rootAccessPolicyFactory: RootAccessPolicyPresenter.Factory,
-        devicePairingFactory: DevicePairingPresenter.Factory,
-        networkDiagnosticsPresenter: NetworkDiagnosticsPresenter,
-        editorGridFactory: EditorGridPresenter.Factory,
     ): Circuit {
-        val compositePresenterFactory = Presenter.Factory { screen, navigator, context ->
-            when (screen) {
-                is WorkbenchScreen -> workbenchFactory.create(screen)
-                is TreeNavigatorScreen -> treeNavigatorFactory.create(screen, navigator)
-                is DocumentEditorScreen -> documentEditorFactory.create(screen, navigator)
-                is OmnisearchScreen -> omnisearchFactory.create(screen, navigator)
-                is PeerKeyringScreen -> peerKeyringPresenter
-                is RootAccessPolicyScreen -> rootAccessPolicyFactory.create(screen, navigator)
-                is DevicePairingScreen -> devicePairingFactory.create(screen)
-                is NetworkDiagnosticsScreen -> networkDiagnosticsPresenter
-                is EditorGridScreen -> editorGridFactory.create(screen, navigator)
-                else -> null
-            }
-        }
-
-        val compositeUiFactory = Ui.Factory { screen, context ->
-            when (screen) {
-                is WorkbenchScreen -> ui<WorkbenchScreen.State> { state, modifier -> WorkbenchUi(state, modifier) }
-                is TreeNavigatorScreen -> ui<TreeNavigatorScreen.State> { state, modifier -> TreeNavigatorUi(state, modifier) }
-                is DocumentEditorScreen -> ui<DocumentEditorScreen.State> { state, modifier -> DocumentEditorUi(state, modifier) }
-                is OmnisearchScreen -> ui<OmnisearchScreen.State> { state, modifier -> OmnisearchUi(state, modifier) }
-                is PeerKeyringScreen -> ui<PeerKeyringScreen.State> { state, modifier -> PeerKeyringUi(state, modifier) }
-                is RootAccessPolicyScreen -> ui<RootAccessPolicyScreen.State> { state, modifier -> RootAccessPolicyUi(state, modifier) }
-                is DevicePairingScreen -> ui<DevicePairingScreen.State> { state, modifier -> DevicePairingUi(state, modifier) }
-                is NetworkDiagnosticsScreen -> ui<NetworkDiagnosticsScreen.State> { state, modifier -> NetworkDiagnosticsUi(state, modifier) }
-                is EditorGridScreen -> ui<EditorGridScreen.State> { state, modifier -> EditorGridUi(state, modifier) }
-                else -> null
-            }
-        }
-
         return Circuit.Builder()
             .addPresenterFactories(presenterFactories)
-            .addPresenterFactory(compositePresenterFactory)
             .addUiFactories(uiFactories)
-            .addUiFactory(compositeUiFactory)
             .build()
     }
 

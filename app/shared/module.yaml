@@ -52,9 +52,13 @@ dependencies@iosSimulatorArm64:
 settings:
   kotlin:
     serialization: enabled
+    freeCompilerArgs:
+      - "-Xcompiler-plugin-order=dev.zacsweers.metro.compiler>androidx.compose.compiler.plugins.kotlin"
     compilerPlugins:
       - id: dev.zacsweers.metro.compiler
         dependency: $libs.metro.compiler.plugin
+        options:
+          enable-circuit-codegen: true
   compose:
     enabled: true
     resources:

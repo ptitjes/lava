@@ -46,6 +46,7 @@ import io.github.ptitjes.lava.ui.components.StatusBanner
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
+@Inject
 @Composable
 public fun NetworkDiagnosticsUi(
     state: NetworkDiagnosticsScreen.State,
@@ -96,18 +97,6 @@ public fun NetworkDiagnosticsUi(
                 ChannelTelemetrySection(state = state)
             }
         }
-    }
-}
-
-@ContributesIntoSet(AppScope::class)
-@Inject
-public class NetworkDiagnosticsUiFactory : Ui.Factory {
-    override fun create(screen: Screen, context: CircuitContext): Ui<*>? = when (screen) {
-        is NetworkDiagnosticsScreen -> ui<NetworkDiagnosticsScreen.State> { state, modifier ->
-            NetworkDiagnosticsUi(state = state, modifier = modifier)
-        }
-
-        else -> null
     }
 }
 

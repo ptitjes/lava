@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.workbench.TrashIcon
@@ -47,8 +48,8 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.util.createClipEntry
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalComposeUiApi::class)
 @CircuitInject(RootAccessPolicyScreen::class, AppScope::class)
+@Inject
 @Composable
 public fun RootAccessPolicyUi(
     state: RootAccessPolicyScreen.State,

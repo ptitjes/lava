@@ -140,8 +140,8 @@ public class RootAccessPolicyPresenter(
     @AssistedFactory
     public fun interface Factory {
         public fun create(
-            screen: RootAccessPolicyScreen,
-            navigator: Navigator?,
+            @Assisted screen: RootAccessPolicyScreen,
+            @Assisted navigator: Navigator?,
         ): RootAccessPolicyPresenter
     }
 
