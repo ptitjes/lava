@@ -57,12 +57,21 @@ public class LavaNetworkRoomManager(
     private val roomRuntimes = mutableMapOf<String, RoomRuntime>()
     private val roomFlows = mutableMapOf<String, MutableStateFlow<Room?>>()
     private val muxSeams = mutableMapOf<String, MuxSeam>()
+    private val channelRoomKeys = mutableMapOf<String, String>()
 
     private val _activeRoomsState = MutableStateFlow<Map<String, Room>>(emptyMap())
     override val activeRooms: StateFlow<Map<String, Room>> = _activeRoomsState.asStateFlow()
 
     private fun updateActiveRoomsState() {
         _activeRoomsState.value = roomFlows.mapNotNull { (k, v) -> v.value?.let { k to it } }.toMap()
+    }
+
+    override fun setChannelRoomKey(channelId: String, roomKey: String?) {
+        if (roomKey != null) {
+            channelRoomKeys[channelId] = roomKey
+        } else {
+            channelRoomKeys.remove(channelId)
+        }
     }
 
     private class RoomRuntime(
@@ -86,10 +95,11 @@ public class LavaNetworkRoomManager(
         val existing = mutex.withLock { muxSeams[channelId] }
         if (existing != null) return@withContext existing
 
+        val rKey = mutex.withLock { channelRoomKeys[channelId] }
         val pattern = Pattern(
             sessionName = channelId,
             maxPeers = 16,
-            roomKey = null,
+            roomKey = rKey,
         )
         val rawSeam = loom.weave(Rendezvous.New(pattern))
         mutex.withLock {

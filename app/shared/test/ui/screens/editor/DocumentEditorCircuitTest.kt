@@ -240,6 +240,7 @@ val DocumentEditorCircuitTest by testSuite {
                     name = "LiveDoc.md",
                     docTypeId = DocTypeIds.TEXT,
                 )
+                wsA.documentStore.setDocTypeId("doc-live", DocTypeIds.TEXT)
 
                 wsB.treeStore.createRoot("SharedRoot", rootId = "root-shared")
                 wsB.treeStore.createDocRef(
@@ -248,6 +249,7 @@ val DocumentEditorCircuitTest by testSuite {
                     name = "LiveDoc.md",
                     docTypeId = DocTypeIds.TEXT,
                 )
+                wsB.documentStore.setDocTypeId("doc-live", DocTypeIds.TEXT)
                 val handleB = wsB.documentStore.acquireLease("doc-live", DocTypeIds.TEXT)
 
                 val screen = DocumentEditorScreen(rootId = "root-shared", docId = "doc-live")
@@ -274,6 +276,19 @@ val DocumentEditorCircuitTest by testSuite {
                         }
                         wsB.documentStore.saveDocument("doc-live")
                         wsB.presenceService.updateLocalCaret("doc-live", 7)
+
+                        wsA.documentStore.mergeRemoteDocumentState(
+                            "doc-live",
+                            io.github.ptitjes.lava.core.crdt.TextCrdt.encode((handleB.document as Text).currentState),
+                        )
+                        wsA.presenceService.updateRemotePresence(
+                            "doc-live",
+                            io.github.ptitjes.lava.core.sync.PeerPresence(
+                                peerId = "peer-editor-b",
+                                cursor = io.github.ptitjes.lava.core.sync.CursorPosition(7),
+                                updatedAt = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                            ),
+                        )
 
                         while (state.text != "Synced over CRDT!" || state.remoteCarets.none { it.peerId == "peer-editor-b" && it.offset == 7 }) {
                             state = awaitItem()

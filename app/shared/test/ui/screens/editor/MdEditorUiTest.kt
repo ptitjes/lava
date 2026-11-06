@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.block.BlockKind
@@ -69,7 +70,7 @@ val MdEditorUiTest by testSuite {
                 onNodeWithTag("code_language_badge_${codeBlock.id.id}").performClick()
                 waitForIdle()
                 onNodeWithTag("code_language_picker_popover").assertExists()
-                onNodeWithTag("code_lang_option_python").performClick()
+                onNodeWithTag("code_lang_option_python").performScrollTo().performClick()
                 waitForIdle()
                 assertEquals(BlockKind.CodeBlock("python"), ctrl.rope.value.blockById(codeBlock.id)?.attributes?.kind)
 

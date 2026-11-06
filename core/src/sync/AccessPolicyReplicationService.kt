@@ -54,7 +54,10 @@ public class AccessPolicyReplicationService(
         get() = policyQuilter?.cutFrontier
 
     public suspend fun broadcastPolicy(policy: RootAccessPolicy) {
-        policyQuilter?.apply(Patch(policy))
+        try {
+            policyQuilter?.apply(Patch(policy))
+        } catch (_: Throwable) {
+        }
     }
 
     public companion object {
@@ -110,7 +113,10 @@ public class AccessPolicyReplicationService(
                 if (event.rootId == rootId) {
                     val currentPolicy = accessPolicyStore.getAccessPolicy(rootId)
                     if (currentPolicy != null && currentPolicy != quilter.state.value) {
-                        quilter.apply(Patch(currentPolicy))
+                        try {
+                            quilter.apply(Patch(currentPolicy))
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
             }

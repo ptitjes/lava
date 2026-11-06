@@ -65,11 +65,14 @@ public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLoca
     fun matchesIri(rawDeclaredIri: String, base: String): Pair<Boolean, String> {
         if (rawDeclaredIri.isEmpty()) return false to ""
         val expanded = QuadExtractor.expandCurieOrIri(rawDeclaredIri, prefixes, base)
+        val lastSegment = expanded.substringAfterLast('/')
+        val lastHash = if ('#' in lastSegment) lastSegment.substringAfterLast('#') else lastSegment
         val matches = rawDeclaredIri == cleanQuery ||
             expanded == cleanQuery ||
             expanded == expandedQuery ||
             rawDeclaredIri == fragmentSuffix ||
-            expanded.endsWith(fragmentSuffix)
+            expanded.endsWith(fragmentSuffix) ||
+            lastHash == cleanQuery
         return matches to expanded
     }
 

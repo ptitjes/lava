@@ -725,11 +725,12 @@ public class MdldEditorController(
         if (!wasCollapsed) return
 
         // Trigger `@` EntityMention when `@` is typed at start of block or after whitespace (outside `{...}`)
-        if (typedText == "@") {
+        if (typedText.endsWith("@")) {
+            val triggerIndex = caretAfter - 1
             val blockStart = currentBlock.charRange.first
-            val prefixInBlock = currentRope.text(blockStart..<caretBefore)
+            val prefixInBlock = currentRope.text(blockStart..<triggerIndex)
             val insideUnclosedBraces = prefixInBlock.lastIndexOf('{') > prefixInBlock.lastIndexOf('}')
-            val atStartOrSpace = caretBefore == blockStart || prefixInBlock.last().isWhitespace()
+            val atStartOrSpace = triggerIndex == blockStart || prefixInBlock.last().isWhitespace()
             if (!insideUnclosedBraces && atStartOrSpace) {
                 val candidates = completionProvider.complete(
                     MdldCompletionContext(
@@ -744,7 +745,7 @@ public class MdldEditorController(
                         MdldCompletionState(
                             kind = MdldCompletionKind.EntityMention,
                             blockId = currentBlock.id,
-                            triggerIndex = caretBefore,
+                            triggerIndex = triggerIndex,
                             tokenPrefix = "",
                             query = "",
                             candidates = candidates,

@@ -305,8 +305,13 @@ public class LavaSearchQueryService(
     }
 
     override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? = withContext(dispatcher) {
-        val rawText = projectionPipeline.documentStore.peekDocument(docId)?.currentRope?.text()
-            ?: runCatching { projectionPipeline.documentStore.readDocumentText(docId) }.getOrNull()
+        val liveDoc = projectionPipeline.documentStore.peekDocument(docId)
+        @Suppress("UNCHECKED_CAST")
+        val liveRope = (liveDoc as? io.github.ptitjes.lava.core.crdt.RichText<*, *>)?.currentRope as? io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
+        if (liveRope != null) {
+            return@withContext FragmentResolver.resolve(liveRope, fragment)
+        }
+        val rawText = runCatching { projectionPipeline.documentStore.readDocumentText(docId) }.getOrNull()
             ?: return@withContext null
         if (rawText.isBlank()) return@withContext null
         val richText = parser.parse(peerId, rawText)
@@ -459,7 +464,7 @@ public class LavaSearchQueryService(
             }
         }
 
-        val mdldLinkRegex = Regex("""\[(.*?)\]\{\+(.*?)(?:\s.*?)?\}""")
+        val mdldLinkRegex = Regex("""\[(.*?)\]\s*\{[^}]*?\+([^\s}]+)""")
         for (match in mdldLinkRegex.findAll(content)) {
             val label = match.groupValues[1]
             val target = match.groupValues[2].trim()
@@ -520,7 +525,7 @@ public class LavaSearchQueryService(
         for (candidate in candidates) {
             val searchResults = search(candidate)
             for (res in searchResults) {
-                if (res.docId == activeDocId) continue
+                if (candidate == activeDocTitle && res.docId == activeDocId) continue
                 results.add(
                     UnlinkedMentionItemState(
                         sourceDocId = res.docId,

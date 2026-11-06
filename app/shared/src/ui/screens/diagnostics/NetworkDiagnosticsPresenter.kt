@@ -11,8 +11,9 @@ import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesIntoSet
-import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
@@ -21,28 +22,21 @@ import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
-@Inject
+@AssistedInject
 public class NetworkDiagnosticsPresenter(
     public val diagnosticsService: NetworkDiagnosticsService,
     public val projectionPipeline: ProjectionPipeline? = null,
-    private val navigator: Navigator? = null,
+    @Assisted private val screen: NetworkDiagnosticsScreen = NetworkDiagnosticsScreen(),
+    @Assisted private val navigator: Navigator? = null,
 ) : Presenter<NetworkDiagnosticsScreen.State> {
 
-    @ContributesIntoSet(AppScope::class)
-    @Inject
-    public class Factory(
-        private val diagnosticsService: NetworkDiagnosticsService,
-        private val projectionPipeline: ProjectionPipeline? = null,
-    ) : Presenter.Factory {
-        override fun create(
-            screen: Screen,
-            navigator: Navigator,
-            context: CircuitContext,
-        ): Presenter<*>? = when (screen) {
-            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(diagnosticsService, projectionPipeline, navigator)
-            else -> null
-        }
+    @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
+    @AssistedFactory
+    public fun interface Factory {
+        public fun create(
+            screen: NetworkDiagnosticsScreen,
+            navigator: Navigator?,
+        ): NetworkDiagnosticsPresenter
     }
 
     @Composable

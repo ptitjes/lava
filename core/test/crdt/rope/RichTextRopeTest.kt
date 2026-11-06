@@ -180,7 +180,7 @@ private class ReferenceRichTextModel<B, S>(
     fun spansIn(range: IntRange): List<RichSpanRange<S>> {
         if (range.isEmpty()) return emptyList()
         return spans().filter { s ->
-            s.start <= range.last && s.end >= range.first
+            if (s.start == s.end) s.start in range else s.start <= range.last && s.end > range.first
         }
     }
 }

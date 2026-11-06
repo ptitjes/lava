@@ -140,10 +140,9 @@ public class DevicePairingPresenter(
                         is DevicePairingState.WaitingForConfirmation -> {
                             targetDeviceFingerprint = sessionState.deviceFingerprint
                             targetDeviceName = sessionState.deviceName
-                            if (deviceNameInput.isBlank() && pendingConfirmDeviceName == null) {
+                            if ((deviceNameInput.isBlank() || deviceNameInput == "New Secondary Device") && pendingConfirmDeviceName == null) {
                                 deviceNameInput = sessionState.deviceName
                             }
-                            isSasValid = true
                         }
                         is DevicePairingState.Delegating -> {
                             isAuthorizing = true
@@ -253,7 +252,7 @@ public class DevicePairingPresenter(
                         deviceNameInput = event.name
                     }
                     is DevicePairingScreen.Event.ConfirmAuthorization -> {
-                        val name = event.deviceName.ifBlank { deviceNameInput.ifBlank { targetDeviceName.orEmpty() } }.takeIf { it.isNotBlank() }
+                        val name = event.deviceName.ifBlank { targetDeviceName?.ifBlank { null } ?: deviceNameInput }.takeIf { it.isNotBlank() }
                         pendingConfirmDeviceName = name
                         val session = joinerSession
                         if (session != null) {

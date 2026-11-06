@@ -142,9 +142,9 @@ public class LavaDevicePairingCoordinator(
         }
     }
 
-    override suspend fun executeJoin(pairingUri: String, deviceName: String): Boolean {
+    override suspend fun executeJoin(pairingUri: String, deviceName: String): Boolean = withContext(dispatcher) {
         val session = createPairingJoinerSession(pairingUri)
-        return try {
+        try {
             val completed = withTimeoutOrNull(15.seconds) {
                 val st = session.state.first {
                     it is DevicePairingState.WaitingForConfirmation ||
@@ -154,11 +154,12 @@ public class LavaDevicePairingCoordinator(
                 }
                 if (st is DevicePairingState.WaitingForConfirmation) {
                     session.confirmDelegation(deviceName)
-                    session.state.first {
+                    val nextSt = session.state.first {
                         it is DevicePairingState.Completed ||
                             it is DevicePairingState.Failed ||
                             it is DevicePairingState.Cancelled
-                    } is DevicePairingState.Completed
+                    }
+                    nextSt is DevicePairingState.Completed
                 } else {
                     st is DevicePairingState.Completed
                 }
@@ -228,6 +229,13 @@ public class LavaDevicePairingCoordinator(
                     var announcementJob: Job? = null
 
                     announcementJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            seam.peers.collect { peers ->
+                                if (peers.size > 1 && _sessionState.value is DevicePairingState.Advertising) {
+                                    runSuspendCatching { seam.broadcast(helloBytes) }
+                                }
+                            }
+                        }
                         while (isActive && _sessionState.value is DevicePairingState.Advertising) {
                             runSuspendCatching { seam.broadcast(helloBytes) }
                             delay(50.milliseconds)
@@ -317,8 +325,8 @@ public class LavaDevicePairingCoordinator(
             return this
         }
 
-        override suspend fun awaitCompletion(timeout: Duration): Result<Unit> {
-            return try {
+        override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = withContext(dispatcher) {
+            try {
                 withTimeout(timeout) {
                     val terminal = state.first {
                         it is DevicePairingState.Completed ||
@@ -436,6 +444,13 @@ public class LavaDevicePairingCoordinator(
 
                         val authBytes = json.encodeToString(PairingMessage.serializer(), authMsg).encodeToByteArray()
 
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            seam.peers.collect { peers ->
+                                if (peers.size > 1 && _sessionState.value is DevicePairingState.Delegating) {
+                                    runSuspendCatching { seam.broadcast(authBytes) }
+                                }
+                            }
+                        }
                         while (isActive && _sessionState.value is DevicePairingState.Delegating) {
                             runSuspendCatching { seam.broadcast(authBytes) }
                             delay(50.milliseconds)
@@ -504,8 +519,8 @@ public class LavaDevicePairingCoordinator(
             pendingConfirmationDeferred?.complete(customDeviceName)
         }
 
-        override suspend fun awaitCompletion(timeout: Duration): Result<Unit> {
-            return try {
+        override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = withContext(dispatcher) {
+            try {
                 withTimeout(timeout) {
                     val terminal = state.first {
                         it is DevicePairingState.Completed ||

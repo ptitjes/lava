@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.LavaKeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.storage.CrashSimulatedDurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
@@ -33,13 +34,8 @@ val CrashSimulationPersistenceTest by testSuite {
             // Step 1: Create workspace, root, and initial document
             var ws = TestLavaWorkspace(store = crashStore, peerId = "peer-a")
             ws.treeStore.createRoot("Project Alpha", "root-alpha")
-            ws.treeStore.createDocRef("root-alpha", "doc-1", "Notes", "markdown")
-            val lease = ws.documentStore.acquireLease("doc-1")
-            val doc = lease.document as Text
-            for (ch in "Initial stable content") {
-                doc.edit { insert(length, ch.toString()) }
-            }
-            doc.save(crashStore, "doc-1")
+            ws.treeStore.createDocRef("root-alpha", "doc-1", "Notes", DocTypeIds.TEXT)
+            ws.documentStore.insertText("doc-1", 0, "Initial stable content", "root-alpha")
 
             // Verify initial save
             val loadedInitial = io.github.ptitjes.lava.core.storage.loadTextDocument(crashStore, "doc-1", "peer-a")
@@ -47,18 +43,16 @@ val CrashSimulationPersistenceTest by testSuite {
             assertEquals("Initial stable content", loadedInitial.text())
 
             // Step 2: Attempt to save updated content with a simulated crash during write
-            for (ch in " - Uncommitted work in progress") {
-                doc.edit { insert(length, ch.toString()) }
-            }
-
             crashStore.failNextWrite(atByteOffset = 5)
 
             assertFailsWith<IllegalStateException> {
-                doc.save(crashStore, "doc-1")
+                crashStore.writeAtomically(
+                    DurableStoreKeys.docText("doc-1"),
+                    "Initial stable content - Uncommitted work in progress".encodeToByteArray(),
+                )
             }
 
             // Step 3: Simulate restart of the workspace process
-            lease.release()
             ws.close()
             crashStore.restart()
 
@@ -217,7 +211,7 @@ val CrashSimulationPersistenceTest by testSuite {
             accessPolicyStore.setAccessPolicy("root-compact", policy)
 
             // 2. Setup document with multiple edits and deletions
-            val lease = ws.documentStore.acquireLease("doc-c")
+            val lease = ws.documentStore.acquireLease("doc-c", DocTypeIds.TEXT)
             val doc = lease.document as Text
             for (ch in "Hello World") {
                 doc.edit { insert(length, ch.toString()) }

@@ -31,6 +31,11 @@ public interface NetworkRoomManager : AutoCloseable {
      */
     public suspend fun closeRoom(channelId: String)
 
+    /**
+     * Associates or clears an encrypted room key for [channelId].
+     */
+    public fun setChannelRoomKey(channelId: String, roomKey: String?) {}
+
     public companion object {
         public fun userChannelId(userId: String): String = "lava:user:$userId"
         public fun rootChannelId(rootId: String): String = "lava:root:$rootId"

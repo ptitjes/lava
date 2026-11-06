@@ -107,13 +107,20 @@ public class LavaSyncCoordinator(
     private fun observeRooms() {
         scope.launch {
             networkRoomManager.activeRooms.collect { rooms ->
-                _syncState.value = _syncState.value.copy(
-                    activeRooms = rooms.keys.toList(),
-                    isConnected = rooms.isNotEmpty(),
-                    connectedPeerCount = rooms.size,
-                )
+                updateSyncState(rooms.keys)
             }
         }
+    }
+
+    private fun updateSyncState(networkRooms: Set<String> = emptySet()) {
+        val rootRooms = treeServices.keys.map { NetworkRoomManager.rootChannelId(it) }
+        val userRooms = userCatalogServices.keys.map { NetworkRoomManager.userChannelId(it) }
+        val allActive = (networkRooms + rootRooms + userRooms).toList()
+        _syncState.value = _syncState.value.copy(
+            activeRooms = allActive,
+            isConnected = allActive.isNotEmpty(),
+            connectedPeerCount = allActive.size,
+        )
     }
 
     private fun observeIdentityAndUserCatalog() {
@@ -133,6 +140,7 @@ public class LavaSyncCoordinator(
                             )
                             userCatalogServices[userId] = service
                             service.start()
+                            updateSyncState()
                         }
                     }
                 }
@@ -197,6 +205,7 @@ public class LavaSyncCoordinator(
                 for (s in toStartAccess) s.start()
                 for (s in toCloseTree) s.close()
                 for (s in toCloseAccess) s.close()
+                updateSyncState()
             }
         }
     }
@@ -297,29 +306,67 @@ public class LavaSyncCoordinator(
                     }
                 }
             }
+
+            val contentKey = keyManagementService.getOrCreateRootContentKey(rootId, event.newEpoch)
+            val newRoomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, event.newEpoch)
+            rotateSharedRootEpoch(rootId, newRoomKey)
         }
     }
 
     override suspend fun hostSharedRoot(rootId: String, wsEndpoint: String): String {
-        treeStore.setRootShared(rootId, true)
         val key = keyManagementService.getOrCreateRootContentKey(rootId, 1L)
+        val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, key, 1L)
+        rotateSharedRootEpoch(rootId, roomKey)
+        treeStore.setRootShared(rootId, true)
         val inviteUri = LavaRendezvous.formatRootInviteUri(
             wsEndpoint = wsEndpoint,
             rootId = rootId,
             rootName = treeStore.roots.value.find { it.rootId == rootId }?.name ?: rootId,
-            roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, key, 1L),
+            roomKey = roomKey,
         )
         return inviteUri
     }
 
     override suspend fun joinSharedRoot(invite: LavaRendezvous.ParsedRootInviteUri): RootItemState {
+        rotateSharedRootEpoch(invite.rootId, invite.roomKey)
         val root = treeStore.createRoot(invite.name, invite.rootId)
         treeStore.setRootShared(root.rootId, true)
         return root.copy(isShared = true)
     }
 
     override suspend fun rotateSharedRootEpoch(rootId: String, roomKey: String) {
-        // Rotate the room key for the shared root
+        val channelId = NetworkRoomManager.rootChannelId(rootId)
+        networkRoomManager.setChannelRoomKey(channelId, roomKey)
+        networkRoomManager.closeRoom(channelId)
+
+        mutex.withLock {
+            val oldTree = treeServices.remove(rootId)
+            oldTree?.close()
+            val oldAccess = accessPolicyServices.remove(rootId)
+            oldAccess?.close()
+
+            val newTree = TreeReplicationService(
+                rootId = rootId,
+                networkRoomManager = networkRoomManager,
+                treeStore = treeStore,
+                dispatcher = dispatcher,
+            )
+            treeServices[rootId] = newTree
+
+            val newAccess = AccessPolicyReplicationService(
+                rootId = rootId,
+                networkRoomManager = networkRoomManager,
+                accessPolicyStore = accessPolicyStore,
+                keyManagementService = keyManagementService,
+                identityStore = identityStore,
+                dispatcher = dispatcher,
+            )
+            accessPolicyServices[rootId] = newAccess
+
+            newTree.start()
+            newAccess.start()
+            updateSyncState()
+        }
     }
 
     override fun disconnectSharedRootRoom(rootId: String) {

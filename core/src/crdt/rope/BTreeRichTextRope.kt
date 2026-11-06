@@ -444,7 +444,11 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
         if (candidates.isEmpty()) return emptyList()
 
         return resolveCandidateSpans(candidates).filter { span ->
-            span.start <= range.last && span.end >= range.first
+            if (span.start == span.end) {
+                span.start in range
+            } else {
+                span.start <= range.last && span.end > range.first
+            }
         }
     }
 

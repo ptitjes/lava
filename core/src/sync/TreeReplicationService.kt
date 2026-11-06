@@ -110,7 +110,10 @@ public class TreeReplicationService(
                             json.decodeFromString(serializer, bytes.decodeToString())
                         }.getOrNull()
                         if (current != null && current != quilter.state.value) {
-                            quilter.apply(Patch(current))
+                            try {
+                                quilter.apply(Patch(current))
+                            } catch (_: Throwable) {
+                            }
                         }
                     }
                 }

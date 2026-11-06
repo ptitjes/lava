@@ -89,6 +89,30 @@ public object FragmentResolver {
             )
         }
 
+        // 2b. Check CommonMark ATX headings in text lines if blocks were not partitioned into Heading kinds
+        val lines = rope.text().split('\n')
+        var charOffset = 0
+        val slugCounts = mutableMapOf<String, Int>()
+        for (line in lines) {
+            val headingMatch = Regex("^(#{1,6})\\s+(.+?)\\s*$").find(line)
+            if (headingMatch != null) {
+                val headingText = headingMatch.groupValues[2]
+                val baseSlug = slugify(headingText)
+                val count = slugCounts[baseSlug] ?: 0
+                slugCounts[baseSlug] = count + 1
+                val disambiguatedSlug = if (count == 0) baseSlug else "$baseSlug-$count"
+                if (disambiguatedSlug.equals(clean, ignoreCase = true) || baseSlug.equals(clean, ignoreCase = true) || headingText.equals(clean, ignoreCase = true)) {
+                    return FragmentResolution(
+                        type = FragmentType.HEADING_SLUG,
+                        spanId = null,
+                        unicodePosition = charOffset,
+                        label = headingText,
+                    )
+                }
+            }
+            charOffset += line.length + 1
+        }
+
         // 3. Check CRDT spanId
         val bySpanId = rope.spans.firstOrNull { it.spanId.value == clean }
         if (bySpanId != null) {

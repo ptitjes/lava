@@ -174,7 +174,7 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
                 val iriRes = searchService.resolveFragment("doc-arch", "http://lava.io/crdt/fugue")
                 assertNotNull(iriRes)
                 assertEquals(FragmentType.ENTITY_IRI, iriRes.type)
-                assertEquals("fugue", iriRes.label)
+                assertEquals("Fugue CRDT", iriRes.label)
 
                 // 2. Resolve local fragment / short ID
                 val shortRes = searchService.resolveFragment("doc-arch", "fugue")
@@ -285,7 +285,7 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
                     for (d in 1..5) {
                         launch(Dispatchers.Default) {
                             for (i in 1..20) {
-                                docStore.insertText("doc-storm-$d", (i - 1) * 10, "chunk-$i-d$d ", "root-storm")
+                                docStore.insertText("doc-storm-$d", (i - 1) * 20, "chunk-$i-d$d ", "root-storm")
                             }
                         }
                     }

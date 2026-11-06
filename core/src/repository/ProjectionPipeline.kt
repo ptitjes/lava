@@ -541,7 +541,20 @@ public class ProjectionPipeline(
         docTypeId: String = DocTypeIds.MARKDOWN_LD,
     ) {
         if (isClosed) return
-        val (ftsContent, quads, meta) = if (docTypeId == DocTypeIds.MARKDOWN_LD) {
+        val liveDoc = documentStore.peekDocument(docId)
+        @Suppress("UNCHECKED_CAST")
+        val liveMdldDoc = if (docTypeId == DocTypeIds.MARKDOWN_LD) {
+            liveDoc as? RichText<MdldBlock, MdldSpan>
+        } else null
+
+        val (ftsContent, quads, meta) = if (liveMdldDoc != null) {
+            val rope = liveMdldDoc.currentRope
+            Triple(
+                rope.text(),
+                QuadExtractor.extractQuads(rope, docId),
+                extractPrimaryMetadataFromRope(rope),
+            )
+        } else if (docTypeId == DocTypeIds.MARKDOWN_LD) {
             val parsed = MDLDCodec.parse(peerId, text)
             val rope = parsed.currentRope
             Triple(
@@ -638,8 +651,22 @@ public class ProjectionPipeline(
         docTypeId: String = DocTypeIds.MARKDOWN_LD,
     ) {
         if (isClosed) return
-        val (ftsContent, quads, meta) = if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-            val parsed = MDLDCodec.parse(peerId, text)
+        val liveDoc = documentStore.peekDocument(docId)
+        @Suppress("UNCHECKED_CAST")
+        val liveMdldDoc = if (docTypeId == DocTypeIds.MARKDOWN_LD) {
+            liveDoc as? RichText<MdldBlock, MdldSpan>
+        } else null
+
+        val (ftsContent, quads, meta) = if (liveMdldDoc != null) {
+            val rope = liveMdldDoc.currentRope
+            Triple(
+                rope.text(),
+                QuadExtractor.extractQuads(rope, docId),
+                extractPrimaryMetadataFromRope(rope),
+            )
+        } else if (docTypeId == DocTypeIds.MARKDOWN_LD) {
+            val rawText = runSuspendCatching { documentStore.readDocumentText(docId) }.getOrNull()?.ifEmpty { null } ?: text
+            val parsed = MDLDCodec.parse(peerId, rawText)
             val rope = parsed.currentRope
             Triple(
                 rope.text(),
@@ -755,7 +782,21 @@ public class ProjectionPipeline(
             val loadedDoc = loadDocumentByType(store, docId, docTypeId, peerId)
             val lamport = loadedDoc?.lamportClock ?: 0L
 
+            val liveDoc = documentStore.peekDocument(docId)
+            @Suppress("UNCHECKED_CAST")
+            val liveMdldDoc = if (docTypeId == DocTypeIds.MARKDOWN_LD) {
+                liveDoc as? RichText<MdldBlock, MdldSpan>
+            } else null
+
             val (ftsText, quads, primaryMeta) = when {
+                liveMdldDoc != null -> {
+                    val rope = liveMdldDoc.currentRope
+                    Triple(
+                        rope.text(),
+                        QuadExtractor.extractQuads(rope, docId),
+                        extractPrimaryMetadataFromRope(rope),
+                    )
+                }
                 docTypeId == DocTypeIds.MARKDOWN_LD -> {
                     val rawText = store.read(DurableStoreKeys.docText(docId))?.decodeToString()
                         ?: documentStore.readDocumentText(docId)

@@ -483,15 +483,15 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val effectiveNewAttrs: Block = when {
                 attributes is BlockAttributes && previousAttrs is BlockAttributes -> {
                     val targetLamport = maxOf(workingState.maxLamport(), previousAttrs.lamport, attributes.lamport) + 1L
-                    val stampedKind = if (attributes.kind != previousAttrs.kind || attributes.kindRegister.lamport <= previousAttrs.kindRegister.lamport) {
+                    val stampedKind = if (attributes.kind != previousAttrs.kind || attributes.kindRegister.lamport > previousAttrs.kindRegister.lamport) {
                         LWWRegister(attributes.kind, targetLamport, replicaId)
                     } else {
-                        attributes.kindRegister
+                        previousAttrs.kindRegister
                     }
-                    val stampedWrappers = if (attributes.wrappers != previousAttrs.wrappers || attributes.wrappersRegister.lamport <= previousAttrs.wrappersRegister.lamport) {
+                    val stampedWrappers = if (attributes.wrappers != previousAttrs.wrappers || attributes.wrappersRegister.lamport > previousAttrs.wrappersRegister.lamport) {
                         LWWRegister(attributes.wrappers, targetLamport, replicaId)
                     } else {
-                        attributes.wrappersRegister
+                        previousAttrs.wrappersRegister
                     }
                     BlockAttributes(
                         kindRegister = stampedKind,
@@ -500,25 +500,25 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 }
                 attributes is MdldBlock && previousAttrs is MdldBlock -> {
                     val targetLamport = maxOf(workingState.maxLamport(), previousAttrs.lamport, attributes.lamport) + 1L
-                    val stampedKind = if (attributes.kind != previousAttrs.kind || attributes.markdown.kindRegister.lamport <= previousAttrs.markdown.kindRegister.lamport) {
+                    val stampedKind = if (attributes.kind != previousAttrs.kind || attributes.markdown.kindRegister.lamport > previousAttrs.markdown.kindRegister.lamport) {
                         LWWRegister(attributes.kind, targetLamport, replicaId)
                     } else {
-                        attributes.markdown.kindRegister
+                        previousAttrs.markdown.kindRegister
                     }
-                    val stampedWrappers = if (attributes.wrappers != previousAttrs.wrappers || attributes.markdown.wrappersRegister.lamport <= previousAttrs.markdown.wrappersRegister.lamport) {
+                    val stampedWrappers = if (attributes.wrappers != previousAttrs.wrappers || attributes.markdown.wrappersRegister.lamport > previousAttrs.markdown.wrappersRegister.lamport) {
                         LWWRegister(attributes.wrappers, targetLamport, replicaId)
                     } else {
-                        attributes.markdown.wrappersRegister
+                        previousAttrs.markdown.wrappersRegister
                     }
-                    val stampedLd = if (attributes.ld != previousAttrs.ld || attributes.ldRegister.lamport <= previousAttrs.ldRegister.lamport) {
+                    val stampedLd = if (attributes.ld != previousAttrs.ld || attributes.ldRegister.lamport > previousAttrs.ldRegister.lamport) {
                         LWWRegister(attributes.ld, targetLamport, replicaId)
                     } else {
-                        attributes.ldRegister
+                        previousAttrs.ldRegister
                     }
-                    val stampedPrefix = if (attributes.prefixDeclaration != previousAttrs.prefixDeclaration || attributes.prefixRegister.lamport <= previousAttrs.prefixRegister.lamport) {
+                    val stampedPrefix = if (attributes.prefixDeclaration != previousAttrs.prefixDeclaration || attributes.prefixRegister.lamport > previousAttrs.prefixRegister.lamport) {
                         LWWRegister(attributes.prefixDeclaration, targetLamport, replicaId)
                     } else {
-                        attributes.prefixRegister
+                        previousAttrs.prefixRegister
                     }
                     MdldBlock(
                         markdown = BlockAttributes(kindRegister = stampedKind, wrappersRegister = stampedWrappers),

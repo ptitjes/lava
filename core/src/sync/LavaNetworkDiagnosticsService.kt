@@ -56,15 +56,15 @@ public class LavaNetworkDiagnosticsService(
 
     init {
         scope.launch {
-            networkRoomManager.activeRooms.collect { roomsMap ->
-                val activeRoomNames = roomsMap.keys.toList()
-                val isConnected = activeRoomNames.isNotEmpty()
+            syncCoordinator.syncState.collect { scState ->
+                val isConnected = scState.isConnected
                 val mode = if (isConnected) NetworkTransportMode.DirectP2P else NetworkTransportMode.Offline
 
                 _syncState.update { current ->
                     current.copy(
                         isConnected = isConnected,
-                        activeRooms = activeRoomNames,
+                        activeRooms = scState.activeRooms,
+                        connectedPeerCount = maxOf(current.connectedPeerCount, scState.connectedPeerCount),
                         transportMode = mode,
                     )
                 }

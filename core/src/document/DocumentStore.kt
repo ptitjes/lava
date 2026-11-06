@@ -326,15 +326,19 @@ public class LavaDocumentStore(
         managedDocuments.load()[docId]?.refCount?.load() ?: 0
 
     override suspend fun getDocTypeIdOrNull(docId: String): String? = mutex.withLock {
+        getDocTypeIdOrNullInternal(docId)
+    }
+
+    private suspend fun getDocTypeIdOrNullInternal(docId: String): String? {
         val inMem = managedDocuments.load()[docId]?.docTypeId
-        if (inMem != null) return@withLock inMem
+        if (inMem != null) return inMem
 
         val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
         if (metaBytes != null) {
             val meta = runCatching { json.decodeFromString<DocumentMetadata>(metaBytes.decodeToString()) }.getOrNull()
-            if (meta != null && meta.docTypeId.isNotBlank()) return@withLock meta.docTypeId
+            if (meta != null && meta.docTypeId.isNotBlank()) return meta.docTypeId
         }
-        null
+        return null
     }
 
     override suspend fun getDocTypeId(docId: String): String =
@@ -515,17 +519,40 @@ public class LavaDocumentStore(
     }
 
     override suspend fun readDocumentText(docId: String): String = mutex.withLock {
-        val openDoc = managedDocuments.load()[docId]?.document
+        val entry = managedDocuments.load()[docId]
+        val openDoc = entry?.document
         if (openDoc != null) {
-            return@withLock openDoc.currentRope.text()
+            return@withLock when (entry.docTypeId) {
+                DocTypeIds.MARKDOWN_LD -> if (openDoc is RichText<*, *>) {
+                    @Suppress("UNCHECKED_CAST")
+                    MDLDCodec.serialize(openDoc.currentRope as MdldRichTextRope)
+                } else openDoc.currentRope.text()
+                DocTypeIds.MARKDOWN -> if (openDoc is RichText<*, *>) {
+                    @Suppress("UNCHECKED_CAST")
+                    MarkdownCodec.serialize(openDoc.currentRope as MdRichTextRope)
+                } else openDoc.currentRope.text()
+                else -> openDoc.currentRope.text()
+            }
         }
         val bytes = store.read(DurableStoreKeys.docText(docId))
         if (bytes != null) {
             return@withLock bytes.decodeToString()
         }
-        val docTypeId = getDocTypeId(docId)
+        val docTypeId = getDocTypeIdOrNullInternal(docId) ?: DocTypeIds.MARKDOWN_LD
         val loaded = loadDocumentByType(store, docId, docTypeId, peerId)
-        loaded?.currentRope?.text() ?: ""
+        if (loaded != null) {
+            when (docTypeId) {
+                DocTypeIds.MARKDOWN_LD -> if (loaded is RichText<*, *>) {
+                    @Suppress("UNCHECKED_CAST")
+                    MDLDCodec.serialize(loaded.currentRope as MdldRichTextRope)
+                } else loaded.currentRope.text()
+                DocTypeIds.MARKDOWN -> if (loaded is RichText<*, *>) {
+                    @Suppress("UNCHECKED_CAST")
+                    MarkdownCodec.serialize(loaded.currentRope as MdRichTextRope)
+                } else loaded.currentRope.text()
+                else -> loaded.currentRope.text()
+            }
+        } else ""
     }
 
     override suspend fun saveDocument(docId: String): Unit = mutex.withLock {
@@ -576,7 +603,12 @@ public class LavaDocumentStore(
     override suspend fun compactDocument(docId: String, maxOpsThreshold: Int): Boolean = mutex.withLock {
         val managed = managedDocuments.load()[docId] ?: return@withLock false
         val doc = managed.document
-        doc.compact(VersionVector(), VersionVector(), VersionVector())
+        val cut = VersionVector(mapOf(ReplicaId(peerId) to doc.lamportClock))
+        val compacted = doc.compact(cut, cut, cut)
+        if (compacted) {
+            saveDocumentByType(doc, managed.docTypeId, store, docId)
+        }
+        compacted
     }
 
     override fun observeDocument(docId: String, rootId: String): Flow<DocumentState> = flow {
@@ -620,20 +652,22 @@ public class LavaDocumentStore(
         val lease = acquireLease(docId)
         try {
             val doc = lease.document
+            val safeOffset = offset.coerceIn(0, doc.currentRope.length)
             if (lease.docTypeId == DocTypeIds.MARKDOWN_LD && text.contains('{') && text.contains('}')) {
+                @Suppress("UNCHECKED_CAST")
                 val mdld = doc as MdldRichText
                 mdld.edit(coalesce = false) {
-                    if (text.startsWith(" ") && offset > 0 && mdld.currentRope.text().getOrNull(offset - 1) != ' ') {
-                        insert(offset, " ")
-                        insertMdld(offset + 1, text.trimStart())
+                    if (text.startsWith(" ") && safeOffset > 0 && mdld.currentRope.text().getOrNull(safeOffset - 1) != ' ') {
+                        insert(safeOffset, " ")
+                        insertMdld(safeOffset + 1, text.trimStart())
                     } else {
-                        insertMdld(offset, text)
+                        insertMdld(safeOffset, text)
                     }
                 }
             } else {
                 @Suppress("UNCHECKED_CAST")
                 (doc as Document<*, TextRope, TextEditor>).edit(coalesce = false) {
-                    insert(offset, text)
+                    insert(safeOffset, text)
                 }
             }
             doc.flushActiveGroup()
@@ -681,7 +715,6 @@ public class LavaDocumentStore(
                 }
             }
             doc.flushActiveGroup()
-            saveDocument(docId)
         } finally {
             lease.release()
         }

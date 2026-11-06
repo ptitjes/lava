@@ -129,11 +129,7 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
      * Synchronize controller state immediately with `document.currentRope`.
      */
     public open fun syncWithDocument() {
-        val newRope = document.currentRope
-        _rope.value = newRope
-        _canUndo.value = document.canUndo()
-        _canRedo.value = document.canRedo()
-        layoutCache.retainAll(newRope.blocks.map { it.id }.toSet())
+        onDocumentRopeUpdated(document.currentRope)
     }
 
     protected open fun onLocalRopeUpdated(newRope: R) {}

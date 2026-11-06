@@ -225,12 +225,12 @@ public fun CodeLanguagePickerPopover(
                     val isSelected = idx == selectedIdx || desc.id.equals(currentLanguage, ignoreCase = true)
                     Row(
                         modifier = Modifier
+                            .testTag("code_lang_option_${desc.id}")
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(4.dp))
                             .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
                             .clickable { onSelectLanguage(desc.id) }
-                            .padding(horizontal = spacing.sm, vertical = 4.dp)
-                            .testTag("code_lang_option_${desc.id}"),
+                            .padding(horizontal = spacing.sm, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -302,7 +302,7 @@ public fun CodeLanguagePickerPopover(
         Popup(
             popupPositionProvider = provider,
             onDismissRequest = onDismiss,
-            properties = PopupProperties(focusable = true),
+            properties = PopupProperties(focusable = false),
         ) {
             content()
         }
