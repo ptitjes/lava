@@ -11,6 +11,7 @@ import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
@@ -110,10 +111,7 @@ public class TreeReplicationService(
                             json.decodeFromString(serializer, bytes.decodeToString())
                         }.getOrNull()
                         if (current != null && current != quilter.state.value) {
-                            try {
-                                quilter.apply(Patch(current))
-                            } catch (_: Throwable) {
-                            }
+                            quilter.apply(Patch(current))
                         }
                     }
                 }
@@ -122,9 +120,12 @@ public class TreeReplicationService(
     }
 
     override fun close() {
-        scope.cancel()
-        treeQuilter?.close()
-        treeQuilter = null
         isStarted = false
+        val quilter = treeQuilter
+        treeQuilter = null
+        scope.coroutineContext[Job]?.invokeOnCompletion {
+            quilter?.close()
+        }
+        scope.cancel()
     }
 }

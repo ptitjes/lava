@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -54,10 +55,7 @@ public class AccessPolicyReplicationService(
         get() = policyQuilter?.cutFrontier
 
     public suspend fun broadcastPolicy(policy: RootAccessPolicy) {
-        try {
-            policyQuilter?.apply(Patch(policy))
-        } catch (_: Throwable) {
-        }
+        policyQuilter?.apply(Patch(policy))
     }
 
     public companion object {
@@ -113,10 +111,7 @@ public class AccessPolicyReplicationService(
                 if (event.rootId == rootId) {
                     val currentPolicy = accessPolicyStore.getAccessPolicy(rootId)
                     if (currentPolicy != null && currentPolicy != quilter.state.value) {
-                        try {
-                            quilter.apply(Patch(currentPolicy))
-                        } catch (_: Throwable) {
-                        }
+                        quilter.apply(Patch(currentPolicy))
                     }
                 }
             }
@@ -142,10 +137,13 @@ public class AccessPolicyReplicationService(
     }
 
     override fun close() {
-        scope.cancel()
-        policyQuilter?.close()
-        policyQuilter = null
         isStarted = false
+        val quilter = policyQuilter
+        policyQuilter = null
+        scope.coroutineContext[Job]?.invokeOnCompletion {
+            quilter?.close()
+        }
+        scope.cancel()
     }
 }
 
