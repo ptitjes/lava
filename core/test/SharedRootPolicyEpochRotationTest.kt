@@ -28,25 +28,25 @@ val SharedRootPolicyEpochRotationTest by testSuite {
         val wsAlice = TestLavaWorkspace(store = storeAlice, peerId = "peer-alice", loom = loomAlice)
         val wsBob = TestLavaWorkspace(store = storeBob, peerId = "peer-bob", loom = loomBob)
 
-        val repoOwner = wsOwner.identityRepository
-        val repoAlice = wsAlice.identityRepository
-        val repoBob = wsBob.identityRepository
+        val idOwner = wsOwner.identityStore
+        val idAlice = wsAlice.identityStore
+        val idBob = wsBob.identityStore
 
-        val identOwner = repoOwner.getOrCreateIdentity()
-        val identAlice = repoAlice.getOrCreateIdentity()
-        val identBob = repoBob.getOrCreateIdentity()
+        val identOwner = idOwner.getOrCreateIdentity()
+        val identAlice = idAlice.getOrCreateIdentity()
+        val identBob = idBob.getOrCreateIdentity()
 
-        val treeOwner = wsOwner.treeRepository
-        val treeAlice = wsAlice.treeRepository
-        val treeBob = wsBob.treeRepository
+        val treeOwner = wsOwner.treeStore
+        val treeAlice = wsAlice.treeStore
+        val treeBob = wsBob.treeStore
 
-        val accessOwner = wsOwner.accessRepository
-        val accessAlice = wsAlice.accessRepository
-        val accessBob = wsBob.accessRepository
+        val accessOwner = wsOwner.accessPolicyStore
+        val accessAlice = wsAlice.accessPolicyStore
+        val accessBob = wsBob.accessPolicyStore
 
-        val syncOwner = wsOwner.syncRepository
-        val syncAlice = wsAlice.syncRepository
-        val syncBob = wsBob.syncRepository
+        val syncOwner = wsOwner.syncCoordinator
+        val syncAlice = wsAlice.syncCoordinator
+        val syncBob = wsBob.syncCoordinator
 
         try {
             // 1. Owner creates root and shares it
@@ -82,7 +82,7 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             assertEquals(2L, policyAfter.epoch)
 
             // Alice rotates epoch to 2 using the ratcheted key
-            val contentKeyEpoch2 = accessOwner.getOrCreateRootContentKey("root-apollo")
+            val contentKeyEpoch2 = wsOwner.keyManagementService.getOrCreateRootContentKey("root-apollo", 2L)
             val roomKeyEpoch2 = LavaRendezvous.deriveSharedRootRoomKey("root-apollo", contentKeyEpoch2, 2L)
             syncAlice.rotateSharedRootEpoch("root-apollo", roomKeyEpoch2)
 

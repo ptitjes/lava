@@ -164,10 +164,10 @@ val TextDocumentTest by testSuite {
             val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
 
             // Both peers open the same document
-            val handleA = wsA.documentRepository.acquireSession("root-1", "doc-1")
-            val handleB = wsB.documentRepository.acquireSession("root-1", "doc-1")
-            val docA = handleA.session.document as Text
-            val docB = handleB.session.document as Text
+            val handleA = wsA.documentStore.acquireLease("doc-1", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
+            val handleB = wsB.documentStore.acquireLease("doc-1", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
+            val docA = handleA.document as Text
+            val docB = handleB.document as Text
 
             // Initial sync: both empty
             docB.piece(docA.currentState)
@@ -180,8 +180,8 @@ val TextDocumentTest by testSuite {
             val restoredA = loadTextDocument(storeA, "doc-1", replicaId = "peer-a")
             assertNotNull(restoredA)
 
-            handleA.close()
-            handleB.close()
+            handleA.release()
+            handleB.release()
             wsA.close()
             wsB.close()
         }
@@ -195,10 +195,10 @@ val TextDocumentTest by testSuite {
             val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
             val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
 
-            val handleA = wsA.documentRepository.acquireSession("root-1", "doc-1")
-            val handleB = wsB.documentRepository.acquireSession("root-1", "doc-1")
-            val docA = handleA.session.document as Text
-            val docB = handleB.session.document as Text
+            val handleA = wsA.documentStore.acquireLease("doc-1", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
+            val handleB = wsB.documentStore.acquireLease("doc-1", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
+            val docA = handleA.document as Text
+            val docB = handleB.document as Text
 
             // Pre-partition sync
             docA.piece(docB.currentState)
@@ -214,8 +214,8 @@ val TextDocumentTest by testSuite {
 
             assertEquals(docA.text(), docB.text())
 
-            handleA.close()
-            handleB.close()
+            handleA.release()
+            handleB.release()
             wsA.close()
             wsB.close()
         }

@@ -1,11 +1,10 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
+import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.repository.DevicePairingHoster
-import io.github.ptitjes.lava.core.repository.DevicePairingJoiner
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
-import io.github.ptitjes.lava.core.session.DocumentSessionStatus
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.kotest.assertions.nondeterministic.until
@@ -54,15 +53,16 @@ val CooperativeCancellationTest by testSuite {
     }
 
     testSuite("DevicePairingSession awaitCompletion cancellation") {
-        test("cancelling caller job of DevicePairingHoster.awaitCompletion propagates CancellationException.") {
+        test("cancelling caller job of hoster session awaitCompletion propagates CancellationException.") {
             val store = InMemoryDurableStore()
-            val identityRepo = LavaIdentityRepository(store)
+            val identityStore = LavaIdentityStore(store)
+            val deviceRegistryStore = LavaDeviceRegistryStore(store, identityStore)
             val loom = InMemoryMeshLoom(PeerId("peer-cancel-host"))
-            val hoster = DevicePairingHoster(loom = loom, identityRepository = identityRepo)
+            val coordinator = LavaDevicePairingCoordinator(loom, identityStore, deviceRegistryStore)
 
             try {
-                val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
-                val session = hoster.startHosting(payload)
+                val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
+                val session = coordinator.startPairingHostSession(payload)
                 val started = CompletableDeferred<Unit>()
                 var caughtCancellation: CancellationException? = null
                 var returnedResult: Result<Unit>? = null
@@ -83,21 +83,23 @@ val CooperativeCancellationTest by testSuite {
 
                 assertEquals(null, returnedResult, "awaitCompletion must not swallow caller cancellation into Result.failure")
                 assertIs<CancellationException>(caughtCancellation)
+                session.close()
             } finally {
-                hoster.close()
-                identityRepo.close()
+                coordinator.close()
+                identityStore.close()
             }
         }
 
-        test("cancelling caller job of DevicePairingJoiner.awaitCompletion propagates CancellationException.") {
+        test("cancelling caller job of joiner session awaitCompletion propagates CancellationException.") {
             val store = InMemoryDurableStore()
-            val identityRepo = LavaIdentityRepository(store)
+            val identityStore = LavaIdentityStore(store)
+            val deviceRegistryStore = LavaDeviceRegistryStore(store, identityStore)
             val loom = InMemoryMeshLoom(PeerId("peer-cancel-joiner"))
-            val joiner = DevicePairingJoiner(loom = loom, identityRepository = identityRepo)
+            val coordinator = LavaDevicePairingCoordinator(loom, identityStore, deviceRegistryStore)
 
             try {
-                val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
-                val session = joiner.startJoining(payload)
+                val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
+                val session = coordinator.createPairingJoinerSession(payload)
                 val started = CompletableDeferred<Unit>()
                 var caughtCancellation: CancellationException? = null
                 var returnedResult: Result<Unit>? = null
@@ -118,35 +120,35 @@ val CooperativeCancellationTest by testSuite {
 
                 assertEquals(null, returnedResult, "awaitCompletion must not swallow caller cancellation into Result.failure")
                 assertIs<CancellationException>(caughtCancellation)
+                session.close()
             } finally {
-                joiner.close()
-                identityRepo.close()
+                coordinator.close()
+                identityStore.close()
             }
         }
     }
 
-    testSuite("DocumentSessionManager teardown") {
-        test("closing DocumentSessionManager flushes pending edits and disposes open DocumentSession instances.") {
+    testSuite("DocumentStore teardown") {
+        test("closing DocumentStore flushes pending edits and saves managed documents.") {
             val store = InMemoryDurableStore()
             val ws = TestLavaWorkspace(store = store, peerId = "peer-teardown")
-            ws.treeRepository.createRoot("Workspace", rootId = "root-teardown")
-            val sessionManager = ws.sessionManager
+            ws.treeStore.createRoot("Workspace", rootId = "root-teardown")
+            val documentStore = ws.documentStore
 
-            val handle = sessionManager.acquireSession("root-teardown", "doc-teardown")
-            val session = handle.session
-            assertEquals(DocumentSessionStatus.ACTIVE, session.status.value)
+            val lease = documentStore.acquireLease("doc-teardown")
+            val doc = lease.document
 
             // Perform direct unpersisted mutation on document to verify close() flushes and saves it
-            session.document.edit { insert(0, "X") }
-            session.document.edit { insert(1, "Y") }
-            session.document.edit { insert(2, "Z") }
+            @Suppress("UNCHECKED_CAST")
+            (doc as io.github.ptitjes.lava.core.crdt.Document<*, io.github.ptitjes.lava.core.crdt.TextRope, io.github.ptitjes.lava.core.crdt.TextEditor>).edit {
+                insert(0, "X")
+            }
+            doc.edit { insert(1, "Y") }
+            doc.edit { insert(2, "Z") }
 
-            sessionManager.close()
+            documentStore.close()
 
-            assertTrue(session.isDisposed, "Open DocumentSession must be marked DISPOSED when DocumentSessionManager closes")
-            assertEquals(DocumentSessionStatus.DISPOSED, session.status.value)
-            assertTrue(sessionManager.activeSessions.value.isEmpty(), "activeSessions must be empty after close()")
-            assertEquals(1, session.document.undoStackDepth(), "Active undo group must be flushed on close()")
+            assertEquals(1, doc.undoStackDepth(), "Active undo group must be flushed on close()")
 
             until(5.seconds) {
                 io.github.ptitjes.lava.core.storage.loadTextDocument(store, "doc-teardown", "peer-teardown")?.text() == "XYZ"

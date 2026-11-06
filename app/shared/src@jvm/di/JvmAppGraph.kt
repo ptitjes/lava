@@ -7,8 +7,8 @@ import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -91,7 +91,7 @@ public object JvmAppGraphs {
         val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
 
         // Bootstrap persistent identity and peerId
-        val storedIdentity = LavaIdentityRepository.bootstrapSync(storePath, SystemFileSystem)
+        val storedIdentity = IdentityStore.bootstrapSync(storePath, SystemFileSystem)
         val peerId = storedIdentity.peerId
         val createdDefaultLoom = if (loom == null) createDefaultLoom(peerId) else null
         val activeLoom = loom ?: createdDefaultLoom!!
@@ -105,9 +105,7 @@ public object JvmAppGraphs {
             dispatcher = dispatcher,
         )
 
-        // Eagerly initialize search and sync repositories to connect reactive flows
-        graph.searchRepository
-        graph.syncRepository
+        // Eagerly initialize sync coordinator to connect reactive flows
         graph.syncCoordinator
 
         // Trigger projection catch-up asynchronously on the pipeline's scope
@@ -133,8 +131,6 @@ public object JvmAppGraphs {
             loom = loom,
             dispatcher = dispatcher,
         )
-        graph.searchRepository
-        graph.syncRepository
         graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()

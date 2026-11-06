@@ -26,8 +26,10 @@ import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.core.format.mdld.insertMdld
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
+import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.getOrLoadMdDocument
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -61,6 +64,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -114,6 +118,11 @@ public interface DocumentStore : AutoCloseable {
     public fun peekDocument(docId: String): Document<*, TextRope, out TextEditor>?
 
     /**
+     * Non-suspending peek at an active in-memory document's [DocTypeIds].
+     */
+    public fun peekDocTypeId(docId: String): String? = null
+
+    /**
      * Return the active lease reference count for [docId].
      */
     public fun leaseCount(docId: String): Int
@@ -152,6 +161,44 @@ public interface DocumentStore : AutoCloseable {
      * Compact [docId]'s underlying CRDT state.
      */
     public suspend fun compactDocument(docId: String, maxOpsThreshold: Int = 100): Boolean
+
+    /**
+     * Observe the high-level [DocumentState] for [docId].
+     */
+    public fun observeDocument(docId: String, rootId: String = ""): Flow<DocumentState>
+
+    /**
+     * Insert text at [offset] into [docId].
+     */
+    public suspend fun insertText(docId: String, offset: Int, text: String, rootId: String = "")
+
+    /**
+     * Delete [length] characters starting from [offset] in [docId].
+     */
+    public suspend fun deleteText(docId: String, offset: Int, length: Int, rootId: String = "")
+
+    /**
+     * Replace [length] characters at [offset] with [replacement] in [docId].
+     */
+    public suspend fun replaceRange(docId: String, offset: Int, length: Int, replacement: String, rootId: String = "") {
+        deleteText(docId, offset, length, rootId)
+        insertText(docId, offset, replacement, rootId)
+    }
+
+    /**
+     * Replace all text in [docId] with [newText].
+     */
+    public suspend fun replaceText(docId: String, newText: String, rootId: String = "")
+
+    /**
+     * Undo the last change in [docId].
+     */
+    public suspend fun undo(docId: String): Boolean
+
+    /**
+     * Redo the last undone change in [docId].
+     */
+    public suspend fun redo(docId: String): Boolean
 }
 
 @OptIn(ExperimentalAtomicApi::class)
@@ -198,14 +245,14 @@ public class LavaDocumentStore(
     override val activeLeases: StateFlow<Set<String>> = _activeLeases.asStateFlow()
 
     private fun updateActiveLeases() {
-        _activeLeases.value = managedDocuments.load().filterValues { it.refCount > 0 }.keys
+        _activeLeases.value = managedDocuments.load().filterValues { it.refCount.load() > 0 }.keys
     }
 
     private class ManagedDocument(
         val docId: String,
         var docTypeId: String,
         val document: Document<*, TextRope, out TextEditor>,
-        var refCount: Int = 0,
+        val refCount: AtomicReference<Int> = AtomicReference(0),
         var evictionJob: Job? = null,
         var observationJob: Job? = null,
     )
@@ -214,6 +261,9 @@ public class LavaDocumentStore(
 
     override fun peekDocument(docId: String): Document<*, TextRope, out TextEditor>? =
         managedDocuments.load()[docId]?.document
+
+    override fun peekDocTypeId(docId: String): String? =
+        managedDocuments.load()[docId]?.docTypeId
 
     override fun getOrCreateDocument(docId: String, docTypeId: String): Document<*, TextRope, out TextEditor> {
         val existing = managedDocuments.load()[docId]
@@ -230,10 +280,10 @@ public class LavaDocumentStore(
             docId = docId,
             docTypeId = docTypeId,
             document = doc,
-            refCount = 0,
+            refCount = AtomicReference(0),
         )
         managed.observationJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-            doc.patches.collect {
+            doc.rope.collect {
                 persistAndEmit(managed, isRemote = false)
             }
         }
@@ -273,7 +323,7 @@ public class LavaDocumentStore(
     }
 
     override fun leaseCount(docId: String): Int =
-        managedDocuments.load()[docId]?.refCount ?: 0
+        managedDocuments.load()[docId]?.refCount?.load() ?: 0
 
     override suspend fun getDocTypeIdOrNull(docId: String): String? = mutex.withLock {
         val inMem = managedDocuments.load()[docId]?.docTypeId
@@ -302,7 +352,7 @@ public class LavaDocumentStore(
     override suspend fun acquireLease(docId: String, docTypeId: String?): DocumentLease = mutex.withLock {
         var entry = managedDocuments.load()[docId]
         if (entry != null) {
-            entry.refCount++
+            entry.refCount.update { it + 1 }
             entry.evictionJob?.cancel()
             entry.evictionJob = null
             if (docTypeId != null && docTypeId.isNotBlank() && entry.docTypeId != docTypeId) {
@@ -322,8 +372,7 @@ public class LavaDocumentStore(
 
         val effectiveType = docTypeId?.ifBlank { null }
             ?: persistedType?.ifBlank { null }
-            ?: if (docId.startsWith("doc-") && !docId.contains("md") && !docId.contains("ld") && !docId.contains("late") && !docId.contains("reactive") && !docId.contains("shared")) DocTypeIds.TEXT
-            else DocTypeIds.MARKDOWN_LD
+            ?: DocTypeIds.MARKDOWN_LD
 
         // Persist metadata if absent or updated
         if (persistedType != effectiveType) {
@@ -344,11 +393,11 @@ public class LavaDocumentStore(
             docId = docId,
             docTypeId = effectiveType,
             document = doc,
-            refCount = 1,
+            refCount = AtomicReference(1),
         )
 
         managed.observationJob = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-            doc.patches.collect {
+            doc.rope.collect {
                 persistAndEmit(managed, isRemote = false)
             }
         }
@@ -407,25 +456,39 @@ public class LavaDocumentStore(
     }
 
     private fun releaseLeaseInternal(managed: ManagedDocument) {
-        managed.refCount--
+        managed.refCount.update { it - 1 }
+        val remaining = managed.refCount.load()
         updateActiveLeases()
-        if (managed.refCount <= 0) {
+        if (remaining <= 0) {
             scope.launch {
                 mutex.withLock {
-                    if (managed.refCount <= 0) {
+                    if (managed.refCount.load() <= 0) {
                         managed.evictionJob?.cancel()
-                        managed.evictionJob = scope.launch {
-                            delay(evictionTimeoutMs)
-                            mutex.withLock {
-                                if (managed.refCount <= 0) {
-                                    managed.observationJob?.cancel()
-                                    val _ = runCatching {
-                                        saveDocumentByType(managed.document, managed.docTypeId, store, managed.docId)
+                        if (evictionTimeoutMs > 0L) {
+                            managed.evictionJob = scope.launch {
+                                delay(evictionTimeoutMs)
+                                mutex.withLock {
+                                    if (managed.refCount.load() <= 0 && managedDocuments.load()[managed.docId] === managed) {
+                                        managed.observationJob?.cancel()
+                                        val _ = runCatching {
+                                            saveDocumentByType(managed.document, managed.docTypeId, store, managed.docId)
+                                        }
+                                        managedDocuments.update { current ->
+                                            if (current[managed.docId] === managed) current - managed.docId else current
+                                        }
+                                        updateActiveLeases()
                                     }
-                                    managedDocuments.update { it - managed.docId }
-                                    updateActiveLeases()
                                 }
                             }
+                        } else {
+                            managed.observationJob?.cancel()
+                            val _ = runCatching {
+                                saveDocumentByType(managed.document, managed.docTypeId, store, managed.docId)
+                            }
+                            managedDocuments.update { current ->
+                                if (current[managed.docId] === managed) current - managed.docId else current
+                            }
+                            updateActiveLeases()
                         }
                     }
                 }
@@ -516,6 +579,140 @@ public class LavaDocumentStore(
         doc.compact(VersionVector(), VersionVector(), VersionVector())
     }
 
+    override fun observeDocument(docId: String, rootId: String): Flow<DocumentState> = flow {
+        val lease = acquireLease(docId)
+        try {
+            val doc = lease.document
+            emit(
+                DocumentState(
+                    docId = docId,
+                    rootId = rootId,
+                    title = docId,
+                    text = doc.currentRope.text(),
+                    lamportClock = doc.lamportClock,
+                    isLoaded = true,
+                    canUndo = doc.canUndo(),
+                    canRedo = doc.canRedo(),
+                    docTypeId = lease.docTypeId,
+                ),
+            )
+            doc.rope.collect { r ->
+                emit(
+                    DocumentState(
+                        docId = docId,
+                        rootId = rootId,
+                        title = docId,
+                        text = r.text(),
+                        lamportClock = doc.lamportClock,
+                        isLoaded = true,
+                        canUndo = doc.canUndo(),
+                        canRedo = doc.canRedo(),
+                        docTypeId = lease.docTypeId,
+                    ),
+                )
+            }
+        } finally {
+            lease.release()
+        }
+    }
+
+    override suspend fun insertText(docId: String, offset: Int, text: String, rootId: String) {
+        val lease = acquireLease(docId)
+        try {
+            val doc = lease.document
+            if (lease.docTypeId == DocTypeIds.MARKDOWN_LD && text.contains('{') && text.contains('}')) {
+                val mdld = doc as MdldRichText
+                mdld.edit(coalesce = false) {
+                    if (text.startsWith(" ") && offset > 0 && mdld.currentRope.text().getOrNull(offset - 1) != ' ') {
+                        insert(offset, " ")
+                        insertMdld(offset + 1, text.trimStart())
+                    } else {
+                        insertMdld(offset, text)
+                    }
+                }
+            } else {
+                @Suppress("UNCHECKED_CAST")
+                (doc as Document<*, TextRope, TextEditor>).edit(coalesce = false) {
+                    insert(offset, text)
+                }
+            }
+            doc.flushActiveGroup()
+            saveDocument(docId)
+        } finally {
+            lease.release()
+        }
+    }
+
+    override suspend fun deleteText(docId: String, offset: Int, length: Int, rootId: String) {
+        val lease = acquireLease(docId)
+        try {
+            val doc = lease.document
+            @Suppress("UNCHECKED_CAST")
+            (doc as Document<*, TextRope, TextEditor>).edit(coalesce = false) {
+                delete(offset..<(offset + length))
+            }
+            doc.flushActiveGroup()
+            saveDocument(docId)
+        } finally {
+            lease.release()
+        }
+    }
+
+    override suspend fun replaceText(docId: String, newText: String, rootId: String) {
+        val lease = acquireLease(docId)
+        try {
+            val doc = lease.document
+            val len = doc.currentRope.length
+            if (lease.docTypeId == DocTypeIds.MARKDOWN_LD && newText.contains('{') && newText.contains('}')) {
+                @Suppress("UNCHECKED_CAST")
+                (doc as MdldRichText).edit(coalesce = false) {
+                    if (len > 0) {
+                        delete(0..<len)
+                    }
+                    insertMdld(0, newText)
+                }
+            } else {
+                @Suppress("UNCHECKED_CAST")
+                (doc as Document<*, TextRope, TextEditor>).edit(coalesce = false) {
+                    if (len > 0) {
+                        delete(0..<len)
+                    }
+                    insert(0, newText)
+                }
+            }
+            doc.flushActiveGroup()
+            saveDocument(docId)
+        } finally {
+            lease.release()
+        }
+    }
+
+    override suspend fun undo(docId: String): Boolean {
+        val lease = acquireLease(docId)
+        return try {
+            val success = lease.document.undo()
+            if (success) {
+                saveDocument(docId)
+            }
+            success
+        } finally {
+            lease.release()
+        }
+    }
+
+    override suspend fun redo(docId: String): Boolean {
+        val lease = acquireLease(docId)
+        return try {
+            val success = lease.document.redo()
+            if (success) {
+                saveDocument(docId)
+            }
+            success
+        } finally {
+            lease.release()
+        }
+    }
+
     override fun close() {
         val allManaged = managedDocuments.load()
         for ((_, managed) in allManaged) {
@@ -533,3 +730,15 @@ public class LavaDocumentStore(
         managedDocuments.store(emptyMap())
     }
 }
+
+private fun containsMdldOrMarkdownMarkup(text: String): Boolean =
+    (text.contains('{') && text.contains('}')) ||
+        text.startsWith("#") ||
+        text.contains("**") ||
+        text.contains("*") ||
+        text.contains("_") ||
+        text.contains("`") ||
+        text.contains("[") ||
+        text.contains("]") ||
+        text.contains("(") ||
+        text.contains(")")

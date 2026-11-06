@@ -4,6 +4,8 @@ import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.identity.DeviceCertificate
+import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlinx.serialization.Serializable
 
 /**
@@ -27,6 +29,82 @@ public data class DocumentState(
     val canRedo: Boolean = false,
     val docTypeId: String = DocTypeIds.MARKDOWN_LD,
 )
+
+public sealed class DocumentChangeEvent {
+    public abstract val docId: String
+    public abstract val isLocal: Boolean
+
+    public data class ContentChanged(
+        override val docId: String,
+        val markdownText: String,
+        val plainText: String = markdownText,
+        val rootId: String? = null,
+        val title: String = docId,
+        val causalWatermark: Int = 1,
+        val docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        val quads: List<Quad> = emptyList(),
+        override val isLocal: Boolean = true,
+    ) : DocumentChangeEvent()
+
+    public data class TitleChanged(
+        override val docId: String,
+        val newTitle: String,
+        val rootId: String? = null,
+        val markdownText: String = "",
+        val causalWatermark: Int = 1,
+        val docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        override val isLocal: Boolean = true,
+    ) : DocumentChangeEvent()
+}
+
+public sealed class TreeChangeEvent {
+    public abstract val rootId: String
+
+    public data class RootOpened(
+        override val rootId: String,
+        val manifest: RootManifest,
+        val nodes: List<TreeNodeItemState>,
+    ) : TreeChangeEvent()
+
+    public data class RootRenamed(
+        override val rootId: String,
+        val newName: String,
+    ) : TreeChangeEvent()
+
+    public data class NodeMutated(
+        override val rootId: String,
+        val nodeId: String,
+        val docId: String?,
+        val title: String?,
+        val causalWatermark: Int,
+        val isLocal: Boolean = true,
+    ) : TreeChangeEvent()
+
+    public data class NodeDeleted(
+        override val rootId: String,
+        val nodeId: String,
+        val parentId: String?,
+        val docId: String?,
+    ) : TreeChangeEvent()
+
+    public data class DocRefCreated(
+        override val rootId: String,
+        val nodeId: String,
+        val docId: String,
+        val title: String,
+    ) : TreeChangeEvent()
+
+    public data class PinChanged(
+        override val rootId: String,
+        val nodeId: String,
+        val isPinned: Boolean,
+    ) : TreeChangeEvent()
+
+    public data class RootsChanged(
+        override val rootId: String = "",
+        val roots: List<RootItemState>,
+    ) : TreeChangeEvent()
+}
 
 @Serializable
 public data class PresenceCaret(
@@ -135,6 +213,19 @@ public data class ContactCardState(
     val encryptionPublicKeyHex: String = "",
     val rendezvousHint: String? = null,
     val verifiedAt: Long = 0L,
+)
+
+@Serializable
+public data class StoredProfileIdentity(
+    val peerId: String,
+    val masterPrivateKeyHex: String,
+    val masterPublicKeyHex: String,
+    val deviceSigningPrivateKeyHex: String,
+    val deviceSigningPublicKeyHex: String,
+    val deviceEncryptionPrivateKeyHex: String,
+    val deviceEncryptionPublicKeyHex: String,
+    val deviceCertificate: DeviceCertificate,
+    val personalSyncSecretHex: String? = null,
 )
 
 @Serializable

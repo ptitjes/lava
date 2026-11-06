@@ -12,7 +12,7 @@ import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
-import io.github.ptitjes.lava.core.repository.SyncRepository
+import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
@@ -52,8 +52,8 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         test("emits initial state and observes sync telemetry changes.") {
             val graph = getPlatformAppGraph()
             try {
-                val syncRepo = graph.syncRepository
-                val presenter = NetworkDiagnosticsPresenter(syncRepo)
+                val diagnosticsService = graph.networkDiagnosticsService
+                val presenter = NetworkDiagnosticsPresenter(diagnosticsService)
 
                 presenter.test {
                     val initial = awaitItem()
@@ -80,7 +80,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     assertTrue(opened.isOpen)
 
                     // Update peer telemetry
-                    syncRepo.updatePeerMetrics(
+                    diagnosticsService.updatePeerMetrics(
                         "peer-1",
                         PeerMetricsState(
                             peerId = "peer-1",
@@ -107,8 +107,8 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         test("dispatches ForceAntiEntropyResync and updates action feedback.") {
             val graph = getPlatformAppGraph()
             try {
-                val syncRepo = graph.syncRepository
-                val presenter = NetworkDiagnosticsPresenter(syncRepo)
+                val diagnosticsService = graph.networkDiagnosticsService
+                val presenter = NetworkDiagnosticsPresenter(diagnosticsService)
 
                 presenter.test(timeout = 15.seconds) {
                     val initial = awaitItem()
@@ -131,8 +131,8 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         test("dispatches RebuildDerivedProjections and updates action feedback.") {
             val graph = getPlatformAppGraph()
             try {
-                val syncRepo = graph.syncRepository
-                val presenter = NetworkDiagnosticsPresenter(syncRepo)
+                val diagnosticsService = graph.networkDiagnosticsService
+                val presenter = NetworkDiagnosticsPresenter(diagnosticsService, graph.projectionPipeline)
 
                 presenter.test(timeout = 15.seconds) {
                     val initial = awaitItem()
@@ -153,18 +153,17 @@ val NetworkDiagnosticsCircuitTest by testSuite {
         }
 
         test("propagates CancellationException from forceResync without recording a Resync failed status.") {
-            val cancellingRepo = object : SyncRepository {
+            val cancellingRepo = object : NetworkDiagnosticsService {
                 override val syncState: StateFlow<NetworkSyncState> = MutableStateFlow(NetworkSyncState())
                 override val peerMetrics: StateFlow<Map<String, PeerMetricsState>> = MutableStateFlow(emptyMap())
-                override suspend fun connectRoom(roomId: String, room: Room) {}
-                override suspend fun disconnectRoom(roomId: String) {}
-                override suspend fun connectSharedRootRoom(rootId: String, room: Room) {}
-                override suspend fun disconnectSharedRootRoom(rootId: String) {}
-                override suspend fun forceResync(rootId: String) {
+                override suspend fun forceResync(rootId: String?) {
                     throw CancellationException("Simulated UI scope cancellation")
                 }
-                override suspend fun rebuildProjections() {}
+                override suspend fun triggerAntiEntropyResync(rootId: String) {
+                    throw CancellationException("Simulated UI scope cancellation")
+                }
                 override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState) {}
+                override suspend fun removePeerMetrics(peerId: String) {}
                 override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>) {}
             }
             val presenter = NetworkDiagnosticsPresenter(cancellingRepo)

@@ -36,29 +36,30 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertNotEquals(peerId1, peerId2, "Graphs with separate profiles must have distinct peerIds")
 
             // Verify all repository and core dependencies are bound and injected
-            assertNotNull(graph1.treeRepository)
-            assertNotNull(graph1.documentRepository)
-            assertNotNull(graph1.searchRepository)
-            assertNotNull(graph1.identityRepository)
-            assertNotNull(graph1.accessRepository)
-            assertNotNull(graph1.syncRepository)
-            assertNotNull(graph1.sessionManager)
+            assertNotNull(graph1.treeStore)
+            assertNotNull(graph1.documentStore)
+            assertNotNull(graph1.searchQueryService)
+            assertNotNull(graph1.identityStore)
+            assertNotNull(graph1.accessPolicyStore)
+            assertNotNull(graph1.syncCoordinator)
+            assertNotNull(graph1.devicePairingCoordinator)
+            assertNotNull(graph1.networkDiagnosticsService)
             assertNotNull(graph1.loom)
             assertNotNull(graph1.circuit)
 
             // Modify state in graph1
-            graph1.treeRepository.createRoot("AlphaRoot", rootId = "root-alpha")
-            graph1.documentRepository.insertText("root-alpha", "AlphaDoc.md", 0, "Content from Graph Alpha")
+            graph1.treeStore.createRoot("AlphaRoot", rootId = "root-alpha")
+            graph1.documentStore.insertText("AlphaDoc.md", 0, "Content from Graph Alpha", "root-alpha")
 
             // Verify isolation: graph2 does not see graph1's roots
-            graph2.treeRepository.refreshRoots()
-            val roots2 = graph2.treeRepository.roots.value
+            graph2.treeStore.refreshRoots()
+            val roots2 = graph2.treeStore.roots.value
             assertTrue(roots2.none { it.rootId == "root-alpha" }, "Graph 2 should not see roots created in Graph 1")
 
             // Create root in graph2
-            graph2.treeRepository.createRoot("BetaRoot", rootId = "root-beta")
-            graph1.treeRepository.refreshRoots()
-            val roots1 = graph1.treeRepository.roots.value
+            graph2.treeStore.createRoot("BetaRoot", rootId = "root-beta")
+            graph1.treeStore.refreshRoots()
+            val roots1 = graph1.treeStore.roots.value
             assertTrue(roots1.none { it.rootId == "root-beta" }, "Graph 1 should not see roots created in Graph 2")
         } finally {
             graph1.close()
@@ -75,8 +76,8 @@ val MetroAppGraphHierarchyTest by testSuite {
             originalPeerId = initialGraph.peerId
             assertTrue(originalPeerId.isNotBlank())
 
-            initialGraph.treeRepository.createRoot("PersistentWorkspace", rootId = "root-p1")
-            initialGraph.documentRepository.insertText("root-p1", "Note.md", 0, "Persistent Note Content")
+            initialGraph.treeStore.createRoot("PersistentWorkspace", rootId = "root-p1")
+            initialGraph.documentStore.insertText("Note.md", 0, "Persistent Note Content", "root-p1")
         } finally {
             initialGraph.close()
         }
@@ -86,11 +87,11 @@ val MetroAppGraphHierarchyTest by testSuite {
         try {
             assertEquals(originalPeerId, recreatedGraph.peerId, "Persistent peerId must survive graph restart")
 
-            recreatedGraph.treeRepository.refreshRoots()
-            val roots = recreatedGraph.treeRepository.roots.value
+            recreatedGraph.treeStore.refreshRoots()
+            val roots = recreatedGraph.treeStore.roots.value
             assertTrue(roots.any { it.rootId == "root-p1" }, "Roots must survive graph restart")
 
-            val reopenedText = recreatedGraph.documentRepository.readDocumentText("Note.md", "root-p1")
+            val reopenedText = recreatedGraph.documentStore.readDocumentText("Note.md")
             assertEquals("Persistent Note Content", reopenedText)
         } finally {
             recreatedGraph.close()

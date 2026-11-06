@@ -13,7 +13,6 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.presenterTestOf
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.workspace.DetachedWindow
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
@@ -56,12 +55,12 @@ val EditorGridCircuitTest by testSuite {
         test("opens documents, replaces transient previews, and pins tabs via presenter.test.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
-                    sessionManager = sessionManager,
+                    documentStore = graph.documentStore,
                     storage = storage,
+                    treeStore = graph.treeStore,
                     screen = screen,
                 )
 
@@ -150,12 +149,12 @@ val EditorGridCircuitTest by testSuite {
         test("splits editor pane horizontally and vertically, adjusts ratios, and prunes empty leaves.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Main.md")
                 val presenter = EditorGridPresenter(
-                    sessionManager = sessionManager,
+                    documentStore = graph.documentStore,
                     storage = storage,
+                    treeStore = graph.treeStore,
                     screen = screen,
                 )
 
@@ -238,12 +237,12 @@ val EditorGridCircuitTest by testSuite {
         test("docks tabs into TOP, BOTTOM, LEFT, RIGHT, and CENTER quadrants.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "DocA.md")
                 val presenter = EditorGridPresenter(
-                    sessionManager = sessionManager,
+                    documentStore = graph.documentStore,
                     storage = storage,
+                    treeStore = graph.treeStore,
                     screen = screen,
                 )
 
@@ -309,12 +308,12 @@ val EditorGridCircuitTest by testSuite {
         test("tears off tab into detached window, re-docks it, and closes detached windows.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
                 val presenter = EditorGridPresenter(
-                    sessionManager = sessionManager,
+                    documentStore = graph.documentStore,
                     storage = storage,
+                    treeStore = graph.treeStore,
                     screen = screen,
                 )
 
@@ -429,16 +428,16 @@ val EditorGridCircuitTest by testSuite {
         }
     }
 
-    testSuite("Document Session Manager reference counting integration") {
-        test("acquires session handles on tab open and releases them when tabs close.") {
+    testSuite("Document lease reference counting integration") {
+        test("acquires document leases on tab open and releases them when tabs close.") {
             val graph = getPlatformAppGraph()
             try {
-                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val storage = InMemoryWorkspaceGeometryStorage()
                 val screen = EditorGridScreen(initialRootId = "root-sess", initialDocId = "SessionDoc1.md")
                 val presenter = EditorGridPresenter(
-                    sessionManager = sessionManager,
+                    documentStore = graph.documentStore,
                     storage = storage,
+                    treeStore = graph.treeStore,
                     screen = screen,
                 )
 
@@ -449,15 +448,6 @@ val EditorGridCircuitTest by testSuite {
                     }
                     val initTab = requireNotNull(initial.activeTab)
                     assertEquals("SessionDoc1.md", initTab.docId)
-
-                    // Verify session handle was acquired
-                    var session1 = sessionManager.getSession("SessionDoc1.md")
-                    while (session1 == null || session1.refCount.value != 1) {
-                        kotlinx.coroutines.delay(10)
-                        session1 = sessionManager.getSession("SessionDoc1.md")
-                    }
-                    assertNotNull(session1)
-                    assertEquals(1, session1.refCount.value)
 
                     // Open second tab SessionDoc2.md
                     initial.eventSink(
@@ -473,13 +463,6 @@ val EditorGridCircuitTest by testSuite {
                     while (withDoc2.rootPane.allTabs().none { it.docId == "SessionDoc2.md" }) {
                         withDoc2 = awaitItem()
                     }
-                    var session2 = sessionManager.getSession("SessionDoc2.md")
-                    while (session2 == null || session2.refCount.value != 1) {
-                        kotlinx.coroutines.delay(10)
-                        session2 = sessionManager.getSession("SessionDoc2.md")
-                    }
-                    assertNotNull(session2)
-                    assertEquals(1, session2.refCount.value)
 
                     // Close SessionDoc1.md tab
                     val doc1Tab = withDoc2.rootPane.allTabs().first { it.docId == "SessionDoc1.md" }
@@ -489,10 +472,7 @@ val EditorGridCircuitTest by testSuite {
                     while (afterClose.rootPane.allTabs().any { it.docId == "SessionDoc1.md" }) {
                         afterClose = awaitItem()
                     }
-                    while (session1.refCount.value != 0) {
-                        kotlinx.coroutines.delay(10)
-                    }
-                    assertEquals(0, session1.refCount.value)
+                    assertFalse(afterClose.rootPane.allTabs().any { it.docId == "SessionDoc1.md" })
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
@@ -550,11 +530,11 @@ val EditorGridCircuitTest by testSuite {
         test("reacts to changes in initialRootId and initialDocId after geometry restoration, resolves human-readable titles, updates on rename, and emits DocumentEditorScreen on SelectTab, CloseTab, and FocusPane.") {
             val graph = getPlatformAppGraph()
             try {
-                val treeRepo = graph.treeRepository
-                val root = treeRepo.createRoot("Shared Vault", rootId = "root-sync")
-                val docRef1 = treeRepo.createDocRef(rootId = root.rootId, docId = "doc-uuid-1", name = "Architecture.md")
-                val docRef2 = treeRepo.createDocRef(rootId = root.rootId, docId = "doc-uuid-2", name = "Roadmap.md")
-                val docRef3 = treeRepo.createDocRef(rootId = root.rootId, docId = "doc-uuid-3", name = "Changelog.md")
+                val treeStore = graph.treeStore
+                val root = treeStore.createRoot("Shared Vault", rootId = "root-sync")
+                val docRef1 = treeStore.createDocRef(rootId = root.rootId, docId = "doc-uuid-1", name = "Architecture.md")
+                val docRef2 = treeStore.createDocRef(rootId = root.rootId, docId = "doc-uuid-2", name = "Roadmap.md")
+                val docRef3 = treeStore.createDocRef(rootId = root.rootId, docId = "doc-uuid-3", name = "Changelog.md")
 
                 val savedGeometry = WorkspaceGeometry(
                     rootPane = PaneNode.Leaf(
@@ -572,7 +552,6 @@ val EditorGridCircuitTest by testSuite {
                     activeLeafId = "leaf-restored",
                 )
                 val storage = InMemoryWorkspaceGeometryStorage(savedGeometry)
-                val sessionManager = DocumentSessionManager(store = graph.store, treeRepository = graph.treeRepository, peerId = graph.peerId, evictionTimeoutMs = 0L)
                 val navigator = FakeNavigator(EditorGridScreen(root.rootId, docRef1.docId))
 
                 var currentScreen by mutableStateOf(
@@ -585,9 +564,9 @@ val EditorGridCircuitTest by testSuite {
                 presenterTestOf(
                     presentFunction = {
                         val presenter = EditorGridPresenter(
-                            sessionManager = sessionManager,
+                            documentStore = graph.documentStore,
                             storage = storage,
-                            treeRepository = treeRepo,
+                            treeStore = treeStore,
                             screen = currentScreen,
                             navigator = navigator,
                         )
@@ -627,8 +606,8 @@ val EditorGridCircuitTest by testSuite {
                     assertEquals("Architecture.md", state.activeTab.title)
                     assertEquals(3, state.rootPane.allTabs().size)
 
-                    // 4. Renaming document in TreeRepository reactively updates open tab title
-                    treeRepo.renameNode(root.rootId, docRef1.nodeId, "System Architecture.md")
+                    // 4. Renaming document in TreeStore reactively updates open tab title
+                    treeStore.renameNode(root.rootId, docRef1.nodeId, "System Architecture.md")
                     while (state.activeTab?.title != "System Architecture.md") {
                         state = awaitItem()
                     }

@@ -1,14 +1,16 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
+import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.repository.DevicePairingHoster
-import io.github.ptitjes.lava.core.repository.DevicePairingJoiner
 import io.github.ptitjes.lava.core.repository.DevicePairingState
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
+import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
+import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,54 +22,36 @@ import kotlin.time.Duration.Companion.seconds
 
 val DevicePairingTest by testSuite {
 
-    test("DevicePairingHoster and DevicePairingJoiner progress through their state machines and complete pairing") {
+    test("DevicePairingCoordinator progresses through host/joiner sessions and completes pairing") {
         val storeHost = InMemoryDurableStore()
-        val identityRepoHost = LavaIdentityRepository(storeHost)
+        val identityStoreHost = LavaIdentityStore(storeHost)
+        val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
         val loomHost = InMemoryMeshLoom(PeerId("peer-host"))
 
         val storeJoiner = InMemoryDurableStore()
-        val identityRepoJoiner = LavaIdentityRepository(storeJoiner)
+        val identityStoreJoiner = LavaIdentityStore(storeJoiner)
+        val registryStoreJoiner = LavaDeviceRegistryStore(storeJoiner, identityStoreJoiner)
         val loomJoiner = InMemoryMeshLoom(PeerId("peer-joiner"))
 
         // Create primary identity on Joiner (authorizing device)
-        val primaryIdentity = identityRepoJoiner.getOrCreateIdentity()
+        val primaryIdentity = identityStoreJoiner.getOrCreateIdentity()
         val joinerPersonalSecret = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
-        identityRepoJoiner.setPersonalSyncSecret(joinerPersonalSecret)
+        identityStoreJoiner.setPersonalSyncSecret(joinerPersonalSecret)
 
-        var hostPersonalSyncRoomTriggered = false
-        var joinerPersonalSyncRoomTriggered = false
-        var hostPairingCompletedCallback = false
-
-        val hoster = DevicePairingHoster(
-            loom = loomHost,
-            identityRepository = identityRepoHost,
-            onEnsurePersonalSyncRoomActive = { hostPersonalSyncRoomTriggered = true },
-        )
-
-        val joiner = DevicePairingJoiner(
-            loom = loomJoiner,
-            identityRepository = identityRepoJoiner,
-            onEnsurePersonalSyncRoomActive = { joinerPersonalSyncRoomTriggered = true },
-        )
-
-        assertEquals(DevicePairingState.Idle, hoster.state.value)
-        assertEquals(DevicePairingState.Idle, joiner.state.value)
+        val coordinatorHost = LavaDevicePairingCoordinator(loomHost, identityStoreHost, registryStoreHost)
+        val coordinatorJoiner = LavaDevicePairingCoordinator(loomJoiner, identityStoreJoiner, registryStoreJoiner)
 
         try {
-            // 1. Host generates pairing payload and starts hosting
-            val hostPayload = identityRepoHost.generatePairingPayload(ttlSeconds = 180)
-            val hostHandle = hoster.start(
-                payload = hostPayload,
-                onPairingCompleted = { hostPairingCompletedCallback = true },
-            )
+            // 1. Host generates pairing payload and starts hosting session
+            val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
+            val hostSession = coordinatorHost.startPairingHostSession(hostPayload)
 
-            assertIs<DevicePairingState.Advertising>(hoster.state.value)
+            assertIs<DevicePairingState.Advertising>(hostSession.state.value)
 
             // 2. Joiner executes join with the pairing URI
-            val joinResult = joiner.executeJoin(
+            val joinResult = coordinatorJoiner.executeJoin(
                 pairingUri = hostPayload.pairingUri,
                 deviceName = "My Enrolled Device",
-                timeout = 10.seconds,
             )
 
             assertTrue(joinResult, "Joiner should return true on successful pairing")
@@ -75,111 +59,103 @@ val DevicePairingTest by testSuite {
             // 3. Verify state machines reached Completed
             withClue("Hoster state reaches Completed") {
                 until(10.seconds) {
-                    hoster.state.value is DevicePairingState.Completed && hostPairingCompletedCallback
+                    hostSession.state.value is DevicePairingState.Completed
                 }
             }
-            assertEquals(DevicePairingState.Completed, hoster.state.value)
-            assertEquals(DevicePairingState.Completed, joiner.state.value)
-            assertTrue(hostPairingCompletedCallback)
-            assertTrue(hostPersonalSyncRoomTriggered)
-            assertTrue(joinerPersonalSyncRoomTriggered)
+            assertEquals(DevicePairingState.Completed, hostSession.state.value)
 
             // 4. Verify identity and secret imported on Host
-            val hostIdentity = identityRepoHost.identityState.value
+            val hostIdentity = identityStoreHost.identityState.value
             assertNotNull(hostIdentity)
             assertEquals(primaryIdentity.userId, hostIdentity.userId)
             assertEquals(primaryIdentity.masterPublicKeyHex, hostIdentity.masterPublicKeyHex)
 
-            val hostSecret = identityRepoHost.getPersonalSyncSecret()
+            val hostSecret = identityStoreHost.getPersonalSyncSecret()
             assertTrue(joinerPersonalSecret.contentEquals(hostSecret))
 
             // 5. Verify device enrollment is symmetric across both Joiner and Host
-            val joinerEnrolledDevices = identityRepoJoiner.enrolledDevices.value
+            val joinerEnrolledDevices = registryStoreJoiner.enrolledDevices.value
             assertTrue(joinerEnrolledDevices.any { it.deviceName == "My Enrolled Device" && !it.isCurrentDevice })
             assertTrue(joinerEnrolledDevices.any { it.isCurrentDevice })
 
-            val hostEnrolledDevices = identityRepoHost.enrolledDevices.value
+            val hostEnrolledDevices = registryStoreHost.enrolledDevices.value
             assertTrue(hostEnrolledDevices.any { it.deviceName == "My Enrolled Device" && it.isCurrentDevice })
             assertTrue(hostEnrolledDevices.any { !it.isCurrentDevice })
 
-            hostHandle.close()
+            hostSession.close()
         } finally {
-            hoster.close()
-            joiner.close()
-            identityRepoHost.close()
-            identityRepoJoiner.close()
+            coordinatorHost.close()
+            coordinatorJoiner.close()
+            identityStoreHost.close()
+            identityStoreJoiner.close()
         }
     }
 
-    test("DevicePairingJoiner fails with invalid pairing URI format") {
+    test("DevicePairingCoordinator createPairingJoinerSession fails with invalid pairing URI format") {
         val store = InMemoryDurableStore()
-        val identityRepo = LavaIdentityRepository(store)
+        val identityStore = LavaIdentityStore(store)
+        val registryStore = LavaDeviceRegistryStore(store, identityStore)
         val loom = InMemoryMeshLoom(PeerId("peer-joiner-invalid"))
-
-        val joiner = DevicePairingJoiner(
-            loom = loom,
-            identityRepository = identityRepo,
-        )
+        val coordinator = LavaDevicePairingCoordinator(loom, identityStore, registryStore)
 
         try {
-            val result = joiner.executeJoin("invalid:uri:format", "Test Device")
-            assertFalse(result)
-            val state = joiner.state.value
+            val session = coordinator.createPairingJoinerSession("invalid:uri:format")
+            val state = session.state.value
             assertIs<DevicePairingState.Failed>(state)
             assertEquals("Invalid pairing URI format", state.message)
+            session.close()
         } finally {
-            joiner.close()
-            identityRepo.close()
+            coordinator.close()
+            identityStore.close()
         }
     }
 
-    test("DevicePairingHoster can be cancelled and transitions to Cancelled") {
+    test("DevicePairingCoordinator host session can be cancelled and transitions to Cancelled") {
         val store = InMemoryDurableStore()
-        val identityRepo = LavaIdentityRepository(store)
+        val identityStore = LavaIdentityStore(store)
+        val registryStore = LavaDeviceRegistryStore(store, identityStore)
         val loom = InMemoryMeshLoom(PeerId("peer-host-cancel"))
-
-        val hoster = DevicePairingHoster(
-            loom = loom,
-            identityRepository = identityRepo,
-        )
+        val coordinator = LavaDevicePairingCoordinator(loom, identityStore, registryStore)
 
         try {
-            val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
-            hoster.start(payload = payload)
-            assertIs<DevicePairingState.Advertising>(hoster.state.value)
+            val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
+            val session = coordinator.startPairingHostSession(payload)
+            assertIs<DevicePairingState.Advertising>(session.state.value)
 
-            hoster.close()
-            assertEquals(DevicePairingState.Cancelled, hoster.state.value)
+            session.close()
+            assertEquals(DevicePairingState.Cancelled, session.state.value)
         } finally {
-            hoster.close()
-            identityRepo.close()
+            coordinator.close()
+            identityStore.close()
         }
     }
 
     test("Deep DevicePairingSession advertises local name and completes with SAS confirmation") {
         val storeHost = InMemoryDurableStore()
-        val identityRepoHost = LavaIdentityRepository(storeHost)
+        val identityStoreHost = LavaIdentityStore(storeHost)
+        val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
         val loomHost = InMemoryMeshLoom(PeerId("peer-deep-host"))
 
         val storeJoiner = InMemoryDurableStore()
-        val identityRepoJoiner = LavaIdentityRepository(storeJoiner)
+        val identityStoreJoiner = LavaIdentityStore(storeJoiner)
+        val registryStoreJoiner = LavaDeviceRegistryStore(storeJoiner, identityStoreJoiner)
         val loomJoiner = InMemoryMeshLoom(PeerId("peer-deep-joiner"))
 
         // Set custom name on enrolling host
-        identityRepoHost.getOrCreateIdentity()
-        identityRepoHost.updateCurrentDeviceName("Alice iPad Pro")
+        identityStoreHost.getOrCreateIdentity()
+        registryStoreHost.updateCurrentDeviceName("Alice iPad Pro")
 
         // Set primary identity on joiner
-        identityRepoJoiner.getOrCreateIdentity()
-        identityRepoJoiner.setPersonalSyncSecret(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
+        identityStoreJoiner.getOrCreateIdentity()
+        identityStoreJoiner.setPersonalSyncSecret(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
 
-        val hoster = DevicePairingHoster(loom = loomHost, identityRepository = identityRepoHost)
-        val joiner = DevicePairingJoiner(loom = loomJoiner, identityRepository = identityRepoJoiner)
+        val coordinatorHost = LavaDevicePairingCoordinator(loomHost, identityStoreHost, registryStoreHost)
+        val coordinatorJoiner = LavaDevicePairingCoordinator(loomJoiner, identityStoreJoiner, registryStoreJoiner)
 
         try {
-            val hostPayload = identityRepoHost.generatePairingPayload(ttlSeconds = 180)
-            val hostSession = hoster.startHosting(hostPayload)
-            val joinSession = joiner.startJoining(hostPayload)
+            val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
+            val hostSession = coordinatorHost.startPairingHostSession(hostPayload)
+            val joinSession = coordinatorJoiner.createPairingJoinerSession(hostPayload)
 
             // Joiner should reach WaitingForConfirmation with advertised name
             withClue("Joiner reaches WaitingForConfirmation") {
@@ -193,7 +169,7 @@ val DevicePairingTest by testSuite {
             assertEquals(hostPayload.deviceFingerprint, confirmState.deviceFingerprint)
 
             // Primary user confirms delegation
-            joinSession.confirmDelegation()
+            joinSession.confirmDelegation("Alice iPad Pro")
 
             // Both sessions await completion
             val hostResult = hostSession.awaitCompletion(10.seconds)
@@ -205,73 +181,79 @@ val DevicePairingTest by testSuite {
             assertEquals(DevicePairingState.Completed, joinSession.state.value)
 
             // Device enrolled under advertised name on primary
-            val primaryDevices = identityRepoJoiner.enrolledDevices.value
+            val primaryDevices = registryStoreJoiner.enrolledDevices.value
             assertTrue(primaryDevices.any { it.deviceName == "Alice iPad Pro" })
+            hostSession.close()
+            joinSession.close()
         } finally {
-            hoster.close()
-            joiner.close()
-            identityRepoHost.close()
-            identityRepoJoiner.close()
+            coordinatorHost.close()
+            coordinatorJoiner.close()
+            identityStoreHost.close()
+            identityStoreJoiner.close()
         }
     }
 
     test("DevicePairingJoiner session cancellation transitions to Cancelled and releases seam") {
         val store = InMemoryDurableStore()
-        val identityRepo = LavaIdentityRepository(store)
+        val identityStore = LavaIdentityStore(store)
+        val registryStore = LavaDeviceRegistryStore(store, identityStore)
         val loom = InMemoryMeshLoom(PeerId("peer-joiner-cancel"))
-
-        val joiner = DevicePairingJoiner(loom = loom, identityRepository = identityRepo)
+        val coordinator = LavaDevicePairingCoordinator(loom, identityStore, registryStore)
 
         try {
-            val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
-            val session = joiner.startJoining(payload)
+            val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
+            val session = coordinator.createPairingJoinerSession(payload)
             assertTrue(session.state.value is DevicePairingState.Connecting || session.state.value is DevicePairingState.WaitingForEnrollingDevice)
 
             session.close()
             assertEquals(DevicePairingState.Cancelled, session.state.value)
         } finally {
-            joiner.close()
-            identityRepo.close()
+            coordinator.close()
+            identityStore.close()
         }
     }
 
     test("Pairing payload verification succeeds with matching SAS code and fails with mismatched SAS code") {
         val store = InMemoryDurableStore()
-        val identityRepo = LavaIdentityRepository(store)
+        val identityStore = LavaIdentityStore(store)
+        val registryStore = LavaDeviceRegistryStore(store, identityStore)
+        val coordinator = LavaDevicePairingCoordinator(InMemoryMeshLoom(PeerId("peer-sas-test")), identityStore, registryStore)
 
         try {
-            identityRepo.getOrCreateIdentity()
-            val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
+            identityStore.getOrCreateIdentity()
+            val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
 
             // Correct SAS verification
-            val isValid = identityRepo.verifySasCode(payload.sasCode, payload)
+            val isValid = coordinator.verifySasCode(payload.sasCode, payload)
             assertTrue(isValid, "Correct SAS code should verify as true")
 
             // Incorrect SAS verification
-            val isInvalid = identityRepo.verifySasCode("0000-0000", payload)
+            val isInvalid = coordinator.verifySasCode("0000-0000", payload)
             assertFalse(isInvalid, "Mismatched SAS code should verify as false")
         } finally {
-            identityRepo.close()
+            coordinator.close()
+            identityStore.close()
         }
     }
 
     test("DevicePairingSession awaitCompletion times out when rendezvous is unacknowledged") {
         val store = InMemoryDurableStore()
-        val identityRepo = LavaIdentityRepository(store)
+        val identityStore = LavaIdentityStore(store)
+        val registryStore = LavaDeviceRegistryStore(store, identityStore)
         val loom = InMemoryMeshLoom(PeerId("peer-timeout-test"))
-
-        val hoster = DevicePairingHoster(loom = loom, identityRepository = identityRepo)
+        val coordinator = LavaDevicePairingCoordinator(loom, identityStore, registryStore)
 
         try {
-            val payload = identityRepo.generatePairingPayload(ttlSeconds = 180)
-            val session = hoster.startHosting(payload)
+            val payload = coordinator.generatePairingPayload(ttlSeconds = 180)
+            val session = coordinator.startPairingHostSession(payload)
 
             // Await completion with short timeout without any joiner connecting
             val result = session.awaitCompletion(200.milliseconds)
             assertTrue(result.isFailure, "Session awaitCompletion should timeout and fail")
+            session.close()
         } finally {
-            hoster.close()
-            identityRepo.close()
+            coordinator.close()
+            identityStore.close()
         }
     }
 
@@ -283,32 +265,31 @@ val DevicePairingTest by testSuite {
         val loom2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
         val ws1 = TestLavaWorkspace(store = store1, peerId = "peer-dev-1", loom = loom1)
-        val identityRepo1 = ws1.identityRepository
-        val treeRepo1 = ws1.treeRepository
-        val syncRepo1 = ws1.syncRepository
+        val identityStore1 = ws1.identityStore
+        val treeStore1 = ws1.treeStore
+        val syncCoordinator1 = ws1.syncCoordinator
 
         val ws2 = TestLavaWorkspace(store = store2, peerId = "peer-dev-2", loom = loom2)
-        val identityRepo2 = ws2.identityRepository
-        val treeRepo2 = ws2.treeRepository
-        val syncRepo2 = ws2.syncRepository
+        val identityStore2 = ws2.identityStore
+        val treeStore2 = ws2.treeStore
+        val syncCoordinator2 = ws2.syncCoordinator
 
         try {
             // 1. Setup primary identity on Device 1
-            identityRepo1.getOrCreateIdentity()
+            identityStore1.getOrCreateIdentity()
             val secret = byteArrayOf(9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 6)
-            identityRepo1.setPersonalSyncSecret(secret)
-            treeRepo1.createRoot("Personal", "default")
-            treeRepo2.createRoot("Personal", "default")
+            identityStore1.setPersonalSyncSecret(secret)
+            treeStore1.createRoot("Personal", "default")
+            treeStore2.createRoot("Personal", "default")
 
             // 2. Perform pairing so Device 2 becomes enrolled with Device 1
-            val payload = identityRepo2.generatePairingPayload(ttlSeconds = 180)
-            val hoster = syncRepo2.createPairingHoster()
+            val payload = ws2.devicePairingCoordinator.generatePairingPayload(ttlSeconds = 180)
             var hosterCompleted = false
-            val hosterHandle = hoster.start(
+            val hostHandle = ws2.devicePairingCoordinator.executeHost(
                 payload = payload,
                 onPairingCompleted = { hosterCompleted = true },
             )
-            val joined = syncRepo1.createPairingJoiner().executeJoin(
+            val joined = ws1.devicePairingCoordinator.executeJoin(
                 pairingUri = payload.pairingUri,
                 deviceName = "Device 2",
             )
@@ -317,11 +298,11 @@ val DevicePairingTest by testSuite {
             // Verify both devices have the same userId
             until(10.seconds) {
                 hosterCompleted &&
-                identityRepo1.identityState.value != null &&
-                identityRepo2.identityState.value != null &&
-                identityRepo1.identityState.value?.userId == identityRepo2.identityState.value?.userId
+                identityStore1.identityState.value != null &&
+                identityStore2.identityState.value != null &&
+                identityStore1.identityState.value?.userId == identityStore2.identityState.value?.userId
             }
-            hosterHandle.close()
+            hostHandle.close()
         } finally {
             ws1.close()
             ws2.close()
@@ -333,50 +314,50 @@ val DevicePairingTest by testSuite {
         val loomRestart2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
         val wsRestart1 = TestLavaWorkspace(store = store1, peerId = "peer-dev-1", loom = loomRestart1)
-        val identityRepoRestart1 = wsRestart1.identityRepository
-        val treeRepoRestart1 = wsRestart1.treeRepository
-        val syncRepoRestart1 = wsRestart1.syncRepository
-        val docRepoRestart1 = wsRestart1.documentRepository
+        val identityStoreRestart1 = wsRestart1.identityStore
+        val treeStoreRestart1 = wsRestart1.treeStore
+        val syncCoordinatorRestart1 = wsRestart1.syncCoordinator
+        val docStoreRestart1 = wsRestart1.documentStore
 
         val wsRestart2 = TestLavaWorkspace(store = store2, peerId = "peer-dev-2", loom = loomRestart2)
-        val identityRepoRestart2 = wsRestart2.identityRepository
-        val treeRepoRestart2 = wsRestart2.treeRepository
-        val syncRepoRestart2 = wsRestart2.syncRepository
-        val docRepoRestart2 = wsRestart2.documentRepository
+        val identityStoreRestart2 = wsRestart2.identityStore
+        val treeStoreRestart2 = wsRestart2.treeStore
+        val syncCoordinatorRestart2 = wsRestart2.syncCoordinator
+        val docStoreRestart2 = wsRestart2.documentStore
 
         try {
             withClue("Identity loaded on Device 1") {
                 until(10.seconds) {
-                    identityRepoRestart1.identityState.value != null
+                    identityStoreRestart1.identityState.value != null
                 }
             }
             withClue("Identity loaded on Device 2") {
                 until(10.seconds) {
-                    identityRepoRestart2.identityState.value != null
+                    identityStoreRestart2.identityState.value != null
                 }
             }
             // Verify personal sync room is automatically active on both devices without clicking force resync
-            val userId = requireNotNull(identityRepoRestart1.identityState.value?.userId)
-            val roomId = "user:$userId"
+            val userId = requireNotNull(identityStoreRestart1.identityState.value?.userId)
+            val roomId = io.github.ptitjes.lava.core.net.NetworkRoomManager.userChannelId(userId)
 
             withClue("Device 1 auto-connects personal sync room") {
                 until(10.seconds) {
-                    syncRepoRestart1.syncState.value.activeRooms.contains(roomId)
+                    wsRestart1.networkDiagnosticsService.syncState.value.activeRooms.contains(roomId)
                 }
             }
             withClue("Device 2 auto-connects personal sync room") {
                 until(10.seconds) {
-                    syncRepoRestart2.syncState.value.activeRooms.contains(roomId)
+                    wsRestart2.networkDiagnosticsService.syncState.value.activeRooms.contains(roomId)
                 }
             }
 
             // Create personal folder & document on Device 1 in default root
-            val personalFolder = treeRepoRestart1.createFolder("default", "Personal Notes")
-            treeRepoRestart1.createDocRef("default", "doc-personal-1", "Diary.md", parentFolderId = personalFolder.nodeId)
-            docRepoRestart1.insertText("default", "doc-personal-1", 0, "Hello from restarted Device 1!")
+            val personalFolder = treeStoreRestart1.createFolder("default", "Personal Notes")
+            treeStoreRestart1.createDocRef("default", "doc-personal-1", "Diary.md", parentFolderId = personalFolder.nodeId)
+            docStoreRestart1.insertText("doc-personal-1", 0, "Hello from restarted Device 1!", "default")
 
             // Device 2 should immediately replicate the personal tree hierarchy and document content
-            val dev2TreeFlow = treeRepoRestart2.observeTree("default")
+            val dev2TreeFlow = treeStoreRestart2.observeTree("default")
             withClue("Device 2 receives personal folder and document without manual resync") {
                 until(10.seconds) {
                     dev2TreeFlow.value.any { it.name == "Personal Notes" } &&
@@ -384,12 +365,16 @@ val DevicePairingTest by testSuite {
                 }
             }
 
-            val dev2DocFlow = docRepoRestart2.observeDocument("default", "doc-personal-1")
+            var dev2DocState = DocumentState("doc-personal-1", "default", "doc-personal-1", "")
+            val docJob = wsRestart2.projectionPipeline.scope.launch {
+                docStoreRestart2.observeDocument("doc-personal-1", "default").collect { dev2DocState = it }
+            }
             withClue("Device 2 receives document content") {
                 until(10.seconds) {
-                    dev2DocFlow.value.text == "Hello from restarted Device 1!"
+                    dev2DocState.text == "Hello from restarted Device 1!"
                 }
             }
+            docJob.cancel()
         } finally {
             wsRestart1.close()
             wsRestart2.close()

@@ -6,53 +6,43 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
+import com.slack.circuit.runtime.CircuitContext
 import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
+import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.Assisted
-import dev.zacsweers.metro.AssistedFactory
-import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoSet
+import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
-import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@AssistedInject
+@CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
+@Inject
 public class NetworkDiagnosticsPresenter(
     public val diagnosticsService: NetworkDiagnosticsService,
     public val projectionPipeline: ProjectionPipeline? = null,
-    @Assisted private val navigator: Navigator? = null,
+    private val navigator: Navigator? = null,
 ) : Presenter<NetworkDiagnosticsScreen.State> {
 
-    public constructor(
-        repository: SyncRepository,
-        navigator: Navigator? = null,
-    ) : this(
-        diagnosticsService = object : NetworkDiagnosticsService {
-            override val syncState = repository.syncState
-            override val peerMetrics = repository.peerMetrics
-            override suspend fun forceResync(rootId: String?) = repository.forceResync(rootId ?: "")
-            override suspend fun triggerAntiEntropyResync(rootId: String) = repository.forceResync(rootId)
-            override suspend fun updatePeerMetrics(peerId: String, metrics: io.github.ptitjes.lava.core.repository.PeerMetricsState) = repository.updatePeerMetrics(peerId, metrics)
-            override suspend fun removePeerMetrics(peerId: String) {}
-            override suspend fun updateChannelMetrics(channelMetrics: List<io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState>) = repository.updateChannelMetrics(channelMetrics)
-        },
-        projectionPipeline = null,
-        navigator = navigator,
-    )
-
-    public val repository: SyncRepository? get() = null
-
-    @CircuitInject(NetworkDiagnosticsScreen::class, AppScope::class)
-    @AssistedFactory
-    public fun interface Factory{
-        fun create(
-            @Assisted navigator: Navigator?,
-        ): NetworkDiagnosticsPresenter
+    @ContributesIntoSet(AppScope::class)
+    @Inject
+    public class Factory(
+        private val diagnosticsService: NetworkDiagnosticsService,
+        private val projectionPipeline: ProjectionPipeline? = null,
+    ) : Presenter.Factory {
+        override fun create(
+            screen: Screen,
+            navigator: Navigator,
+            context: CircuitContext,
+        ): Presenter<*>? = when (screen) {
+            is NetworkDiagnosticsScreen -> NetworkDiagnosticsPresenter(diagnosticsService, projectionPipeline, navigator)
+            else -> null
+        }
     }
 
     @Composable

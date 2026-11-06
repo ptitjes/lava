@@ -5,6 +5,7 @@ import io.github.ptitjes.lava.core.crdt.Position
 import io.github.ptitjes.lava.core.crdt.RichTextRope
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
 import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import kotlinx.serialization.Serializable
 
@@ -50,7 +51,12 @@ public fun <B> RichTextRope<B, *>.tocWith(extractBlockAttributes: (B) -> BlockAt
     val result = ArrayList<TocEntry>()
     val slugCounts = HashMap<String, Int>()
     for (block in blocks) {
-        val attrs = extractBlockAttributes(block.attributes)
+        val raw = block.attributes
+        val attrs: BlockAttributes = when (raw) {
+            is BlockAttributes -> raw
+            is MdldBlock -> raw.markdown
+            else -> extractBlockAttributes(raw)
+        }
         val kind = attrs.kind
         if (kind is BlockKind.Heading) {
             val title = text(block.charRange).trim()

@@ -9,8 +9,6 @@ import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.repository.LavaAccessRepository
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.access.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
@@ -40,22 +38,25 @@ val RootAccessPolicyCircuitTest by testSuite {
         test("resolves local identity reactively and manages member grants, roles, and revocation key rotation.") {
             val graph = getPlatformAppGraph()
             try {
-                val accessRepo = graph.accessRepository
-                val identityRepo = graph.identityRepository
+                val accessPolicyStore = graph.accessPolicyStore
+                val keyManagementService = graph.keyManagementService
+                val inviteService = graph.inviteService
+                val identityStore = graph.identityStore
+                val contactStore = graph.contactStore
                 val rootId = "vault-root"
                 val screen = RootAccessPolicyScreen(rootId)
 
                 // Bootstrap root in engine and access policy with local identity as owner
-                graph.treeRepository.createRoot(rootId, rootId = rootId)
-                val localIdentity = identityRepo.getOrCreateIdentity()
-                accessRepo.grantAccess(rootId, localIdentity.userId, AccessRole.Owner)
+                graph.treeStore.createRoot(rootId, rootId = rootId)
+                val localIdentity = identityStore.getOrCreateIdentity()
+                accessPolicyStore.grantAccess(rootId, localIdentity.userId, AccessRole.Owner)
 
                 val presenter = RootAccessPolicyPresenter(
-                    accessPolicyStore = (accessRepo as LavaAccessRepository).accessPolicyStore,
-                    keyManagementService = accessRepo.keyManagementService,
-                    inviteService = accessRepo.inviteService,
-                    identityStore = (identityRepo as LavaIdentityRepository).identityStore,
-                    contactStore = identityRepo.contactStore,
+                    accessPolicyStore = accessPolicyStore,
+                    keyManagementService = keyManagementService,
+                    inviteService = inviteService,
+                    identityStore = identityStore,
+                    contactStore = contactStore,
                     screen = screen,
                 )
 

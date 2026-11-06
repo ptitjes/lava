@@ -6,8 +6,8 @@ import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -60,7 +60,7 @@ public object IosAppGraphs {
     ): IosAppGraph {
         val storePath = Path(dataDir, "store")
         val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
-        val storedIdentity = LavaIdentityRepository.bootstrapSync(storePath, SystemFileSystem)
+        val storedIdentity = IdentityStore.bootstrapSync(storePath, SystemFileSystem)
         val peerId = storedIdentity.peerId
         val activeLoom = loom ?: createDefaultLoom(peerId)
 
@@ -72,8 +72,6 @@ public object IosAppGraphs {
             loom = activeLoom,
             dispatcher = dispatcher,
         )
-        graph.searchRepository
-        graph.syncRepository
         graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()
@@ -96,8 +94,6 @@ public object IosAppGraphs {
             loom = loom,
             dispatcher = dispatcher,
         )
-        graph.searchRepository
-        graph.syncRepository
         graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()

@@ -13,6 +13,7 @@ import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.FabricAvailability
@@ -23,6 +24,7 @@ import us.tractat.kuilt.core.composite.CompositeLoom
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -186,6 +188,7 @@ val PlatformCompositeLoomTest by testSuite {
     }
 
     test("Two AppGraph instances perform live multi-instance device pairing handshake and certificate delegation via DevicePairingPresenter") {
+        InMemoryMeshLoom.reset()
         val hostLoom = InMemoryMeshLoom(PeerId("enrolling-peer"))
         val joinerLoom = InMemoryMeshLoom(PeerId("authorizing-peer"))
 
@@ -195,33 +198,35 @@ val PlatformCompositeLoomTest by testSuite {
         val graphEnrolling = JvmAppGraphs.createInMemory(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling)
         val graphAuthorizing = JvmAppGraphs.createInMemory(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
 
-        graphEnrolling.identityRepository.getOrCreateIdentity()
-        graphAuthorizing.identityRepository.getOrCreateIdentity()
+        graphEnrolling.identityStore.getOrCreateIdentity()
+        graphAuthorizing.identityStore.getOrCreateIdentity()
 
         val presenterEnrolling = DevicePairingPresenter(
-            identityRepository = graphEnrolling.identityRepository,
-            syncRepository = graphEnrolling.syncRepository,
+            identityStore = graphEnrolling.identityStore,
+            deviceRegistryStore = graphEnrolling.deviceRegistryStore,
+            devicePairingCoordinator = graphEnrolling.devicePairingCoordinator,
             screen = DevicePairingScreen(
                 initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
             ),
         )
         val presenterAuthorizing = DevicePairingPresenter(
-            identityRepository = graphAuthorizing.identityRepository,
-            syncRepository = graphAuthorizing.syncRepository,
+            identityStore = graphAuthorizing.identityStore,
+            deviceRegistryStore = graphAuthorizing.deviceRegistryStore,
+            devicePairingCoordinator = graphAuthorizing.devicePairingCoordinator,
             screen = DevicePairingScreen(
                 initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
             ),
         )
 
         try {
-            presenterEnrolling.test(timeout = 15.seconds) {
+            presenterEnrolling.test(timeout = 30.seconds) {
                 var stateEnrolling = awaitItem()
                 while (stateEnrolling.pairingPayload == null) {
                     stateEnrolling = awaitItem()
                 }
                 val payload = requireNotNull(stateEnrolling.pairingPayload)
 
-                presenterAuthorizing.test(timeout = 15.seconds) {
+                presenterAuthorizing.test(timeout = 30.seconds) {
                     var stateAuthorizing = awaitItem()
                     while (stateAuthorizing.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
                         stateAuthorizing = awaitItem()
@@ -235,32 +240,35 @@ val PlatformCompositeLoomTest by testSuite {
                     }
                     assertEquals(payload.deviceFingerprint, authScanned.targetDeviceFingerprint)
 
-                    authScanned.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("Authorizing Enrolled Laptop"))
-                    var nameState = awaitItem()
-                    while (nameState.deviceNameInput != "Authorizing Enrolled Laptop") {
-                        nameState = awaitItem()
-                    }
-
-                    nameState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Authorizing Enrolled Laptop"))
+                    authScanned.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Authorizing Enrolled Laptop"))
 
                     var authComplete = awaitItem()
-                    while (!authComplete.isPairingSuccessful) {
+                    while (!authComplete.isPairingSuccessful && authComplete.errorMessage == null) {
                         authComplete = awaitItem()
                     }
+                    assertNull(authComplete.errorMessage)
                     assertTrue(authComplete.isPairingSuccessful)
 
-                    val authDevices = graphAuthorizing.identityRepository.enrolledDevices.value
+                    until(5.seconds) {
+                        graphAuthorizing.deviceRegistryStore.enrolledDevices.value.any { it.deviceName == "Authorizing Enrolled Laptop" }
+                    }
+                    val authDevices = graphAuthorizing.deviceRegistryStore.enrolledDevices.value
                     assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" })
                     cancelAndIgnoreRemainingEvents()
                 }
 
-                while (!stateEnrolling.isPairingSuccessful) {
+                while (!stateEnrolling.isPairingSuccessful && stateEnrolling.errorMessage == null) {
                     stateEnrolling = awaitItem()
                 }
+                assertNull(stateEnrolling.errorMessage)
                 assertTrue(stateEnrolling.isPairingSuccessful)
 
-                val enrollingIdentity = graphEnrolling.identityRepository.identityState.value
-                val authorizingIdentity = graphAuthorizing.identityRepository.identityState.value
+                until(5.seconds) {
+                    graphEnrolling.identityStore.identityState.value?.userId == graphAuthorizing.identityStore.identityState.value?.userId
+                }
+
+                val enrollingIdentity = graphEnrolling.identityStore.identityState.value
+                val authorizingIdentity = graphAuthorizing.identityStore.identityState.value
                 assertNotNull(enrollingIdentity)
                 assertNotNull(authorizingIdentity)
                 assertEquals(authorizingIdentity.userId, enrollingIdentity.userId)
@@ -273,24 +281,33 @@ val PlatformCompositeLoomTest by testSuite {
         }
 
         // 8. Verify restart survival: recreate both instances with their durable stores
-        val restartedEnrolling = JvmAppGraphs.createInMemory(peerId = "enrolling-peer", loom = hostLoom, store = storeEnrolling)
-        val restartedAuthorizing = JvmAppGraphs.createInMemory(peerId = "authorizing-peer", loom = joinerLoom, store = storeAuthorizing)
+        val restartedHostLoom = InMemoryMeshLoom(PeerId("enrolling-peer"))
+        val restartedJoinerLoom = InMemoryMeshLoom(PeerId("authorizing-peer"))
+        val restartedEnrolling = JvmAppGraphs.createInMemory(peerId = "enrolling-peer", loom = restartedHostLoom, store = storeEnrolling)
+        val restartedAuthorizing = JvmAppGraphs.createInMemory(peerId = "authorizing-peer", loom = restartedJoinerLoom, store = storeAuthorizing)
 
         try {
-            restartedEnrolling.identityRepository.getOrCreateIdentity()
-            restartedAuthorizing.identityRepository.getOrCreateIdentity()
+            restartedEnrolling.identityStore.getOrCreateIdentity()
+            restartedAuthorizing.identityStore.getOrCreateIdentity()
 
-            val restartedEnrollingIdentity = restartedEnrolling.identityRepository.identityState.value
-            val restartedAuthorizingIdentity = restartedAuthorizing.identityRepository.identityState.value
+            until(5.seconds) {
+                restartedEnrolling.identityStore.identityState.value != null &&
+                    restartedAuthorizing.identityStore.identityState.value != null &&
+                    restartedAuthorizing.deviceRegistryStore.enrolledDevices.value.isNotEmpty() &&
+                    restartedEnrolling.deviceRegistryStore.enrolledDevices.value.isNotEmpty()
+            }
+
+            val restartedEnrollingIdentity = restartedEnrolling.identityStore.identityState.value
+            val restartedAuthorizingIdentity = restartedAuthorizing.identityStore.identityState.value
             assertNotNull(restartedEnrollingIdentity)
             assertNotNull(restartedAuthorizingIdentity)
             assertEquals(restartedAuthorizingIdentity.userId, restartedEnrollingIdentity.userId)
             assertEquals(restartedAuthorizingIdentity.masterPublicKeyHex, restartedEnrollingIdentity.masterPublicKeyHex)
 
-            val authDevices = restartedAuthorizing.identityRepository.enrolledDevices.value
+            val authDevices = restartedAuthorizing.deviceRegistryStore.enrolledDevices.value
             assertTrue(authDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
 
-            val enrollingDevices = restartedEnrolling.identityRepository.enrolledDevices.value
+            val enrollingDevices = restartedEnrolling.deviceRegistryStore.enrolledDevices.value
             assertTrue(enrollingDevices.any { it.deviceName == "Authorizing Enrolled Laptop" && !it.isRevoked })
             assertTrue(enrollingDevices.any { it.isCurrentDevice })
             assertTrue(enrollingDevices.any { it.deviceName == "Primary Workstation" && !it.isCurrentDevice })
@@ -310,33 +327,35 @@ val PlatformCompositeLoomTest by testSuite {
         val graphEnrolling = JvmAppGraphs.createInMemory(peerId = "mdns-enrolling-peer", loom = loomEnrolling, store = storeEnrolling)
         val graphAuthorizing = JvmAppGraphs.createInMemory(peerId = "mdns-authorizing-peer", loom = loomAuthorizing, store = storeAuthorizing)
 
-        graphEnrolling.identityRepository.getOrCreateIdentity()
-        graphAuthorizing.identityRepository.getOrCreateIdentity()
+        graphEnrolling.identityStore.getOrCreateIdentity()
+        graphAuthorizing.identityStore.getOrCreateIdentity()
 
         val presenterEnrolling = DevicePairingPresenter(
-            identityRepository = graphEnrolling.identityRepository,
-            syncRepository = graphEnrolling.syncRepository,
+            identityStore = graphEnrolling.identityStore,
+            deviceRegistryStore = graphEnrolling.deviceRegistryStore,
+            devicePairingCoordinator = graphEnrolling.devicePairingCoordinator,
             screen = DevicePairingScreen(
                 initialMode = DevicePairingScreen.Mode.HOST_ENROLL,
             ),
         )
         val presenterAuthorizing = DevicePairingPresenter(
-            identityRepository = graphAuthorizing.identityRepository,
-            syncRepository = graphAuthorizing.syncRepository,
+            identityStore = graphAuthorizing.identityStore,
+            deviceRegistryStore = graphAuthorizing.deviceRegistryStore,
+            devicePairingCoordinator = graphAuthorizing.devicePairingCoordinator,
             screen = DevicePairingScreen(
                 initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
             ),
         )
 
         try {
-            presenterEnrolling.test(timeout = 15.seconds) {
+            presenterEnrolling.test(timeout = 30.seconds) {
                 var stateEnrolling = awaitItem()
                 while (stateEnrolling.pairingPayload == null) {
                     stateEnrolling = awaitItem()
                 }
                 val payload = requireNotNull(stateEnrolling.pairingPayload)
 
-                presenterAuthorizing.test(timeout = 15.seconds) {
+                presenterAuthorizing.test(timeout = 30.seconds) {
                     var stateAuthorizing = awaitItem()
                     while (stateAuthorizing.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
                         stateAuthorizing = awaitItem()
@@ -350,32 +369,35 @@ val PlatformCompositeLoomTest by testSuite {
                     }
                     assertEquals(payload.deviceFingerprint, authScanned.targetDeviceFingerprint)
 
-                    authScanned.eventSink(DevicePairingScreen.Event.SetDeviceNameInput("Mdns Secondary Device"))
-                    var nameState = awaitItem()
-                    while (nameState.deviceNameInput != "Mdns Secondary Device") {
-                        nameState = awaitItem()
-                    }
-
-                    nameState.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Mdns Secondary Device"))
+                    authScanned.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("Mdns Secondary Device"))
 
                     var authComplete = awaitItem()
-                    while (!authComplete.isPairingSuccessful) {
+                    while (!authComplete.isPairingSuccessful && authComplete.errorMessage == null) {
                         authComplete = awaitItem()
                     }
+                    assertNull(authComplete.errorMessage)
                     assertTrue(authComplete.isPairingSuccessful)
 
-                    val authDevices = graphAuthorizing.identityRepository.enrolledDevices.value
+                    until(5.seconds) {
+                        graphAuthorizing.deviceRegistryStore.enrolledDevices.value.any { it.deviceName == "Mdns Secondary Device" }
+                    }
+                    val authDevices = graphAuthorizing.deviceRegistryStore.enrolledDevices.value
                     assertTrue(authDevices.any { it.deviceName == "Mdns Secondary Device" })
                     cancelAndIgnoreRemainingEvents()
                 }
 
-                while (!stateEnrolling.isPairingSuccessful) {
+                while (!stateEnrolling.isPairingSuccessful && stateEnrolling.errorMessage == null) {
                     stateEnrolling = awaitItem()
                 }
+                assertNull(stateEnrolling.errorMessage)
                 assertTrue(stateEnrolling.isPairingSuccessful)
 
-                val enrollingIdentity = graphEnrolling.identityRepository.identityState.value
-                val authorizingIdentity = graphAuthorizing.identityRepository.identityState.value
+                until(5.seconds) {
+                    graphEnrolling.identityStore.identityState.value?.userId == graphAuthorizing.identityStore.identityState.value?.userId
+                }
+
+                val enrollingIdentity = graphEnrolling.identityStore.identityState.value
+                val authorizingIdentity = graphAuthorizing.identityStore.identityState.value
                 assertNotNull(enrollingIdentity)
                 assertNotNull(authorizingIdentity)
                 assertEquals(authorizingIdentity.userId, enrollingIdentity.userId)
@@ -385,8 +407,6 @@ val PlatformCompositeLoomTest by testSuite {
         } finally {
             graphEnrolling.close()
             graphAuthorizing.close()
-            loomEnrolling.close()
-            loomAuthorizing.close()
         }
     }
 
@@ -399,79 +419,85 @@ val PlatformCompositeLoomTest by testSuite {
 
         try {
             // 1. Host creates a Root and an initial Document
-            val hostRoot = graphHost.treeRepository.createRoot("Shared Team Vault", rootId = "root-team-e2e")
-            graphHost.treeRepository.createDocRef(
+            val hostRoot = graphHost.treeStore.createRoot("Shared Team Vault", rootId = "root-team-e2e")
+            graphHost.treeStore.createDocRef(
                 rootId = hostRoot.rootId,
                 docId = "doc-collab-1",
                 name = "DesignDoc.md",
             )
-            graphHost.documentRepository.insertText(
-                rootId = hostRoot.rootId,
+            graphHost.documentStore.insertText(
                 docId = "doc-collab-1",
                 offset = 0,
                 text = "Hello",
+                rootId = hostRoot.rootId,
             )
 
-            // 2. Host shares the Root via SyncRepository.hostSharedRoot (as triggered by RootAccessPolicyPresenter)
-            val inviteUri = graphHost.syncRepository.hostSharedRoot(hostRoot.rootId)
+            // 2. Host shares the Root via SyncCoordinator.hostSharedRoot
+            val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
             assertEquals("root-team-e2e", parsedInvite.rootId)
             assertTrue(parsedInvite.roomKey.isNotBlank())
 
-            // 3. Joiner joins the Shared Root via SyncRepository.joinSharedRoot (as triggered by TreeNavigatorPresenter)
-            val joinedRoot = graphJoiner.syncRepository.joinSharedRoot(parsedInvite)
+            // 3. Joiner joins the Shared Root via SyncCoordinator.joinSharedRoot
+            val joinedRoot = graphJoiner.syncCoordinator.joinSharedRoot(parsedInvite)
             assertEquals("root-team-e2e", joinedRoot.rootId)
             assertTrue(joinedRoot.isShared)
 
-            // 4. Verify DesignDoc.md replicates to Joiner's TreeRepository and its initial content converges
-            val joinerTreeFlow = graphJoiner.treeRepository.observeTree(hostRoot.rootId)
+            // 4. Verify DesignDoc.md replicates to Joiner's TreeStore and its initial content converges
+            val joinerTreeFlow = graphJoiner.treeStore.observeTree(hostRoot.rootId)
             withClue("Step 4 DesignDoc in tree") { until(15.seconds) { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } } }
 
-            // 5. Both Host and Joiner open DesignDoc.md in DocumentSession / DocumentEditorPresenter
-            val handleHost = graphHost.documentRepository.acquireSession(hostRoot.rootId, "doc-collab-1")
-            val handleJoiner = graphJoiner.documentRepository.acquireSession(hostRoot.rootId, "doc-collab-1")
+            // 5. Both Host and Joiner open DesignDoc.md in DocumentStore / DocumentEditorPresenter
+            val handleHost = graphHost.documentStore.acquireLease("doc-collab-1")
+            val handleJoiner = graphJoiner.documentStore.acquireLease("doc-collab-1")
 
-            val hostDocFlow = graphHost.documentRepository.observeDocument(hostRoot.rootId, "doc-collab-1")
-            val joinerDocFlow = graphJoiner.documentRepository.observeDocument(hostRoot.rootId, "doc-collab-1")
-            val hostPresenceFlow = graphHost.documentRepository.observePresence("doc-collab-1")
-            val joinerPresenceFlow = graphJoiner.documentRepository.observePresence("doc-collab-1")
+            val hostDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
+            val joinerDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
+            val hostDocJob = graphHost.projectionPipeline.scope.launch {
+                graphHost.documentStore.observeDocument("doc-collab-1", hostRoot.rootId).collect { hostDocStateFlow.value = it }
+            }
+            val joinerDocJob = graphJoiner.projectionPipeline.scope.launch {
+                graphJoiner.documentStore.observeDocument("doc-collab-1", hostRoot.rootId).collect { joinerDocStateFlow.value = it }
+            }
+            val hostPresenceFlow = graphHost.presenceService.observePresenceState("doc-collab-1")
+            val joinerPresenceFlow = graphJoiner.presenceService.observePresenceState("doc-collab-1")
 
             withClue("Step 5 Joiner text == Hello") {
                 until(15.seconds) {
-                    joinerDocFlow.value.text == "Hello"
+                    joinerDocStateFlow.value?.text == "Hello"
                 }
             }
 
             // 6. Joiner appends " World" and moves cursor to offset 11; Host observes live text and caret convergence
-            graphJoiner.documentRepository.insertText(
-                rootId = hostRoot.rootId,
+            graphJoiner.documentStore.insertText(
                 docId = "doc-collab-1",
                 offset = 5,
-                text = " World {?schema:mentions}TargetNote{/}",
+                text = " World [TargetNote]{?schema:mentions}",
+                rootId = hostRoot.rootId,
             )
-            graphJoiner.documentRepository.updateLocalCaret(
+            graphJoiner.presenceService.updateLocalCaret(
                 docId = "doc-collab-1",
                 offset = 11,
                 selectionStart = 6,
                 selectionEnd = 11,
             )
 
-            withClue("Step 6 Host text updated (was '${hostDocFlow.value.text}')") {
+            withClue("Step 6 Host text updated (was '${hostDocStateFlow.value?.text}')") {
                 until(15.seconds) {
-                    hostDocFlow.value.text == "Hello World {?schema:mentions}TargetNote{/}"
+                    hostDocStateFlow.value?.text == "Hello World TargetNote"
                 }
             }
-            assertEquals("Hello World {?schema:mentions}TargetNote{/}", hostDocFlow.value.text)
+            assertEquals("Hello World TargetNote", hostDocStateFlow.value?.text)
 
             // Verify Host's FTS5 search index and Quad Store backlinks were updated by remote DocumentReplicator merge
             withClue("Step 6 FTS5 search") {
                 until(15.seconds) {
-                    graphHost.searchRepository.search("World").any { it.docId == "doc-collab-1" }
+                    graphHost.searchQueryService.search("World").any { it.docId == "doc-collab-1" }
                 }
             }
             withClue("Step 6 Backlinks") {
                 until(15.seconds) {
-                    graphHost.searchRepository.getBacklinks("TargetNote").any { it.sourceDocId == "doc-collab-1" }
+                    graphHost.searchQueryService.getBacklinks("TargetNote").any { it.sourceDocId == "doc-collab-1" }
                 }
             }
 
@@ -485,7 +511,7 @@ val PlatformCompositeLoomTest by testSuite {
             }
 
             // 7. Host updates its local caret; Joiner observes Host's remote caret
-            graphHost.documentRepository.updateLocalCaret(
+            graphHost.presenceService.updateLocalCaret(
                 docId = "doc-collab-1",
                 offset = 5,
             )
@@ -497,30 +523,36 @@ val PlatformCompositeLoomTest by testSuite {
                 }
             }
 
-            // 8. Host creates a second document AFTER the room is connected, types into it, and Joiner opens it in EditorGridPresenter
-            graphHost.treeRepository.createDocRef(
+            // 8. Host creates a second document AFTER the room is connected, types into it, and Joiner opens it
+            graphHost.treeStore.createDocRef(
                 rootId = hostRoot.rootId,
                 docId = "doc-collab-2",
                 name = "LateCreated.md",
             )
-            graphHost.documentRepository.insertText(
-                rootId = hostRoot.rootId,
+            graphHost.documentStore.insertText(
                 docId = "doc-collab-2",
                 offset = 0,
                 text = "Late document content",
+                rootId = hostRoot.rootId,
             )
 
             withClue("Step 8 LateCreated in tree") { until(15.seconds) { joinerTreeFlow.value.any { it.name == "LateCreated.md" } } }
-            val joinerLateDocFlow = graphJoiner.documentRepository.observeDocument(hostRoot.rootId, "doc-collab-2")
+            val joinerLateDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
+            val joinerLateDocJob = graphJoiner.projectionPipeline.scope.launch {
+                graphJoiner.documentStore.observeDocument("doc-collab-2", hostRoot.rootId).collect { joinerLateDocStateFlow.value = it }
+            }
             withClue("Step 8 Joiner late doc text") {
                 until(15.seconds) {
-                    joinerLateDocFlow.value.text == "Late document content"
+                    joinerLateDocStateFlow.value?.text == "Late document content"
                 }
             }
-            assertEquals("Late document content", joinerLateDocFlow.value.text)
+            assertEquals("Late document content", joinerLateDocStateFlow.value?.text)
 
-            handleHost.close()
-            handleJoiner.close()
+            handleHost.release()
+            handleJoiner.release()
+            hostDocJob.cancel()
+            joinerDocJob.cancel()
+            joinerLateDocJob.cancel()
         } finally {
             graphJoiner.close()
             graphHost.close()

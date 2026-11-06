@@ -73,6 +73,7 @@ public class LavaDevicePairingCoordinator(
             publicKeyHex = identity.masterPublicKeyHex,
             expiresAt = qr.parsed.expiresAtMillis,
             deviceFingerprint = fingerprint,
+            sasCode = sas,
         )
 
         PairingPayloadState(
@@ -225,22 +226,11 @@ public class LavaDevicePairingCoordinator(
                     val helloBytes = json.encodeToString(PairingMessage.serializer(), hello).encodeToByteArray()
 
                     var announcementJob: Job? = null
-                    var keepaliveJob: Job? = null
 
                     announcementJob = launch(start = CoroutineStart.UNDISPATCHED) {
-                        seam.peers.collect { peers ->
-                            if (peers.any { it != seam.selfId }) {
-                                runSuspendCatching { seam.broadcast(helloBytes) }
-                            }
-                        }
-                    }
-
-                    keepaliveJob = launch(start = CoroutineStart.UNDISPATCHED) {
-                        while (isActive) {
-                            delay(1.seconds)
-                            if (seam.peers.value.any { it != seam.selfId }) {
-                                runSuspendCatching { seam.broadcast(helloBytes) }
-                            }
+                        while (isActive && _sessionState.value is DevicePairingState.Advertising) {
+                            runSuspendCatching { seam.broadcast(helloBytes) }
+                            delay(50.milliseconds)
                         }
                     }
 
@@ -305,7 +295,6 @@ public class LavaDevicePairingCoordinator(
 
                                 delay(300.milliseconds)
                                 announcementJob.cancel()
-                                keepaliveJob.cancel()
                             }
                             else -> {}
                         }
@@ -409,6 +398,50 @@ public class LavaDevicePairingCoordinator(
                 _sessionState.value = DevicePairingState.WaitingForEnrollingDevice(token)
 
                 try {
+                    var discoveredHello: PairingMessage.EnrollingHello? = null
+
+                    joinScope.launch {
+                        val chosenDeviceName = confirmationDeferred.await()
+                        while (discoveredHello == null && isActive && _sessionState.value !is DevicePairingState.Failed) {
+                            delay(20.milliseconds)
+                        }
+                        val hello = discoveredHello ?: return@launch
+                        val effectiveDeviceName = if (chosenDeviceName.isNullOrBlank()) hello.deviceName else chosenDeviceName
+
+                        _sessionState.value = DevicePairingState.Delegating(token)
+
+                        val cert = identityStore.issueCertificateForDevice(
+                            signingPubKeyHex = hello.deviceSigningPublicKeyHex,
+                            encryptionPubKeyHex = hello.deviceEncryptionPublicKeyHex,
+                        )
+                        val identity = identityStore.getOrCreateIdentity()
+                        val personalSecret = identityStore.getPersonalSyncSecret()
+
+                        deviceRegistryStore.enrollDevice(
+                            deviceName = effectiveDeviceName,
+                            signingPubKeyHex = hello.deviceSigningPublicKeyHex,
+                            encryptionPubKeyHex = hello.deviceEncryptionPublicKeyHex,
+                        )
+
+                        val enrolledList = deviceRegistryStore.enrolledDevices.value
+
+                        val authMsg = PairingMessage.AuthorizeDelegation(
+                            userId = identity.userId,
+                            masterPublicKeyHex = identity.masterPublicKeyHex,
+                            deviceCertificate = cert,
+                            deviceName = effectiveDeviceName,
+                            personalSyncSecretHex = personalSecret.toHexString(),
+                            enrolledDevices = enrolledList,
+                        )
+
+                        val authBytes = json.encodeToString(PairingMessage.serializer(), authMsg).encodeToByteArray()
+
+                        while (isActive && _sessionState.value is DevicePairingState.Delegating) {
+                            runSuspendCatching { seam.broadcast(authBytes) }
+                            delay(50.milliseconds)
+                        }
+                    }
+
                     seam.incoming.takeWhile {
                         _sessionState.value !is DevicePairingState.Completed &&
                             _sessionState.value !is DevicePairingState.Failed &&
@@ -428,6 +461,7 @@ public class LavaDevicePairingCoordinator(
                                     return@collect
                                 }
 
+                                discoveredHello = msg
                                 _sessionState.value = DevicePairingState.WaitingForConfirmation(
                                     rendezvousToken = token,
                                     sasCode = msg.sasCode,
@@ -436,42 +470,6 @@ public class LavaDevicePairingCoordinator(
                                     deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
                                     deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
                                 )
-
-                                val chosenDeviceName = confirmationDeferred.await()
-                                val effectiveDeviceName = if (chosenDeviceName.isNullOrBlank()) msg.deviceName else chosenDeviceName
-
-                                _sessionState.value = DevicePairingState.Delegating(token)
-
-                                val cert = identityStore.issueCertificateForDevice(
-                                    signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                    encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                                )
-                                val identity = identityStore.getOrCreateIdentity()
-                                val personalSecret = identityStore.getPersonalSyncSecret()
-
-                                deviceRegistryStore.enrollDevice(
-                                    deviceName = effectiveDeviceName,
-                                    signingPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                    encryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                                )
-
-                                val enrolledList = deviceRegistryStore.enrolledDevices.value
-
-                                val authMsg = PairingMessage.AuthorizeDelegation(
-                                    userId = identity.userId,
-                                    masterPublicKeyHex = identity.masterPublicKeyHex,
-                                    deviceCertificate = cert,
-                                    deviceName = effectiveDeviceName,
-                                    personalSyncSecretHex = personalSecret.toHexString(),
-                                    enrolledDevices = enrolledList,
-                                )
-
-                                val authBytes = json.encodeToString(PairingMessage.serializer(), authMsg).encodeToByteArray()
-
-                                repeat(5) {
-                                    runSuspendCatching { seam.broadcast(authBytes) }
-                                    delay(100.milliseconds)
-                                }
                             }
 
                             is PairingMessage.DelegationAck -> {

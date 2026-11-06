@@ -151,13 +151,15 @@ val DevicePairingCircuitTest by testSuite {
     testSuite("Circuit presenter reactive state flow") {
         test("generates host payload with ephemeral key, 180s countdown, and QR metadata.") {
             val ws = TestLavaWorkspace(peerId = "peer-test-1")
-            val repo = ws.identityRepository
-            val syncRepo = ws.syncRepository
-            repo.getOrCreateIdentity()
+            val identityStore = ws.identityStore
+            val deviceRegistryStore = ws.deviceRegistryStore
+            val coordinator = ws.devicePairingCoordinator
+            identityStore.getOrCreateIdentity()
 
             val presenter = DevicePairingPresenter(
-                identityRepository = repo,
-                syncRepository = syncRepo,
+                identityStore = identityStore,
+                deviceRegistryStore = deviceRegistryStore,
+                devicePairingCoordinator = coordinator,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
             )
 
@@ -213,20 +215,22 @@ val DevicePairingCircuitTest by testSuite {
 
         test("completes scanner authorization via scanned QR payload.") {
             val wsHost = TestLavaWorkspace(peerId = "peer-host-test2")
-            val repoHost = wsHost.identityRepository
-            val syncRepoHost = wsHost.syncRepository
-            repoHost.getOrCreateIdentity()
-            val hostPayload = repoHost.generatePairingPayload(ttlSeconds = 180)
-            val hostHandle = syncRepoHost.startPairingHost(hostPayload, onEnrollingDeviceDiscovered = { _, _, _ -> }, onPairingCompleted = {})
+            val identityStoreHost = wsHost.identityStore
+            val coordinatorHost = wsHost.devicePairingCoordinator
+            identityStoreHost.getOrCreateIdentity()
+            val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
+            val hostHandle = coordinatorHost.startPairingHostSession(hostPayload)
 
             val wsJoiner = TestLavaWorkspace(peerId = "peer-joiner-test2")
-            val repoJoiner = wsJoiner.identityRepository
-            val syncRepoJoiner = wsJoiner.syncRepository
-            repoJoiner.getOrCreateIdentity()
+            val identityStoreJoiner = wsJoiner.identityStore
+            val deviceRegistryStoreJoiner = wsJoiner.deviceRegistryStore
+            val coordinatorJoiner = wsJoiner.devicePairingCoordinator
+            identityStoreJoiner.getOrCreateIdentity()
 
             val presenter = DevicePairingPresenter(
-                identityRepository = repoJoiner,
-                syncRepository = syncRepoJoiner,
+                identityStore = identityStoreJoiner,
+                deviceRegistryStore = deviceRegistryStoreJoiner,
+                devicePairingCoordinator = coordinatorJoiner,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
@@ -253,13 +257,14 @@ val DevicePairingCircuitTest by testSuite {
                     }
 
                     nameUpdated.eventSink(DevicePairingScreen.Event.ConfirmAuthorization("iPhone 16 Pro"))
+
                     var authState = awaitItem()
                     while (!authState.isPairingSuccessful) {
                         authState = awaitItem()
                     }
                     assertTrue(authState.isPairingSuccessful)
 
-                    val devices = repoJoiner.enrolledDevices.value
+                    val devices = deviceRegistryStoreJoiner.enrolledDevices.value
                     assertTrue(devices.any { it.deviceName == "iPhone 16 Pro" })
                     cancelAndIgnoreRemainingEvents()
                 }
@@ -272,14 +277,16 @@ val DevicePairingCircuitTest by testSuite {
 
         test("manages device revocation through repository updates.") {
             val ws = TestLavaWorkspace(peerId = "peer-test-3")
-            val repo = ws.identityRepository
-            val syncRepo = ws.syncRepository
-            repo.getOrCreateIdentity()
-            val secondary = repo.enrollDevice("Test iPad", "aabbcc11", "ddeeff22")
+            val identityStore = ws.identityStore
+            val deviceRegistryStore = ws.deviceRegistryStore
+            val coordinator = ws.devicePairingCoordinator
+            identityStore.getOrCreateIdentity()
+            val secondary = deviceRegistryStore.enrollDevice("Test iPad", "aabbcc11", "ddeeff22")
 
             val presenter = DevicePairingPresenter(
-                identityRepository = repo,
-                syncRepository = syncRepo,
+                identityStore = identityStore,
+                deviceRegistryStore = deviceRegistryStore,
+                devicePairingCoordinator = coordinator,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
             )
 
@@ -310,24 +317,28 @@ val DevicePairingCircuitTest by testSuite {
     testSuite("Live multi-instance device pairing handshake over Loom") {
         test("two presenter instances complete live pairing handshake and certificate delegation.") {
             val wsAuthorizing = TestLavaWorkspace(peerId = "authorizing-peer")
-            val repoAuthorizing = wsAuthorizing.identityRepository
-            val syncAuthorizing = wsAuthorizing.syncRepository
-            repoAuthorizing.getOrCreateIdentity()
+            val identityAuthorizing = wsAuthorizing.identityStore
+            val registryAuthorizing = wsAuthorizing.deviceRegistryStore
+            val coordinatorAuthorizing = wsAuthorizing.devicePairingCoordinator
+            identityAuthorizing.getOrCreateIdentity()
 
             val wsEnrolling = TestLavaWorkspace(peerId = "enrolling-peer")
-            val repoEnrolling = wsEnrolling.identityRepository
-            val syncEnrolling = wsEnrolling.syncRepository
-            repoEnrolling.getOrCreateIdentity()
+            val identityEnrolling = wsEnrolling.identityStore
+            val registryEnrolling = wsEnrolling.deviceRegistryStore
+            val coordinatorEnrolling = wsEnrolling.devicePairingCoordinator
+            identityEnrolling.getOrCreateIdentity()
 
             val presenterEnrolling = DevicePairingPresenter(
-                identityRepository = repoEnrolling,
-                syncRepository = syncEnrolling,
+                identityStore = identityEnrolling,
+                deviceRegistryStore = registryEnrolling,
+                devicePairingCoordinator = coordinatorEnrolling,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
             )
 
             val presenterAuthorizing = DevicePairingPresenter(
-                identityRepository = repoAuthorizing,
-                syncRepository = syncAuthorizing,
+                identityStore = identityAuthorizing,
+                deviceRegistryStore = registryAuthorizing,
+                devicePairingCoordinator = coordinatorAuthorizing,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
@@ -372,7 +383,7 @@ val DevicePairingCircuitTest by testSuite {
                         assertTrue(authCompleteState.isPairingSuccessful)
 
                         // Verify authorizing device now lists enrolled device
-                        val authEnrolled = repoAuthorizing.enrolledDevices.value
+                        val authEnrolled = registryAuthorizing.enrolledDevices.value
                         assertTrue(authEnrolled.any { it.deviceName == "Alice MacBook" })
                         cancelAndIgnoreRemainingEvents()
                     }
@@ -385,7 +396,7 @@ val DevicePairingCircuitTest by testSuite {
                     assertTrue(enrollingSuccessState.isPairingSuccessful)
 
                     // Verify enrolled devices list is symmetric on enrolling device
-                    val enrollingEnrolled = repoEnrolling.enrolledDevices.value
+                    val enrollingEnrolled = registryEnrolling.enrolledDevices.value
                     assertTrue(enrollingEnrolled.any { it.deviceName == "Alice MacBook" && it.isCurrentDevice })
                     assertTrue(enrollingEnrolled.any { it.deviceName == "Primary Workstation" && !it.isCurrentDevice })
                     cancelAndIgnoreRemainingEvents()
@@ -398,25 +409,29 @@ val DevicePairingCircuitTest by testSuite {
 
         test("two presenter instances complete zero-prompt pairing using autonomously advertised device name.") {
             val wsAuthorizing = TestLavaWorkspace(peerId = "authorizing-peer-zp")
-            val repoAuthorizing = wsAuthorizing.identityRepository
-            val syncAuthorizing = wsAuthorizing.syncRepository
-            repoAuthorizing.getOrCreateIdentity()
+            val identityAuthorizing = wsAuthorizing.identityStore
+            val registryAuthorizing = wsAuthorizing.deviceRegistryStore
+            val coordinatorAuthorizing = wsAuthorizing.devicePairingCoordinator
+            identityAuthorizing.getOrCreateIdentity()
 
             val wsEnrolling = TestLavaWorkspace(peerId = "enrolling-peer-zp")
-            val repoEnrolling = wsEnrolling.identityRepository
-            val syncEnrolling = wsEnrolling.syncRepository
-            repoEnrolling.getOrCreateIdentity()
-            repoEnrolling.updateCurrentDeviceName("Alice iPad Mini")
+            val identityEnrolling = wsEnrolling.identityStore
+            val registryEnrolling = wsEnrolling.deviceRegistryStore
+            val coordinatorEnrolling = wsEnrolling.devicePairingCoordinator
+            identityEnrolling.getOrCreateIdentity()
+            registryEnrolling.updateCurrentDeviceName("Alice iPad Mini")
 
             val presenterEnrolling = DevicePairingPresenter(
-                identityRepository = repoEnrolling,
-                syncRepository = syncEnrolling,
+                identityStore = identityEnrolling,
+                deviceRegistryStore = registryEnrolling,
+                devicePairingCoordinator = coordinatorEnrolling,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
             )
 
             val presenterAuthorizing = DevicePairingPresenter(
-                identityRepository = repoAuthorizing,
-                syncRepository = syncAuthorizing,
+                identityStore = identityAuthorizing,
+                deviceRegistryStore = registryAuthorizing,
+                devicePairingCoordinator = coordinatorAuthorizing,
                 screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
             )
 
@@ -455,7 +470,10 @@ val DevicePairingCircuitTest by testSuite {
                         assertTrue(authCompleteState.isPairingSuccessful)
 
                         // Verify device enrolled under advertised name on primary
-                        val authEnrolled = repoAuthorizing.enrolledDevices.value
+                        io.kotest.assertions.nondeterministic.until(5.seconds) {
+                            registryAuthorizing.enrolledDevices.value.any { it.deviceName == "Alice iPad Mini" }
+                        }
+                        val authEnrolled = registryAuthorizing.enrolledDevices.value
                         assertTrue(authEnrolled.any { it.deviceName == "Alice iPad Mini" })
                         cancelAndIgnoreRemainingEvents()
                     }

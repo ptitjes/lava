@@ -142,6 +142,11 @@ public class MdEditorController(
      */
     private var pendingAutoTransformCaretIndex: Int? = null
 
+    override fun syncWithDocument() {
+        super.syncWithDocument()
+        refreshTocState(document.currentRope, _selection.value.focus.index)
+    }
+
     override fun onLocalRopeUpdated(newRope: MdRichTextRope) {
         refreshTocState(newRope, _selection.value.focus.index)
     }

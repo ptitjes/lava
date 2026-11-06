@@ -10,22 +10,25 @@ import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.crdt.Document
 import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.TextEditor
+import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.format.mdld.insertMdld
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.PresenceCaret
-import io.github.ptitjes.lava.core.session.MdDocumentSession
-import io.github.ptitjes.lava.core.session.MdldDocumentSession
-import io.github.ptitjes.lava.core.session.TextDocumentSession
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CopyCanonicalUrl
@@ -42,82 +45,104 @@ import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Updat
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUi
 import io.github.ptitjes.lava.ui.screens.editor.StageEditorController
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlinx.coroutines.cancel
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 
 val DocumentEditorCircuitTest by testSuite {
 
     testSuite("Multi-type AnyDocumentSession and DocumentEditorPresenter stage dispatch") {
 
-        test("dispatches TextDocumentSession, MdDocumentSession, and MdldDocumentSession by DocTypeId and feeds FTS5 + QuadStore projections directly from rope.") {
+        test("dispatches Text, MdRichText, and MdldRichText by DocTypeId and feeds FTS5 + QuadStore projections directly from rope.") {
             val ws = TestLavaWorkspace(peerId = "peer-a")
             try {
-                val root = ws.treeRepository.createRoot("WorkspaceRoot", rootId = "root-1")
-                ws.treeRepository.createDocRef(
+                val root = ws.treeStore.createRoot("WorkspaceRoot", rootId = "root-1")
+                ws.treeStore.createDocRef(
                     rootId = root.rootId,
                     docId = "doc-text",
                     name = "Plain.txt",
                     docTypeId = DocTypeIds.TEXT,
                 )
-                ws.treeRepository.createDocRef(
+                ws.treeStore.createDocRef(
                     rootId = root.rootId,
                     docId = "doc-md",
                     name = "Notes.md",
                     docTypeId = DocTypeIds.MARKDOWN,
                 )
-                ws.treeRepository.createDocRef(
+                ws.treeStore.createDocRef(
                     rootId = root.rootId,
                     docId = "doc-mdld",
                     name = "Graph.mdld",
                     docTypeId = DocTypeIds.MARKDOWN_LD,
                 )
 
-                val hText = ws.documentRepository.acquireSession("root-1", "doc-text")
-                val hMd = ws.documentRepository.acquireSession("root-1", "doc-md")
-                val hMdld = ws.documentRepository.acquireSession("root-1", "doc-mdld")
+                val hText = ws.documentStore.acquireLease("doc-text", DocTypeIds.TEXT)
+                val hMd = ws.documentStore.acquireLease("doc-md", DocTypeIds.MARKDOWN)
+                val hMdld = ws.documentStore.acquireLease("doc-mdld", DocTypeIds.MARKDOWN_LD)
                 try {
-                    assertTrue(hText.session is TextDocumentSession)
-                    assertTrue(hMd.session is MdDocumentSession)
-                    assertTrue(hMdld.session is MdldDocumentSession)
+                    assertTrue(hText.document is Text)
+                    assertEquals(DocTypeIds.MARKDOWN, hMd.docTypeId)
+                    assertEquals(DocTypeIds.MARKDOWN_LD, hMdld.docTypeId)
 
-                    // Edit Stage 3 MD-LD document directly on its MdldRichText instance
-                    val mdldSession = hMdld.session as MdldDocumentSession
-                    val parsed = MDLDCodec.parse(
-                        "peer-a",
-                        "[ex] <http://example.org/>\n\n# Lava {=ex:lava .ex:Project}\n\nBuilt by [Alice] {+ex:alice ?ex:author}.",
-                    )
-                    mdldSession.document.piece(parsed.currentState)
+                    // Edit Stage 3 MD-LD document directly via MdldRichText.edit with insertMdld
+                    val mdldDoc = hMdld.document as MdldRichText
+                    mdldDoc.edit(coalesce = false) {
+                        insertMdld(
+                            0,
+                            "[ex] <http://example.org/>\n\n# Lava {=ex:lava .ex:Project}\n\nBuilt by [Alice] {+ex:alice ?ex:author}.",
+                        )
+                    }
                     ws.projectionPipeline.flush()
 
                     // Verify FTS5 indexes clean plain text and QuadStore indexes extracted quads
-                    val searchHits = ws.searchRepository.search("Alice")
+                    io.kotest.assertions.nondeterministic.until(5.seconds) {
+                        ws.searchQueryService.search("Alice").any { it.docId == "doc-mdld" }
+                    }
+                    val searchHits = ws.searchQueryService.search("Alice")
                     assertTrue(searchHits.any { it.docId == "doc-mdld" })
+
+                    io.kotest.assertions.nondeterministic.until(5.seconds) {
+                        ws.projectionPipeline.quadsForDocument("doc-mdld").isNotEmpty()
+                    }
                     val quads = ws.projectionPipeline.quadsForDocument("doc-mdld")
                     assertTrue(quads.any { it.subject == "http://example.org/lava" && it.obj == "http://example.org/Project" })
                     assertTrue(quads.any { it.subject == "http://example.org/lava" && it.predicate == "http://example.org/author" && it.obj == "http://example.org/alice" })
 
                     // Verify DocumentEditorPresenter instantiates the matching StageEditorController
                     val textScreen = DocumentEditorScreen("root-1", "doc-text")
-                    DocumentEditorPresenter(ws.documentRepository, textScreen, FakeNavigator(textScreen)).test {
-                        val s = awaitItem()
+                    DocumentEditorPresenter(ws.documentStore, ws.presenceService, ws.treeStore, textScreen, FakeNavigator(textScreen)).test {
+                        var s = awaitItem()
+                        while (s.stageController !is StageEditorController.TextStage) {
+                            s = awaitItem()
+                        }
                         assertTrue(s.stageController is StageEditorController.TextStage)
+                        s.stageController.baseController.close()
                         cancelAndIgnoreRemainingEvents()
                     }
 
                     val mdScreen = DocumentEditorScreen("root-1", "doc-md")
-                    DocumentEditorPresenter(ws.documentRepository, mdScreen, FakeNavigator(mdScreen)).test {
-                        val s = awaitItem()
+                    DocumentEditorPresenter(ws.documentStore, ws.presenceService, ws.treeStore, mdScreen, FakeNavigator(mdScreen)).test {
+                        var s = awaitItem()
+                        while (s.stageController !is StageEditorController.MarkdownStage) {
+                            s = awaitItem()
+                        }
                         assertTrue(s.stageController is StageEditorController.MarkdownStage)
+                        s.stageController.baseController.close()
                         cancelAndIgnoreRemainingEvents()
                     }
 
                     val mdldScreen = DocumentEditorScreen("root-1", "doc-mdld")
-                    DocumentEditorPresenter(ws.documentRepository, mdldScreen, FakeNavigator(mdldScreen)).test {
-                        val s = awaitItem()
+                    DocumentEditorPresenter(ws.documentStore, ws.presenceService, ws.treeStore, mdldScreen, FakeNavigator(mdldScreen)).test {
+                        var s = awaitItem()
+                        while (s.stageController !is StageEditorController.MdldStage) {
+                            s = awaitItem()
+                        }
                         assertTrue(s.stageController is StageEditorController.MdldStage)
+                        s.stageController.baseController.close()
                         cancelAndIgnoreRemainingEvents()
                     }
                 } finally {
@@ -130,21 +155,23 @@ val DocumentEditorCircuitTest by testSuite {
             }
         }
 
-        test("deterministic insertion, deletion, undo/redo, mode switching, and rename lifecycle.") {
+        test("emits initial loaded state and processes edit intents with undo/redo.") {
             val ws = TestLavaWorkspace(peerId = "peer-a")
             try {
-                val root = ws.treeRepository.createRoot("Root", rootId = "root-1")
-                ws.treeRepository.createDocRef(
+                val root = ws.treeStore.createRoot("TestRoot", rootId = "root-1")
+                ws.treeStore.createDocRef(
                     rootId = root.rootId,
                     docId = "test-doc.md",
                     name = "test-doc.md",
                     docTypeId = DocTypeIds.MARKDOWN,
                 )
-                ws.documentRepository.insertText("root-1", "test-doc.md", 0, "Hello World")
+                ws.documentStore.insertText("test-doc.md", 0, "Hello World", "root-1")
 
                 val screen = DocumentEditorScreen("root-1", "test-doc.md")
                 val presenter = DocumentEditorPresenter(
-                    repository = ws.documentRepository,
+                    documentStore = ws.documentStore,
+                    presenceService = ws.presenceService,
+                    treeStore = ws.treeStore,
                     screen = screen,
                     navigator = FakeNavigator(screen),
                 )
@@ -194,6 +221,7 @@ val DocumentEditorCircuitTest by testSuite {
                     }
                     assertEquals("Renamed Document.md", state.title)
 
+                    state.stageController.baseController.close()
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
@@ -205,26 +233,28 @@ val DocumentEditorCircuitTest by testSuite {
             val wsA = TestLavaWorkspace(peerId = "peer-editor-a")
             val wsB = TestLavaWorkspace(peerId = "peer-editor-b")
             try {
-                val rootA = wsA.treeRepository.createRoot("SharedRoot", rootId = "root-shared")
-                wsA.treeRepository.createDocRef(
+                val rootA = wsA.treeStore.createRoot("SharedRoot", rootId = "root-shared")
+                wsA.treeStore.createDocRef(
                     rootId = rootA.rootId,
                     docId = "doc-live",
                     name = "LiveDoc.md",
                     docTypeId = DocTypeIds.TEXT,
                 )
 
-                wsB.treeRepository.createRoot("SharedRoot", rootId = "root-shared")
-                wsB.treeRepository.createDocRef(
+                wsB.treeStore.createRoot("SharedRoot", rootId = "root-shared")
+                wsB.treeStore.createDocRef(
                     rootId = "root-shared",
                     docId = "doc-live",
                     name = "LiveDoc.md",
                     docTypeId = DocTypeIds.TEXT,
                 )
-                val handleB = wsB.documentRepository.acquireSession("root-shared", "doc-live")
+                val handleB = wsB.documentStore.acquireLease("doc-live", DocTypeIds.TEXT)
 
                 val screen = DocumentEditorScreen(rootId = "root-shared", docId = "doc-live")
                 val presenter = DocumentEditorPresenter(
-                    repository = wsA.documentRepository,
+                    documentStore = wsA.documentStore,
+                    presenceService = wsA.presenceService,
+                    treeStore = wsA.treeStore,
                     screen = screen,
                     navigator = FakeNavigator(screen),
                 )
@@ -237,32 +267,13 @@ val DocumentEditorCircuitTest by testSuite {
                     assertEquals("LiveDoc.md", state.title)
                     assertEquals("", state.text)
 
-                    val roomScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
-                    val inMemoryLoom = us.tractat.kuilt.core.InMemoryLoom()
-                    val roomFactory = us.tractat.kuilt.session.SeamRoomFactory.systemClock(
-                        loom = inMemoryLoom,
-                        scope = roomScope,
-                    )
-                    val roomA = roomFactory.host(
-                        us.tractat.kuilt.core.Pattern(
-                            sessionName = "lava:root:root-shared",
-                            roomKey = "root-shared",
-                        ),
-                    )
-                    val roomB = roomFactory.join(
-                        us.tractat.kuilt.core.InMemoryTag(
-                            sessionName = "lava:root:root-shared",
-                            roomKey = "root-shared",
-                        ),
-                    )
-                    wsA.syncRepository.connectDocumentChannel(roomA, "doc-live")
-                    wsB.syncRepository.connectDocumentChannel(roomB, "doc-live")
-                    wsA.syncRepository.connectPresenceChannel(roomA, "doc-live")
-                    val presB = wsB.syncRepository.connectPresenceChannel(roomB, "doc-live")!!
-
                     try {
-                        handleB.session.insertText(0, "Synced over CRDT!")
-                        presB.setCursor(7)
+                        @Suppress("UNCHECKED_CAST")
+                        (handleB.document as Document<*, TextRope, TextEditor>).edit(coalesce = false) {
+                            insert(0, "Synced over CRDT!")
+                        }
+                        wsB.documentStore.saveDocument("doc-live")
+                        wsB.presenceService.updateLocalCaret("doc-live", 7)
 
                         while (state.text != "Synced over CRDT!" || state.remoteCarets.none { it.peerId == "peer-editor-b" && it.offset == 7 }) {
                             state = awaitItem()
@@ -272,16 +283,15 @@ val DocumentEditorCircuitTest by testSuite {
                         assertEquals("peer-editor-b", state.remoteCarets.first().peerId)
                         assertEquals(7, state.remoteCarets.first().offset)
                     } finally {
-                        handleB.close()
-                        roomA.leave(us.tractat.kuilt.session.LeaveReason.Normal)
-                        roomB.leave(us.tractat.kuilt.session.LeaveReason.Normal)
+                        handleB.release()
                     }
 
+                    state.stageController.baseController.close()
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
-                wsA.close()
                 wsB.close()
+                wsA.close()
             }
         }
     }

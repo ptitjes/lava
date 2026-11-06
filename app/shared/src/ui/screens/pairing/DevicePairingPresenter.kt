@@ -19,9 +19,7 @@ import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.DevicePairingSession
 import io.github.ptitjes.lava.core.repository.DevicePairingState
-import io.github.ptitjes.lava.core.repository.IdentityRepository
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
-import io.github.ptitjes.lava.core.repository.SyncRepository
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.CoroutineStart
@@ -37,25 +35,6 @@ public class DevicePairingPresenter(
     private val devicePairingCoordinator: DevicePairingCoordinator,
     @Assisted private val screen: DevicePairingScreen,
 ) : Presenter<DevicePairingScreen.State> {
-
-    public constructor(
-        identityRepository: IdentityRepository,
-        syncRepository: SyncRepository,
-        screen: DevicePairingScreen,
-    ) : this(
-        identityStore = identityRepository.identityStore,
-        deviceRegistryStore = identityRepository.deviceRegistryStore,
-        devicePairingCoordinator = object : DevicePairingCoordinator {
-            override suspend fun generatePairingPayload(ttlSeconds: Long) = identityRepository.generatePairingPayload(ttlSeconds)
-            override suspend fun startPairingHostSession(payload: PairingPayloadState) = syncRepository.startPairingHostSession(payload)
-            override suspend fun createPairingJoinerSession(payload: PairingPayloadState) = syncRepository.createPairingJoinerSession(payload)
-            override suspend fun createPairingJoinerSession(pairingUri: String) = syncRepository.createPairingJoinerSession(pairingUri)
-            override suspend fun executeHost(payload: PairingPayloadState, onPairingCompleted: (suspend () -> Unit)?) =
-                syncRepository.startPairingHost(payload, { _, _, _ -> }, onPairingCompleted ?: {})
-            override suspend fun executeJoin(pairingUri: String, deviceName: String) = syncRepository.executeJoinPairing(pairingUri, deviceName)
-        },
-        screen = screen,
-    )
 
     @CircuitInject(DevicePairingScreen::class, AppScope::class)
     @AssistedFactory
@@ -161,7 +140,7 @@ public class DevicePairingPresenter(
                         is DevicePairingState.WaitingForConfirmation -> {
                             targetDeviceFingerprint = sessionState.deviceFingerprint
                             targetDeviceName = sessionState.deviceName
-                            if (pendingConfirmDeviceName == null) {
+                            if (deviceNameInput.isBlank() && pendingConfirmDeviceName == null) {
                                 deviceNameInput = sessionState.deviceName
                             }
                             isSasValid = true
@@ -274,11 +253,12 @@ public class DevicePairingPresenter(
                         deviceNameInput = event.name
                     }
                     is DevicePairingScreen.Event.ConfirmAuthorization -> {
-                        pendingConfirmDeviceName = event.deviceName
+                        val name = event.deviceName.ifBlank { deviceNameInput.ifBlank { targetDeviceName.orEmpty() } }.takeIf { it.isNotBlank() }
+                        pendingConfirmDeviceName = name
                         val session = joinerSession
                         if (session != null) {
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                session.confirmDelegation(event.deviceName.takeIf { it.isNotBlank() })
+                                session.confirmDelegation(name)
                             }
                         } else if (joinerSessionCollectorJob?.isActive != true) {
                             val payload = scannedPayload

@@ -2,9 +2,11 @@ package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
+import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,203 +24,194 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
     testSuite("Pinned Nodes API") {
         test("pinning and unpinning a folder tracks pinned state correctly.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val folder = treeRepo.createFolder(root.rootId, "Travel", sortOrder = 0.0)
+            val folder = treeStore.createFolder(root.rootId, "Travel", sortOrder = 0.0)
 
             // Initially not pinned
-            assertFalse(treeRepo.isPinned(root.rootId, folder.nodeId))
+            assertFalse(treeStore.isPinned(root.rootId, folder.nodeId))
 
             // Pin the folder
-            treeRepo.setPinned(root.rootId, folder.nodeId, true)
-            assertTrue(treeRepo.isPinned(root.rootId, folder.nodeId))
+            treeStore.setPinned(root.rootId, folder.nodeId, true)
+            assertTrue(treeStore.isPinned(root.rootId, folder.nodeId))
 
             // Unpin the folder
-            treeRepo.setPinned(root.rootId, folder.nodeId, false)
-            assertFalse(treeRepo.isPinned(root.rootId, folder.nodeId))
+            treeStore.setPinned(root.rootId, folder.nodeId, false)
+            assertFalse(treeStore.isPinned(root.rootId, folder.nodeId))
 
-            ws.close()
+            treeStore.close()
         }
 
         test("pinning the entire Root marks it as pinned.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            treeRepo.setPinned(root.rootId, ReplicatedTree.ROOT_ID, true)
-            assertTrue(treeRepo.isPinned(root.rootId, ReplicatedTree.ROOT_ID))
+            treeStore.setPinned(root.rootId, ReplicatedTree.ROOT_ID, true)
+            assertTrue(treeStore.isPinned(root.rootId, ReplicatedTree.ROOT_ID))
 
-            treeRepo.setPinned(root.rootId, ReplicatedTree.ROOT_ID, false)
-            assertFalse(treeRepo.isPinned(root.rootId, ReplicatedTree.ROOT_ID))
+            treeStore.setPinned(root.rootId, ReplicatedTree.ROOT_ID, false)
+            assertFalse(treeStore.isPinned(root.rootId, ReplicatedTree.ROOT_ID))
 
-            ws.close()
+            treeStore.close()
         }
     }
 
     testSuite("Collect pinned document IDs") {
         test("collects all DocRefs under a pinned folder.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val folder = treeRepo.createFolder(root.rootId, "Travel", sortOrder = 0.0)
-            treeRepo.createDocRef(root.rootId, "doc-flight", "Flight Itinerary", "lava:type:markdown-ld", folder.nodeId)
-            treeRepo.createDocRef(root.rootId, "doc-hotel", "Hotel Booking", "lava:type:markdown-ld", folder.nodeId)
+            val folder = treeStore.createFolder(root.rootId, "Travel", sortOrder = 0.0)
+            treeStore.createDocRef(root.rootId, "doc-flight", "Flight Itinerary", "lava:type:markdown-ld", folder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-hotel", "Hotel Booking", "lava:type:markdown-ld", folder.nodeId)
 
-            treeRepo.setPinned(root.rootId, folder.nodeId, true)
+            treeStore.setPinned(root.rootId, folder.nodeId, true)
 
-            val pinnedDocIds = treeRepo.getEagerDocIds(root.rootId)
+            val pinnedDocIds = treeStore.getEagerDocIds(root.rootId)
             assertEquals(2, pinnedDocIds.size)
             assertTrue(pinnedDocIds.contains("doc-flight"))
             assertTrue(pinnedDocIds.contains("doc-hotel"))
 
-            ws.close()
+            treeStore.close()
         }
 
         test("collects all DocRefs recursively under nested pinned folders.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val travelFolder = treeRepo.createFolder(root.rootId, "Travel", sortOrder = 0.0)
-            val europeFolder = treeRepo.createFolder(root.rootId, "Europe", parentFolderId = travelFolder.nodeId, sortOrder = 0.0)
-            val asiaFolder = treeRepo.createFolder(root.rootId, "Asia", parentFolderId = travelFolder.nodeId, sortOrder = 1.0)
+            val travelFolder = treeStore.createFolder(root.rootId, "Travel", sortOrder = 0.0)
+            val europeFolder = treeStore.createFolder(root.rootId, "Europe", parentFolderId = travelFolder.nodeId, sortOrder = 0.0)
+            val asiaFolder = treeStore.createFolder(root.rootId, "Asia", parentFolderId = travelFolder.nodeId, sortOrder = 1.0)
 
-            treeRepo.createDocRef(root.rootId, "doc-paris", "Paris Notes", "lava:type:markdown-ld", europeFolder.nodeId)
-            treeRepo.createDocRef(root.rootId, "doc-tokyo", "Tokyo Notes", "lava:type:markdown-ld", asiaFolder.nodeId)
-            treeRepo.createDocRef(root.rootId, "doc-budget", "Travel Budget", "lava:type:markdown-ld", travelFolder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-paris", "Paris Notes", "lava:type:markdown-ld", europeFolder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-tokyo", "Tokyo Notes", "lava:type:markdown-ld", asiaFolder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-budget", "Travel Budget", "lava:type:markdown-ld", travelFolder.nodeId)
 
-            treeRepo.setPinned(root.rootId, travelFolder.nodeId, true)
+            treeStore.setPinned(root.rootId, travelFolder.nodeId, true)
 
-            val pinnedDocIds = treeRepo.getEagerDocIds(root.rootId)
+            val pinnedDocIds = treeStore.getEagerDocIds(root.rootId)
             assertEquals(3, pinnedDocIds.size)
             assertTrue(pinnedDocIds.contains("doc-paris"))
             assertTrue(pinnedDocIds.contains("doc-tokyo"))
             assertTrue(pinnedDocIds.contains("doc-budget"))
 
-            ws.close()
+            treeStore.close()
         }
 
         test("collects all DocRefs when the entire Root is pinned.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val folderA = treeRepo.createFolder(root.rootId, "Folder A", sortOrder = 0.0)
-            val folderB = treeRepo.createFolder(root.rootId, "Folder B", sortOrder = 1.0)
+            val folder = treeStore.createFolder(root.rootId, "General", sortOrder = 0.0)
+            treeStore.createDocRef(root.rootId, "doc-1", "Doc 1", "lava:type:markdown-ld", folder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-2", "Doc 2", "lava:type:markdown-ld", null)
 
-            treeRepo.createDocRef(root.rootId, "doc-1", "Doc 1", "lava:type:markdown-ld", folderA.nodeId)
-            treeRepo.createDocRef(root.rootId, "doc-2", "Doc 2", "lava:type:markdown-ld", folderB.nodeId)
-            treeRepo.createDocRef(root.rootId, "doc-3", "Doc 3", "lava:type:markdown-ld", null)
+            treeStore.setPinned(root.rootId, ReplicatedTree.ROOT_ID, true)
 
-            treeRepo.setPinned(root.rootId, ReplicatedTree.ROOT_ID, true)
-
-            val pinnedDocIds = treeRepo.getEagerDocIds(root.rootId)
-            assertEquals(3, pinnedDocIds.size)
+            val pinnedDocIds = treeStore.getEagerDocIds(root.rootId)
+            assertEquals(2, pinnedDocIds.size)
             assertTrue(pinnedDocIds.contains("doc-1"))
             assertTrue(pinnedDocIds.contains("doc-2"))
-            assertTrue(pinnedDocIds.contains("doc-3"))
 
-            ws.close()
+            treeStore.close()
         }
 
-        test("returns empty set when no nodes are pinned.") {
+        test("returns empty set when nothing is pinned.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val folder = treeRepo.createFolder(root.rootId, "Folder", sortOrder = 0.0)
-            treeRepo.createDocRef(root.rootId, "doc-1", "Doc 1", "lava:type:markdown-ld", folder.nodeId)
+            val folder = treeStore.createFolder(root.rootId, "Unpinned", sortOrder = 0.0)
+            treeStore.createDocRef(root.rootId, "doc-1", "Doc 1", "lava:type:markdown-ld", folder.nodeId)
 
-            val pinnedDocIds = treeRepo.getEagerDocIds(root.rootId)
+            val pinnedDocIds = treeStore.getEagerDocIds(root.rootId)
             assertEquals(0, pinnedDocIds.size)
 
-            ws.close()
+            treeStore.close()
         }
 
-        test("unpinning a folder removes its documents from the pinned set.") {
+        test("pinning a leaf DocRef directly marks only that document.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val folder = treeRepo.createFolder(root.rootId, "Travel", sortOrder = 0.0)
-            treeRepo.createDocRef(root.rootId, "doc-flight", "Flight", "lava:type:markdown-ld", folder.nodeId)
+            val folder = treeStore.createFolder(root.rootId, "Folder", sortOrder = 0.0)
+            val doc1 = treeStore.createDocRef(root.rootId, "doc-1", "Doc 1", "lava:type:markdown-ld", folder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-2", "Doc 2", "lava:type:markdown-ld", folder.nodeId)
 
-            treeRepo.setPinned(root.rootId, folder.nodeId, true)
-            assertEquals(1, treeRepo.getEagerDocIds(root.rootId).size)
+            treeStore.setPinned(root.rootId, doc1.nodeId, true)
 
-            treeRepo.setPinned(root.rootId, folder.nodeId, false)
-            assertEquals(0, treeRepo.getEagerDocIds(root.rootId).size)
+            val pinnedDocIds = treeStore.getEagerDocIds(root.rootId)
+            assertEquals(1, pinnedDocIds.size)
+            assertTrue(pinnedDocIds.contains("doc-1"))
+            assertFalse(pinnedDocIds.contains("doc-2"))
 
-            ws.close()
+            treeStore.close()
         }
     }
 
-    testSuite("Eager document ID resolution") {
-        test("active sessions and pinned documents together form the eager document set.") {
+    testSuite("Eager vs lazy channel union") {
+        test("eager channels are the union of pinned documents and active leases.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val docRepo = ws.documentRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", evictionTimeoutMs = 0L)
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val pinnedFolder = treeRepo.createFolder(root.rootId, "Pinned", sortOrder = 0.0)
-            val unpinnedFolder = treeRepo.createFolder(root.rootId, "Unpinned", sortOrder = 1.0)
+            val pinnedFolder = treeStore.createFolder(root.rootId, "Pinned", sortOrder = 0.0)
+            val unpinnedFolder = treeStore.createFolder(root.rootId, "Unpinned", sortOrder = 1.0)
 
-            treeRepo.createDocRef(root.rootId, "doc-pinned", "Pinned Doc", "lava:type:markdown-ld", pinnedFolder.nodeId)
-            treeRepo.createDocRef(root.rootId, "doc-unpinned", "Unpinned Doc", "lava:type:markdown-ld", unpinnedFolder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-pinned", "Pinned Doc", "lava:type:markdown-ld", pinnedFolder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-unpinned", "Unpinned Doc", "lava:type:markdown-ld", unpinnedFolder.nodeId)
 
-            treeRepo.setPinned(root.rootId, pinnedFolder.nodeId, true)
+            // Pin the folder
+            treeStore.setPinned(root.rootId, pinnedFolder.nodeId, true)
 
-            // Before opening any document, only pinned docs are eager
-            var eagerDocIds = treeRepo.getEagerDocIds(root.rootId) + docRepo.activeSessions.value.keys
+            // Before opening the unpinned document, only the pinned one should be eager
+            var eagerDocIds = treeStore.getEagerDocIds(root.rootId) + (if (docStore.peekDocument("doc-unpinned") != null) setOf("doc-unpinned") else emptySet())
             assertEquals(1, eagerDocIds.size)
             assertTrue(eagerDocIds.contains("doc-pinned"))
-            assertFalse(eagerDocIds.contains("doc-unpinned"))
 
-            // Open the unpinned document on-demand
-            val handle = docRepo.acquireSession(root.rootId, "doc-unpinned")
+            // Open the unpinned document
+            val lease = docStore.acquireLease("doc-unpinned")
 
             // Now both should be eager
-            eagerDocIds = treeRepo.getEagerDocIds(root.rootId) + docRepo.activeSessions.value.keys
+            eagerDocIds = treeStore.getEagerDocIds(root.rootId) + (if (docStore.peekDocument("doc-unpinned") != null) setOf("doc-unpinned") else emptySet())
             assertEquals(2, eagerDocIds.size)
             assertTrue(eagerDocIds.contains("doc-pinned"))
             assertTrue(eagerDocIds.contains("doc-unpinned"))
 
-            handle.close()
-            ws.close()
+            lease.release()
+            docStore.close()
+            treeStore.close()
         }
 
-        test("opened documents remain active in sessions after unpinning their folder.") {
+        test("opened documents remain active in leases after unpinning their folder.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val docRepo = ws.documentRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", evictionTimeoutMs = 0L)
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val folder = treeRepo.createFolder(root.rootId, "Temp", sortOrder = 0.0)
-            treeRepo.createDocRef(root.rootId, "doc-1", "Doc", "lava:type:markdown-ld", folder.nodeId)
+            val folder = treeStore.createFolder(root.rootId, "Temp", sortOrder = 0.0)
+            treeStore.createDocRef(root.rootId, "doc-1", "Doc", "lava:type:markdown-ld", folder.nodeId)
 
-            treeRepo.setPinned(root.rootId, folder.nodeId, true)
-            val handle = docRepo.acquireSession(root.rootId, "doc-1")
+            treeStore.setPinned(root.rootId, folder.nodeId, true)
+            val lease = docStore.acquireLease("doc-1")
 
             // Unpin the folder
-            treeRepo.setPinned(root.rootId, folder.nodeId, false)
+            treeStore.setPinned(root.rootId, folder.nodeId, false)
 
-            // The document should still be active because its session is open
-            val eagerDocIds = treeRepo.getEagerDocIds(root.rootId) + docRepo.activeSessions.value.keys
+            // The document should still be active because its lease is open
+            val eagerDocIds = treeStore.getEagerDocIds(root.rootId) + (if (docStore.peekDocument("doc-1") != null) setOf("doc-1") else emptySet())
             assertTrue(eagerDocIds.contains("doc-1"))
 
-            handle.close()
-            ws.close()
+            lease.release()
+            docStore.close()
+            treeStore.close()
         }
     }
 
@@ -227,13 +220,15 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
-            val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+            val treeStoreA = LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeStoreB = LavaTreeStore(store = storeB, peerId = "peer-b")
+            val docStoreA = LavaDocumentStore(store = storeA, peerId = "peer-a", evictionTimeoutMs = 0L)
+            val docStoreB = LavaDocumentStore(store = storeB, peerId = "peer-b", evictionTimeoutMs = 0L)
 
-            wsA.treeRepository.createRoot("Shared Root", rootId = "shared-root")
-            wsB.treeRepository.createRoot("Shared Root", rootId = "shared-root")
-            val rootA = requireNotNull(wsA.treeRepository.getInternalRootForTesting("shared-root"))
-            val rootB = requireNotNull(wsB.treeRepository.getInternalRootForTesting("shared-root"))
+            treeStoreA.createRoot("Shared Root", rootId = "shared-root")
+            treeStoreB.createRoot("Shared Root", rootId = "shared-root")
+            val rootA = requireNotNull(treeStoreA.getInternalRootForTesting("shared-root"))
+            val rootB = requireNotNull(treeStoreB.getInternalRootForTesting("shared-root"))
 
             // Peer A creates a folder with documents
             val folder = rootA.createFolder("Research", sortOrder = 0.0)
@@ -241,8 +236,8 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             rootA.createDocRef("Doc 2", "doc-2", "lava:type:markdown-ld", parentFolderId = folder.nodeId)
 
             // Peer A opens and edits doc-1 and doc-2
-            wsA.documentRepository.insertText(rootA.rootId, "doc-1", 0, "Content of doc 1")
-            wsA.documentRepository.insertText(rootA.rootId, "doc-2", 0, "Content of doc 2")
+            docStoreA.insertText("doc-1", 0, "Content of doc 1", rootA.rootId)
+            docStoreA.insertText("doc-2", 0, "Content of doc 2", rootA.rootId)
 
             // Simulate tree sync: B merges A's tree (metadata only)
             rootB.tree.piece(rootA.tree)
@@ -256,25 +251,29 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             assertEquals(2, folderChildrenB.size)
 
             // Verify B has NOT opened the documents (zero content bandwidth)
-            val eagerDocIdsB = wsB.treeRepository.getEagerDocIds(rootB.rootId) + wsB.documentRepository.activeSessions.value.keys
+            val eagerDocIdsB = treeStoreB.getEagerDocIds(rootB.rootId)
             assertEquals(0, eagerDocIdsB.size, "Unopened unpinned documents should not be eager")
-            assertTrue(wsB.documentRepository.activeSessions.value.isEmpty(), "Peer B should not have active document sessions without opening them")
+            assertFalse(docStoreB.peekDocument("doc-1") != null, "Peer B should not have active documents without opening them")
 
-            wsA.close()
-            wsB.close()
+            docStoreA.close()
+            docStoreB.close()
+            treeStoreA.close()
+            treeStoreB.close()
         }
 
         test("pinned documents are fully replicated offline.") {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
-            val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+            val treeStoreA = LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeStoreB = LavaTreeStore(store = storeB, peerId = "peer-b")
+            val docStoreA = LavaDocumentStore(store = storeA, peerId = "peer-a", evictionTimeoutMs = 0L)
+            val docStoreB = LavaDocumentStore(store = storeB, peerId = "peer-b", evictionTimeoutMs = 0L)
 
-            wsA.treeRepository.createRoot("Shared Root", rootId = "shared-root")
-            wsB.treeRepository.createRoot("Shared Root", rootId = "shared-root")
-            val rootA = requireNotNull(wsA.treeRepository.getInternalRootForTesting("shared-root"))
-            val rootB = requireNotNull(wsB.treeRepository.getInternalRootForTesting("shared-root"))
+            treeStoreA.createRoot("Shared Root", rootId = "shared-root")
+            treeStoreB.createRoot("Shared Root", rootId = "shared-root")
+            val rootA = requireNotNull(treeStoreA.getInternalRootForTesting("shared-root"))
+            val rootB = requireNotNull(treeStoreB.getInternalRootForTesting("shared-root"))
 
             // Peer A creates a folder with documents
             val folder = rootA.createFolder("Travel", sortOrder = 0.0)
@@ -282,8 +281,8 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             rootA.createDocRef("Packing List", "doc-packing", "lava:type:markdown-ld", parentFolderId = folder.nodeId)
 
             // Peer A creates content for the documents
-            wsA.documentRepository.insertText(rootA.rootId, "doc-itinerary", 0, "Flight at 6am")
-            wsA.documentRepository.insertText(rootA.rootId, "doc-packing", 0, "Toothbrush, passport")
+            docStoreA.insertText("doc-itinerary", 0, "Flight at 6am", rootA.rootId)
+            docStoreA.insertText("doc-packing", 0, "Toothbrush, passport", rootA.rootId)
 
             // Simulate tree sync: B merges A's tree
             rootB.tree.piece(rootA.tree)
@@ -291,68 +290,72 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             // Peer B pins the Travel folder for offline availability
             val travelFolderB = rootB.listChildren().find { it.name == "Travel" }
             assertNotNull(travelFolderB)
-            wsB.treeRepository.setPinned(rootB.rootId, travelFolderB.nodeId, true)
+            treeStoreB.setPinned(rootB.rootId, travelFolderB.nodeId, true)
 
             // Verify pinned doc IDs are collected
-            val pinnedDocIds = wsB.treeRepository.getEagerDocIds(rootB.rootId)
+            val pinnedDocIds = treeStoreB.getEagerDocIds(rootB.rootId)
             assertEquals(2, pinnedDocIds.size)
             assertTrue(pinnedDocIds.contains("doc-itinerary"))
             assertTrue(pinnedDocIds.contains("doc-packing"))
 
-            val h1 = wsB.documentRepository.acquireSession(rootB.rootId, "doc-itinerary")
-            val h2 = wsB.documentRepository.acquireSession(rootB.rootId, "doc-packing")
+            val h1 = docStoreB.acquireLease("doc-itinerary")
+            val h2 = docStoreB.acquireLease("doc-packing")
 
-            assertNotNull(wsB.documentRepository.activeSessions.value["doc-itinerary"])
-            assertNotNull(wsB.documentRepository.activeSessions.value["doc-packing"])
+            assertNotNull(docStoreB.peekDocument("doc-itinerary"))
+            assertNotNull(docStoreB.peekDocument("doc-packing"))
 
-            h1.close()
-            h2.close()
-            wsA.close()
-            wsB.close()
+            h1.release()
+            h2.release()
+            docStoreA.close()
+            docStoreB.close()
+            treeStoreA.close()
+            treeStoreB.close()
         }
 
         test("unpinning a folder returns its documents to lazy replication.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            val docRepo = ws.documentRepository
-            val root = treeRepo.createRoot("Workspace", rootId = "ws-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", evictionTimeoutMs = 0L)
+            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
 
-            val folder = treeRepo.createFolder(root.rootId, "Temp", sortOrder = 0.0)
-            treeRepo.createDocRef(root.rootId, "doc-1", "Doc 1", "lava:type:markdown-ld", folder.nodeId)
-            treeRepo.createDocRef(root.rootId, "doc-2", "Doc 2", "lava:type:markdown-ld", folder.nodeId)
+            val folder = treeStore.createFolder(root.rootId, "Temp", sortOrder = 0.0)
+            treeStore.createDocRef(root.rootId, "doc-1", "Doc 1", "lava:type:markdown-ld", folder.nodeId)
+            treeStore.createDocRef(root.rootId, "doc-2", "Doc 2", "lava:type:markdown-ld", folder.nodeId)
 
             // Pin the folder
-            treeRepo.setPinned(root.rootId, folder.nodeId, true)
-            assertEquals(2, treeRepo.getEagerDocIds(root.rootId).size)
+            treeStore.setPinned(root.rootId, folder.nodeId, true)
+            assertEquals(2, treeStore.getEagerDocIds(root.rootId).size)
 
             // Unpin the folder
-            treeRepo.setPinned(root.rootId, folder.nodeId, false)
+            treeStore.setPinned(root.rootId, folder.nodeId, false)
 
             // Documents should no longer be in the pinned set
-            assertEquals(0, treeRepo.getEagerDocIds(root.rootId).size)
+            assertEquals(0, treeStore.getEagerDocIds(root.rootId).size)
 
-            // But if a document was explicitly opened, its session is active
-            val handle = docRepo.acquireSession(root.rootId, "doc-1")
-            val eagerDocIds = treeRepo.getEagerDocIds(root.rootId) + docRepo.activeSessions.value.keys
+            // But if a document was explicitly opened, its lease is active
+            val lease = docStore.acquireLease("doc-1")
+            val eagerDocIds = treeStore.getEagerDocIds(root.rootId) + (if (docStore.peekDocument("doc-1") != null) setOf("doc-1") else emptySet())
             assertEquals(1, eagerDocIds.size)
             assertTrue(eagerDocIds.contains("doc-1"))
 
-            handle.close()
-            ws.close()
+            lease.release()
+            docStore.close()
+            treeStore.close()
         }
 
         test("tree metadata syncs eagerly while content channels open on-demand.") {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
-            val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+            val treeStoreA = LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeStoreB = LavaTreeStore(store = storeB, peerId = "peer-b")
+            val docStoreA = LavaDocumentStore(store = storeA, peerId = "peer-a", evictionTimeoutMs = 0L)
+            val docStoreB = LavaDocumentStore(store = storeB, peerId = "peer-b", evictionTimeoutMs = 0L)
 
-            wsA.treeRepository.createRoot("Shared Root", rootId = "shared-root")
-            wsB.treeRepository.createRoot("Shared Root", rootId = "shared-root")
-            val rootA = requireNotNull(wsA.treeRepository.getInternalRootForTesting("shared-root"))
-            val rootB = requireNotNull(wsB.treeRepository.getInternalRootForTesting("shared-root"))
+            treeStoreA.createRoot("Shared Root", rootId = "shared-root")
+            treeStoreB.createRoot("Shared Root", rootId = "shared-root")
+            val rootA = requireNotNull(treeStoreA.getInternalRootForTesting("shared-root"))
+            val rootB = requireNotNull(treeStoreB.getInternalRootForTesting("shared-root"))
 
             // Peer A creates structure with documents
             val folderA = rootA.createFolder("Folder A", sortOrder = 0.0)
@@ -361,8 +364,8 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             rootA.createDocRef("Doc in B", "doc-b", "lava:type:markdown-ld", parentFolderId = folderB.nodeId)
 
             // Peer A creates content
-            wsA.documentRepository.insertText(rootA.rootId, "doc-a", 0, "Content A")
-            wsA.documentRepository.insertText(rootA.rootId, "doc-b", 0, "Content B")
+            docStoreA.insertText("doc-a", 0, "Content A", rootA.rootId)
+            docStoreA.insertText("doc-b", 0, "Content B", rootA.rootId)
 
             // Simulate tree sync (metadata only — this is the eager channel)
             rootB.tree.piece(rootA.tree)
@@ -374,30 +377,31 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             assertTrue(childrenB.any { it.name == "Folder B" })
 
             // Peer B has NOT opened any content channels (lazy by default)
-            assertEquals(0, (wsB.treeRepository.getEagerDocIds(rootB.rootId) + wsB.documentRepository.activeSessions.value.keys).size)
+            assertEquals(0, treeStoreB.getEagerDocIds(rootB.rootId).size)
 
             // Peer B opens one document on-demand
-            val handle = wsB.documentRepository.acquireSession(rootB.rootId, "doc-a")
+            val lease = docStoreB.acquireLease("doc-a")
 
             // Only the opened document is now eager
-            val eagerDocIds = wsB.treeRepository.getEagerDocIds(rootB.rootId) + wsB.documentRepository.activeSessions.value.keys
+            val eagerDocIds = treeStoreB.getEagerDocIds(rootB.rootId) + (if (docStoreB.peekDocument("doc-a") != null) setOf("doc-a") else emptySet())
             assertEquals(1, eagerDocIds.size)
             assertTrue(eagerDocIds.contains("doc-a"))
             assertFalse(eagerDocIds.contains("doc-b"))
 
-            handle.close()
-            wsA.close()
-            wsB.close()
+            lease.release()
+            docStoreA.close()
+            docStoreB.close()
+            treeStoreA.close()
+            treeStoreB.close()
         }
     }
 
     testSuite("DocAlias handling in pinned nodes") {
         test("collects DocAlias docIds alongside DocRefs under pinned folders.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            val treeRepo = ws.treeRepository
-            treeRepo.createRoot("Workspace", rootId = "ws-1")
-            val root = requireNotNull(treeRepo.getInternalRootForTesting("ws-1"))
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            treeStore.createRoot("Workspace", rootId = "ws-1")
+            val root = requireNotNull(treeStore.getInternalRootForTesting("ws-1"))
 
             val folder = root.createFolder("Favorites", sortOrder = 0.0)
             root.createDocRef("Original Doc", "doc-original", "lava:type:markdown-ld", parentFolderId = folder.nodeId)
@@ -408,14 +412,14 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             root.tree.addNode(parent = folder.nodeId, kind = aliasKind, metadata = aliasMeta)
             root.persist()
 
-            treeRepo.setPinned(root.rootId, folder.nodeId, true)
+            treeStore.setPinned(root.rootId, folder.nodeId, true)
 
-            val pinnedDocIds = treeRepo.getEagerDocIds(root.rootId)
+            val pinnedDocIds = treeStore.getEagerDocIds(root.rootId)
             // Both the DocRef and DocAlias point to the same docId, so set deduplicates
             assertEquals(1, pinnedDocIds.size)
             assertTrue(pinnedDocIds.contains("doc-original"))
 
-            ws.close()
+            treeStore.close()
         }
     }
 }

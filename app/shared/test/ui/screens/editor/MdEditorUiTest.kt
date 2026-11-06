@@ -65,13 +65,13 @@ val MdEditorUiTest by testSuite {
                 assertEquals(true, checkedInEdit)
 
                 // CodeBlock language badge opens CodeLanguagePickerPopover in Edit mode
-                val codeBlock = ctrl.rope.value.blockByIndex(4)
+                val codeBlock = ctrl.rope.value.blocks.first { it.attributes.kind is BlockKind.CodeBlock }
                 onNodeWithTag("code_language_badge_${codeBlock.id.id}").performClick()
                 waitForIdle()
                 onNodeWithTag("code_language_picker_popover").assertExists()
                 onNodeWithTag("code_lang_option_python").performClick()
                 waitForIdle()
-                assertEquals(BlockKind.CodeBlock("python"), ctrl.rope.value.blockByIndex(4).attributes.kind)
+                assertEquals(BlockKind.CodeBlock("python"), ctrl.rope.value.blockById(codeBlock.id)?.attributes?.kind)
 
                 // Formatting toolbar Bold button formats selected range
                 ctrl.setSelection(0, 12, triggerInlineBarSettle = false)

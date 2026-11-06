@@ -145,22 +145,25 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             val doc = mdRichText("peer-a")
             doc.edit(coalesce = false) {
                 insert(0, "Title")
-                toggleHeading(BlockId.HEAD, 2)
             }
-            assertEquals(BlockKind.Heading(2), doc.blockById(BlockId.HEAD)?.attributes?.kind)
+            val headId = doc.blocks.first().id
+            doc.edit(coalesce = false) {
+                toggleHeading(headId, 2)
+            }
+            assertEquals(BlockKind.Heading(2), doc.blockById(headId)?.attributes?.kind)
 
             // Toggle same heading level resets to Paragraph
             doc.edit(coalesce = false) {
-                toggleHeading(BlockId.HEAD, 2)
+                toggleHeading(headId, 2)
             }
-            assertEquals(BlockKind.Paragraph, doc.blockById(BlockId.HEAD)?.attributes?.kind)
+            assertEquals(BlockKind.Paragraph, doc.blockById(headId)?.attributes?.kind)
 
             // Create 3 paragraphs in a single multi-block ListItem sharing WrapperId w1
-            var b1: BlockId = BlockId.HEAD
-            var b2: BlockId = BlockId.HEAD
+            var b1: BlockId = headId
+            var b2: BlockId = headId
             doc.edit(coalesce = false) {
-                toggleListItem(BlockId.HEAD, BlockListKind.Task, checked = false)
-                val w1Wrappers = blockById(BlockId.HEAD)!!.attributes.wrappers
+                toggleListItem(headId, BlockListKind.Task, checked = false)
+                val w1Wrappers = blockById(headId)!!.attributes.wrappers
                 b1 = splitBlock(length, BlockAttributes.paragraph(wrappers = w1Wrappers))
                 insert(length, "Continuation 1")
                 b2 = splitBlock(length, BlockAttributes.paragraph(wrappers = w1Wrappers))
@@ -174,9 +177,9 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
 
             // Toggle task checked on head block updates the entire contiguous WrapperId equivalence class
             doc.edit(coalesce = false) {
-                toggleTaskChecked(BlockId.HEAD)
+                toggleTaskChecked(headId)
             }
-            val listItem0 = doc.blockById(BlockId.HEAD)?.attributes?.wrappers?.firstOrNull() as? BlockWrapper.ListItem
+            val listItem0 = doc.blockById(headId)?.attributes?.wrappers?.firstOrNull() as? BlockWrapper.ListItem
             assertEquals(true, listItem0?.checked)
 
             // Outdent middle block b1 -> b1 unwraps, and trailing b2 is rebound to a fresh WrapperId!
@@ -205,20 +208,22 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             peerB.piece(peerA.currentState)
             peerC.piece(peerA.currentState)
 
+            val headId = peerA.blocks.first().id
+
             // Peer A bolds "collaborative" (7..<20) and sets Heading 1
             peerA.edit(coalesce = false) {
                 toggleStyle(7..<20, MdSpanStyle.Bold)
-                setBlockKind(BlockId.HEAD, BlockKind.Heading(1))
+                setBlockKind(headId, BlockKind.Heading(1))
             }
             // Peer B italicizes "markdown" (21..<29) and wraps in Blockquote
             peerB.edit(coalesce = false) {
                 toggleStyle(21..<29, MdSpanStyle.Italic)
-                toggleQuoteWrapper(BlockId.HEAD)
+                toggleQuoteWrapper(headId)
             }
             // Peer C wraps in Callout(Tip) and underlines "Shared" (0..<6)
             peerC.edit(coalesce = false) {
                 toggleStyle(0..<6, MdSpanStyle.Underline)
-                wrapInCallout(BlockId.HEAD, BlockCalloutKind.Tip)
+                wrapInCallout(headId, BlockCalloutKind.Tip)
             }
 
             // Full mesh sync in different orders
@@ -238,8 +243,8 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             assertEquals(peerA.spans, peerB.spans)
             assertEquals(peerB.spans, peerC.spans)
             // BlockKind from Peer A and wrapper from Peer B/C both survive via independent LWWRegisters
-            assertEquals(BlockKind.Heading(1), peerA.blockById(BlockId.HEAD)?.attributes?.kind)
-            assertTrue(peerA.blockById(BlockId.HEAD)!!.attributes.wrappers.isNotEmpty())
+            assertEquals(BlockKind.Heading(1), peerA.blockById(headId)?.attributes?.kind)
+            assertTrue(peerA.blockById(headId)!!.attributes.wrappers.isNotEmpty())
         }
     }
 }

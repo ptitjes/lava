@@ -506,15 +506,27 @@ public object MDLDAttributeGrammar {
                     recognizedAny = true
                 }
                 isCurieOrPropertyToken(token) -> {
-                    val pred = token.removeSurrounding("<", ">")
-                    predicates.add(
-                        MDLDPredicateSpec(
-                            predicate = pred,
-                            direction = PredicateDirection.SubjectToLiteral,
-                            polarity = StatementPolarity.Assert,
-                        ),
-                    )
-                    recognizedAny = true
+                    if (token.startsWith("<") && token.endsWith(">")) {
+                        val rawIri = token.removeSurrounding("<", ">")
+                        if (predicates.isNotEmpty() && predicates.last().explicitObject.isEmpty()) {
+                            val last = predicates.removeLast()
+                            predicates.add(last.copy(explicitObject = rawIri, direction = PredicateDirection.SubjectToObject))
+                            recognizedAny = true
+                        } else if (iri.isEmpty()) {
+                            iri = rawIri
+                            recognizedAny = true
+                        }
+                    } else {
+                        val pred = token.removeSurrounding("<", ">")
+                        predicates.add(
+                            MDLDPredicateSpec(
+                                predicate = pred,
+                                direction = PredicateDirection.SubjectToLiteral,
+                                polarity = StatementPolarity.Assert,
+                            ),
+                        )
+                        recognizedAny = true
+                    }
                 }
                 else -> {
                     // Unrecognized token in braces -> if it's the only token (e.g. `{unknown}`), reject as plain text
@@ -937,7 +949,7 @@ public object MDLDCodec {
                                 val carrier = payload.iri.ifEmpty {
                                     payload.label.ifEmpty {
                                         payload.comment.ifEmpty {
-                                            payload.classes.firstOrNull().orEmpty()
+                                            payload.typeSpecs.firstOrNull()?.classIri.orEmpty()
                                         }
                                     }
                                 }

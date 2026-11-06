@@ -21,8 +21,6 @@ import io.github.ptitjes.lava.core.identity.toState
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.core.repository.DeviceCertificateState
-import io.github.ptitjes.lava.core.repository.IdentityRepository
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
@@ -38,43 +36,6 @@ public class PeerKeyringPresenter(
     private val identityStore: IdentityStore,
     private val contactStore: ContactStore,
 ) : Presenter<PeerKeyringScreen.State> {
-
-    public constructor(
-        repository: IdentityRepository,
-    ) : this(
-        identityStore = (repository as? LavaIdentityRepository)?.identityStore ?: object : IdentityStore {
-            override val identityState: StateFlow<UserIdentityState?> = repository.identityState
-            override suspend fun getOrLoadIdentity(): Pair<UserIdentity, DeviceKeyPair> =
-                UserIdentity.generate() to repository.getLocalDeviceKeyPair()
-            override suspend fun getOrCreateIdentity(): UserIdentityState = repository.getOrCreateIdentity()
-            override suspend fun getPeerId(): String = repository.getPeerId()
-            override suspend fun getDeviceCertificate(): DeviceCertificate? = repository.getDeviceCertificate()
-            override suspend fun issueDeviceCertificate(): DeviceCertificate = repository.issueDeviceCertificate()
-            override suspend fun issueCertificateForDevice(signingPubKeyHex: String, encryptionPubKeyHex: String): DeviceCertificate =
-                repository.issueCertificateForDevice(signingPubKeyHex, encryptionPubKeyHex)
-            override suspend fun getLocalDeviceKeyPair(): DeviceKeyPair = repository.getLocalDeviceKeyPair()
-            override suspend fun getPersonalSyncSecret(): ByteArray = repository.getPersonalSyncSecret()
-            override suspend fun setPersonalSyncSecret(secret: ByteArray) = repository.setPersonalSyncSecret(secret)
-            override suspend fun createDeviceCertificate(deviceSigningPubKeyHex: String, deviceEncryptionPubKeyHex: String, deviceName: String?): DeviceCertificateState =
-                repository.createDeviceCertificate(deviceSigningPubKeyHex, deviceEncryptionPubKeyHex, deviceName)
-            override suspend fun importDelegatedIdentity(masterPublicKeyHex: String, deviceCertificate: DeviceCertificate): Boolean =
-                repository.importDelegatedIdentity(masterPublicKeyHex, deviceCertificate)
-        },
-        contactStore = (repository as? LavaIdentityRepository)?.contactStore ?: object : ContactStore {
-            override val contacts: StateFlow<LWWMap<String, ContactCard>> =
-                MutableStateFlow(LWWMap.empty())
-            override val trustedContacts: StateFlow<List<ContactCardState>> = repository.trustedContacts
-            override suspend fun addContact(contact: ContactCard) = repository.addTrustedContact(contact.toState())
-            override suspend fun addContact(contact: ContactCardState) = repository.addTrustedContact(contact)
-            override suspend fun removeContact(userId: String): Boolean {
-                repository.removeTrustedContact(userId)
-                return true
-            }
-            override suspend fun getContact(userId: String): ContactCard? = null
-            override suspend fun loadContacts(): LWWMap<String, ContactCard> = LWWMap.empty()
-            override suspend fun merge(remote: LWWMap<String, ContactCard>) {}
-        },
-    )
 
     private suspend fun generatePairingPayload(ttlSeconds: Long = 180): PairingPayloadState {
         val identity = identityStore.getOrCreateIdentity()

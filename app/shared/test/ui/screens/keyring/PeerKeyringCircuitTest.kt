@@ -75,8 +75,7 @@ val PeerKeyringCircuitTest by testSuite {
         test("emits local identity and manages contact search, import, and removal.") {
             val graph = getPlatformAppGraph()
             try {
-                val identityRepo = graph.identityRepository
-                val presenter = PeerKeyringPresenter(identityRepo)
+                val presenter = PeerKeyringPresenter(graph.identityStore, graph.contactStore)
 
                 presenter.test {
                     var initial = awaitItem()

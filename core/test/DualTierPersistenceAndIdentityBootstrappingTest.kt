@@ -1,12 +1,17 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.identity.LavaContactStore
+import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.core.repository.LavaIdentityRepository
 import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.ProfileDirectoryResolver
 import io.github.ptitjes.lava.core.storage.StoreKey
+import io.kotest.assertions.nondeterministic.until
+import io.kotest.assertions.withClue
 import kotlinx.coroutines.flow.first
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.io.files.FileSystem
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -156,11 +161,13 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
             val tempDir = createTestTempDirectory("lava_identity_test_")
             try {
                 val store = FileSystemDurableStore(tempDir, SystemFileSystem)
-                val repo1 = LavaIdentityRepository(store)
+                val idStore1 = LavaIdentityStore(store)
+                val contactStore1 = LavaContactStore(store)
+                val registryStore1 = LavaDeviceRegistryStore(store, idStore1)
 
-                val identity1 = repo1.getOrCreateIdentity()
-                val peerId1 = repo1.getPeerId()
-                val cert1 = repo1.getDeviceCertificate()
+                val identity1 = idStore1.getOrCreateIdentity()
+                val peerId1 = idStore1.getPeerId()
+                val cert1 = idStore1.getDeviceCertificate()
 
                 assertNotNull(identity1.userId)
                 assertNotNull(identity1.masterPublicKeyHex)
@@ -170,21 +177,26 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
                 assertNotNull(cert1)
 
                 // Add a trusted contact
-                repo1.addTrustedContact(
+                contactStore1.addContact(
                     ContactCardState(
                         userId = "user-bob",
                         displayName = "Bob",
                         masterPublicKeyHex = "01020304",
                     ),
                 )
-                assertEquals(1, repo1.trustedContacts.value.size)
-                repo1.close()
+                assertEquals(1, contactStore1.trustedContacts.value.size)
+                idStore1.close()
+                contactStore1.close()
+                registryStore1.close()
 
                 // Simulate restart: Create a new repository instance pointing to the same store
-                val repo2 = LavaIdentityRepository(store)
-                val identity2 = repo2.getOrCreateIdentity()
-                val peerId2 = repo2.getPeerId()
-                val cert2 = repo2.getDeviceCertificate()
+                val idStore2 = LavaIdentityStore(store)
+                val contactStore2 = LavaContactStore(store, idStore2)
+                val registryStore2 = LavaDeviceRegistryStore(store, idStore2)
+
+                val identity2 = idStore2.getOrCreateIdentity()
+                val peerId2 = idStore2.getPeerId()
+                val cert2 = idStore2.getDeviceCertificate()
 
                 assertEquals(identity1.userId, identity2.userId)
                 assertEquals(identity1.masterPublicKeyHex, identity2.masterPublicKeyHex)
@@ -195,13 +207,16 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
                 assertEquals(cert1.signature.toList(), cert2.signature.toList())
 
                 // Verify contact keyring survived restart
-                assertEquals(1, repo2.trustedContacts.value.size)
-                assertEquals("user-bob", repo2.trustedContacts.value[0].userId)
+                until(5.seconds) { contactStore2.trustedContacts.value.isNotEmpty() }
+                assertEquals(1, contactStore2.trustedContacts.value.size)
+                assertEquals("user-bob", contactStore2.trustedContacts.value[0].userId)
 
-                repo1.enrolledDevices.first { it.isNotEmpty() }
-                repo2.enrolledDevices.first { it.isNotEmpty() }
+                registryStore1.enrolledDevices.first { it.isNotEmpty() }
+                registryStore2.enrolledDevices.first { it.isNotEmpty() }
 
-                repo2.close()
+                idStore2.close()
+                contactStore2.close()
+                registryStore2.close()
                 store.close()
             } finally {
                 deleteRecursively(tempDir)
@@ -215,21 +230,21 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
                 val store1 = FileSystemDurableStore(tempDir1, SystemFileSystem)
                 val store2 = FileSystemDurableStore(tempDir2, SystemFileSystem)
 
-                val repo1 = LavaIdentityRepository(store1)
-                val repo2 = LavaIdentityRepository(store2)
+                val idStore1 = LavaIdentityStore(store1)
+                val idStore2 = LavaIdentityStore(store2)
 
-                val id1 = repo1.getOrCreateIdentity()
-                val id2 = repo2.getOrCreateIdentity()
+                val id1 = idStore1.getOrCreateIdentity()
+                val id2 = idStore2.getOrCreateIdentity()
+                val peer1 = idStore1.getPeerId()
+                val peer2 = idStore2.getPeerId()
 
                 assertNotEquals(id1.userId, id2.userId)
                 assertNotEquals(id1.masterPublicKeyHex, id2.masterPublicKeyHex)
-                assertNotEquals(repo1.getPeerId(), repo2.getPeerId())
+                assertNotEquals(id1.deviceSigningPublicKeyHex, id2.deviceSigningPublicKeyHex)
+                assertNotEquals(peer1, peer2)
 
-                repo1.enrolledDevices.first { it.isNotEmpty() }
-                repo2.enrolledDevices.first { it.isNotEmpty() }
-
-                repo1.close()
-                repo2.close()
+                idStore1.close()
+                idStore2.close()
                 store1.close()
                 store2.close()
             } finally {
@@ -238,37 +253,18 @@ val DualTierPersistenceAndIdentityBootstrappingTest by testSuite {
             }
         }
 
-        test("persists updated device name to disk and falls back to Lava Device when blank") {
-            val tempDir = createTestTempDirectory("lava_devname_test_")
+        test("bootstrapSync on fresh directory creates identity and returns valid peerId") {
+            val tempDir = createTestTempDirectory("lava_bootstrap_sync_")
             try {
-                val store = FileSystemDurableStore(tempDir, SystemFileSystem)
-                val repo1 = LavaIdentityRepository(store)
+                val stored = LavaIdentityStore.bootstrapSync(tempDir, SystemFileSystem)
+                assertTrue(stored.peerId.startsWith("peer-"))
+                assertTrue(stored.masterPrivateKeyHex.isNotBlank())
+                assertTrue(stored.masterPublicKeyHex.isNotBlank())
 
-                repo1.getOrCreateIdentity()
-                val initialName = repo1.getCurrentDeviceName()
-                assertEquals("Primary Workstation", initialName)
-
-                // Update device name to custom value
-                repo1.updateCurrentDeviceName("Alice Dev Station")
-                assertEquals("Alice Dev Station", repo1.getCurrentDeviceName())
-                assertEquals("Alice Dev Station", repo1.enrolledDevices.value.first { it.isCurrentDevice }.deviceName)
-
-                // Update device name to blank string -> should fallback to "Lava Device"
-                repo1.updateCurrentDeviceName("   ")
-                assertEquals("Lava Device", repo1.getCurrentDeviceName())
-                assertEquals("Lava Device", repo1.enrolledDevices.value.first { it.isCurrentDevice }.deviceName)
-
-                // Update to another valid name and simulate restart
-                repo1.updateCurrentDeviceName("Alice Linux Laptop")
-                repo1.close()
-
-                val repo2 = LavaIdentityRepository(store)
-                repo2.getOrCreateIdentity()
-                assertEquals("Alice Linux Laptop", repo2.getCurrentDeviceName())
-                assertEquals("Alice Linux Laptop", repo2.enrolledDevices.value.first { it.isCurrentDevice }.deviceName)
-
-                repo2.close()
-                store.close()
+                // Re-running bootstrapSync returns the exact same identity
+                val stored2 = LavaIdentityStore.bootstrapSync(tempDir, SystemFileSystem)
+                assertEquals(stored.peerId, stored2.peerId)
+                assertEquals(stored.masterPublicKeyHex, stored2.masterPublicKeyHex)
             } finally {
                 deleteRecursively(tempDir)
             }

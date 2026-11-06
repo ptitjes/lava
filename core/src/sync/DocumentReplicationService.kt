@@ -5,6 +5,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.crdt.Document
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
+import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
@@ -19,6 +21,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -36,13 +39,10 @@ import us.tractat.kuilt.crdt.EphemeralMapTracker
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
-/**
- * Replicates a document and its live presence over the Document Channel (`lava:doc:<docId>`) [MuxSeam]:
- * - Acquires a reference-counted lease from [DocumentStore] and binds [Quilter] to Content Sub-Seam (tag 0x00).
- * - Binds [PresenceService] via an [EphemeralMapTracker] to Presence Sub-Seam (tag 0x01).
- */
+@OptIn(ExperimentalSerializationApi::class)
 @SingleIn(AppScope::class)
 @Inject
 public class DocumentReplicationService(
@@ -60,7 +60,6 @@ public class DocumentReplicationService(
     private var lease: DocumentLease? = null
     private var quilter: Quilter<*>? = null
     private var presenceSubSeam: Seam? = null
-    private var presenceTracker: EphemeralMapTracker<PeerPresence>? = null
     private var presenceJob: Job? = null
 
     public companion object {
@@ -106,12 +105,15 @@ public class DocumentReplicationService(
                 )
                 quilter = q
 
-                scope.launch {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     q.state.collect { remoteState ->
-                        doc.piece(remoteState)
+                        if (doc.currentState != remoteState) {
+                            doc.piece(remoteState)
+                        }
                     }
                 }
-                scope.launch {
+
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     doc.patches.collect { patch ->
                         q.apply(patch)
                     }
@@ -128,34 +130,40 @@ public class DocumentReplicationService(
                 )
                 quilter = q
 
-                scope.launch {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     q.state.collect { remoteState ->
-                        doc.piece(remoteState)
+                        if (doc.currentState != remoteState) {
+                            doc.piece(remoteState)
+                        }
                     }
                 }
-                scope.launch {
+
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     doc.patches.collect { patch ->
                         q.apply(patch)
                     }
                 }
             }
             else -> {
-                val doc = docLease.document as io.github.ptitjes.lava.core.crdt.Text
+                val doc = docLease.document as Text
                 val q = Quilter(
                     seam = seam,
                     initial = doc.currentState,
-                    valueSerializer = io.github.ptitjes.lava.core.crdt.TextCrdt.serializer(),
+                    valueSerializer = TextCrdt.serializer(),
                     scope = scope,
                     config = qConfig,
                 )
                 quilter = q
 
-                scope.launch {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     q.state.collect { remoteState ->
-                        doc.piece(remoteState)
+                        if (doc.currentState != remoteState) {
+                            doc.piece(remoteState)
+                        }
                     }
                 }
-                scope.launch {
+
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     doc.patches.collect { patch ->
                         q.apply(patch)
                     }
@@ -164,40 +172,43 @@ public class DocumentReplicationService(
         }
     }
 
-    @OptIn(ExperimentalSerializationApi::class)
     private fun setupPresenceReplication(seam: Seam) {
         val serializer = EphemeralMap.serializer(PeerPresence.serializer())
         val localReplica = ReplicaId(presenceService.localPeerId)
-        val tracker = EphemeralMapTracker<PeerPresence>(ttlMs = PresenceChannel.DEFAULT_TTL_MS)
-        presenceTracker = tracker
+        val tracker = EphemeralMapTracker<PeerPresence>(
+            ttlMs = 30_000L,
+            clock = { Clock.System.now().toEpochMilliseconds() },
+        )
         var localClock = 0L
 
-        presenceJob = scope.launch {
-            launch {
-                seam.incoming.collect { swatch ->
-                    runSuspendCatching {
-                        val update = Cbor.decodeFromByteArray(serializer, swatch.toByteArray())
-                        tracker.received(update)
-                        for ((replica, presence) in tracker.live()) {
-                            if (replica != localReplica) {
-                                presenceService.updateRemotePresence(docId, presence)
-                            }
+        // Receive incoming presence frames from seam
+        presenceJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            seam.incoming.collect { swatch ->
+                val update = runCatching {
+                    Cbor.decodeFromByteArray(serializer, swatch.toByteArray())
+                }.getOrNull()
+                if (update != null) {
+                    tracker.received(update)
+                    for ((replicaId, peerPresence) in tracker.live()) {
+                        if (replicaId.value != presenceService.localPeerId) {
+                            presenceService.updateRemotePresence(docId, peerPresence)
                         }
                     }
                 }
             }
+        }
 
-            launch {
-                presenceService.observePresence(docId).collect { presenceMap ->
-                    val myPresence = presenceMap[presenceService.localPeerId]
-                    if (myPresence != null) {
-                        localClock++
-                        val update = EphemeralMap.empty<PeerPresence>().put(localReplica, myPresence, localClock)
-                        tracker.received(update)
-                        val payload = Cbor.encodeToByteArray(serializer, update)
-                        runSuspendCatching {
-                            seam.broadcast(payload)
-                        }
+        // Broadcast local presence changes over seam
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            presenceService.observePresence(docId).collect { presenceMap ->
+                val local = presenceMap[presenceService.localPeerId]
+                if (local != null) {
+                    localClock++
+                    val update = EphemeralMap.empty<PeerPresence>().put(localReplica, local, localClock)
+                    tracker.received(update)
+                    val bytes = Cbor.encodeToByteArray(serializer, update)
+                    runSuspendCatching {
+                        seam.broadcast(bytes)
                     }
                 }
             }
@@ -206,13 +217,13 @@ public class DocumentReplicationService(
 
     override fun close() {
         scope.cancel()
+        presenceJob?.cancel()
+        presenceJob = null
+        presenceSubSeam = null
         quilter?.close()
         quilter = null
         lease?.release()
         lease = null
-        presenceJob = null
-        presenceTracker = null
-        presenceSubSeam = null
         isStarted = false
     }
 }

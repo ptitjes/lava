@@ -4,7 +4,7 @@
 
 **Blocked by:** 06: SyncCoordinator, Parallel-Weave Epoch Rotation, DevicePairingCoordinator, and NetworkDiagnosticsService
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] Legacy `SyncRepository`, `DocumentRepository`, `TreeRepository`, `AccessRepository`, `IdentityRepository`, `SearchRepository`, and `DocumentSessionManager` declarations and all post-construction mutable `syncRepository` properties are removed from `core` and `app`.
 - [ ] All `core` and `app/shared` test suites instantiate and verify the single-responsibility `Domain Store`s, `Replication Service`s, and `Coordinator`s directly without legacy shims.

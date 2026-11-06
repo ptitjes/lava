@@ -178,6 +178,11 @@ public class MdldEditorController(
 
     private var pendingAutoTransformCaretIndex: Int? = null
 
+    override fun syncWithDocument() {
+        super.syncWithDocument()
+        refreshTocAndQuads(document.currentRope, _selection.value.focus.index)
+    }
+
     override fun onLocalRopeUpdated(newRope: MdldRichTextRope) {
         refreshTocAndQuads(newRope, _selection.value.focus.index)
     }

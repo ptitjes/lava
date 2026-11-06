@@ -25,22 +25,21 @@ import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.navigation.DocumentUrlHelper
+import io.github.ptitjes.lava.core.document.DocumentLease
+import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.FollowModeCoordinator
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
+import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.presence.ScrollbarMarker
 import io.github.ptitjes.lava.core.presence.ScrollbarMarkerCalculator
 import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.DocumentRepository
 import io.github.ptitjes.lava.core.repository.DocumentState
-import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
-import io.github.ptitjes.lava.core.session.DocumentSessionHandle
-import io.github.ptitjes.lava.core.session.MdDocumentSession
-import io.github.ptitjes.lava.core.session.MdldDocumentSession
-import io.github.ptitjes.lava.core.session.TextDocumentSession
+import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ClearJumpHighlight
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CopyCanonicalUrl
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CopyPathAlias
@@ -67,9 +66,15 @@ import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+
+@OptIn(ExperimentalAtomicApi::class)
 @AssistedInject
 public class DocumentEditorPresenter(
-    private val repository: DocumentRepository,
+    private val documentStore: DocumentStore,
+    private val presenceService: PresenceService,
+    private val treeStore: TreeStore,
     @Assisted private val screen: DocumentEditorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<DocumentEditorScreen.State> {
@@ -87,7 +92,7 @@ public class DocumentEditorPresenter(
     override fun present(): DocumentEditorScreen.State {
         val scope = rememberStableCoroutineScope()
 
-        val docState by repository.observeDocument(screen.rootId, screen.docId).collectAsRetainedState(
+        val docState by documentStore.observeDocument(screen.docId, screen.rootId).collectAsRetainedState(
             DocumentState(
                 docId = screen.docId,
                 rootId = screen.rootId,
@@ -97,13 +102,21 @@ public class DocumentEditorPresenter(
             ),
         )
 
-        val presenceState by repository.observePresence(screen.docId).collectAsRetainedState(
+        val presenceState by presenceService.observePresenceState(screen.docId).collectAsRetainedState(
             PresenceState(
                 docId = screen.docId,
-                localPeerId = "local",
+                localPeerId = presenceService.localPeerId,
                 remoteCarets = emptyList(),
             ),
         )
+
+        val treeNodes by remember(screen.rootId) {
+            if (screen.rootId.isNotBlank()) {
+                treeStore.observeTree(screen.rootId)
+            } else {
+                kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+            }
+        }.collectAsRetainedState(initial = emptyList())
 
         var currentDensity by retain { mutableStateOf(PresenceDensity.FullAwareness) }
         var isIncognitoMode by retain { mutableStateOf(false) }
@@ -114,62 +127,42 @@ public class DocumentEditorPresenter(
         var currentActiveHeading by retain { mutableStateOf<String?>(null) }
         var currentActiveFragment by retain { mutableStateOf(screen.initialFragment) }
         var lastCopiedUrlState by retain { mutableStateOf<String?>(null) }
+        var localTitleOverride by retain { mutableStateOf<String?>(null) }
 
-        // Resolve or create the stage-specific editor controller bound to the active DocumentSession
-        val lavaRepo = repository as? LavaDocumentRepository
-        val liveSession = remember(screen.rootId, screen.docId, docState.docTypeId) {
-            lavaRepo?.sessionManager?.getOrCreateSessionSync(screen.rootId, screen.docId)
-        }
+        val hasLiveDoc = documentStore.peekDocument(screen.docId) != null
 
-        // Acquire a session handle for the lifetime of this presenter composition when backed by LavaDocumentRepository
-        DisposableEffect(screen.rootId, screen.docId) {
-            var acquiredHandle: DocumentSessionHandle? = null
-            if (lavaRepo != null) {
-                scope.launch {
-                    val _ = runCatching {
-                        acquiredHandle = lavaRepo.acquireSession(screen.rootId, screen.docId)
-                    }
+        val effectiveDocTypeId = docState.docTypeId.takeIf { docState.isLoaded }
+            ?: documentStore.peekDocTypeId(screen.docId)
+            ?: DocTypeIds.MARKDOWN_LD
+
+        val stageController: StageEditorController = retain(screen.docId, hasLiveDoc, effectiveDocTypeId) {
+            val liveDoc = documentStore.peekDocument(screen.docId)
+            when {
+                liveDoc is Text -> StageEditorController.TextStage(TextEditorController(document = liveDoc))
+                liveDoc != null && effectiveDocTypeId == DocTypeIds.MARKDOWN -> {
+                    @Suppress("UNCHECKED_CAST")
+                    StageEditorController.MarkdownStage(MdEditorController(document = liveDoc as MdRichText))
                 }
-            }
-            onDispose {
-                acquiredHandle?.release()
-            }
-        }
-
-        val stageController: StageEditorController = retain(screen.docId, liveSession?.docTypeId ?: docState.docTypeId) {
-            when (val s = liveSession) {
-                is TextDocumentSession -> StageEditorController.TextStage(
-                    TextEditorController(document = s.document),
-                )
-                is MdDocumentSession -> StageEditorController.MarkdownStage(
-                    MdEditorController(document = s.document),
-                )
-                is MdldDocumentSession -> StageEditorController.MdldStage(
-                    MdldEditorController(document = s.document, docId = screen.docId),
-                )
-                null -> {
-                    // Fallback for lightweight test doubles implementing DocumentRepository without LavaDocumentRepository
+                liveDoc != null -> {
+                    @Suppress("UNCHECKED_CAST")
+                    StageEditorController.MdldStage(MdldEditorController(document = liveDoc as MdldRichText, docId = screen.docId))
+                }
+                effectiveDocTypeId == DocTypeIds.TEXT -> {
+                    StageEditorController.TextStage(TextEditorController(document = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("local-fallback"))))
+                }
+                effectiveDocTypeId == DocTypeIds.MARKDOWN -> {
+                    StageEditorController.MarkdownStage(MdEditorController(document = io.github.ptitjes.lava.core.crdt.markdown.mdRichText("local-fallback")))
+                }
+                else -> {
                     val fallbackDoc = MDLDCodec.parse("local-fallback", docState.text)
-                    StageEditorController.MdldStage(
-                        MdldEditorController(document = fallbackDoc, docId = screen.docId),
-                    )
+                    StageEditorController.MdldStage(MdldEditorController(document = fallbackDoc, docId = screen.docId))
                 }
             }
         }
 
-        // If using a lightweight test double without LavaDocumentRepository, keep fallback controller synced with docState.text
-        LaunchedEffect(docState.text, liveSession == null) {
-            if (liveSession == null && stageController is StageEditorController.MdldStage) {
-                val ctrl = stageController.controller
-                val currentSerialized = MDLDCodec.serialize(ctrl.rope.value)
-                if (docState.text != currentSerialized && docState.text != ctrl.rope.value.text()) {
-                    val reparsed = MDLDCodec.parse("local-fallback", docState.text)
-                    ctrl.document.edit(coalesce = false) {
-                        replace(0..<length, "")
-                    }
-                    ctrl.document.piece(reparsed.currentState)
-                    ctrl.syncWithDocument()
-                }
+        DisposableEffect(stageController) {
+            onDispose {
+                stageController.baseController.close()
             }
         }
 
@@ -204,14 +197,23 @@ public class DocumentEditorPresenter(
         }.collectAsState()
 
         // Wire local caret broadcast to PresenceChannel unless incognito
+        var lastBroadcastOffset by retain { mutableStateOf(-1) }
+        var lastBroadcastStart by retain { mutableStateOf<Int?>(null) }
+        var lastBroadcastEnd by retain { mutableStateOf<Int?>(null) }
+
         DisposableEffect(baseController, isIncognitoMode) {
             baseController.onSelectionBroadcast = { offset, start, end ->
-                if (currentFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
-                    currentFollowingPeerId = null
-                }
-                if (!isIncognitoMode) {
-                    scope.launch {
-                        repository.updateLocalCaret(screen.docId, offset, start, end)
+                if (offset != lastBroadcastOffset || start != lastBroadcastStart || end != lastBroadcastEnd) {
+                    lastBroadcastOffset = offset
+                    lastBroadcastStart = start
+                    lastBroadcastEnd = end
+                    if (currentFollowingPeerId != null && FollowModeCoordinator.shouldDisengage(true)) {
+                        currentFollowingPeerId = null
+                    }
+                    if (!isIncognitoMode) {
+                        scope.launch {
+                            presenceService.updateLocalCaret(docId = screen.docId, offset = offset, selectionStart = start, selectionEnd = end)
+                        }
                     }
                 }
             }
@@ -297,15 +299,20 @@ public class DocumentEditorPresenter(
             rosterItems to scrollbarMarkers
         }
 
-        val effectiveTitle = liveSession?.title ?: docState.title
-        val effectiveText = if (liveSession != null) rope.text() else docState.text
-        val effectiveCanUndo = if (liveSession != null) baseController.canUndo.collectAsState().value else docState.canUndo
-        val effectiveCanRedo = if (liveSession != null) baseController.canRedo.collectAsState().value else docState.canRedo
+        val treeTitle = treeNodes.find {
+            it.nodeId == screen.docId ||
+                (it is TreeNodeItemState.DocRef && it.docId == screen.docId) ||
+                (it is TreeNodeItemState.DocAlias && it.docId == screen.docId)
+        }?.name
+        val effectiveTitle = localTitleOverride ?: treeTitle?.ifBlank { docState.title } ?: docState.title
+        val effectiveText = if (hasLiveDoc) rope.text() else docState.text
+        val effectiveCanUndo = if (hasLiveDoc) baseController.canUndo.collectAsState().value else docState.canUndo
+        val effectiveCanRedo = if (hasLiveDoc) baseController.canRedo.collectAsState().value else docState.canRedo
 
         return DocumentEditorScreen.State(
             docId = screen.docId,
             rootId = screen.rootId,
-            docTypeId = liveSession?.docTypeId ?: docState.docTypeId,
+            docTypeId = docState.docTypeId,
             title = effectiveTitle,
             text = effectiveText,
             stageController = stageController,
@@ -338,21 +345,13 @@ public class DocumentEditorPresenter(
                         if (currentFollowingPeerId != null) currentFollowingPeerId = null
                         baseController.setCollapsedCaret(event.offset)
                         baseController.typeText(event.text)
-                        if (liveSession == null) {
-                            scope.launch {
-                                repository.insertText(screen.rootId, screen.docId, event.offset, event.text)
-                            }
-                        }
+                        baseController.document.flushActiveGroup()
                     }
                     is DeleteText -> {
                         if (currentFollowingPeerId != null) currentFollowingPeerId = null
                         baseController.setSelection(event.offset, event.offset + event.length, triggerInlineBarSettle = false)
                         baseController.deleteBackward()
-                        if (liveSession == null) {
-                            scope.launch {
-                                repository.deleteText(screen.rootId, screen.docId, event.offset, event.length)
-                            }
-                        }
+                        baseController.document.flushActiveGroup()
                     }
                     is UpdateCaret -> {
                         if (currentFollowingPeerId != null) currentFollowingPeerId = null
@@ -363,7 +362,12 @@ public class DocumentEditorPresenter(
                         }
                         if (!isIncognitoMode) {
                             scope.launch {
-                                repository.updateLocalCaret(screen.docId, event.offset, event.selectionStart, event.selectionEnd)
+                                presenceService.updateLocalCaret(
+                                    docId = screen.docId,
+                                    offset = event.offset,
+                                    selectionStart = event.selectionStart,
+                                    selectionEnd = event.selectionEnd,
+                                )
                             }
                         }
                     }
@@ -373,32 +377,27 @@ public class DocumentEditorPresenter(
                     is RenameDocument -> {
                         val trimmed = event.newTitle.trim()
                         if (trimmed.isNotBlank()) {
+                            localTitleOverride = trimmed
                             scope.launch {
-                                repository.renameDocument(screen.rootId, screen.docId, trimmed)
+                                val targetNodeId = treeNodes.find {
+                                    (it is TreeNodeItemState.DocRef && it.docId == screen.docId) ||
+                                        (it is TreeNodeItemState.DocAlias && it.docId == screen.docId)
+                                }?.nodeId ?: screen.docId
+                                treeStore.renameNode(screen.rootId, targetNodeId, trimmed)
                             }
                         }
                     }
                     is Undo -> {
                         if (currentFollowingPeerId != null) currentFollowingPeerId = null
                         baseController.undo()
-                        if (liveSession == null) {
-                            scope.launch {
-                                repository.undo(screen.rootId, screen.docId)
-                            }
-                        }
                     }
                     is Redo -> {
                         if (currentFollowingPeerId != null) currentFollowingPeerId = null
                         baseController.redo()
-                        if (liveSession == null) {
-                            scope.launch {
-                                repository.redo(screen.rootId, screen.docId)
-                            }
-                        }
                     }
                     is Save -> {
                         scope.launch {
-                            repository.saveDocument(screen.rootId, screen.docId)
+                            documentStore.saveDocument(screen.docId)
                         }
                     }
                     is RevealHeading -> {
@@ -449,12 +448,16 @@ public class DocumentEditorPresenter(
                         if (!isIncognitoMode) {
                             val sel = baseController.selection.value
                             scope.launch {
-                                repository.updateLocalCaret(
-                                    screen.docId,
-                                    sel.focus.index,
-                                    if (sel.isCollapsed) null else sel.minIndex,
-                                    if (sel.isCollapsed) null else sel.maxIndex,
+                                presenceService.updateLocalCaret(
+                                    docId = screen.docId,
+                                    offset = sel.focus.index,
+                                    selectionStart = if (sel.isCollapsed) null else sel.minIndex,
+                                    selectionEnd = if (sel.isCollapsed) null else sel.maxIndex,
                                 )
+                            }
+                        } else {
+                            scope.launch {
+                                presenceService.removePeerPresence(screen.docId, presenceService.localPeerId)
                             }
                         }
                     }

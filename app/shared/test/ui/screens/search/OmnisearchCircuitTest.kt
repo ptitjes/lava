@@ -11,7 +11,7 @@ import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.Quad
-import io.github.ptitjes.lava.core.repository.SearchRepository
+import io.github.ptitjes.lava.core.projection.SearchQueryService
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.search.CommandPaletteCatalog
@@ -35,9 +35,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-private class TestSearchRepository(
+private class TestSearchQueryService(
     initialResults: List<SearchResultItemState> = emptyList(),
-) : SearchRepository {
+) : SearchQueryService {
     private val resultsFlow = MutableStateFlow(initialResults)
 
     fun setResults(results: List<SearchResultItemState>) {
@@ -73,9 +73,6 @@ private class TestSearchRepository(
     override suspend fun search(query: String): List<SearchResultItemState> = resultsFlow.value
     override suspend fun searchComposite(query: String, now: Long): List<SearchResultItemState> = resultsFlow.value
 
-    override fun registerDocumentMetadata(metadata: io.github.ptitjes.lava.core.repository.SearchDocumentMetadata) {}
-    override fun unregisterDocumentMetadata(docId: String) {}
-
     override fun observeBacklinks(objectIri: String): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>> = flow { emit(emptyList()) }
     override fun observeBacklinks(objectIri: String, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>> = flow { emit(emptyList()) }
     override fun observeBacklinks(objectIriFlow: Flow<String>, debounceMs: Long): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkItemState>> = flow { emit(emptyList()) }
@@ -110,8 +107,9 @@ private class TestSearchRepository(
     ): List<Quad> = emptyList()
 
     override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? = null
-    override suspend fun rebuildProjections() {}
-    override suspend fun flush() {}
+    override suspend fun resolveCanonicalUrl(docId: String): io.github.ptitjes.lava.core.projection.CanonicalUrlResolution? = null
+    override suspend fun resolvePathAlias(pathSegments: List<String>): io.github.ptitjes.lava.core.projection.PathAliasResolution? = null
+    override suspend fun resolvePathAlias(url: String): io.github.ptitjes.lava.core.projection.PathAliasResolution? = null
 
     override fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkGroupState>> = flow { emit(emptyList()) }
     override fun observeOutgoingReferences(docId: String, content: String): Flow<List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState>> = flow { emit(emptyList()) }
@@ -122,27 +120,6 @@ private class TestSearchRepository(
     override suspend fun getOutgoingReferences(docId: String, content: String): List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState> = emptyList()
     override suspend fun getSemanticAssertionGroups(docId: String, entityIris: List<String>): List<io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState> = emptyList()
     override suspend fun getUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List<String>): List<io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState> = emptyList()
-
-    override suspend fun convertUnlinkedMentionToLink(
-        rootId: String,
-        sourceDocId: String,
-        offset: Int,
-        length: Int,
-        mentionText: String,
-        targetDocId: String,
-        docRepo: io.github.ptitjes.lava.core.repository.DocumentRepository?,
-    ): Boolean = true
-
-    override suspend fun convertUnlinkedMentionToEntity(
-        rootId: String,
-        sourceDocId: String,
-        offset: Int,
-        length: Int,
-        mentionText: String,
-        entityIri: String,
-        predicate: String?,
-        docRepo: io.github.ptitjes.lava.core.repository.DocumentRepository?,
-    ): Boolean = true
 }
 
 val OmnisearchCircuitTest by testSuite {
@@ -165,12 +142,12 @@ val OmnisearchCircuitTest by testSuite {
                 path = "roadmap.md",
             )
 
-            val searchRepo = TestSearchRepository(listOf(doc1, doc2))
+            val searchService = TestSearchQueryService(listOf(doc1, doc2))
             val screen = OmnisearchScreen()
             val navigator = FakeNavigator(screen)
 
             val presenter = OmnisearchPresenter(
-                searchRepository = searchRepo,
+                searchQueryService = searchService,
                 screen = screen,
                 navigator = navigator,
             )
@@ -218,12 +195,12 @@ val OmnisearchCircuitTest by testSuite {
                 snippet = "Content snippet",
                 path = "doc-1.md",
             )
-            val searchRepo = TestSearchRepository(listOf(doc))
+            val searchService = TestSearchQueryService(listOf(doc))
             val screen = OmnisearchScreen()
             val navigator = FakeNavigator(screen)
 
             val presenter = OmnisearchPresenter(
-                searchRepository = searchRepo,
+                searchQueryService = searchService,
                 screen = screen,
                 navigator = navigator,
             )
@@ -277,12 +254,12 @@ val OmnisearchCircuitTest by testSuite {
             val doc2 = SearchResultItemState(docId = "2", rootId = "r", title = "Doc 2", snippet = "", path = "2")
             val doc3 = SearchResultItemState(docId = "3", rootId = "r", title = "Doc 3", snippet = "", path = "3")
 
-            val searchRepo = TestSearchRepository(listOf(doc1, doc2, doc3))
+            val searchService = TestSearchQueryService(listOf(doc1, doc2, doc3))
             val screen = OmnisearchScreen()
             val navigator = FakeNavigator(screen)
 
             val presenter = OmnisearchPresenter(
-                searchRepository = searchRepo,
+                searchQueryService = searchService,
                 screen = screen,
                 navigator = navigator,
             )
@@ -335,12 +312,12 @@ val OmnisearchCircuitTest by testSuite {
             val doc1 = SearchResultItemState(docId = "notes.md", rootId = "root-a", title = "Notes", snippet = "", path = "notes.md")
             val doc2 = SearchResultItemState(docId = "todo.md", rootId = "root-a", title = "Todo", snippet = "", path = "todo.md")
 
-            val searchRepo = TestSearchRepository(listOf(doc1, doc2))
+            val searchService = TestSearchQueryService(listOf(doc1, doc2))
             val screen = OmnisearchScreen()
             val navigator = FakeNavigator(screen)
 
             val presenter = OmnisearchPresenter(
-                searchRepository = searchRepo,
+                searchQueryService = searchService,
                 screen = screen,
                 navigator = navigator,
             )

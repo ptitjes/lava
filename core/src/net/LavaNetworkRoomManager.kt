@@ -86,11 +86,15 @@ public class LavaNetworkRoomManager(
         val existing = mutex.withLock { muxSeams[channelId] }
         if (existing != null) return@withContext existing
 
-        val room = getOrCreateRoom(channelId)
+        val pattern = Pattern(
+            sessionName = channelId,
+            maxPeers = 16,
+            roomKey = null,
+        )
+        val rawSeam = loom.weave(Rendezvous.New(pattern))
         mutex.withLock {
             muxSeams.getOrPut(channelId) {
-                val seam = room.channel(channelId)
-                MuxSeam(seam, scope)
+                MuxSeam(rawSeam, scope)
             }
         }
     }

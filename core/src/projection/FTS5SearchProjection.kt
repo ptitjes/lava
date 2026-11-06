@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -259,6 +260,7 @@ public class FTS5SearchProjection(
     }
 
     private fun flushUpdatesOnDispatcher(updates: Map<String, PendingDocUpdate>) {
+        createTablesOnDispatcher(driver)
         for ((_, update) in updates) {
             val delSql = "DELETE FROM fts_documents WHERE doc_id = '${esc(update.docId)}'"
             val insSql = """
@@ -266,7 +268,6 @@ public class FTS5SearchProjection(
                 VALUES ('${esc(update.docId)}', '${esc(update.rootId)}', '${esc(update.title)}', '${esc(update.content)}')
             """.trimIndent()
             try {
-                createTablesOnDispatcher(driver)
                 driver.execute(identifier = null, sql = delSql, parameters = 0)
                 driver.execute(identifier = null, sql = insSql, parameters = 0)
             } catch (_: Exception) {
@@ -326,9 +327,8 @@ public class FTS5SearchProjection(
 
         val results = mutableListOf<SearchResult>()
         val sql = """
-            SELECT doc_id, root_id, rank,
-                   snippet(fts_documents, 2, '[HIGHLIGHT]', '[/HIGHLIGHT]', '...', 10) as title_snippet,
-                   snippet(fts_documents, 3, '[HIGHLIGHT]', '[/HIGHLIGHT]', '...', 10) as content_snippet
+            SELECT doc_id, root_id, title,
+                   snippet(fts_documents, -1, '[HIGHLIGHT]', '[/HIGHLIGHT]', '...', 10) as snippet
             FROM fts_documents
             WHERE fts_documents MATCH '${escFts(sanitizedQuery)}'
             ORDER BY rank
@@ -343,11 +343,9 @@ public class FTS5SearchProjection(
                     while (cursor.next().value) {
                         val docId = cursor.getString(0) ?: continue
                         val rootId = cursor.getString(1)
-                        val rank = cursor.getDouble(2) ?: 0.0
-                        val titleSnippet = cursor.getString(3) ?: ""
-                        val contentSnippet = cursor.getString(4) ?: ""
-                        val snippet = if (contentSnippet.isNotBlank()) contentSnippet else titleSnippet
-                        results.add(SearchResult(docId = docId, rootId = rootId, rank = rank, snippet = snippet))
+                        val title = cursor.getString(2) ?: docId
+                        val snippet = cursor.getString(3) ?: ""
+                        results.add(SearchResult(docId = docId, rootId = rootId, title = title, rank = -1.0, snippet = snippet))
                     }
                     app.cash.sqldelight.db.QueryResult.Value(Unit)
                 },
@@ -388,6 +386,7 @@ public class FTS5SearchProjection(
     override fun close() {
         debounceJobRef.exchange(null)?.cancel()
         pendingUpdates.store(emptyMap())
+        scope.cancel()
     }
 
     private fun esc(s: String): String = s.replace("'", "''")
@@ -416,6 +415,7 @@ public data class DocumentContent(
 public data class SearchResult(
     public val docId: String,
     public val rootId: String?,
+    public val title: String = docId,
     public val rank: Double,
     public val snippet: String,
 )

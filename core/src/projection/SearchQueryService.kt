@@ -214,7 +214,7 @@ public class LavaSearchQueryService(
             SearchResultItemState(
                 docId = fts.docId,
                 rootId = fts.rootId ?: "",
-                title = fts.docId,
+                title = fts.title,
                 snippet = fts.snippet,
                 score = -fts.rank,
                 docTypeId = "lava:type:markdown-ld",
@@ -238,8 +238,8 @@ public class LavaSearchQueryService(
         val quads = projectionPipeline.backlinks(objectIri)
         quads.map {
             BacklinkItemState(
-                sourceDocId = it.graph.ifEmpty { it.subject },
-                sourceTitle = it.graph.ifEmpty { it.subject },
+                sourceDocId = it.graph.ifEmpty { it.subject.removePrefix("lava:doc:") },
+                sourceTitle = it.graph.ifEmpty { it.subject.removePrefix("lava:doc:") },
                 predicate = contractIri(it.predicate),
                 snippet = "${it.subject} ${it.predicate} ${it.obj}",
                 targetIri = it.obj,
@@ -305,21 +305,11 @@ public class LavaSearchQueryService(
     }
 
     override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? = withContext(dispatcher) {
-        val driver = projectionPipeline.projectionDriver ?: return@withContext null
-        var text: String? = null
-        driver.executeQuery(
-            identifier = null,
-            sql = "SELECT content FROM fts_documents WHERE doc_id = '${docId.replace("'", "''")}' LIMIT 1",
-            mapper = { cur ->
-                if (cur.next().value) {
-                    text = cur.getString(0)
-                }
-                app.cash.sqldelight.db.QueryResult.Value(Unit)
-            },
-            parameters = 0,
-        )
-        if (text == null) return@withContext null
-        val richText = parser.parse(peerId, text!!)
+        val rawText = projectionPipeline.documentStore.peekDocument(docId)?.currentRope?.text()
+            ?: runCatching { projectionPipeline.documentStore.readDocumentText(docId) }.getOrNull()
+            ?: return@withContext null
+        if (rawText.isBlank()) return@withContext null
+        val richText = parser.parse(peerId, rawText)
         FragmentResolver.resolve(richText, fragment)
     }
 
@@ -420,7 +410,7 @@ public class LavaSearchQueryService(
         }
 
         val items = allBacklinkQuads.map { quad ->
-            val srcDocId = quad.graph.ifEmpty { quad.subject }
+            val srcDocId = quad.graph.ifEmpty { quad.subject.removePrefix("lava:doc:") }
             BacklinkItemState(
                 sourceDocId = srcDocId,
                 sourceTitle = srcDocId,
@@ -451,6 +441,28 @@ public class LavaSearchQueryService(
         for (match in linkRegex.findAll(content)) {
             val label = match.groupValues[1]
             val target = match.groupValues[2]
+            if (seen.add(target)) {
+                val kind = when {
+                    target.startsWith("http://") || target.startsWith("https://") -> OutgoingReferenceKind.WEB_LINK
+                    target.startsWith("lava:doc:") -> OutgoingReferenceKind.CANONICAL_URL
+                    target.startsWith("lava:") -> OutgoingReferenceKind.ENTITY
+                    else -> OutgoingReferenceKind.DOCUMENT
+                }
+                results.add(
+                    OutgoingReferenceState(
+                        target = target,
+                        kind = kind,
+                        label = label.ifEmpty { target },
+                        line = 1,
+                    )
+                )
+            }
+        }
+
+        val mdldLinkRegex = Regex("""\[(.*?)\]\{\+(.*?)(?:\s.*?)?\}""")
+        for (match in mdldLinkRegex.findAll(content)) {
+            val label = match.groupValues[1]
+            val target = match.groupValues[2].trim()
             if (seen.add(target)) {
                 val kind = when {
                     target.startsWith("http://") || target.startsWith("https://") -> OutgoingReferenceKind.WEB_LINK

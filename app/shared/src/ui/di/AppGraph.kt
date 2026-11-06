@@ -9,19 +9,23 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.access.AccessPolicyStore
+import io.github.ptitjes.lava.core.access.InviteService
+import io.github.ptitjes.lava.core.access.KeyManagementService
+import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
+import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
-import io.github.ptitjes.lava.core.repository.AccessRepository
-import io.github.ptitjes.lava.core.repository.DocumentRepository
-import io.github.ptitjes.lava.core.repository.IdentityRepository
+import io.github.ptitjes.lava.core.presence.PresenceService
+import io.github.ptitjes.lava.core.projection.SearchQueryService
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
-import io.github.ptitjes.lava.core.repository.SearchRepository
-import io.github.ptitjes.lava.core.repository.SyncRepository
-import io.github.ptitjes.lava.core.repository.TreeRepository
-import io.github.ptitjes.lava.core.session.DocumentSessionManager
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.sync.SyncCoordinator
+import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.tree.TreeViewStateStore
 import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
 import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
 import kotlinx.coroutines.CoroutineDispatcher
@@ -32,17 +36,21 @@ public interface AppGraph : AutoCloseable {
     public val projectionDriver: SqlDriver?
     public val peerId: String
     public val dispatcher: CoroutineDispatcher
-    public val treeRepository: TreeRepository
-    public val documentRepository: DocumentRepository
-    public val searchRepository: SearchRepository
-    public val identityRepository: IdentityRepository
-    public val accessRepository: AccessRepository
-    public val syncRepository: SyncRepository
+    public val treeStore: TreeStore
+    public val treeViewStateStore: TreeViewStateStore
+    public val documentStore: DocumentStore
+    public val searchQueryService: SearchQueryService
+    public val identityStore: IdentityStore
+    public val contactStore: ContactStore
+    public val deviceRegistryStore: DeviceRegistryStore
+    public val accessPolicyStore: AccessPolicyStore
+    public val keyManagementService: KeyManagementService
+    public val inviteService: InviteService
+    public val presenceService: PresenceService
     public val networkRoomManager: NetworkRoomManager
     public val syncCoordinator: SyncCoordinator
     public val devicePairingCoordinator: DevicePairingCoordinator
     public val networkDiagnosticsService: NetworkDiagnosticsService
-    public val sessionManager: DocumentSessionManager
     public val projectionPipeline: ProjectionPipeline
     public val loom: Loom
 
@@ -55,13 +63,12 @@ public interface AppGraph : AutoCloseable {
         val _ = runCatching { syncCoordinator.close() }
         val _ = runCatching { networkRoomManager.close() }
         val _ = runCatching { projectionPipeline.close() }
-        val _ = runCatching { searchRepository.close() }
-        val _ = runCatching { syncRepository.close() }
-        val _ = runCatching { sessionManager.close() }
-        val _ = runCatching { documentRepository.close() }
-        val _ = runCatching { accessRepository.close() }
-        val _ = runCatching { treeRepository.close() }
-        val _ = runCatching { identityRepository.close() }
+        val _ = runCatching { searchQueryService.close() }
+        val _ = runCatching { presenceService.close() }
+        val _ = runCatching { documentStore.close() }
+        val _ = runCatching { accessPolicyStore.close() }
+        val _ = runCatching { treeStore.close() }
+        val _ = runCatching { treeViewStateStore.close() }
         val _ = runCatching { (loom as? AutoCloseable)?.close() }
         val _ = runCatching { store.close() }
     }

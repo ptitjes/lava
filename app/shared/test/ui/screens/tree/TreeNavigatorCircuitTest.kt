@@ -10,13 +10,14 @@ import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.projection.CanonicalUrlResolution
-import io.github.ptitjes.lava.core.projection.PathAliasResolution
-import io.github.ptitjes.lava.core.repository.InMemoryTreeExpansionStorage
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
-import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.tree.LavaTreeViewStateStore
+import io.github.ptitjes.lava.core.tree.RootManifest
+import io.github.ptitjes.lava.core.tree.TreeStore
+import us.tractat.kuilt.crdt.LWWMap
+import us.tractat.kuilt.crdt.VersionVector
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.tree.TreeDropPosition
@@ -47,18 +48,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class FakeTreeRepository(
+private class FakeTreeStore(
     initialRoots: List<RootItemState> = emptyList(),
     initialNodes: Map<String, List<TreeNodeItemState>> = emptyMap(),
-) : TreeRepository {
+) : TreeStore {
     private val _roots = MutableStateFlow(initialRoots)
     override val roots: StateFlow<List<RootItemState>> = _roots.asStateFlow()
     override val treeEvents: kotlinx.coroutines.flow.Flow<TreeChangeEvent> = kotlinx.coroutines.flow.emptyFlow()
 
-    override val expansionStorage = InMemoryTreeExpansionStorage()
-
     private val treeFlows = initialNodes.mapValues { MutableStateFlow(it.value) }.toMutableMap()
-    private val expandedSetByRoot = mutableMapOf<String, MutableSet<String>>()
 
     fun setNodesForRoot(rootId: String, nodes: List<TreeNodeItemState>) {
         val flow = treeFlows.getOrPut(rootId) { MutableStateFlow(emptyList()) }
@@ -83,15 +81,21 @@ private class FakeTreeRepository(
         return true
     }
 
+    override suspend fun setRootShared(rootId: String, isShared: Boolean) {
+        _roots.value = _roots.value.map { if (it.rootId == rootId) it.copy(isShared = isShared) else it }
+    }
+
     override suspend fun docIdsForRoot(rootId: String): Set<String> = emptySet()
     override suspend fun getEagerDocIds(rootId: String): Set<String> = emptySet()
     override suspend fun findDocTitle(docId: String): String? = null
-    override suspend fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? = null
-    override suspend fun resolvePathAlias(pathSegments: List<String>): PathAliasResolution? = null
-    override suspend fun resolvePathAlias(url: String): PathAliasResolution? = null
+    override fun peekDocumentTitle(rootId: String, docId: String): String = docId
     override suspend fun encodeTreeState(rootId: String): ByteArray? = null
     override suspend fun mergeRemoteTreeState(rootId: String, remoteBytes: ByteArray): Boolean = false
     override suspend fun compactRoot(rootId: String, maxOpsThreshold: Int): Boolean = false
+    override suspend fun compactRoot(rootId: String, moveCut: VersionVector, metaCut: VersionVector, clockCut: VersionVector): Boolean = false
+    override suspend fun getRootCatalog(): LWWMap<String, RootManifest> = LWWMap.empty()
+    override suspend fun mergeRootCatalog(remoteCatalog: LWWMap<String, RootManifest>) {}
+    override fun handleRemoteTreeChange(rootId: String) {}
 
     override suspend fun createFolder(
         rootId: String,
@@ -276,19 +280,6 @@ private class FakeTreeRepository(
         val flow = treeFlows[rootId] ?: return false
         return flow.value.find { it.nodeId == nodeId || (it is TreeNodeItemState.DocRef && it.docId == nodeId) }?.isPinned ?: false
     }
-
-    override suspend fun getExpandedNodes(rootId: String): Set<String> {
-        return expandedSetByRoot[rootId] ?: emptySet()
-    }
-
-    override suspend fun setNodeExpanded(rootId: String, nodeId: String, isExpanded: Boolean) {
-        val set = expandedSetByRoot.getOrPut(rootId) { mutableSetOf() }
-        if (isExpanded) set.add(nodeId) else set.remove(nodeId)
-    }
-
-    override suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>) {
-        expandedSetByRoot[rootId] = expandedNodeIds.toMutableSet()
-    }
 }
 
 val TreeNavigatorCircuitTest by testSuite {
@@ -430,7 +421,7 @@ val TreeNavigatorCircuitTest by testSuite {
 
     testSuite("Presenter interactions and navigation") {
         test("manages selection, expansion, renaming, and document navigation with FakeNavigator") {
-            val fakeRepo = FakeTreeRepository(
+            val fakeRepo = FakeTreeStore(
                 initialRoots = listOf(
                     RootItemState(rootId = "root-1", name = "Workspace"),
                 ),
@@ -443,13 +434,11 @@ val TreeNavigatorCircuitTest by testSuite {
                 )
             )
 
-            val graph = getPlatformAppGraph()
             val fakeNav = FakeNavigator(TreeNavigatorScreen(initialRootId = "root-1"))
 
             val presenter = TreeNavigatorPresenter(
-                treeRepository = fakeRepo,
-                accessRepository = graph.accessRepository,
-                identityRepository = graph.identityRepository,
+                treeStore = fakeRepo,
+                treeViewStateStore = LavaTreeViewStateStore(),
                 screen = TreeNavigatorScreen(initialRootId = "root-1"),
                 navigator = fakeNav,
             )

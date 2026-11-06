@@ -88,16 +88,18 @@ val MdldRichTextSchemaTest by testSuite {
             docB.piece(docA.currentState)
             docC.piece(docA.currentState)
 
+            val firstBlockId = docA.blocks.first().id
+
             // Peer A sets block Heading(1) and bolds "Project Alpha" (0..<13)
             docA.edit(coalesce = false) {
-                val cur = blockById(BlockId.HEAD)!!.attributes
-                updateBlock(BlockId.HEAD, cur.withMarkdown(cur.markdown.withKind(BlockKind.Heading(1))))
+                val cur = blockById(firstBlockId)!!.attributes
+                updateBlock(firstBlockId, cur.withKind(BlockKind.Heading(1)))
                 addSpan(0..<13, MdldSpan.Formatting(MdSpan(MdSpanStyle.Bold)), ExpandBehavior.Both)
             }
             // Peer B sets block LD {=ex:alpha .schema:Project} and semantic span on "Alice" (22..<27)
             val aliceSpanId = docB.edit(coalesce = false) {
                 setBlockLd(
-                    BlockId.HEAD,
+                    firstBlockId,
                     MDLDPayload(
                         iri = "ex:alpha",
                         subjectKind = SubjectDeclarationKind.PersistentSubject,
@@ -115,7 +117,7 @@ val MdldRichTextSchemaTest by testSuite {
             }
             // Peer C sets block prefix declaration [ex] <http://example.org/>
             docC.edit(coalesce = false) {
-                setBlockPrefix(BlockId.HEAD, MdldPrefixDeclaration("ex", "http://example.org/"))
+                setBlockPrefix(firstBlockId, MdldPrefixDeclaration("ex", "http://example.org/"))
             }
 
             // 3-peer mesh sync
@@ -131,7 +133,7 @@ val MdldRichTextSchemaTest by testSuite {
             assertEquals(docA.spans, docB.spans)
             assertEquals(docB.spans, docC.spans)
 
-            val headAttrs = docA.blockById(BlockId.HEAD)!!.attributes
+            val headAttrs = docA.blockById(firstBlockId)!!.attributes
             assertEquals(BlockKind.Heading(1), headAttrs.kind)
             assertEquals("ex:alpha", headAttrs.ld?.iri)
             assertEquals(MdldPrefixDeclaration("ex", "http://example.org/"), headAttrs.prefixDeclaration)

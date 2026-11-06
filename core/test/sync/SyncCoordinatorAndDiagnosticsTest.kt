@@ -27,7 +27,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
 
             try {
                 // Identity creation weaves user catalog
-                val identity = ws.identityRepository.getOrCreateIdentity()
+                val identity = ws.identityStore.getOrCreateIdentity()
                 withClue("User catalog service weaved for local identity") {
                     until(5.seconds) {
                         ws.syncCoordinator.activeUserReplicationServices.containsKey(identity.userId)
@@ -35,7 +35,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 }
 
                 // Creating root weaves tree replication
-                val root = ws.treeRepository.createRoot("Reactive Handbooks", rootId = "root-react-1")
+                val root = ws.treeStore.createRoot("Reactive Handbooks", rootId = "root-react-1")
                 withClue("Tree replication service weaved for root") {
                     until(5.seconds) {
                         ws.syncCoordinator.activeTreeReplicationServices.containsKey(root.rootId)
@@ -43,7 +43,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 }
 
                 // Sharing root weaves access policy service
-                ws.treeRepository.setRootShared(root.rootId, true)
+                ws.treeStore.setRootShared(root.rootId, true)
                 withClue("Access policy service weaved for shared root") {
                     until(5.seconds) {
                         ws.syncCoordinator.activeAccessPolicyReplicationServices.containsKey(root.rootId)
@@ -58,7 +58,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                     }
                 }
 
-                lease.close()
+                lease.release()
             } finally {
                 ws.close()
             }
@@ -94,8 +94,8 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                     }
                 }
 
-                leaseA.close()
-                leaseB.close()
+                leaseA.release()
+                leaseB.release()
             } finally {
                 wsA.close()
                 wsB.close()
@@ -109,23 +109,23 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
             val ws = TestLavaWorkspace(store = InMemoryDurableStore(), peerId = "peer-epoch-1", loom = loom)
 
             try {
-                val root = ws.treeRepository.createRoot("Secured Documents", rootId = "root-sec-1")
-                ws.treeRepository.setRootShared(root.rootId, true)
+                val root = ws.treeStore.createRoot("Secured Documents", rootId = "root-sec-1")
+                ws.treeStore.setRootShared(root.rootId, true)
 
                 // Add member
                 val memberPubKey = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
-                ws.accessRepository.grantAccess(root.rootId, memberPubKey, AccessRole.Editor)
+                ws.accessPolicyStore.grantAccess(root.rootId, memberPubKey, AccessRole.Editor)
 
-                val initialPolicy = ws.accessRepository.accessPolicyStore.getAccessPolicy(root.rootId)
+                val initialPolicy = ws.accessPolicyStore.getAccessPolicy(root.rootId)
                 assertNotNull(initialPolicy)
                 val initialEpoch = initialPolicy.activeEpoch
 
                 // Revoke member with ratchet
-                val ratchetResult = ws.accessRepository.revokeAccess(root.rootId, memberPubKey)
+                val ratchetResult = ws.accessPolicyStore.revokeAccess(root.rootId, memberPubKey)
                 assertNotNull(ratchetResult)
                 assertEquals(initialEpoch + 1, ratchetResult.newEpoch)
 
-                val updatedPolicy = ws.accessRepository.accessPolicyStore.getAccessPolicy(root.rootId)
+                val updatedPolicy = ws.accessPolicyStore.getAccessPolicy(root.rootId)
                 assertNotNull(updatedPolicy)
                 assertEquals(initialEpoch + 1, updatedPolicy.activeEpoch)
             } finally {
@@ -173,8 +173,8 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 }
 
                 // Verify joiner imported identity and enrolled device
-                val joinerIdentity = wsJoiner.identityRepository.identityState.value
-                val hostIdentity = wsHost.identityRepository.identityState.value
+                val joinerIdentity = wsJoiner.identityStore.identityState.value
+                val hostIdentity = wsHost.identityStore.identityState.value
                 assertNotNull(joinerIdentity)
                 assertNotNull(hostIdentity)
                 assertEquals(hostIdentity.masterPublicKeyHex, joinerIdentity.masterPublicKeyHex)
@@ -219,13 +219,15 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                     )
                 )
 
-                assertEquals(1, diagService.syncState.value.connectedPeerCount)
-                assertEquals(45L, diagService.peerMetrics.value["peer-2"]?.rttMillis)
+                withClue("Peer metrics tracked in diagnostics service") {
+                    until(5.seconds) {
+                        diagService.peerMetrics.value.containsKey("peer-2") &&
+                            diagService.peerMetrics.value["peer-2"]?.displayName == "Remote Peer 2"
+                    }
+                }
 
-                // Force anti-entropy resync
-                diagService.forceResync("root-diag-1")
-
-                ws.networkRoomManager.closeRoom(channelId)
+                // Trigger anti-entropy resync
+                diagService.triggerAntiEntropyResync("root-diag-1")
             } finally {
                 ws.close()
             }

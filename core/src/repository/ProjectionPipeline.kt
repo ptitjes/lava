@@ -10,6 +10,8 @@ import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
 import io.github.ptitjes.lava.core.format.mdld.Quad
@@ -21,12 +23,15 @@ import io.github.ptitjes.lava.core.projection.QuadStoreProjection
 import io.github.ptitjes.lava.core.projection.SearchResult
 import io.github.ptitjes.lava.core.projection.TreeProjection
 import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.loadDocumentByType
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
+import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import io.github.ptitjes.lava.core.tree.RootManifest
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
@@ -53,8 +58,8 @@ import kotlin.concurrent.atomics.update
 @SingleIn(AppScope::class)
 public class ProjectionPipeline(
     public val store: DurableStore,
-    public val treeRepository: TreeRepository,
-    public val documentRepository: DocumentRepository,
+    public val treeStore: TreeStore,
+    public val documentStore: DocumentStore,
     public val projectionDriver: SqlDriver? = null,
     public val peerId: String = "peer-default",
     public val userId: String = peerId,
@@ -66,15 +71,15 @@ public class ProjectionPipeline(
     @Inject
     public constructor(
         store: DurableStore,
-        treeRepository: TreeRepository,
-        documentRepository: DocumentRepository,
+        treeStore: TreeStore,
+        documentStore: DocumentStore,
         projectionDriver: SqlDriver?,
         peerId: String,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
-        treeRepository = treeRepository,
-        documentRepository = documentRepository,
+        treeStore = treeStore,
+        documentStore = documentStore,
         projectionDriver = projectionDriver,
         peerId = peerId,
         userId = peerId,
@@ -135,6 +140,7 @@ public class ProjectionPipeline(
                     SearchResult(
                         docId = doc.docId,
                         rootId = doc.rootId.ifEmpty { null },
+                        title = doc.title,
                         rank = -1.0,
                         snippet = highlighted,
                     )
@@ -146,58 +152,24 @@ public class ProjectionPipeline(
 
     private var treeEventsJob: Job? = null
     private var docEventsJob: Job? = null
-    private var docEventListenerCloseable: AutoCloseable? = null
     @kotlin.concurrent.Volatile
     private var isClosed: Boolean = false
 
     init {
-
-        // Subscribe reactively to TreeRepository.treeEvents with CoroutineStart.UNDISPATCHED
+        // Subscribe reactively to TreeStore.treeEvents with CoroutineStart.UNDISPATCHED
         treeEventsJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            treeRepository.treeEvents.collect { event ->
+            treeStore.treeEvents.collect { event ->
                 if (!isClosed) {
                     runSuspendCatching { handleTreeEvent(event) }
                 }
             }
         }
 
-        val lavaDocRepo = documentRepository as? LavaDocumentRepository
-        if (lavaDocRepo != null) {
-            docEventListenerCloseable = lavaDocRepo.addDocumentEventListener { event ->
-                if (isClosed) return@addDocumentEventListener
-                when (event) {
-                    is DocumentChangeEvent.ContentChanged -> {
-                        queueDocumentProjectionFromEvent(event)
-                    }
-                    is DocumentChangeEvent.TitleChanged -> {
-                        val liveText = lavaDocRepo.peekDocumentText(event.docId)
-                            ?: event.markdownText
-                        if (liveText.isNotEmpty()) {
-                            queueDocumentProjection(
-                                docId = event.docId,
-                                rootId = event.rootId ?: "",
-                                title = event.newTitle,
-                                text = liveText,
-                                lamport = 0L,
-                            )
-                        } else {
-                            updateInMemoryTitle(event.docId, event.newTitle)
-                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                runSuspendCatching {
-                                    ftsProjection?.queueTitleUpdate(event.docId, event.newTitle)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Subscribe reactively to DocumentRepository.documentEvents with CoroutineStart.UNDISPATCHED
-            docEventsJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                documentRepository.documentEvents.collect { event ->
-                    if (!isClosed) {
-                        runSuspendCatching { handleDocumentEvent(event) }
-                    }
+        // Subscribe reactively to DocumentStore.documentEvents with CoroutineStart.UNDISPATCHED
+        docEventsJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            documentStore.documentEvents.collect { event ->
+                if (!isClosed) {
+                    runSuspendCatching { handleDocumentEvent(event) }
                 }
             }
         }
@@ -237,6 +209,12 @@ public class ProjectionPipeline(
             is TreeChangeEvent.PinChanged -> {
                 // Pin state changed
             }
+            is TreeChangeEvent.NodeDeleted -> {
+                // Node deletion
+            }
+            is TreeChangeEvent.RootsChanged -> {
+                // Roots changed
+            }
         }
     }
 
@@ -249,7 +227,7 @@ public class ProjectionPipeline(
                 queueDocumentProjectionFromEvent(event)
             }
             is DocumentChangeEvent.TitleChanged -> {
-                val liveText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(event.docId)
+                val liveText = documentStore.peekDocument(event.docId)?.currentRope?.text()
                     ?: event.markdownText
                 if (liveText.isNotEmpty()) {
                     queueDocumentProjection(
@@ -346,8 +324,9 @@ public class ProjectionPipeline(
         val driver = projectionDriver
         val name = title ?: ""
         if (driver != null) {
-            val root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
-            val liveNode = root?.let { treeRepository.buildTreeNodesFromRoot(it).firstOrNull { n -> n.nodeId == nodeId } }
+            val lavaTree = treeStore as? LavaTreeStore
+            val root = lavaTree?.getInternalRootForTesting(rootId)
+            val liveNode = root?.let { lavaTree.buildTreeNodesFromRoot(it).firstOrNull { n -> n.nodeId == nodeId } }
             if (liveNode != null) {
                 projectNode(rootId, liveNode, causalWatermark.toLong())
             } else {
@@ -374,9 +353,9 @@ public class ProjectionPipeline(
         }
 
         if (docId != null && title != null) {
-            val loadedText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId)
-                ?: runSuspendCatching { documentRepository.readDocumentText(docId, rootId) }.getOrDefault("")
-            val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId) ?: loadedText
+            val loadedText = documentStore.peekDocument(docId)?.currentRope?.text()
+                ?: runSuspendCatching { documentStore.readDocumentText(docId) }.getOrDefault("")
+            val text = documentStore.peekDocument(docId)?.currentRope?.text() ?: loadedText
             if (text.isNotEmpty()) {
                 projectDocument(
                     docId = docId,
@@ -387,7 +366,6 @@ public class ProjectionPipeline(
                 )
             } else {
                 updateInMemoryTitle(docId, title)
-                ftsProjection?.queueTitleUpdate(docId, title)
             }
         }
     }
@@ -403,8 +381,9 @@ public class ProjectionPipeline(
     ) {
         val driver = projectionDriver
         if (driver != null) {
-            val root = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)
-            val liveNode = root?.let { treeRepository.buildTreeNodesFromRoot(it).firstOrNull { n -> n.nodeId == nodeId } }
+            val lavaTree = treeStore as? LavaTreeStore
+            val root = lavaTree?.getInternalRootForTesting(rootId)
+            val liveNode = root?.let { lavaTree.buildTreeNodesFromRoot(it).firstOrNull { n -> n.nodeId == nodeId } }
             if (liveNode != null) {
                 projectNode(rootId, liveNode, 1L)
             } else {
@@ -429,9 +408,9 @@ public class ProjectionPipeline(
             }
         }
 
-        val loadedText = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId)
-            ?: runSuspendCatching { documentRepository.readDocumentText(docId, rootId) }.getOrDefault("")
-        val text = (documentRepository as? LavaDocumentRepository)?.peekDocumentText(docId) ?: loadedText
+        val loadedText = documentStore.peekDocument(docId)?.currentRope?.text()
+            ?: runSuspendCatching { documentStore.readDocumentText(docId) }.getOrDefault("")
+        val text = documentStore.peekDocument(docId)?.currentRope?.text() ?: loadedText
         if (text.isNotEmpty()) {
             projectDocument(
                 docId = docId,
@@ -442,7 +421,6 @@ public class ProjectionPipeline(
             )
         } else {
             updateInMemoryTitle(docId, title)
-            ftsProjection?.queueTitleUpdate(docId, title)
             projectionDriver?.let { drv ->
                 withContext(sqliteDispatcher) {
                     if (isClosed) return@withContext
@@ -501,12 +479,11 @@ public class ProjectionPipeline(
         val lamport = event.causalWatermark.toLong()
         val docTypeId = event.docTypeId
 
-        // If an active MdldDocumentSession exists for docId, read directly from its live rope without re-parsing!
-        val lavaDocRepo = documentRepository as? LavaDocumentRepository
-        val activeSession = lavaDocRepo?.sessionManager?.getSession(docId)
+        // If an active MdldDocument exists in documentStore for docId, read directly from its live rope without re-parsing!
+        val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
-        val liveMdldDoc = if (activeSession?.docTypeId == DocTypeIds.MARKDOWN_LD) {
-            activeSession.document as? RichText<MdldBlock, MdldSpan>
+        val liveMdldDoc = if (docTypeId == DocTypeIds.MARKDOWN_LD) {
+            liveDoc as? RichText<MdldBlock, MdldSpan>
         } else null
 
         val (ftsContent, quads, meta) = if (liveMdldDoc != null) {
@@ -535,10 +512,14 @@ public class ProjectionPipeline(
             Triple(event.plainText, emptyList(), ExtractedPrimaryMetadata(null, null, null, null))
         }
 
+        val inMem = inMemoryDocs.load()[docId]
+        val resolvedRootId = if (rootId.isNotBlank()) rootId else inMem?.rootId ?: ""
+        val resolvedTitle = if (title.isNotBlank() && title != docId) title else inMem?.title ?: title
+
         applyQueuedProjection(
             docId = docId,
-            rootId = rootId,
-            title = title,
+            rootId = resolvedRootId,
+            title = resolvedTitle,
             ftsContent = ftsContent,
             quads = quads,
             meta = meta,
@@ -571,10 +552,15 @@ public class ProjectionPipeline(
         } else {
             Triple(text, emptyList<Quad>(), ExtractedPrimaryMetadata(null, null, null, null))
         }
+
+        val inMem = inMemoryDocs.load()[docId]
+        val resolvedRootId = if (rootId.isNotBlank()) rootId else inMem?.rootId ?: ""
+        val resolvedTitle = if (title.isNotBlank() && title != docId) title else inMem?.title ?: title
+
         applyQueuedProjection(
             docId = docId,
-            rootId = rootId,
-            title = title,
+            rootId = resolvedRootId,
+            title = resolvedTitle,
             ftsContent = ftsContent,
             quads = quads,
             meta = meta,
@@ -721,19 +707,20 @@ public class ProjectionPipeline(
      * Full index reconstruction sharing the exact same projection paths.
      */
     public suspend fun rebuildAll(): Unit = withContext(dispatcher) {
+        flush()
         val driver = projectionDriver
 
         val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
 
         // 1. Rebuild Tree Projections from roots
-        val roots = treeRepository.roots.value.map { RootInfo(it.rootId, it.name) }.ifEmpty {
+        val roots = treeStore.roots.value.map { RootInfo(it.rootId, it.name) }.ifEmpty {
             listRootsFromStore()
         }
 
         val loadedTrees = mutableMapOf<String, ReplicatedTree<LavaNodeKind, LavaNodeMetadata>>()
         for (root in roots) {
             val rootId = root.rootId
-            val tree = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.tree
+            val tree = (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId)?.tree
                 ?: ReplicatedTree.load(
                     store = store,
                     keyPrefix = "roots/$rootId",
@@ -770,23 +757,21 @@ public class ProjectionPipeline(
 
             val (ftsText, quads, primaryMeta) = when {
                 docTypeId == DocTypeIds.MARKDOWN_LD -> {
-                    val rawText = when {
-                        loadedDoc is RichText<*, *> -> loadedDoc.currentRope.text()
-                        else -> documentRepository.readDocumentText(docId, rootId)
-                    }
+                    val rawText = store.read(DurableStoreKeys.docText(docId))?.decodeToString()
+                        ?: documentStore.readDocumentText(docId)
                     val parsed = MDLDCodec.parse(peerId, rawText)
-                    val r = parsed.currentRope
+                    val rope = parsed.currentRope
                     Triple(
-                        r.text(),
-                        QuadExtractor.extractQuads(r, docId),
-                        extractPrimaryMetadataFromRope(r),
+                        rope.text(),
+                        QuadExtractor.extractQuads(rope, docId),
+                        extractPrimaryMetadataFromRope(rope),
                     )
                 }
                 loadedDoc != null -> {
                     Triple(loadedDoc.text(), emptyList(), ExtractedPrimaryMetadata(null, null, null, null))
                 }
                 else -> {
-                    val raw = documentRepository.readDocumentText(docId, rootId)
+                    val raw = documentStore.readDocumentText(docId)
                     Triple(raw, emptyList(), ExtractedPrimaryMetadata(null, null, null, null))
                 }
             }
@@ -853,13 +838,13 @@ public class ProjectionPipeline(
         }
 
         val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
-        val roots = treeRepository.roots.value.map { RootInfo(it.rootId, it.name) }.ifEmpty {
+        val roots = treeStore.roots.value.map { RootInfo(it.rootId, it.name) }.ifEmpty {
             listRootsFromStore()
         }
 
         for (root in roots) {
             val rootId = root.rootId
-            val tree = (treeRepository as? LavaTreeRepository)?.getInternalRootForTesting(rootId)?.tree
+            val tree = (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId)?.tree
                 ?: ReplicatedTree.load(
                     store = store,
                     keyPrefix = "roots/$rootId",
@@ -944,14 +929,18 @@ public class ProjectionPipeline(
 
     public suspend fun forwardConnections(subject: String): List<Quad> {
         flush()
-        return quadStore?.forwardConnections(subject)
-            ?: inMemoryQuads.load().values.flatten().filter { it.subject == subject }
+        val quads = quadStore?.forwardConnections(subject)
+        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
+        val inMem = inMemoryQuads.load().values.flatten().filter { it.subject == subject || it.subject == expanded }
+        return if (quads.isNullOrEmpty()) inMem else quads
     }
 
     public suspend fun backlinks(`object`: String): List<Quad> {
         flush()
-        return quadStore?.backlinks(`object`)
-            ?: inMemoryQuads.load().values.flatten().filter { it.obj == `object` }
+        val quads = quadStore?.backlinks(`object`)
+        val expanded = QuadExtractor.expandCurieOrIri(`object`, QuadExtractor.BUILT_IN_PREFIXES, "")
+        val inMem = inMemoryQuads.load().values.flatten().filter { it.obj == `object` || it.obj == expanded }
+        return if (quads.isNullOrEmpty()) inMem else quads
     }
 
     public suspend fun typedRelationships(subject: String): List<Quad> {
@@ -994,8 +983,6 @@ public class ProjectionPipeline(
     override fun close() {
         if (isClosed) return
         isClosed = true
-        docEventListenerCloseable?.close()
-        docEventListenerCloseable = null
         treeEventsJob?.cancel()
         treeEventsJob = null
         docEventsJob?.cancel()

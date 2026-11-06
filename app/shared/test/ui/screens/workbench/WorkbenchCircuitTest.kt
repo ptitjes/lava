@@ -20,10 +20,10 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val presenter = WorkbenchPresenter(
-                treeRepository = ws.treeRepository,
-                documentRepository = ws.documentRepository,
-                searchRepository = ws.searchRepository,
-                syncRepository = ws.syncRepository,
+                treeStore = ws.treeStore,
+                documentStore = ws.documentStore,
+                searchQueryService = ws.searchQueryService,
+                networkDiagnosticsService = ws.networkDiagnosticsService,
                 screen = WorkbenchScreen(),
             )
 
@@ -40,15 +40,15 @@ val WorkbenchCircuitTest by testSuite {
     test("manages deep-link navigation history stack with back and forward") {
         val ws = TestLavaWorkspace()
         try {
-            val treeRepo = ws.treeRepository
-            treeRepo.createRoot("root-1", rootId = "root-1")
-            treeRepo.refreshRoots()
+            val treeStore = ws.treeStore
+            treeStore.createRoot("root-1", rootId = "root-1")
+            treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
-                treeRepository = treeRepo,
-                documentRepository = ws.documentRepository,
-                searchRepository = ws.searchRepository,
-                syncRepository = ws.syncRepository,
+                treeStore = treeStore,
+                documentStore = ws.documentStore,
+                searchQueryService = ws.searchQueryService,
+                networkDiagnosticsService = ws.networkDiagnosticsService,
                 screen = WorkbenchScreen(initialRootId = "root-1", initialDocId = "doc-1"),
             )
 
@@ -121,15 +121,15 @@ val WorkbenchCircuitTest by testSuite {
     test("toggles activity bar items, primary sidebar, and secondary inspector panel") {
         val ws = TestLavaWorkspace()
         try {
-            val treeRepo = ws.treeRepository
-            treeRepo.createRoot("root-1", rootId = "root-1")
-            treeRepo.refreshRoots()
+            val treeStore = ws.treeStore
+            treeStore.createRoot("root-1", rootId = "root-1")
+            treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
-                treeRepository = treeRepo,
-                documentRepository = ws.documentRepository,
-                searchRepository = ws.searchRepository,
-                syncRepository = ws.syncRepository,
+                treeStore = treeStore,
+                documentStore = ws.documentStore,
+                searchQueryService = ws.searchQueryService,
+                networkDiagnosticsService = ws.networkDiagnosticsService,
                 screen = WorkbenchScreen(),
             )
 
@@ -194,15 +194,15 @@ val WorkbenchCircuitTest by testSuite {
     test("handles modal Quick Switcher, diagnostics drawer, cursor position and word count") {
         val ws = TestLavaWorkspace()
         try {
-            val treeRepo = ws.treeRepository
-            treeRepo.createRoot("root-1", rootId = "root-1")
-            treeRepo.refreshRoots()
+            val treeStore = ws.treeStore
+            treeStore.createRoot("root-1", rootId = "root-1")
+            treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
-                treeRepository = treeRepo,
-                documentRepository = ws.documentRepository,
-                searchRepository = ws.searchRepository,
-                syncRepository = ws.syncRepository,
+                treeStore = treeStore,
+                documentStore = ws.documentStore,
+                searchQueryService = ws.searchQueryService,
+                networkDiagnosticsService = ws.networkDiagnosticsService,
                 screen = WorkbenchScreen(),
             )
 
@@ -260,15 +260,15 @@ val WorkbenchCircuitTest by testSuite {
     test("supports interactive splitter resizing for sidebar and inspector") {
         val ws = TestLavaWorkspace()
         try {
-            val treeRepo = ws.treeRepository
-            treeRepo.createRoot("root-1", rootId = "root-1")
-            treeRepo.refreshRoots()
+            val treeStore = ws.treeStore
+            treeStore.createRoot("root-1", rootId = "root-1")
+            treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
-                treeRepository = treeRepo,
-                documentRepository = ws.documentRepository,
-                searchRepository = ws.searchRepository,
-                syncRepository = ws.syncRepository,
+                treeStore = treeStore,
+                documentStore = ws.documentStore,
+                searchQueryService = ws.searchQueryService,
+                networkDiagnosticsService = ws.networkDiagnosticsService,
                 screen = WorkbenchScreen(),
             )
 
@@ -301,15 +301,15 @@ val WorkbenchCircuitTest by testSuite {
     test("opens and dismisses share root dialog overlay") {
         val ws = TestLavaWorkspace()
         try {
-            val treeRepo = ws.treeRepository
-            treeRepo.createRoot("vault-1", rootId = "vault-1")
-            treeRepo.refreshRoots()
+            val treeStore = ws.treeStore
+            treeStore.createRoot("vault-1", rootId = "vault-1")
+            treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
-                treeRepository = treeRepo,
-                documentRepository = ws.documentRepository,
-                searchRepository = ws.searchRepository,
-                syncRepository = ws.syncRepository,
+                treeStore = treeStore,
+                documentStore = ws.documentStore,
+                searchQueryService = ws.searchQueryService,
+                networkDiagnosticsService = ws.networkDiagnosticsService,
                 screen = WorkbenchScreen(),
             )
 

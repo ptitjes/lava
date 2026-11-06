@@ -235,8 +235,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
 
             treeRepoA.createRoot("Shared Root", rootId = "shared-root")
             treeRepoB.createRoot("Shared Root", rootId = "shared-root")
@@ -288,8 +288,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
 
             treeRepoA.createRoot("Shared Root", rootId = "shared-root")
             treeRepoB.createRoot("Shared Root", rootId = "shared-root")
@@ -335,8 +335,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
 
             treeRepoA.createRoot("Shared Root", rootId = "shared-root")
             treeRepoB.createRoot("Shared Root", rootId = "shared-root")
@@ -371,9 +371,9 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeB = InMemoryDurableStore()
             val storeC = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeB, peerId = "peer-b")
-            val treeRepoC = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeC, peerId = "peer-c")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
+            val treeRepoC = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeC, peerId = "peer-c")
 
             treeRepoA.createRoot("Shared", rootId = "shared")
             treeRepoB.createRoot("Shared", rootId = "shared")
@@ -428,8 +428,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
                 userId = "user-test",
                 projectionDriver = driver,
             )
-            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
-            val folder = ws.treeRepository.createFolder(root.rootId, "Test Folder", sortOrder = 0.0)
+            val root = ws.treeStore.createRoot("Workspace", rootId = "ws-1")
+            val folder = ws.treeStore.createFolder(root.rootId, "Test Folder", sortOrder = 0.0)
 
             until(5.seconds) { driver.readWatermark(folder.nodeId) != null }
             val watermark = driver.readWatermark(folder.nodeId)
@@ -450,16 +450,18 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
                 userId = "user-test",
                 projectionDriver = driver,
             )
-            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
-            val folder = ws.treeRepository.createFolder(root.rootId, "Test Folder", sortOrder = 0.0)
+            val root = ws.treeStore.createRoot("Workspace", rootId = "ws-1")
+            val folder = ws.treeStore.createFolder(root.rootId, "Test Folder", sortOrder = 0.0)
 
             until(5.seconds) { driver.readWatermark(folder.nodeId) != null }
             val initialWatermark = driver.readWatermark(folder.nodeId)
             assertNotNull(initialWatermark)
 
             // Re-project the same node (simulating a redundant projection call)
-            val internalRoot = requireNotNull(ws.treeRepository.getInternalRootForTesting("ws-1"))
-            projectNodeForTest(driver, internalRoot, folder.nodeId)
+            val internalRoot = requireNotNull(ws.treeStore.getInternalRootForTesting("ws-1"))
+            val node = ws.treeStore.buildTreeNodesFromRoot(internalRoot).firstOrNull { it.nodeId == folder.nodeId }
+            assertNotNull(node)
+            ws.projectionPipeline.projectNode(root.rootId, node, 1L)
 
             val afterWatermark = driver.readWatermark(folder.nodeId)
             assertNotNull(afterWatermark)
@@ -482,14 +484,14 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
                 userId = "user-test",
                 projectionDriver = driver,
             )
-            val root = ws.treeRepository.createRoot("Workspace", rootId = "ws-1")
-            val folder = ws.treeRepository.createFolder(root.rootId, "Original", sortOrder = 0.0)
+            val root = ws.treeStore.createRoot("Workspace", rootId = "ws-1")
+            val folder = ws.treeStore.createFolder(root.rootId, "Original", sortOrder = 0.0)
 
             until(5.seconds) { driver.readWatermark(folder.nodeId) != null }
             val initialWatermark = driver.readWatermark(folder.nodeId)
             assertNotNull(initialWatermark)
 
-            ws.treeRepository.renameNode(root.rootId, folder.nodeId, "Renamed")
+            ws.treeStore.renameNode(root.rootId, folder.nodeId, "Renamed")
 
             until(5.seconds) {
                 val wm = driver.readWatermark(folder.nodeId)
@@ -513,8 +515,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
 
             treeRepoA.createRoot("Shared", rootId = "shared")
             treeRepoB.createRoot("Shared", rootId = "shared")
@@ -566,8 +568,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.repository.LavaTreeRepository(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
 
             treeRepoA.createRoot("Shared", rootId = "shared")
             treeRepoB.createRoot("Shared", rootId = "shared")
@@ -599,35 +601,5 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             assertTrue(namesA.contains("ChildB"), "Peer B child must be visible")
         }
 
-    }
-}
-
-// -----------------------------------------------------------------------
-// Helper: re-project a node for watermark idempotency testing
-// -----------------------------------------------------------------------
-private suspend fun projectNodeForTest(driver: SqlDriver, root: LavaRoot, nodeId: String) {
-    val proj = TreeProjection(driver, root.rootId, "user-test")
-    val kind = root.tree.getKind(nodeId) ?: return
-    val meta = root.tree.getMetadata(nodeId) ?: return
-    val parent = root.tree.parentOf(nodeId)
-    val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
-
-    val stateContent = "${parent}:${meta.name}:${meta.sortOrder}:${kind}"
-    val stateHash = stateContent.hashCode().toString()
-    val lamportTimestamp = root.tree.lamportClock
-
-    if (!proj.isAlreadyProjected(nodeId, lamportTimestamp)) {
-        when (kind) {
-            is LavaNodeKind.Folder -> {
-                proj.upsertNode(nodeId, parentForDb, meta.name, "Folder", null, null, meta.sortOrder, meta.updatedAt)
-            }
-            is LavaNodeKind.DocRef -> {
-                proj.upsertNode(nodeId, parentForDb, meta.name, "DocRef", kind.docId, kind.docTypeId, meta.sortOrder, meta.updatedAt)
-            }
-            is LavaNodeKind.DocAlias -> {
-                proj.upsertNode(nodeId, parentForDb, meta.name, "DocAlias", kind.docId, kind.docTypeId, meta.sortOrder, meta.updatedAt)
-            }
-        }
-        proj.upsertWatermark(nodeId, lamportTimestamp, stateHash)
     }
 }

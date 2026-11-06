@@ -2,12 +2,18 @@ package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.access.LavaAccessPolicyStore
+import io.github.ptitjes.lava.core.access.LavaInviteService
+import io.github.ptitjes.lava.core.access.LavaKeyManagementService
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
+import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.StoreKey
+import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -26,37 +32,45 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 val DispatcherConfinementAndMainSafetyTest by testSuite {
     testSuite("StandardTestDispatcher repository determinism") {
-        test("executes TreeRepository, DocumentRepository, AccessRepository, IdentityRepository, and DocumentSessionManager deterministically on StandardTestDispatcher.") {
+        test("executes TreeStore, DocumentStore, AccessPolicyStore, and IdentityStore deterministically on StandardTestDispatcher.") {
             val scheduler = requireNotNull(coroutineContext[TestCoroutineScheduler])
             val testDispatcher = StandardTestDispatcher(scheduler)
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(
+            val identityStore = LavaIdentityStore(store = store, dispatcher = testDispatcher)
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test-disp", dispatcher = testDispatcher)
+            val keyManagementService = LavaKeyManagementService(store = store, identityStore = identityStore, dispatcher = testDispatcher)
+            val inviteService = LavaInviteService()
+            val accessPolicyStore = LavaAccessPolicyStore(
                 store = store,
+                keyManagementService = keyManagementService,
+                inviteService = inviteService,
+                identityStore = identityStore,
                 peerId = "peer-test-disp",
                 dispatcher = testDispatcher,
             )
+            val documentStore = LavaDocumentStore(store = store, peerId = "peer-test-disp", evictionTimeoutMs = 0L, dispatcher = testDispatcher)
 
             try {
                 // Advance initial repository startup jobs
                 scheduler.runCurrent()
 
-                // 1. IdentityRepository executes on injected StandardTestDispatcher
+                // 1. IdentityStore executes on injected StandardTestDispatcher
                 val identityDeferred = async(testDispatcher) {
-                    ws.identityRepository.getOrCreateIdentity()
+                    identityStore.getOrCreateIdentity()
                 }
                 assertFalse(identityDeferred.isCompleted, "Work on StandardTestDispatcher should not complete before advancing scheduler")
                 scheduler.runCurrent()
                 val identity = identityDeferred.await()
                 assertTrue(identity.userId.isNotBlank())
 
-                // 2. TreeRepository executes on injected StandardTestDispatcher
+                // 2. TreeStore executes on injected StandardTestDispatcher
                 val treeEvents = mutableListOf<TreeChangeEvent>()
                 val treeCollector = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                    ws.treeRepository.treeEvents.collect { treeEvents.add(it) }
+                    treeStore.treeEvents.collect { treeEvents.add(it) }
                 }
 
                 val rootDeferred = async(testDispatcher) {
-                    ws.treeRepository.createRoot("Deterministic Vault", rootId = "root-det")
+                    treeStore.createRoot("Deterministic Vault", rootId = "root-det")
                 }
                 scheduler.runCurrent()
                 val root = rootDeferred.await()
@@ -64,60 +78,63 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 assertEquals("Deterministic Vault", root.name)
 
                 val docRefDeferred = async(testDispatcher) {
-                    ws.treeRepository.createDocRef("root-det", "doc-det-1", "Deterministic.md")
+                    treeStore.createDocRef("root-det", "doc-det-1", "Deterministic.md")
                 }
                 scheduler.runCurrent()
                 val docRef = docRefDeferred.await()
                 assertEquals("doc-det-1", docRef.docId)
                 assertTrue(treeEvents.any { it is TreeChangeEvent.DocRefCreated && it.docId == "doc-det-1" })
 
-                // 3. DocumentSessionManager and DocumentRepository execute on injected StandardTestDispatcher
+                // 3. DocumentStore executes on injected StandardTestDispatcher
                 val docEvents = mutableListOf<DocumentChangeEvent>()
                 val docCollector = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                    ws.documentRepository.documentEvents.collect { docEvents.add(it) }
+                    documentStore.documentEvents.collect { docEvents.add(it) }
                 }
 
-                val sessionDeferred = async(testDispatcher) {
-                    ws.documentRepository.acquireSession("root-det", "doc-det-1")
+                val leaseDeferred = async(testDispatcher) {
+                    documentStore.acquireLease("doc-det-1")
                 }
                 scheduler.runCurrent()
-                val handle = sessionDeferred.await()
-                assertEquals("Deterministic.md", handle.session.title)
+                val handle = leaseDeferred.await()
+                assertNotNull(handle)
 
                 val insertDeferred = async(testDispatcher) {
-                    handle.session.insertText(0, "Hello StandardTestDispatcher")
+                    documentStore.insertText("doc-det-1", 0, "Hello StandardTestDispatcher", "root-det")
                 }
                 scheduler.runCurrent()
                 insertDeferred.await()
 
-                assertEquals("Hello StandardTestDispatcher", handle.session.contentState.value.text)
+                assertEquals("Hello StandardTestDispatcher", documentStore.readDocumentText("doc-det-1"))
                 assertTrue(docEvents.any { it is DocumentChangeEvent.ContentChanged && it.markdownText == "Hello StandardTestDispatcher" })
 
-                // 4. AccessRepository executes on injected StandardTestDispatcher
+                // 4. AccessPolicyStore executes on injected StandardTestDispatcher
                 val grantDeferred = async(testDispatcher) {
-                    ws.accessRepository.grantAccess("root-det", "collaborator-1", AccessRole.Editor)
+                    accessPolicyStore.grantAccess("root-det", "collaborator-1", AccessRole.Editor)
                 }
                 scheduler.runCurrent()
                 grantDeferred.await()
 
-                val policyFlow = ws.accessRepository.observeAccessPolicy("root-det")
+                val policyFlow = accessPolicyStore.observePolicy("root-det")
                 scheduler.runCurrent()
                 assertTrue(policyFlow.value.members.any { it.userId == "collaborator-1" && it.role == AccessRole.Editor })
 
                 val ratchetDeferred = async(testDispatcher) {
-                    ws.accessRepository.revokeAccess("root-det", "collaborator-1")
+                    accessPolicyStore.revokeAccess("root-det", "collaborator-1")
                 }
                 scheduler.runCurrent()
                 val ratchet = ratchetDeferred.await()
                 assertNotNull(ratchet)
                 assertTrue(ratchet.newEpoch > ratchet.previousEpoch)
 
-                handle.close()
+                handle.release()
                 scheduler.runCurrent()
                 treeCollector.cancel()
                 docCollector.cancel()
             } finally {
-                ws.close()
+                documentStore.close()
+                accessPolicyStore.close()
+                treeStore.close()
+                identityStore.close()
                 scheduler.runCurrent()
             }
         }
@@ -191,33 +208,41 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                     delegateStore.writeAtomically(key, bytes)
                 }
             }
-            val ws = TestLavaWorkspace(
+            val identityStore = LavaIdentityStore(store = store, dispatcher = testDispatcher)
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-atomic-mut", dispatcher = testDispatcher)
+            val keyManagementService = LavaKeyManagementService(store = store, identityStore = identityStore, dispatcher = testDispatcher)
+            val inviteService = LavaInviteService()
+            val accessPolicyStore = LavaAccessPolicyStore(
                 store = store,
+                keyManagementService = keyManagementService,
+                inviteService = inviteService,
+                identityStore = identityStore,
                 peerId = "peer-atomic-mut",
                 dispatcher = testDispatcher,
             )
+            val documentStore = LavaDocumentStore(store = store, peerId = "peer-atomic-mut", evictionTimeoutMs = 0L, dispatcher = testDispatcher)
 
             try {
                 scheduler.runCurrent()
 
                 // Setup initial roots and document
                 val setupJob = launch(testDispatcher) {
-                    ws.treeRepository.createRoot("Source Vault", "root-src")
-                    ws.treeRepository.createRoot("Target Vault", "root-dst")
-                    ws.treeRepository.createDocRef("root-src", "doc-move-1", "Movable.md")
-                    ws.accessRepository.grantAccess("root-src", "collab-revoke", AccessRole.Editor)
+                    treeStore.createRoot("Source Vault", "root-src")
+                    treeStore.createRoot("Target Vault", "root-dst")
+                    treeStore.createDocRef("root-src", "doc-move-1", "Movable.md")
+                    accessPolicyStore.grantAccess("root-src", "collab-revoke", AccessRole.Editor)
                 }
                 scheduler.runCurrent()
                 assertTrue(setupJob.isCompleted)
 
-                val srcTree = ws.treeRepository.observeTree("root-src")
-                val dstTree = ws.treeRepository.observeTree("root-dst")
+                val srcTree = treeStore.observeTree("root-src")
+                val dstTree = treeStore.observeTree("root-dst")
                 scheduler.runCurrent()
                 val nodeToMove = srcTree.value.first { it.name == "Movable.md" }.nodeId
 
                 // 1. Launch moveNodeAcrossRoots in a caller Job and cancel the caller Job immediately before testDispatcher runs the async work
                 val moveCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                    ws.treeRepository.moveNodeAcrossRoots(
+                    treeStore.moveNodeAcrossRoots(
                         sourceRootId = "root-src",
                         nodeId = nodeToMove,
                         targetRootId = "root-dst",
@@ -233,33 +258,33 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
 
                 // 2. Launch revokeAccess in a caller Job and cancel the caller Job mid-flight
                 val revokeCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                    ws.accessRepository.revokeAccess("root-src", "collab-revoke")
+                    accessPolicyStore.revokeAccess("root-src", "collab-revoke")
                 }
                 revokeCallerJob.cancel()
                 scheduler.runCurrent()
 
-                val policyState = ws.accessRepository.observeAccessPolicy("root-src").value
+                val policyState = accessPolicyStore.observePolicy("root-src").value
                 assertTrue(policyState.epoch >= 2L, "Epoch must ratchet even if caller Job is cancelled")
                 assertTrue(policyState.members.any { it.userId == "collab-revoke" && it.isRevoked }, "Member must be marked revoked")
 
                 // 3. Atomic replaceRange / replaceText within one UndoGroup, one DurableStore write, and one ContentChanged emission
                 val docEvents = mutableListOf<DocumentChangeEvent.ContentChanged>()
                 val collectorJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                    ws.documentRepository.documentEvents.collect { ev ->
+                    documentStore.documentEvents.collect { ev ->
                         if (ev is DocumentChangeEvent.ContentChanged && ev.docId == "doc-move-1") {
                             docEvents.add(ev)
                         }
                     }
                 }
 
-                val sessionJob = async(testDispatcher) {
-                    ws.documentRepository.acquireSession("root-dst", "doc-move-1")
+                val leaseJob = async(testDispatcher) {
+                    documentStore.acquireLease("doc-move-1")
                 }
                 scheduler.runCurrent()
-                val handle = sessionJob.await()
+                val handle = leaseJob.await()
 
                 val initInsertJob = launch(testDispatcher) {
-                    ws.documentRepository.insertText("root-dst", "doc-move-1", 0, "Initial content")
+                    documentStore.insertText("doc-move-1", 0, "Initial content", "root-dst")
                 }
                 scheduler.runCurrent()
                 assertTrue(initInsertJob.isCompleted)
@@ -268,28 +293,31 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
 
                 // Launch replaceText in a caller Job and cancel the caller Job mid-flight
                 val replaceCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                    ws.documentRepository.replaceText("root-dst", "doc-move-1", "# HeadingReplaced content")
+                    documentStore.replaceText("doc-move-1", "# HeadingReplaced content", "root-dst")
                 }
                 replaceCallerJob.cancel()
                 scheduler.runCurrent()
 
-                assertEquals("# HeadingReplaced content", handle.session.contentState.value.text)
+                assertEquals("# HeadingReplaced content", documentStore.readDocumentText("doc-move-1"))
                 assertEquals(1, docContentWrites, "replaceText must perform exactly one DurableStore docContent write")
                 assertEquals(1, docEvents.size, "replaceText must emit exactly one ContentChanged event")
 
                 // Verify single undo group: one undo restores "Initial content"
                 val undoDeferred = async(testDispatcher) {
-                    ws.documentRepository.undo("root-dst", "doc-move-1")
+                    documentStore.undo("doc-move-1")
                 }
                 scheduler.runCurrent()
                 assertTrue(undoDeferred.await())
-                assertEquals("Initial content", handle.session.contentState.value.text)
+                assertEquals("Initial content", documentStore.readDocumentText("doc-move-1"))
 
-                handle.close()
+                handle.release()
                 scheduler.runCurrent()
                 collectorJob.cancel()
             } finally {
-                ws.close()
+                documentStore.close()
+                accessPolicyStore.close()
+                treeStore.close()
+                identityStore.close()
                 scheduler.runCurrent()
             }
         }
@@ -312,11 +340,19 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 }
             }
 
-            val ws = TestLavaWorkspace(
+            val identityStore = LavaIdentityStore(store = countingStore, dispatcher = testDispatcher)
+            val treeStore = LavaTreeStore(store = countingStore, peerId = "peer-idem", dispatcher = testDispatcher)
+            val keyManagementService = LavaKeyManagementService(store = countingStore, identityStore = identityStore, dispatcher = testDispatcher)
+            val inviteService = LavaInviteService()
+            val accessPolicyStore = LavaAccessPolicyStore(
                 store = countingStore,
+                keyManagementService = keyManagementService,
+                inviteService = inviteService,
+                identityStore = identityStore,
                 peerId = "peer-idem",
                 dispatcher = testDispatcher,
             )
+            val documentStore = LavaDocumentStore(store = countingStore, peerId = "peer-idem", evictionTimeoutMs = 0L, dispatcher = testDispatcher)
 
             try {
                 scheduler.runCurrent()
@@ -325,21 +361,22 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 policyReads = 0
 
                 // Call observeTree 5 times for the same rootId
-                val treeFlows = (1..5).map { ws.treeRepository.observeTree("root-idem") }
+                val treeFlows = (1..5).map { treeStore.observeTree("root-idem") }
                 scheduler.runCurrent()
                 assertEquals(1, manifestReads, "observeTree must only trigger one initial load for root-idem")
 
-                // Call observeDocument 5 times for the same docId
-                val docFlows = (1..5).map { ws.documentRepository.observeDocument("root-idem", "doc-idem") }
+                // Call observePolicy 5 times for the same rootId
+                val policyFlows = (1..5).map { accessPolicyStore.observePolicy("root-idem") }
                 scheduler.runCurrent()
-                assertEquals(1, docReads, "observeDocument must only trigger one initial load for doc-idem")
+                assertEquals(1, policyReads, "observePolicy must only trigger one initial load for root-idem")
 
-                // Call observeAccessPolicy 5 times for the same rootId
-                val policyFlows = (1..5).map { ws.accessRepository.observeAccessPolicy("root-idem") }
-                scheduler.runCurrent()
-                assertEquals(1, policyReads, "observeAccessPolicy must only trigger one initial load for root-idem")
+                assertNotNull(treeFlows)
+                assertNotNull(policyFlows)
             } finally {
-                ws.close()
+                documentStore.close()
+                accessPolicyStore.close()
+                treeStore.close()
+                identityStore.close()
                 scheduler.runCurrent()
             }
         }

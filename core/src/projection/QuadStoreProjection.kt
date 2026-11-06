@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.projection
 
 import app.cash.sqldelight.db.SqlDriver
 import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
@@ -9,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -212,16 +214,27 @@ public class QuadStoreProjection(
      * @param subject the subject IRI to query
      * @return list of quads where the subject matches
      */
-    public suspend fun forwardConnections(subject: String): List<Quad> = withContext(sqliteDispatcher) {
-        forwardConnectionsOnDispatcher(subject)
+    public suspend fun forwardConnections(subject: String): List<Quad> {
+        flush()
+        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
+        return withContext(sqliteDispatcher) {
+            queryQuadsOnDispatcher(
+                sql = """
+                    SELECT doc_id, subject, predicate, object, graph
+                    FROM ld_quads
+                    WHERE subject = '${esc(subject)}' OR subject = '${esc(expanded)}'
+                """.trimIndent()
+            )
+        }
     }
 
     internal fun forwardConnectionsOnDispatcher(subject: String): List<Quad> {
+        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
         return queryQuadsOnDispatcher(
             sql = """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
-                WHERE subject = '${esc(subject)}'
+                WHERE subject = '${esc(subject)}' OR subject = '${esc(expanded)}'
             """.trimIndent()
         )
     }
@@ -235,16 +248,27 @@ public class QuadStoreProjection(
      * @param object the object IRI or literal to query
      * @return list of quads where the object matches
      */
-    public suspend fun backlinks(`object`: String): List<Quad> = withContext(sqliteDispatcher) {
-        backlinksOnDispatcher(`object`)
+    public suspend fun backlinks(`object`: String): List<Quad> {
+        flush()
+        val expanded = QuadExtractor.expandCurieOrIri(`object`, QuadExtractor.BUILT_IN_PREFIXES, "")
+        return withContext(sqliteDispatcher) {
+            queryQuadsOnDispatcher(
+                sql = """
+                    SELECT doc_id, subject, predicate, object, graph
+                    FROM ld_quads
+                    WHERE object = '${esc(`object`)}' OR object = '${esc(expanded)}'
+                """.trimIndent()
+            )
+        }
     }
 
     internal fun backlinksOnDispatcher(`object`: String): List<Quad> {
+        val expanded = QuadExtractor.expandCurieOrIri(`object`, QuadExtractor.BUILT_IN_PREFIXES, "")
         return queryQuadsOnDispatcher(
             sql = """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
-                WHERE object = '${esc(`object`)}'
+                WHERE object = '${esc(`object`)}' OR object = '${esc(expanded)}'
             """.trimIndent()
         )
     }
@@ -258,16 +282,28 @@ public class QuadStoreProjection(
      * @param subject the subject IRI to query
      * @return list of type quads for the subject
      */
-    public suspend fun typedRelationships(subject: String): List<Quad> = withContext(sqliteDispatcher) {
-        typedRelationshipsOnDispatcher(subject)
+    public suspend fun typedRelationships(subject: String): List<Quad> {
+        flush()
+        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
+        return withContext(sqliteDispatcher) {
+            queryQuadsOnDispatcher(
+                sql = """
+                    SELECT doc_id, subject, predicate, object, graph
+                    FROM ld_quads
+                    WHERE (subject = '${esc(subject)}' OR subject = '${esc(expanded)}')
+                      AND predicate = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
+                """.trimIndent()
+            )
+        }
     }
 
     internal fun typedRelationshipsOnDispatcher(subject: String): List<Quad> {
+        val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
         return queryQuadsOnDispatcher(
             sql = """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
-                WHERE subject = '${esc(subject)}'
+                WHERE (subject = '${esc(subject)}' OR subject = '${esc(expanded)}')
                   AND predicate = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
             """.trimIndent()
         )
@@ -278,8 +314,11 @@ public class QuadStoreProjection(
      *
      * @return all stored quads
      */
-    public suspend fun allQuads(): List<Quad> = withContext(sqliteDispatcher) {
-        allQuadsOnDispatcher()
+    public suspend fun allQuads(): List<Quad> {
+        flush()
+        return withContext(sqliteDispatcher) {
+            allQuadsOnDispatcher()
+        }
     }
 
     internal fun allQuadsOnDispatcher(): List<Quad> {
@@ -297,8 +336,11 @@ public class QuadStoreProjection(
      * @param docId the document identifier
      * @return all quads for the specified document
      */
-    public suspend fun quadsForDocument(docId: String): List<Quad> = withContext(sqliteDispatcher) {
-        quadsForDocumentOnDispatcher(docId)
+    public suspend fun quadsForDocument(docId: String): List<Quad> {
+        flush()
+        return withContext(sqliteDispatcher) {
+            quadsForDocumentOnDispatcher(docId)
+        }
     }
 
     internal fun quadsForDocumentOnDispatcher(docId: String): List<Quad> {
@@ -342,33 +384,37 @@ public class QuadStoreProjection(
     private fun queryQuadsOnDispatcher(sql: String): List<Quad> {
         val results = mutableListOf<Quad>()
         createTablesOnDispatcher(driver)
-        driver.executeQuery(
-            identifier = null,
-            sql = sql,
-            mapper = { cursor ->
-                while (cursor.next().value) {
-                    val docId = cursor.getString(0) ?: continue
-                    val subject = cursor.getString(1) ?: continue
-                    val predicate = cursor.getString(2) ?: continue
-                    val obj = cursor.getString(3) ?: continue
-                    val graph = cursor.getString(4) ?: ""
-                    results.add(Quad(
-                        subject = subject,
-                        predicate = predicate,
-                        obj = obj,
-                        graph = graph,
-                    ))
-                }
-                app.cash.sqldelight.db.QueryResult.Value(Unit)
-            },
-            parameters = 0,
-        )
+        try {
+            driver.executeQuery(
+                identifier = null,
+                sql = sql,
+                mapper = { cursor ->
+                    while (cursor.next().value) {
+                        val docId = cursor.getString(0) ?: continue
+                        val subject = cursor.getString(1) ?: continue
+                        val predicate = cursor.getString(2) ?: continue
+                        val obj = cursor.getString(3) ?: continue
+                        val graph = cursor.getString(4) ?: ""
+                        results.add(Quad(
+                            subject = subject,
+                            predicate = predicate,
+                            obj = obj,
+                            graph = graph,
+                        ))
+                    }
+                    app.cash.sqldelight.db.QueryResult.Value(Unit)
+                },
+                parameters = 0,
+            )
+        } catch (_: Exception) {
+        }
         return results
     }
 
     override fun close() {
         debounceJobRef.exchange(null)?.cancel()
         pendingUpdates.store(emptyMap())
+        scope.cancel()
     }
 
     private fun esc(s: String): String = s.replace("'", "''")

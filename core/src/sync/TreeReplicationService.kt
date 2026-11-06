@@ -86,16 +86,24 @@ public class TreeReplicationService(
         )
         treeQuilter = quilter
 
+        var isApplyingRemote = false
         scope.launch {
             quilter.state.collect { remoteState ->
-                val bytes = json.encodeToString(serializer, remoteState).encodeToByteArray()
-                treeStore.mergeRemoteTreeState(rootId, bytes)
+                if (!isApplyingRemote) {
+                    isApplyingRemote = true
+                    try {
+                        val bytes = json.encodeToString(serializer, remoteState).encodeToByteArray()
+                        treeStore.mergeRemoteTreeState(rootId, bytes)
+                    } finally {
+                        isApplyingRemote = false
+                    }
+                }
             }
         }
 
         scope.launch {
             treeStore.treeEvents.collectLatest { event ->
-                if (event.rootId == rootId) {
+                if (!isApplyingRemote && event.rootId == rootId) {
                     val bytes = treeStore.encodeTreeState(rootId)
                     if (bytes != null) {
                         val current = runCatching {

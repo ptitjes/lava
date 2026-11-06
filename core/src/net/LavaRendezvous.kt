@@ -15,6 +15,8 @@ import us.tractat.kuilt.websocket.WebSocketAdvertisement
 public object LavaRendezvous {
     public const val SERVICE_TYPE: String = "_lava._tcp"
 
+    public typealias ParsedRootInviteUri = RootInviteState
+
     /**
      * Derives a deterministic roomKey bearer secret from an ephemeral rendezvous token
      * during Device Pairing.
@@ -99,9 +101,13 @@ public object LavaRendezvous {
         publicKeyHex: String,
         expiresAt: Long,
         deviceFingerprint: String = "",
+        sasCode: String = "",
+        wsEndpoint: String? = null,
     ): String {
         val base = "lava:pair?r=$rendezvousToken&k=$publicKeyHex&exp=$expiresAt"
-        return if (deviceFingerprint.isNotBlank()) "$base&fp=$deviceFingerprint" else base
+        val withFp = if (deviceFingerprint.isNotBlank()) "$base&fp=$deviceFingerprint" else base
+        val withSas = if (sasCode.isNotBlank()) "$withFp&sas=$sasCode" else withFp
+        return if (!wsEndpoint.isNullOrBlank()) "$withSas&addr=${wsEndpoint.replace(" ", "%20")}" else withSas
     }
 
     public fun parsePairingUri(uriOrText: String): io.github.ptitjes.lava.core.repository.PairingPayloadState? {
@@ -141,9 +147,11 @@ public object LavaRendezvous {
         rootId: String,
         rootName: String,
         roomKey: String,
+        wsEndpoint: String? = null,
     ): String {
         val encodedName = rootName.replace(" ", "%20")
-        return "lava:root?id=$rootId&name=$encodedName&key=$roomKey"
+        val base = "lava:root?id=$rootId&name=$encodedName&key=$roomKey"
+        return if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}" else base
     }
 
     public fun parseRootInviteUri(uriOrText: String): RootInviteState? {

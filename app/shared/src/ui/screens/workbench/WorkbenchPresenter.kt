@@ -13,13 +13,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.navigation.NavPosition
 import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
-import io.github.ptitjes.lava.core.repository.DocumentRepository
-import io.github.ptitjes.lava.core.repository.SearchRepository
-import io.github.ptitjes.lava.core.repository.SyncRepository
-import io.github.ptitjes.lava.core.repository.TreeRepository
+import io.github.ptitjes.lava.core.projection.SearchQueryService
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
@@ -28,34 +27,12 @@ import kotlinx.coroutines.launch
 
 @AssistedInject
 public class WorkbenchPresenter(
-    private val treeRepository: TreeRepository,
-    private val documentRepository: DocumentRepository,
-    private val searchRepository: SearchRepository,
+    private val treeStore: TreeStore,
+    private val documentStore: DocumentStore,
+    private val searchQueryService: SearchQueryService,
     private val networkDiagnosticsService: NetworkDiagnosticsService,
     @Assisted private val screen: WorkbenchScreen,
 ) : Presenter<WorkbenchScreen.State> {
-
-    public constructor(
-        treeRepository: TreeRepository,
-        documentRepository: DocumentRepository,
-        searchRepository: SearchRepository,
-        syncRepository: SyncRepository,
-        screen: WorkbenchScreen,
-    ) : this(
-        treeRepository = treeRepository,
-        documentRepository = documentRepository,
-        searchRepository = searchRepository,
-        networkDiagnosticsService = object : NetworkDiagnosticsService {
-            override val syncState = syncRepository.syncState
-            override val peerMetrics = syncRepository.peerMetrics
-            override suspend fun forceResync(rootId: String?) = syncRepository.forceResync(rootId ?: "")
-            override suspend fun triggerAntiEntropyResync(rootId: String) = syncRepository.forceResync(rootId)
-            override suspend fun updatePeerMetrics(peerId: String, metrics: io.github.ptitjes.lava.core.repository.PeerMetricsState) = syncRepository.updatePeerMetrics(peerId, metrics)
-            override suspend fun removePeerMetrics(peerId: String) {}
-            override suspend fun updateChannelMetrics(channelMetrics: List<io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState>) = syncRepository.updateChannelMetrics(channelMetrics)
-        },
-        screen = screen,
-    )
 
     @CircuitInject(WorkbenchScreen::class, AppScope::class)
     @AssistedFactory
@@ -111,23 +88,23 @@ public class WorkbenchPresenter(
         var statusText by retain { mutableStateOf("Ready") }
 
         // Reactive repository data
-        val roots by treeRepository.roots.collectAsRetainedState(initial = emptyList())
+        val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
 
         // Idempotent default workspace bootstrapping
         LaunchedEffect(roots) {
             if (roots.isEmpty()) {
-                treeRepository.createRoot("MainWorkspace", rootId = "MainWorkspace")
-                treeRepository.refreshRoots()
-                treeRepository.createDocRef(
+                treeStore.createRoot("MainWorkspace", rootId = "MainWorkspace")
+                treeStore.refreshRoots()
+                treeStore.createDocRef(
                     rootId = "MainWorkspace",
                     docId = "Welcome.md",
                     name = "Welcome.md",
                 )
-                documentRepository.insertText(
-                    rootId = "MainWorkspace",
+                documentStore.insertText(
                     docId = "Welcome.md",
                     offset = 0,
                     text = "# Welcome to Lava\n\nLava is a local-first, peer-to-peer collaborative workspace.",
+                    rootId = "MainWorkspace",
                 )
             }
         }
@@ -136,7 +113,7 @@ public class WorkbenchPresenter(
             val root = activeRootId
             val doc = activeDocId
             if (root != null && doc != null) {
-                documentRepository.observeDocument(root, doc)
+                documentStore.observeDocument(doc, root)
             } else {
                 flowOf(null)
             }
@@ -204,7 +181,7 @@ public class WorkbenchPresenter(
         val currentDocId = activeDocId
         val incomingBacklinks by remember(currentDocId) {
             if (currentDocId != null) {
-                searchRepository.observeIncomingBacklinkGroups(currentDocId, emptyList())
+                searchQueryService.observeIncomingBacklinkGroups(currentDocId, emptyList())
             } else {
                 flowOf(emptyList())
             }
@@ -213,7 +190,7 @@ public class WorkbenchPresenter(
         val outgoingReferences by remember(currentDocId, activeDocState?.text) {
             val text = activeDocState?.text
             if (currentDocId != null && text != null) {
-                searchRepository.observeOutgoingReferences(currentDocId, text)
+                searchQueryService.observeOutgoingReferences(currentDocId, text)
             } else {
                 flowOf(emptyList())
             }
@@ -221,7 +198,7 @@ public class WorkbenchPresenter(
 
         val semanticAssertions by remember(currentDocId) {
             if (currentDocId != null) {
-                searchRepository.observeSemanticAssertionGroups(currentDocId, emptyList())
+                searchQueryService.observeSemanticAssertionGroups(currentDocId, emptyList())
             } else {
                 flowOf(emptyList())
             }
@@ -230,7 +207,7 @@ public class WorkbenchPresenter(
         val unlinkedMentions by remember(currentDocId, activeDocState?.title) {
             val title = activeDocState?.title
             if (currentDocId != null && title != null) {
-                searchRepository.observeUnlinkedMentions(currentDocId, title, emptyList())
+                searchQueryService.observeUnlinkedMentions(currentDocId, title, emptyList())
             } else {
                 flowOf(emptyList())
             }
@@ -378,7 +355,7 @@ public class WorkbenchPresenter(
                     }
                     is WorkbenchScreen.Event.OpenShareRoot -> {
                         scope.launch {
-                            treeRepository.setRootShared(event.rootId, true)
+                            treeStore.setRootShared(event.rootId, true)
                         }
                         activeShareRootId = event.rootId
                     }

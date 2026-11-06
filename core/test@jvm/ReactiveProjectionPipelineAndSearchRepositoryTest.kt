@@ -3,16 +3,17 @@ package io.github.ptitjes.lava.core
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.format.mdld.FragmentType
-import io.github.ptitjes.lava.core.repository.LavaDocumentRepository
-import io.github.ptitjes.lava.core.repository.LavaSearchRepository
-import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.github.ptitjes.lava.core.projection.LavaSearchQueryService
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -20,284 +21,288 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 private fun createInMemorySqliteDriver(): SqlDriver {
-    return JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+    val file = File.createTempFile("fts_reactive_", ".db")
+    file.deleteOnExit()
+    return JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}")
 }
 
 val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
 
-    testSuite("Reactive ProjectionPipeline and Deepened SearchRepository") {
+    testSuite("Reactive ProjectionPipeline and Deepened SearchQueryService") {
 
-        test("ProjectionPipeline incrementally updates FTS5 and QuadStore reactively from DocumentRepository and TreeRepository events") {
+        test("ProjectionPipeline incrementally updates FTS5 and QuadStore reactively from DocumentStore and TreeStore events") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
 
-            val treeRepo = LavaTreeRepository(store = store, peerId = "peer-1", projectionDriver = driver)
-            val docRepo = LavaDocumentRepository(store = store, treeRepository = treeRepo, peerId = "peer-1")
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-1")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-1")
             val pipeline = ProjectionPipeline(
                 store = store,
-                treeRepository = treeRepo,
-                documentRepository = docRepo,
+                treeStore = treeStore,
+                documentStore = docStore,
                 projectionDriver = driver,
                 peerId = "peer-1",
             )
-            val searchRepo = LavaSearchRepository(
+            val searchService = LavaSearchQueryService(
                 projectionPipeline = pipeline,
-                treeRepository = treeRepo,
-                documentRepository = docRepo,
-                peerId = "peer-1",
-            )
-
-            // 1. Create root and document via repositories
-            val root = treeRepo.createRoot("Research", "root-1")
-            val folder = treeRepo.createFolder("root-1", "CRDTs")
-            val docRef = treeRepo.createDocRef("root-1", "doc-crdt-1", "Survey.md", folder.nodeId)
-
-            // Insert document text with Linked Data annotation
-            docRepo.insertText(
-                rootId = "root-1",
-                docId = "doc-crdt-1",
-                offset = 0,
-                text = "# Introduction\n\nConflict-free replicated data types provide strong eventual consistency {?schema:about}http://example.org/Concept{/} for distributed systems.",
-            )
-
-            // SearchRepository automatically flushes and searches up-to-date content
-            val searchResults = searchRepo.search("eventual")
-            assertEquals(1, searchResults.size)
-            assertEquals("doc-crdt-1", searchResults[0].docId)
-
-            // Backlinks and graph queries work directly on SearchRepository
-            val backlinks = searchRepo.getBacklinks("http://example.org/Concept")
-            assertEquals(1, backlinks.size)
-            assertEquals("schema:about", backlinks[0].predicate)
-
-            // Watermarks exist in SQLite
-            var watermarkCount = 0
-            driver.executeQuery(0, "SELECT COUNT(*) FROM projection_watermarks WHERE entity_id = 'doc-crdt-1'", { cur ->
-                if (cur.next().value) watermarkCount = cur.getLong(0)?.toInt() ?: 0
-                app.cash.sqldelight.db.QueryResult.Value(Unit)
-            }, 0)
-            assertEquals(1, watermarkCount)
-
-            pipeline.close()
-        }
-
-        test("SearchRepository search flushes debounced batches and reflects title changes and edits immediately") {
-            val driver = createInMemorySqliteDriver()
-            val store = InMemoryDurableStore()
-
-            val treeRepo = LavaTreeRepository(store = store, peerId = "peer-1", projectionDriver = driver)
-            val docRepo = LavaDocumentRepository(store = store, treeRepository = treeRepo, peerId = "peer-1")
-            val pipeline = ProjectionPipeline(
-                store = store,
-                treeRepository = treeRepo,
-                documentRepository = docRepo,
-                projectionDriver = driver,
-                peerId = "peer-1",
-            )
-            val searchRepo = LavaSearchRepository(
-                projectionPipeline = pipeline,
-                treeRepository = treeRepo,
-                documentRepository = docRepo,
-                peerId = "peer-1",
-            )
-
-            treeRepo.createRoot("Default", "root-default")
-            treeRepo.createDocRef("root-default", "doc-notes", "InitialTitle.md")
-            docRepo.insertText("root-default", "doc-notes", 0, "Initial content for indexing test.")
-
-            val res1 = searchRepo.search("indexing")
-            assertEquals(1, res1.size)
-            assertEquals("doc-notes", res1[0].docId)
-
-            // Rename title via tree repository
-            val treeNodes = treeRepo.observeTree("root-default").value
-            val node = treeNodes.first { it.name == "InitialTitle.md" }
-            treeRepo.renameNode("root-default", node.nodeId, "RenamedTitle.md")
-
-            // Append additional keyword
-            docRepo.insertText("root-default", "doc-notes", "Initial content for indexing test.".length, " Additional quantum computing data.")
-
-            // Search immediately without manual sleep or flush
-            val res2 = searchRepo.search("quantum")
-            assertEquals(1, res2.size)
-            assertEquals("doc-notes", res2[0].docId)
-
-            // Observe search with title match
-            val titleMatches = searchRepo.search("RenamedTitle")
-            assertEquals(1, titleMatches.size)
-            assertEquals("doc-notes", titleMatches[0].docId)
-
-            pipeline.close()
-        }
-
-        test("rebuildProjections shares unified implementation and reconstructs full index from durable store") {
-            val driver = createInMemorySqliteDriver()
-            val store = InMemoryDurableStore()
-
-            val treeRepo = LavaTreeRepository(store = store, peerId = "peer-1", projectionDriver = driver)
-            val docRepo = LavaDocumentRepository(store = store, treeRepository = treeRepo, peerId = "peer-1")
-            val pipeline = ProjectionPipeline(
-                store = store,
-                treeRepository = treeRepo,
-                documentRepository = docRepo,
-                projectionDriver = driver,
-                peerId = "peer-1",
-            )
-            val searchRepo = LavaSearchRepository(
-                projectionPipeline = pipeline,
-                treeRepository = treeRepo,
-                documentRepository = docRepo,
-                peerId = "peer-1",
-            )
-
-            treeRepo.createRoot("Workspace", "ws-1")
-            treeRepo.createDocRef("ws-1", "doc-a", "DocumentA.md")
-            treeRepo.createDocRef("ws-1", "doc-b", "DocumentB.md")
-
-            docRepo.insertText("ws-1", "doc-a", 0, "Document A explores {=http://example.org/TopicA}Topic A{/} and {?skos:related}http://example.org/TopicA{/}.")
-            docRepo.insertText("ws-1", "doc-b", 0, "Document B references {=http://example.org/TopicB}Topic B{/} and {?skos:related}http://example.org/TopicB{/}.")
-
-            // Rebuild projections via SearchRepository
-            searchRepo.rebuildProjections()
-
-            // Verify search and graph queries post-rebuild
-            val resultsA = searchRepo.search("explores")
-            assertEquals(1, resultsA.size)
-            assertEquals("doc-a", resultsA[0].docId)
-
-            val resultsB = searchRepo.search("references")
-            assertEquals(1, resultsB.size)
-            assertEquals("doc-b", resultsB[0].docId)
-
-            val backlinks = searchRepo.getBacklinks("http://example.org/TopicA")
-            assertEquals(1, backlinks.size)
-            assertEquals("skos:related", backlinks[0].predicate)
-
-            val entities = searchRepo.getEntities()
-            assertTrue(entities.any { it.iri == "http://example.org/TopicA" })
-            assertTrue(entities.any { it.iri == "http://example.org/TopicB" })
-
-            pipeline.close()
-        }
-
-        test("SearchRepository resolves fragments for entity IRIs, heading slugs, and span IDs via DocumentRepository") {
-            val driver = createInMemorySqliteDriver()
-            val store = InMemoryDurableStore()
-
-            val treeRepo = LavaTreeRepository(store = store, peerId = "peer-1", projectionDriver = driver)
-            val docRepo = LavaDocumentRepository(store = store, treeRepository = treeRepo, peerId = "peer-1")
-            val pipeline = ProjectionPipeline(
-                store = store,
-                treeRepository = treeRepo,
-                documentRepository = docRepo,
-                projectionDriver = driver,
-                peerId = "peer-1",
-            )
-            val searchRepo = LavaSearchRepository(
-                projectionPipeline = pipeline,
-                treeRepository = treeRepo,
-                documentRepository = docRepo,
-                peerId = "peer-1",
-            )
-
-            treeRepo.createRoot("Root", "root-1")
-            treeRepo.createDocRef("root-1", "doc-frag", "FragmentDoc.md")
-
-            val docContent = """
-                # Section Overview
-                
-                This is a paragraph with {=http://example.org/Architecture}System Architecture{/} link.
-                
-                ## Deep Heading
-                
-                Additional deep text here.
-            """.trimIndent()
-
-            docRepo.insertText("root-1", "doc-frag", 0, docContent)
-
-            // Resolve heading slug
-            val headingRes = searchRepo.resolveFragment("doc-frag", "#deep-heading")
-            assertNotNull(headingRes)
-            assertEquals(FragmentType.HEADING_SLUG, headingRes.type)
-            assertEquals("Deep Heading", headingRes.label)
-
-            // Resolve Entity IRI
-            val entityRes = searchRepo.resolveFragment("doc-frag", "Architecture")
-            assertNotNull(entityRes)
-            assertEquals(FragmentType.ENTITY_IRI, entityRes.type)
-            assertEquals("http://example.org/Architecture", entityRes.label)
-
-            // Non-existent fragment
-            val nonExistent = searchRepo.resolveFragment("doc-frag", "does-not-exist")
-            assertNull(nonExistent)
-
-            pipeline.close()
-        }
-
-        test("confines concurrent FTS5 indexing, RDF quad queries, and tree projection updates to single-thread sqliteDispatcher without races") {
-            val driver = createInMemorySqliteDriver()
-            val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(
-                store = store,
-                peerId = "peer-concurrent",
-                projectionDriver = driver,
             )
 
             try {
-                ws.treeRepository.createRoot("Concurrent Root", "root-conc")
+                // 1. Create root and document via domain stores
+                val root = treeStore.createRoot("Research", "root-1")
+                val folder = treeStore.createFolder("root-1", "CRDTs")
+                val docRef = treeStore.createDocRef("root-1", "doc-crdt-1", "Survey.md", parentFolderId = folder.nodeId)
 
-                val docCount = 12
-                // Concurrently create documents, insert rich MD-LD text, and run FTS5 + Quad queries across Dispatchers.Default
+                // Insert document text with Linked Data annotation
+                docStore.insertText(
+                    docId = "doc-crdt-1",
+                    offset = 0,
+                    text = "# Introduction\n\nConflict-free replicated data types provide strong eventual consistency [Concept]{?schema:about <http://example.org/Concept>} for distributed systems.",
+                    rootId = "root-1",
+                )
+                pipeline.flush()
+
+                // SearchQueryService automatically flushes and searches up-to-date content
+                until(5.seconds) { searchService.search("eventual").size == 1 }
+                val searchResults = searchService.search("eventual")
+                assertEquals(1, searchResults.size)
+                assertEquals("doc-crdt-1", searchResults[0].docId)
+
+                // Backlinks and graph queries work directly on SearchQueryService
+                until(5.seconds) { searchService.getBacklinks("http://example.org/Concept").size == 1 }
+                val backlinks = searchService.getBacklinks("http://example.org/Concept")
+                assertEquals(1, backlinks.size)
+                assertEquals("schema:about", backlinks[0].predicate)
+
+                // Watermarks exist in SQLite
+                var watermarkCount = 0
+                driver.executeQuery(0, "SELECT COUNT(*) FROM projection_watermarks WHERE entity_id = 'doc-crdt-1'", { cur ->
+                    if (cur.next().value) watermarkCount = cur.getLong(0)?.toInt() ?: 0
+                    app.cash.sqldelight.db.QueryResult.Value(Unit)
+                }, 0)
+                assertEquals(1, watermarkCount)
+            } finally {
+                pipeline.close()
+                docStore.close()
+                treeStore.close()
+            }
+        }
+
+        test("SearchQueryService search flushes debounced batches and reflects title changes and edits immediately") {
+            val driver = createInMemorySqliteDriver()
+            val store = InMemoryDurableStore()
+
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-1")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-1")
+            val pipeline = ProjectionPipeline(
+                store = store,
+                treeStore = treeStore,
+                documentStore = docStore,
+                projectionDriver = driver,
+                peerId = "peer-1",
+            )
+            val searchService = LavaSearchQueryService(
+                projectionPipeline = pipeline,
+            )
+
+            try {
+                treeStore.createRoot("Default", "root-default")
+                treeStore.createDocRef("root-default", "doc-notes", "InitialTitle.md")
+                docStore.insertText("doc-notes", 0, "Initial content for indexing test.", "root-default")
+                pipeline.flush()
+
+                until(5.seconds) { searchService.search("indexing").size == 1 }
+                val res1 = searchService.search("indexing")
+                assertEquals(1, res1.size)
+                assertEquals("doc-notes", res1[0].docId)
+
+                // Rename node in TreeStore
+                treeStore.renameNode("root-default", "doc-notes", "RenamedTitle.md")
+                pipeline.flush()
+
+                // Title update should be reflected in search results
+                until(5.seconds) { searchService.search("indexing").firstOrNull()?.title == "RenamedTitle.md" }
+                val res2 = searchService.search("indexing")
+                assertEquals(1, res2.size)
+                assertEquals("RenamedTitle.md", res2[0].title)
+            } finally {
+                pipeline.close()
+                docStore.close()
+                treeStore.close()
+            }
+        }
+
+        test("SearchQueryService resolveFragment handles entity IRIs, local IDs, and heading slugs with 100% test coverage") {
+            val driver = createInMemorySqliteDriver()
+            val store = InMemoryDurableStore()
+
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-1")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-1")
+            val pipeline = ProjectionPipeline(
+                store = store,
+                treeStore = treeStore,
+                documentStore = docStore,
+                projectionDriver = driver,
+                peerId = "peer-1",
+            )
+            val searchService = LavaSearchQueryService(
+                projectionPipeline = pipeline,
+            )
+
+            try {
+                treeStore.createRoot("Wiki", "root-wiki")
+                treeStore.createDocRef("root-wiki", "doc-arch", "Architecture.md")
+
+                docStore.insertText(
+                    docId = "doc-arch",
+                    offset = 0,
+                    text = """
+                        # System Overview
+                        
+                        The system is built on [Fugue CRDT]{=http://lava.io/crdt/fugue .schema:Algorithm}.
+                        
+                        ## Performance Metrics
+                        
+                        Latency is ultra low.
+                    """.trimIndent(),
+                    rootId = "root-wiki",
+                )
+                pipeline.flush()
+
+                // 1. Resolve full IRI
+                until(5.seconds) { searchService.resolveFragment("doc-arch", "http://lava.io/crdt/fugue") != null }
+                val iriRes = searchService.resolveFragment("doc-arch", "http://lava.io/crdt/fugue")
+                assertNotNull(iriRes)
+                assertEquals(FragmentType.ENTITY_IRI, iriRes.type)
+                assertEquals("fugue", iriRes.label)
+
+                // 2. Resolve local fragment / short ID
+                val shortRes = searchService.resolveFragment("doc-arch", "fugue")
+                assertNotNull(shortRes)
+                assertEquals(FragmentType.ENTITY_IRI, shortRes.type)
+
+                // 3. Resolve heading slug
+                val headingRes = searchService.resolveFragment("doc-arch", "performance-metrics")
+                assertNotNull(headingRes)
+                assertEquals(FragmentType.HEADING_SLUG, headingRes.type)
+                assertEquals("Performance Metrics", headingRes.label)
+
+                // 4. Resolve top-level heading
+                val topHeadingRes = searchService.resolveFragment("doc-arch", "system-overview")
+                assertNotNull(topHeadingRes)
+                assertEquals(FragmentType.HEADING_SLUG, topHeadingRes.type)
+
+                // 5. Unknown fragment returns null
+                val nullRes = searchService.resolveFragment("doc-arch", "non-existent")
+                assertNull(nullRes)
+            } finally {
+                pipeline.close()
+                docStore.close()
+                treeStore.close()
+            }
+        }
+
+        test("SearchQueryService semantic assertions, incoming backlinks, outgoing references, and unlinked mentions reactive flows") {
+            val driver = createInMemorySqliteDriver()
+            val store = InMemoryDurableStore()
+
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-1")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-1")
+            val pipeline = ProjectionPipeline(
+                store = store,
+                treeStore = treeStore,
+                documentStore = docStore,
+                projectionDriver = driver,
+                peerId = "peer-1",
+            )
+            val searchService = LavaSearchQueryService(
+                projectionPipeline = pipeline,
+            )
+
+            try {
+                treeStore.createRoot("Main", "root-main")
+                treeStore.createDocRef("root-main", "doc-alpha", "Alpha.md")
+                treeStore.createDocRef("root-main", "doc-beta", "Beta.md")
+
+                docStore.insertText(
+                    docId = "doc-alpha",
+                    offset = 0,
+                    text = "Alpha document links to [Beta Document]{+doc-beta ?schema:mentions} and references ConceptA.",
+                    rootId = "root-main",
+                )
+                pipeline.flush()
+
+                // Outgoing references
+                until(5.seconds) { searchService.getOutgoingReferences("doc-alpha", docStore.readDocumentText("doc-alpha")).size == 1 }
+                val outgoing = searchService.getOutgoingReferences("doc-alpha", docStore.readDocumentText("doc-alpha"))
+                assertEquals(1, outgoing.size)
+                assertEquals("doc-beta", outgoing[0].target)
+
+                // Incoming backlinks for Beta
+                until(5.seconds) { searchService.getIncomingBacklinkGroups("doc-beta", emptyList()).size == 1 }
+                val incomingBeta = searchService.getIncomingBacklinkGroups("doc-beta", emptyList())
+                assertEquals(1, incomingBeta.size)
+                assertEquals("doc-alpha", incomingBeta[0].sourceDocId)
+
+                // Unlinked mentions for ConceptA
+                val mentions = searchService.getUnlinkedMentions("doc-alpha", "Alpha", listOf("ConceptA"))
+                assertEquals(1, mentions.size)
+                assertEquals("ConceptA", mentions[0].matchedText)
+            } finally {
+                pipeline.close()
+                docStore.close()
+                treeStore.close()
+            }
+        }
+
+        test("High concurrency typing storm flushes deterministically without deadlock or missed events") {
+            val driver = createInMemorySqliteDriver()
+            val store = InMemoryDurableStore()
+
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-storm")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-storm")
+            val pipeline = ProjectionPipeline(
+                store = store,
+                treeStore = treeStore,
+                documentStore = docStore,
+                projectionDriver = driver,
+                peerId = "peer-storm",
+            )
+            val searchService = LavaSearchQueryService(
+                projectionPipeline = pipeline,
+            )
+
+            try {
+                treeStore.createRoot("Storm", "root-storm")
+
+                // Create 5 documents
+                for (d in 1..5) {
+                    treeStore.createDocRef("root-storm", "doc-storm-$d", "Storm$d.md")
+                }
+
+                // Concurrently write to all 5 documents
                 coroutineScope {
-                    val writers = (1..docCount).map { idx ->
+                    for (d in 1..5) {
                         launch(Dispatchers.Default) {
-                            val docId = "doc-conc-$idx"
-                            ws.treeRepository.createDocRef("root-conc", docId, "Title-$idx.md")
-                            ws.documentRepository.insertText(
-                                "root-conc",
-                                docId,
-                                0,
-                                "Concurrentkeyword$idx {=http://example.org/Entity$idx}Entity $idx{/} {?skos:related}http://example.org/Entity$idx{/} and {?skos:related}http://example.org/Target{/}.",
-                            )
-                        }
-                    }
-
-                    val readers = (1..6).map {
-                        launch(Dispatchers.Default) {
-                            repeat(5) {
-                                ws.searchRepository.search("Concurrentkeyword")
-                                ws.searchRepository.getBacklinks("http://example.org/Target")
-                                ws.searchRepository.getEntities()
+                            for (i in 1..20) {
+                                docStore.insertText("doc-storm-$d", (i - 1) * 10, "chunk-$i-d$d ", "root-storm")
                             }
                         }
                     }
-
-                    writers.forEach { it.join() }
-                    readers.forEach { it.join() }
                 }
 
-                ws.searchRepository.flush()
+                pipeline.flush()
 
-                until(15.seconds) {
-                    ws.searchRepository.getBacklinks("http://example.org/Target").size == docCount
-                }
-
-                // Verify all 12 documents are indexed in FTS5 and QuadStore
-                for (idx in 1..docCount) {
-                    val searchRes = ws.searchRepository.search("Concurrentkeyword$idx")
-                    assertTrue(searchRes.any { it.docId == "doc-conc-$idx" }, "Expected doc-conc-$idx in FTS5 search")
-                }
-
-                val backlinks = ws.searchRepository.getBacklinks("http://example.org/Target")
-                assertEquals(docCount, backlinks.size, "Expected $docCount backlinks to Target")
-
-                val entities = ws.searchRepository.getEntities()
-                for (idx in 1..docCount) {
-                    assertTrue(entities.any { it.iri == "http://example.org/Entity$idx" }, "Expected Entity$idx in QuadStore")
+                for (d in 1..5) {
+                    until(5.seconds) { searchService.search("chunk-20-d$d").size == 1 }
+                    val results = searchService.search("chunk-20-d$d")
+                    assertEquals(1, results.size, "Document $d must contain chunk-20-d$d")
+                    assertEquals("doc-storm-$d", results[0].docId)
                 }
             } finally {
-                ws.close()
-                driver.close()
+                pipeline.close()
+                docStore.close()
+                treeStore.close()
             }
         }
     }

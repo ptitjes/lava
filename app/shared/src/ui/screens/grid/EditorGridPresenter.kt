@@ -15,12 +15,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.repository.LavaTreeRepository
+import io.github.ptitjes.lava.core.document.DocumentLease
+import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
-import io.github.ptitjes.lava.core.repository.TreeRepository
-import io.github.ptitjes.lava.core.session.DocumentSessionHandle
-import io.github.ptitjes.lava.core.session.DocumentSessionManager
+import io.github.ptitjes.lava.core.tree.LavaTreeStore
+import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.workspace.DetachedWindow
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
@@ -67,25 +67,12 @@ import kotlin.random.Random
 
 @AssistedInject
 public class EditorGridPresenter(
-    private val sessionManager: DocumentSessionManager,
+    private val documentStore: DocumentStore,
     private val storage: WorkspaceGeometryStorage,
-    private val treeRepository: TreeRepository,
+    private val treeStore: TreeStore,
     @Assisted private val screen: EditorGridScreen,
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<EditorGridScreen.State> {
-
-    public constructor(
-        sessionManager: DocumentSessionManager,
-        storage: WorkspaceGeometryStorage,
-        screen: EditorGridScreen,
-        navigator: Navigator? = null,
-    ) : this(
-        sessionManager = sessionManager,
-        storage = storage,
-        treeRepository = sessionManager.treeRepository ?: error("TreeRepository is required for EditorGridPresenter"),
-        screen = screen,
-        navigator = navigator,
-    )
 
     @CircuitInject(EditorGridScreen::class, AppScope::class)
     @AssistedFactory
@@ -99,14 +86,13 @@ public class EditorGridPresenter(
     @Composable
     override fun present(): EditorGridScreen.State {
         val scope = rememberStableCoroutineScope()
-        val sessionHandles = retain { mutableMapOf<String, DocumentSessionHandle>() }
-        val sessionSyncMutex = retain { kotlinx.coroutines.sync.Mutex() }
+        val leaseHandles = retain { mutableMapOf<String, DocumentLease>() }
+        val leaseSyncMutex = retain { kotlinx.coroutines.sync.Mutex() }
 
-        val roots by treeRepository.roots.collectAsRetainedState(initial = emptyList())
+        val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
 
         val initialTab = if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
-            val initialTitle = sessionManager.getSession(screen.initialDocId)?.title
-                ?: (treeRepository as? LavaTreeRepository)?.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
+            val initialTitle = (treeStore as? LavaTreeStore)?.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
                 ?: screen.initialDocId
             EditorTab(
                 id = "tab-init",
@@ -150,7 +136,7 @@ public class EditorGridPresenter(
                 flowOf(emptyMap<String, List<TreeNodeItemState>>())
             } else {
                 val flows = observedRootIds.map { rootId ->
-                    treeRepository.observeTree(rootId)
+                    treeStore.observeTree(rootId)
                 }
                 combine(flows) { arrays ->
                     observedRootIds.mapIndexed { idx, rootId ->
@@ -169,9 +155,7 @@ public class EditorGridPresenter(
                 val docAlias = nodes.filterIsInstance<TreeNodeItemState.DocAlias>().firstOrNull { it.docId == docId }
                 if (docAlias != null && docAlias.name.isNotBlank()) return docAlias.name
             }
-            val sessionTitle = sessionManager.getSession(docId)?.title
-            if (!sessionTitle.isNullOrBlank() && sessionTitle != docId) return sessionTitle
-            val treeTitle = (treeRepository as? LavaTreeRepository)?.peekDocumentTitle(rootId, docId)
+            val treeTitle = (treeStore as? LavaTreeStore)?.peekDocumentTitle(rootId, docId)
             if (!treeTitle.isNullOrBlank() && treeTitle != docId) return treeTitle
             return fallback
         }
@@ -185,21 +169,21 @@ public class EditorGridPresenter(
         suspend fun syncSessionHandles(currentRoot: PaneNode, currentDetached: List<DetachedWindow>) {
             val allDocKeys = extractAllDocKeys(currentRoot, currentDetached)
             val currentKeys = allDocKeys.map { "${it.first}:${it.second}" }.toSet()
-            val toRemove = sessionHandles.keys.filter { it !in currentKeys }
+            val toRemove = leaseHandles.keys.filter { it !in currentKeys }
             for (key in toRemove) {
-                sessionHandles.remove(key)?.close()
+                leaseHandles.remove(key)?.release()
             }
-            sessionSyncMutex.lock()
+            leaseSyncMutex.lock()
             try {
                 for ((rootId, docId) in allDocKeys) {
                     val key = "$rootId:$docId"
-                    if (!sessionHandles.containsKey(key)) {
-                        val handle = sessionManager.acquireSession(rootId, docId)
-                        sessionHandles[key] = handle
+                    if (!leaseHandles.containsKey(key)) {
+                        val lease = documentStore.acquireLease(docId)
+                        leaseHandles[key] = lease
                     }
                 }
             } finally {
-                sessionSyncMutex.unlock()
+                leaseSyncMutex.unlock()
             }
         }
 
@@ -409,8 +393,8 @@ public class EditorGridPresenter(
             }
         }
 
-        LaunchedEffect(treeRepository) {
-            treeRepository.treeEvents.collect { event ->
+        LaunchedEffect(treeStore) {
+            treeStore.treeEvents.collect { event ->
                 val (docId, rootId, newTitle) = when (event) {
                     is TreeChangeEvent.NodeMutated -> {
                         val dId = event.docId
@@ -449,10 +433,10 @@ public class EditorGridPresenter(
 
         DisposableEffect(Unit) {
             onDispose {
-                for (handle in sessionHandles.values) {
-                    handle.close()
+                for (lease in leaseHandles.values) {
+                    lease.release()
                 }
-                sessionHandles.clear()
+                leaseHandles.clear()
             }
         }
 

@@ -737,7 +737,7 @@ public class LavaTreeStore(
         val sourceRoot = getOrOpenRoot(sourceRootId) ?: return@withContext null
         val targetRoot = getOrOpenRoot(targetRootId) ?: return@withContext null
 
-        val sourceNode = sourceRoot.findDocNode(nodeId) ?: return@withContext null
+        val sourceNode = sourceRoot.getNode(nodeId) ?: sourceRoot.findDocNode(nodeId) ?: return@withContext null
         val (docId, docTypeId) = when (sourceNode) {
             is LavaTreeNode.DocRefNode -> sourceNode.docId to sourceNode.docTypeId
             is LavaTreeNode.DocAliasNode -> sourceNode.docId to sourceNode.docTypeId
@@ -804,13 +804,18 @@ public class LavaTreeStore(
             return@withContext renameRoot(rootId, newName)
         }
         val root = getOrOpenRoot(rootId) ?: return@withContext false
-        val changed = root.renameNode(nodeId, newName)
+        val targetId = root.tree.allNodes().firstOrNull { id ->
+            id == nodeId ||
+                (root.tree.getKind(id) as? LavaNodeKind.DocRef)?.docId == nodeId ||
+                (root.tree.getKind(id) as? LavaNodeKind.DocAlias)?.docId == nodeId
+        } ?: nodeId
+        val changed = root.renameNode(targetId, newName)
         if (changed) {
             val nodes = buildTreeNodesFromRoot(root)
             val (flow, _) = getOrCreateTreeFlow(rootId)
             flow.update { nodes }
 
-            val docNode = root.getNode(nodeId)
+            val docNode = root.getNode(targetId)
             val docId = when (docNode) {
                 is LavaTreeNode.DocRefNode -> docNode.docId
                 is LavaTreeNode.DocAliasNode -> docNode.docId
@@ -819,7 +824,7 @@ public class LavaTreeStore(
             _treeEvents.tryEmit(
                 TreeChangeEvent.NodeMutated(
                     rootId = rootId,
-                    nodeId = nodeId,
+                    nodeId = targetId,
                     docId = docId,
                     title = newName,
                     causalWatermark = root.tree.lamportClock.toInt(),
@@ -909,7 +914,7 @@ public class LavaTreeStore(
                 }
             }
         }
-        collectEager(null, isAncestorPinned = pinned.contains(rootId))
+        collectEager(null, isAncestorPinned = pinned.contains(rootId) || pinned.contains(ReplicatedTree.ROOT_ID) || pinned.contains(""))
         return eagerIds
     }
 

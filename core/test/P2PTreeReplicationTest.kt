@@ -462,7 +462,7 @@ val P2PTreeReplicationTest by testSuite {
         }
     }
 
-    testSuite("TreeRepository and SyncRepository tree replication integration") {
+    testSuite("TreeStore and SyncCoordinator tree replication integration") {
         test("Workspaces replicate root tree changes over room channels.") {
             val testJob = SupervisorJob()
             val scope = CoroutineScope(Dispatchers.Default + testJob)
@@ -471,24 +471,22 @@ val P2PTreeReplicationTest by testSuite {
                 val storeB = InMemoryDurableStore()
                 val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
                 val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
-                val syncRepoA = wsA.syncRepository
-                val syncRepoB = wsB.syncRepository
 
-                wsA.treeRepository.createRoot("Team Workspace", rootId = "team-root")
-                wsB.treeRepository.createRoot("Team Workspace", rootId = "team-root")
-                val rootA = requireNotNull(wsA.treeRepository.getInternalRootForTesting("team-root"))
-                val rootB = requireNotNull(wsB.treeRepository.getInternalRootForTesting("team-root"))
+                wsA.treeStore.createRoot("Team Workspace", rootId = "team-root")
+                wsB.treeStore.createRoot("Team Workspace", rootId = "team-root")
+                val rootA = requireNotNull(wsA.treeStore.getInternalRootForTesting("team-root"))
+                val rootB = requireNotNull(wsB.treeStore.getInternalRootForTesting("team-root"))
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val replicatorA = syncRepoA.connectTreeChannel(roomA, "team-root")
-                val replicatorB = syncRepoB.connectTreeChannel(roomB, "team-root")
+                val replicatorA = wsA.syncCoordinator.connectTreeReplication(roomA, "team-root")
+                val replicatorB = wsB.syncCoordinator.connectTreeReplication(roomB, "team-root")
                 assertNotNull(replicatorA)
                 assertNotNull(replicatorB)
 
                 wireFakeRooms(roomA, roomB, replicatorA.channelId, scope)
 
                 // Root A creates a folder
-                val folderA = wsA.treeRepository.createFolder("team-root", "Shared Docs", sortOrder = 0.0)
+                val folderA = wsA.treeStore.createFolder("team-root", "Shared Docs", sortOrder = 0.0)
 
                 // Root B observes the replicated folder
                 until(15.seconds) { rootB.tree.contains(folderA.nodeId) }
@@ -496,7 +494,7 @@ val P2PTreeReplicationTest by testSuite {
                 assertTrue(childrenB.any { it.name == "Shared Docs" })
 
                 // Root B renames the folder
-                wsB.treeRepository.renameNode("team-root", folderA.nodeId, "Archived Docs")
+                wsB.treeStore.renameNode("team-root", folderA.nodeId, "Archived Docs")
 
                 // Root A observes the rename
                 until(15.seconds) { rootA.listChildren().any { it.name == "Archived Docs" } }

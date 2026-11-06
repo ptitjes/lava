@@ -281,7 +281,7 @@ val P2PDocumentReplicationTest by testSuite {
         }
     }
 
-    testSuite("DocumentRepository and SyncRepository document replication integration") {
+    testSuite("DocumentStore and SyncCoordinator document replication integration") {
         test("Workspaces replicate document changes over room channels.") {
             val testJob = SupervisorJob()
             val scope = CoroutineScope(Dispatchers.Default + testJob)
@@ -290,17 +290,15 @@ val P2PDocumentReplicationTest by testSuite {
                 val storeB = InMemoryDurableStore()
                 val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
                 val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
-                val syncRepoA = wsA.syncRepository
-                val syncRepoB = wsB.syncRepository
 
-                val handleA = wsA.documentRepository.acquireSession("team-root", "doc-collab")
-                val handleB = wsB.documentRepository.acquireSession("team-root", "doc-collab")
-                val docA = handleA.session.document
-                val docB = handleB.session.document
+                val handleA = wsA.documentStore.acquireLease("doc-collab")
+                val handleB = wsB.documentStore.acquireLease("doc-collab")
+                val docA = handleA.document as Text
+                val docB = handleB.document as Text
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val replicatorA = syncRepoA.connectDocumentChannel(roomA, "doc-collab")
-                val replicatorB = syncRepoB.connectDocumentChannel(roomB, "doc-collab")
+                val replicatorA = wsA.syncCoordinator.connectDocumentReplication(roomA, "doc-collab", "team-root")
+                val replicatorB = wsB.syncCoordinator.connectDocumentReplication(roomB, "doc-collab", "team-root")
                 assertNotNull(replicatorA)
                 assertNotNull(replicatorB)
 
@@ -327,8 +325,8 @@ val P2PDocumentReplicationTest by testSuite {
                 until(15.seconds) { docA.text() == "Live collaboration works!" }
                 assertEquals("Live collaboration works!", docA.text())
 
-                handleA.close()
-                handleB.close()
+                handleA.release()
+                handleB.release()
                 wsA.close()
                 wsB.close()
             } finally {

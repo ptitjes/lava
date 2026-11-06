@@ -23,5 +23,8 @@ public interface DevicePairingCoordinator : AutoCloseable {
         deviceName: String,
     ): Boolean
 
+    public fun verifySasCode(sasCode: String, payload: PairingPayloadState): Boolean =
+        sasCode.trim() == payload.sasCode.trim()
+
     override fun close() {}
 }
