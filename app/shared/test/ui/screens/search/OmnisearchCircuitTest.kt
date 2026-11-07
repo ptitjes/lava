@@ -9,6 +9,7 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.projection.SearchQueryService
@@ -16,6 +17,7 @@ import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.search.CommandPaletteCatalog
 import io.github.ptitjes.lava.ui.screens.search.CommandPaletteItem
+import io.github.ptitjes.lava.ui.screens.search.OmnisearchMode
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchPresenter
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen
 import io.github.ptitjes.lava.ui.screens.search.OmnisearchScreen.Event.ClearQuery
@@ -30,6 +32,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -39,14 +42,16 @@ private class TestSearchQueryService(
     initialResults: List<SearchResultItemState> = emptyList(),
 ) : SearchQueryService {
     private val resultsFlow = MutableStateFlow(initialResults)
+    val observedQueries = mutableListOf<String>()
 
     fun setResults(results: List<SearchResultItemState>) {
         resultsFlow.value = results
     }
 
     override fun observeSearch(query: String): Flow<List<SearchResultItemState>> = flow {
-        if (query.isEmpty()) {
-            emit(resultsFlow.value)
+        observedQueries.add(query)
+        if (query.isBlank()) {
+            emit(emptyList())
         } else {
             val q = query.lowercase()
             emit(
@@ -60,12 +65,35 @@ private class TestSearchQueryService(
     }
 
     override fun observeSearch(query: String, debounceMs: Long): Flow<List<SearchResultItemState>> = observeSearch(query)
-    override fun observeSearch(queryFlow: Flow<String>, debounceMs: Long): Flow<List<SearchResultItemState>> = flow {
-        queryFlow.collect { q ->
-            if (q.isEmpty()) {
-                emit(resultsFlow.value)
-            } else {
-                emit(resultsFlow.value.filter { it.title.contains(q, ignoreCase = true) })
+
+    override fun observeSearch(queryFlow: Flow<String>, debounceMs: Long): Flow<List<SearchResultItemState>> {
+        return if (debounceMs > 0L) {
+            queryFlow.debounceQuery(debounceMs) { q ->
+                observedQueries.add(q)
+                if (q.isBlank() || q.startsWith(">")) {
+                    emptyList()
+                } else {
+                    val lower = q.lowercase()
+                    resultsFlow.value.filter {
+                        it.title.lowercase().contains(lower) ||
+                            it.snippet.lowercase().contains(lower) ||
+                            it.path.lowercase().contains(lower)
+                    }
+                }
+            }
+        } else {
+            queryFlow.map { q ->
+                observedQueries.add(q)
+                if (q.isBlank() || q.startsWith(">")) {
+                    emptyList()
+                } else {
+                    val lower = q.lowercase()
+                    resultsFlow.value.filter {
+                        it.title.lowercase().contains(lower) ||
+                            it.snippet.lowercase().contains(lower) ||
+                            it.path.lowercase().contains(lower)
+                    }
+                }
             }
         }
     }
@@ -153,35 +181,33 @@ val OmnisearchCircuitTest by testSuite {
             )
 
             presenter.test {
-                var state = awaitItem()
-                while (state.results.isEmpty()) {
-                    state = awaitItem()
-                }
-
-                assertEquals("", state.query)
-                assertFalse(state.isCommandMode)
-                assertEquals(2, state.results.size)
-                assertEquals(0, state.selectedIndex)
+                val initialState = awaitItem()
+                assertEquals("", initialState.query)
+                val initialMode = assertIs<OmnisearchMode.DocumentSearch>(initialState.mode)
+                assertTrue(initialMode.results.isEmpty())
+                assertEquals(0, initialState.selectedIndex)
 
                 // Query "Architecture"
-                state.eventSink(UpdateQuery("Architecture"))
+                initialState.eventSink(UpdateQuery("Architecture"))
                 var queriedState = awaitItem()
-                while (queriedState.query != "Architecture" || queriedState.results.size != 1) {
+                while (queriedState.query != "Architecture" || (queriedState.mode as? OmnisearchMode.DocumentSearch)?.results?.isEmpty() == true) {
                     queriedState = awaitItem()
                 }
                 assertEquals("Architecture", queriedState.query)
-                assertEquals(1, queriedState.results.size)
-                assertEquals("architecture.md", queriedState.results.first().docId)
+                val searchMode = assertIs<OmnisearchMode.DocumentSearch>(queriedState.mode)
+                assertEquals(1, searchMode.results.size)
+                assertEquals("architecture.md", searchMode.results.first().docId)
                 assertEquals(0, queriedState.selectedIndex)
 
                 // Clear query
                 queriedState.eventSink(ClearQuery)
                 var clearedState = awaitItem()
-                while (clearedState.query.isNotEmpty() || clearedState.results.size != 2) {
+                while (clearedState.query.isNotEmpty() || (clearedState.mode as? OmnisearchMode.DocumentSearch)?.results?.isNotEmpty() == true) {
                     clearedState = awaitItem()
                 }
                 assertEquals("", clearedState.query)
-                assertEquals(2, clearedState.results.size)
+                val clearedMode = assertIs<OmnisearchMode.DocumentSearch>(clearedState.mode)
+                assertTrue(clearedMode.results.isEmpty())
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -206,21 +232,18 @@ val OmnisearchCircuitTest by testSuite {
             )
 
             presenter.test {
-                var state = awaitItem()
-                while (state.results.isEmpty()) {
-                    state = awaitItem()
-                }
+                val state = awaitItem()
+                assertIs<OmnisearchMode.DocumentSearch>(state.mode)
 
                 // Switch to command mode
                 state.eventSink(UpdateQuery(">"))
                 var cmdState = awaitItem()
-                while (!cmdState.isCommandMode || cmdState.commandItems.isEmpty()) {
+                while (cmdState.mode !is OmnisearchMode.CommandPalette) {
                     cmdState = awaitItem()
                 }
 
-                assertTrue(cmdState.isCommandMode)
-                assertTrue(cmdState.results.isEmpty())
-                assertEquals(CommandPaletteCatalog.DEFAULT_COMMANDS.size, cmdState.commandItems.size)
+                val cmdMode = assertIs<OmnisearchMode.CommandPalette>(cmdState.mode)
+                assertEquals(CommandPaletteCatalog.DEFAULT_COMMANDS.size, cmdMode.commands.size)
 
                 // Filter commands
                 cmdState.eventSink(UpdateQuery(">toggle"))
@@ -229,33 +252,33 @@ val OmnisearchCircuitTest by testSuite {
                     filteredCmdState = awaitItem()
                 }
 
-                assertTrue(filteredCmdState.isCommandMode)
-                val matchingCommands = filteredCmdState.commandItems
+                val filteredCmdMode = assertIs<OmnisearchMode.CommandPalette>(filteredCmdState.mode)
+                val matchingCommands = filteredCmdMode.commands
                 assertTrue(matchingCommands.isNotEmpty())
                 assertTrue(matchingCommands.all { it.title.lowercase().contains("toggle") || it.id.contains("toggle") })
 
                 // Switch back to text search mode
                 filteredCmdState.eventSink(UpdateQuery("Document"))
                 var searchState = awaitItem()
-                while (searchState.isCommandMode || searchState.results.isEmpty()) {
+                while (searchState.mode !is OmnisearchMode.DocumentSearch || searchState.mode.results.isEmpty()) {
                     searchState = awaitItem()
                 }
 
-                assertFalse(searchState.isCommandMode)
-                assertTrue(searchState.commandItems.isEmpty())
-                assertEquals(1, searchState.results.size)
+                val searchStateMode = assertIs<OmnisearchMode.DocumentSearch>(searchState.mode)
+                assertEquals(1, searchStateMode.results.size)
+                assertEquals("doc-1.md", searchStateMode.results.first().docId)
 
                 cancelAndIgnoreRemainingEvents()
             }
         }
 
-        test("keyboard selection movement and wrapping") {
+        test("keyboard selection movement and clamping") {
             val doc1 = SearchResultItemState(docId = "1", rootId = "r", title = "Doc 1", snippet = "", path = "1")
             val doc2 = SearchResultItemState(docId = "2", rootId = "r", title = "Doc 2", snippet = "", path = "2")
             val doc3 = SearchResultItemState(docId = "3", rootId = "r", title = "Doc 3", snippet = "", path = "3")
 
             val searchService = TestSearchQueryService(listOf(doc1, doc2, doc3))
-            val screen = OmnisearchScreen()
+            val screen = OmnisearchScreen(initialQuery = "Doc")
             val navigator = FakeNavigator(screen)
 
             val presenter = OmnisearchPresenter(
@@ -266,10 +289,14 @@ val OmnisearchCircuitTest by testSuite {
 
             presenter.test {
                 var state = awaitItem()
-                while (state.results.size < 3) {
+                while ((state.mode as? OmnisearchMode.DocumentSearch)?.results?.size != 3) {
                     state = awaitItem()
                 }
 
+                assertEquals(0, state.selectedIndex)
+
+                // Clamp backward at top
+                state.eventSink(MoveSelection(-1))
                 assertEquals(0, state.selectedIndex)
 
                 // Move down
@@ -288,21 +315,32 @@ val OmnisearchCircuitTest by testSuite {
                 }
                 assertEquals(2, state2.selectedIndex)
 
-                // Wrap forward
+                // Clamp forward at bottom (does not wrap)
                 state2.eventSink(MoveSelection(1))
-                var wrappedForward = awaitItem()
-                while (wrappedForward.selectedIndex != 0) {
-                    wrappedForward = awaitItem()
-                }
-                assertEquals(0, wrappedForward.selectedIndex)
+                assertEquals(2, state2.selectedIndex)
 
-                // Wrap backward
-                wrappedForward.eventSink(MoveSelection(-1))
-                var wrappedBackward = awaitItem()
-                while (wrappedBackward.selectedIndex != 2) {
-                    wrappedBackward = awaitItem()
+                // Move up
+                state2.eventSink(MoveSelection(-1))
+                var stateBack = awaitItem()
+                while (stateBack.selectedIndex != 1) {
+                    stateBack = awaitItem()
                 }
-                assertEquals(2, wrappedBackward.selectedIndex)
+                assertEquals(1, stateBack.selectedIndex)
+
+                // Move down again to index 2
+                stateBack.eventSink(MoveSelection(1))
+                var stateAt2 = awaitItem()
+                while (stateAt2.selectedIndex != 2) {
+                    stateAt2 = awaitItem()
+                }
+
+                // Narrow query to 1 item: selectedIndex must clamp to 0
+                stateAt2.eventSink(UpdateQuery("Doc 1"))
+                var narrowedState = awaitItem()
+                while ((narrowedState.mode as? OmnisearchMode.DocumentSearch)?.results?.size != 1) {
+                    narrowedState = awaitItem()
+                }
+                assertEquals(0, narrowedState.selectedIndex)
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -313,7 +351,7 @@ val OmnisearchCircuitTest by testSuite {
             val doc2 = SearchResultItemState(docId = "todo.md", rootId = "root-a", title = "Todo", snippet = "", path = "todo.md")
 
             val searchService = TestSearchQueryService(listOf(doc1, doc2))
-            val screen = OmnisearchScreen()
+            val screen = OmnisearchScreen(initialQuery = "o")
             val navigator = FakeNavigator(screen)
 
             val presenter = OmnisearchPresenter(
@@ -324,7 +362,7 @@ val OmnisearchCircuitTest by testSuite {
 
             presenter.test {
                 var state = awaitItem()
-                while (state.results.size < 2) {
+                while ((state.mode as? OmnisearchMode.DocumentSearch)?.results?.size != 2) {
                     state = awaitItem()
                 }
 
@@ -356,13 +394,79 @@ val OmnisearchCircuitTest by testSuite {
                 // Command mode execution pops screen
                 nextState.eventSink(UpdateQuery(">"))
                 var cmdState = awaitItem()
-                while (!cmdState.isCommandMode || cmdState.commandItems.isEmpty()) {
+                while (cmdState.mode !is OmnisearchMode.CommandPalette) {
                     cmdState = awaitItem()
                 }
 
                 cmdState.eventSink(ExecuteSelected)
                 val cmdPop = navigator.awaitPop()
                 assertEquals(navigatedScreen, cmdPop.poppedScreen)
+
+                // Direct command execution pops screen
+                cmdState.eventSink(ExecuteCommand("workbench:toggle-sidebar"))
+                val directCmdPop = navigator.awaitPop()
+                assertEquals(null, directCmdPop.poppedScreen)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+        test("rapid keystrokes reuse upstream flow subscription and debounce queries") {
+            val doc1 = SearchResultItemState(docId = "1", rootId = "r", title = "Arch", snippet = "", path = "1")
+            val searchService = TestSearchQueryService(listOf(doc1))
+            val screen = OmnisearchScreen()
+            val navigator = FakeNavigator(screen)
+
+            val presenter = OmnisearchPresenter(
+                searchQueryService = searchService,
+                screen = screen,
+                navigator = navigator,
+            )
+
+            presenter.test {
+                val state = awaitItem()
+
+                // Rapid keystrokes
+                state.eventSink(UpdateQuery("A"))
+                state.eventSink(UpdateQuery("Ar"))
+                state.eventSink(UpdateQuery("Arch"))
+
+                var queriedState = awaitItem()
+                while (queriedState.query != "Arch" || (queriedState.mode as? OmnisearchMode.DocumentSearch)?.results?.isEmpty() == true) {
+                    queriedState = awaitItem()
+                }
+
+                val results = assertIs<OmnisearchMode.DocumentSearch>(queriedState.mode).results
+                assertEquals(1, results.size)
+                assertEquals("1", results.first().docId)
+
+                // Intermediate query "A" should have been debounced
+                assertFalse(searchService.observedQueries.contains("A"))
+                assertTrue(searchService.observedQueries.contains("Arch"))
+
+                // Clearing query immediately clears results
+                queriedState.eventSink(UpdateQuery(""))
+                var clearedState = awaitItem()
+                while (clearedState.query.isNotEmpty() || (clearedState.mode as? OmnisearchMode.DocumentSearch)?.results?.isNotEmpty() == true) {
+                    clearedState = awaitItem()
+                }
+                assertTrue(assertIs<OmnisearchMode.DocumentSearch>(clearedState.mode).results.isEmpty())
+
+                // Switching to command mode immediately clears results and updates mode
+                kotlinx.coroutines.delay(60)
+                clearedState.eventSink(UpdateQuery("Arch"))
+                var reQueriedState = awaitItem()
+                while ((reQueriedState.mode as? OmnisearchMode.DocumentSearch)?.results?.isEmpty() == true) {
+                    reQueriedState = awaitItem()
+                }
+
+                reQueriedState.eventSink(UpdateQuery(">"))
+                var cmdState = awaitItem()
+                while (cmdState.mode !is OmnisearchMode.CommandPalette) {
+                    cmdState = awaitItem()
+                }
+                val cmdMode = assertIs<OmnisearchMode.CommandPalette>(cmdState.mode)
+                assertTrue(cmdMode.commands.isNotEmpty())
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -390,11 +494,8 @@ val OmnisearchCircuitTest by testSuite {
 
             val state = OmnisearchScreen.State(
                 query = "arch",
-                results = listOf(doc1, doc2),
-                commandItems = emptyList(),
+                mode = OmnisearchMode.DocumentSearch(results = listOf(doc1, doc2)),
                 selectedIndex = 0,
-                isLoading = false,
-                isCommandMode = false,
                 eventSink = events::invoke,
             )
 
@@ -440,11 +541,8 @@ val OmnisearchCircuitTest by testSuite {
 
             val state = OmnisearchScreen.State(
                 query = ">toggle",
-                results = emptyList(),
-                commandItems = listOf(cmd1, cmd2),
+                mode = OmnisearchMode.CommandPalette(commands = listOf(cmd1, cmd2)),
                 selectedIndex = 0,
-                isLoading = false,
-                isCommandMode = true,
                 eventSink = events::invoke,
             )
 
@@ -465,6 +563,71 @@ val OmnisearchCircuitTest by testSuite {
                 // Click command item
                 onNodeWithText("Toggle Primary Sidebar").performClick()
                 events.assertEvent(ExecuteCommand("workbench:toggle-sidebar"))
+            }
+        }
+
+        test("renders placeholder when search query is empty") {
+            val events = TestEventSink<OmnisearchScreen.Event>()
+            val state = OmnisearchScreen.State(
+                query = "",
+                mode = OmnisearchMode.DocumentSearch(results = emptyList()),
+                selectedIndex = 0,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        OmnisearchUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Type to search workspace documents…").assertExists()
+                onNodeWithText("Documents").assertExists()
+            }
+        }
+
+        test("renders no documents found when non-empty search query has no results") {
+            val events = TestEventSink<OmnisearchScreen.Event>()
+            val state = OmnisearchScreen.State(
+                query = "nonexistent query",
+                mode = OmnisearchMode.DocumentSearch(results = emptyList()),
+                selectedIndex = 0,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        OmnisearchUi(state = state)
+                    }
+                }
+
+                onNodeWithText("No documents found").assertExists()
+            }
+        }
+
+        test("renders no matching commands when filtered command palette is empty") {
+            val events = TestEventSink<OmnisearchScreen.Event>()
+            val state = OmnisearchScreen.State(
+                query = ">unknown",
+                mode = OmnisearchMode.CommandPalette(commands = emptyList()),
+                selectedIndex = 0,
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        OmnisearchUi(state = state)
+                    }
+                }
+
+                onNodeWithText("No matching commands found").assertExists()
+                onNodeWithText("Commands").assertExists()
             }
         }
     }

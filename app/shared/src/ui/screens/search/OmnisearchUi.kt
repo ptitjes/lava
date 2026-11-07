@@ -172,7 +172,7 @@ public fun OmnisearchUi(
                     .padding(horizontal = spacing.md, vertical = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (state.isCommandMode) {
+                if (state.mode is OmnisearchMode.CommandPalette) {
                     Text(
                         text = ">",
                         style = typography.titleMedium.copy(
@@ -228,77 +228,80 @@ public fun OmnisearchUi(
             Spacer(modifier = Modifier.height(spacing.sm))
 
             // Content List
-            if (state.isCommandMode) {
-                if (state.commandItems.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = spacing.xl),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "No matching commands found",
-                            style = typography.bodySmall.copy(color = colors.textMuted),
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        itemsIndexed(state.commandItems, key = { _, item -> item.id }) { index, item ->
-                            val isSelected = index == state.selectedIndex
-                            CommandItemRow(
-                                item = item,
-                                isSelected = isSelected,
-                                onClick = { state.eventSink(OmnisearchScreen.Event.ExecuteCommand(item.id)) },
+            when (val mode = state.mode) {
+                is OmnisearchMode.CommandPalette -> {
+                    if (mode.commands.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = spacing.xl),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "No matching commands found",
+                                style = typography.bodySmall.copy(color = colors.textMuted),
                             )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            itemsIndexed(mode.commands, key = { _, item -> item.id }) { index, item ->
+                                val isSelected = index == state.selectedIndex
+                                CommandItemRow(
+                                    item = item,
+                                    isSelected = isSelected,
+                                    onClick = { state.eventSink(OmnisearchScreen.Event.ExecuteCommand(item.id)) },
+                                )
+                            }
                         }
                     }
                 }
-            } else {
-                if (state.results.isEmpty() && state.query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = spacing.xl),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "No documents found",
-                            style = typography.bodySmall.copy(color = colors.textMuted),
-                        )
-                    }
-                } else if (state.results.isEmpty() && state.query.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = spacing.xl),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Type to search workspace documents…",
-                            style = typography.bodySmall.copy(color = colors.textMuted),
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        itemsIndexed(state.results, key = { _, item -> "${item.rootId}/${item.docId}" }) { index, item ->
-                            val isSelected = index == state.selectedIndex
-                            SearchResultItemRow(
-                                item = item,
-                                isSelected = isSelected,
-                                onClick = { state.eventSink(OmnisearchScreen.Event.SelectResult(item.docId, item.rootId)) },
+                is OmnisearchMode.DocumentSearch -> {
+                    if (mode.results.isEmpty() && state.query.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = spacing.xl),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "No documents found",
+                                style = typography.bodySmall.copy(color = colors.textMuted),
                             )
+                        }
+                    } else if (mode.results.isEmpty() && state.query.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = spacing.xl),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Type to search workspace documents…",
+                                style = typography.bodySmall.copy(color = colors.textMuted),
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            itemsIndexed(mode.results, key = { _, item -> "${item.rootId}/${item.docId}" }) { index, item ->
+                                val isSelected = index == state.selectedIndex
+                                SearchResultItemRow(
+                                    item = item,
+                                    isSelected = isSelected,
+                                    onClick = { state.eventSink(OmnisearchScreen.Event.SelectResult(item.docId, item.rootId)) },
+                                )
+                            }
                         }
                     }
                 }
@@ -335,7 +338,7 @@ public fun OmnisearchUi(
                 }
 
                 Text(
-                    text = if (state.isCommandMode) "Commands" else "Documents",
+                    text = if (state.mode is OmnisearchMode.CommandPalette) "Commands" else "Documents",
                     style = typography.bodySmall.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,

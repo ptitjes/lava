@@ -43,6 +43,24 @@ public object CommandPaletteCatalog {
     }
 }
 
+public sealed interface OmnisearchMode {
+    public val itemCount: Int
+
+    public data class DocumentSearch(
+        val results: List<SearchResultItemState> = emptyList(),
+        val isLoading: Boolean = false,
+    ) : OmnisearchMode {
+        override val itemCount: Int get() = results.size
+    }
+
+    public data class CommandPalette(
+        val commands: List<CommandPaletteItem> = emptyList(),
+    ) : OmnisearchMode {
+        override val itemCount: Int get() = commands.size
+        public val commandItems: List<CommandPaletteItem> get() = commands
+    }
+}
+
 @Serializable
 public data class OmnisearchScreen(
     val initialQuery: String = "",
@@ -60,11 +78,8 @@ public data class OmnisearchScreen(
 
     public data class State(
         val query: String = "",
-        val results: List<SearchResultItemState> = emptyList(),
-        val commandItems: List<CommandPaletteItem> = emptyList(),
+        val mode: OmnisearchMode = OmnisearchMode.DocumentSearch(),
         val selectedIndex: Int = 0,
-        val isLoading: Boolean = false,
-        val isCommandMode: Boolean = false,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState
 }

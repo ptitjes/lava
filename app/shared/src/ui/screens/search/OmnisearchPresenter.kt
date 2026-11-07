@@ -5,8 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import com.slack.circuit.codegen.annotations.CircuitInject
-import com.slack.circuit.retained.collectAsRetainedState
+import com.slack.circuit.retained.produceRetainedState
 import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
@@ -14,9 +15,12 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.projection.SearchQueryService
+import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 
 @AssistedInject
 public class OmnisearchPresenter(
@@ -39,35 +43,42 @@ public class OmnisearchPresenter(
         var query by retain { mutableStateOf(screen.initialQuery) }
         var selectedIndex by retain { mutableStateOf(0) }
 
-        val isCommandMode = query.startsWith(">")
-
-        val commandItems = remember(query, isCommandMode) {
-            if (isCommandMode) CommandPaletteCatalog.filter(query) else emptyList()
-        }
-
-        val searchResultsFlow = remember(query, isCommandMode) {
-            if (!isCommandMode) {
-                searchQueryService.observeSearch(query)
-            } else {
-                flowOf(emptyList())
+        val searchResults by produceRetainedState(initialValue = emptyList<SearchResultItemState>()) {
+            coroutineScope {
+                launch {
+                    searchQueryService.observeSearch(
+                        queryFlow = snapshotFlow { query },
+                    ).collect { results ->
+                        if (query.isNotBlank() && !query.startsWith(">")) {
+                            value = results
+                        }
+                    }
+                }
+                launch {
+                    snapshotFlow { query }.collect { q ->
+                        if (q.isBlank() || q.startsWith(">")) {
+                            value = emptyList()
+                        }
+                    }
+                }
             }
         }
 
-        val results by searchResultsFlow.collectAsRetainedState(initial = emptyList())
+        val isCommandMode = query.startsWith(">")
+        val mode: OmnisearchMode = if (isCommandMode) {
+            val commands = remember(query) { CommandPaletteCatalog.filter(query) }
+            OmnisearchMode.CommandPalette(commands = commands)
+        } else {
+            OmnisearchMode.DocumentSearch(results = searchResults, isLoading = false)
+        }
 
-        val activeResults = if (isCommandMode) emptyList() else results
-        val activeCommandItems = if (isCommandMode) commandItems else emptyList()
-
-        val itemCount = if (isCommandMode) activeCommandItems.size else activeResults.size
-        val effectiveSelectedIndex = if (itemCount > 0) selectedIndex.mod(itemCount) else 0
+        val itemCount = mode.itemCount
+        val effectiveSelectedIndex = if (itemCount > 0) selectedIndex.coerceIn(0, itemCount - 1) else 0
 
         return OmnisearchScreen.State(
             query = query,
-            results = activeResults,
-            commandItems = activeCommandItems,
+            mode = mode,
             selectedIndex = effectiveSelectedIndex,
-            isLoading = false,
-            isCommandMode = isCommandMode,
             eventSink = { event ->
                 when (event) {
                     is OmnisearchScreen.Event.UpdateQuery -> {
@@ -79,28 +90,31 @@ public class OmnisearchPresenter(
                         selectedIndex = 0
                     }
                     is OmnisearchScreen.Event.MoveSelection -> {
-                        if (itemCount > 0) {
-                            selectedIndex = (selectedIndex + event.delta).mod(itemCount)
-                        }
+                        selectedIndex = handleMoveSelection(
+                            delta = event.delta,
+                            itemCount = itemCount,
+                            currentIndex = effectiveSelectedIndex,
+                        )
                     }
                     is OmnisearchScreen.Event.SelectResult -> {
-                        navigator.goTo(DocumentEditorScreen(rootId = event.rootId, docId = event.docId))
+                        handleSelectResult(
+                            docId = event.docId,
+                            rootId = event.rootId,
+                            navigator = navigator,
+                        )
                     }
                     is OmnisearchScreen.Event.ExecuteCommand -> {
-                        navigator.pop()
+                        handleExecuteCommand(
+                            commandId = event.commandId,
+                            navigator = navigator,
+                        )
                     }
                     is OmnisearchScreen.Event.ExecuteSelected -> {
-                        if (isCommandMode) {
-                            val cmd = commandItems.getOrNull(effectiveSelectedIndex)
-                            if (cmd != null) {
-                                navigator.pop()
-                            }
-                        } else {
-                            val res = results.getOrNull(effectiveSelectedIndex)
-                            if (res != null) {
-                                navigator.goTo(DocumentEditorScreen(rootId = res.rootId, docId = res.docId))
-                            }
-                        }
+                        handleExecuteSelected(
+                            mode = mode,
+                            selectedIndex = effectiveSelectedIndex,
+                            navigator = navigator,
+                        )
                     }
                     is OmnisearchScreen.Event.Dismiss -> {
                         navigator.pop()
@@ -108,5 +122,50 @@ public class OmnisearchPresenter(
                 }
             },
         )
+    }
+
+    private fun handleMoveSelection(
+        delta: Int,
+        itemCount: Int,
+        currentIndex: Int,
+    ): Int {
+        if (itemCount <= 0) return 0
+        return (currentIndex + delta).coerceIn(0, itemCount - 1)
+    }
+
+    private fun handleExecuteSelected(
+        mode: OmnisearchMode,
+        selectedIndex: Int,
+        navigator: Navigator,
+    ) {
+        when (mode) {
+            is OmnisearchMode.CommandPalette -> {
+                val cmd = mode.commands.getOrNull(selectedIndex)
+                if (cmd != null) {
+                    handleExecuteCommand(cmd.id, navigator)
+                }
+            }
+            is OmnisearchMode.DocumentSearch -> {
+                val res = mode.results.getOrNull(selectedIndex)
+                if (res != null) {
+                    handleSelectResult(docId = res.docId, rootId = res.rootId, navigator = navigator)
+                }
+            }
+        }
+    }
+
+    private fun handleSelectResult(
+        docId: String,
+        rootId: String,
+        navigator: Navigator,
+    ) {
+        navigator.goTo(DocumentEditorScreen(rootId = rootId, docId = docId))
+    }
+
+    private fun handleExecuteCommand(
+        commandId: String,
+        navigator: Navigator,
+    ) {
+        navigator.pop()
     }
 }
