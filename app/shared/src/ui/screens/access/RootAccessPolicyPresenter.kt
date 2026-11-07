@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
@@ -15,40 +16,53 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.access.CommitAuthorizationResult
-import io.github.ptitjes.lava.core.access.EncryptedKeyBox
 import io.github.ptitjes.lava.core.access.InviteService
 import io.github.ptitjes.lava.core.access.KeyManagementService
-import io.github.ptitjes.lava.core.access.RootAccessPolicy
-import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
-import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.identity.UserIdentity
-import io.github.ptitjes.lava.core.identity.toState
-import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
+import io.github.ptitjes.lava.ui.screens.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import us.tractat.kuilt.crdt.LWWMap
 
 @AssistedInject
 public class RootAccessPolicyPresenter(
     private val accessPolicyStore: AccessPolicyStore,
-    private val keyManagementService: KeyManagementService,
-    private val inviteService: InviteService,
-    private val identityStore: IdentityStore,
-    private val contactStore: ContactStore,
+    private val contactsProducer: ContactsStateProducer,
     @Assisted private val screen: RootAccessPolicyScreen,
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<RootAccessPolicyScreen.State> {
+
+    public constructor(
+        accessPolicyStore: AccessPolicyStore,
+        keyManagementService: KeyManagementService,
+        inviteService: InviteService,
+        identityStore: IdentityStore,
+        contactStore: ContactStore,
+        screen: RootAccessPolicyScreen,
+        navigator: Navigator? = null,
+    ) : this(
+        accessPolicyStore = accessPolicyStore,
+        contactsProducer = ContactsStateProducer(identityStore, contactStore),
+        screen = screen,
+        navigator = navigator,
+    )
+
+    public constructor(
+        accessPolicyStore: AccessPolicyStore,
+        identityStore: IdentityStore,
+        contactStore: ContactStore,
+        screen: RootAccessPolicyScreen,
+        navigator: Navigator? = null,
+    ) : this(
+        accessPolicyStore = accessPolicyStore,
+        contactsProducer = ContactsStateProducer(identityStore, contactStore),
+        screen = screen,
+        navigator = navigator,
+    )
 
     @CircuitInject(RootAccessPolicyScreen::class, AppScope::class)
     @AssistedFactory
@@ -62,25 +76,20 @@ public class RootAccessPolicyPresenter(
     @Composable
     override fun present(): RootAccessPolicyScreen.State {
         val scope = rememberStableCoroutineScope()
-        var isAddMemberDialogOpen by retain { mutableStateOf(false) }
-        var addMemberUserIdInput by retain { mutableStateOf("") }
-        var addMemberRole by retain { mutableStateOf(AccessRole.Editor) }
-        var selectedContactToAdd by retain { mutableStateOf<ContactCardItemState?>(null) }
         var isInviteCopied by retain { mutableStateOf(false) }
-        var revocationTarget by retain { mutableStateOf<MemberPolicyItemState?>(null) }
-        var isRevoking by retain { mutableStateOf(false) }
-        var lastRatchetResult by retain { mutableStateOf<KeyRatchetState?>(null) }
         var inviteUri by retain { mutableStateOf("") }
+        var activeDialog by retain { mutableStateOf<RootAccessPolicyScreen.Dialog?>(null) }
+        var rotationFeedback by retain { mutableStateOf<RootAccessPolicyScreen.EpochRotationFeedback?>(null) }
 
-        val identityState by identityStore.identityState.collectAsRetainedState(null)
-        val currentUserId = identityState?.userId ?: "self"
+        val contactsState = contactsProducer()
+        val currentUserId = contactsState.localUser?.userId ?: "self"
+        val contacts = contactsState.contactItems
 
         val policy by accessPolicyStore.observePolicy(screen.rootId).collectAsRetainedState(
             RootAccessPolicyState(rootId = screen.rootId)
         )
-        val contacts by contactStore.trustedContacts.collectAsRetainedState(emptyList())
 
-        LaunchedEffect(screen.rootId) {
+        LaunchedEffect(screen.rootId, policy.epoch) {
             val uri = accessPolicyStore.getRootInviteUri(screen.rootId)
                 ?: "lava:root?id=${screen.rootId}&name=SharedRoot&addr=ws://127.0.0.1:8080&key=defaultKey"
             inviteUri = uri
@@ -89,30 +98,19 @@ public class RootAccessPolicyPresenter(
         val userMember = policy.members.firstOrNull { it.userId == currentUserId }
         val isOwner = userMember?.role == AccessRole.Owner || policy.members.isEmpty()
 
-        val memberItems = policy.members.map { member ->
-            val matchedContact = contacts.firstOrNull { it.userId == member.userId }
-            MemberPolicyItemState(
-                userId = member.userId,
-                displayName = matchedContact?.displayName ?: member.userId,
-                role = member.role,
-                formattedFingerprint = formatFingerprint(matchedContact?.masterPublicKeyHex ?: member.userId),
-                addedAt = member.addedAt,
-                isRevoked = member.isRevoked,
-                isCurrentMember = member.userId == currentUserId,
-            )
-        }
-
-        val availableContacts = contacts.map { contact ->
-            ContactCardItemState(
-                userId = contact.userId,
-                displayName = contact.displayName,
-                masterPublicKeyHex = contact.masterPublicKeyHex,
-                encryptionPublicKeyHex = contact.encryptionPublicKeyHex,
-                rendezvousHint = contact.rendezvousHint,
-                formattedFingerprint = formatFingerprint(contact.masterPublicKeyHex),
-                verifiedAt = contact.verifiedAt,
-                isVerifiedInPerson = contact.verifiedAt > 0L,
-            )
+        val memberItems = remember(policy, contacts, currentUserId) {
+            policy.members.map { member ->
+                val matchedContact = contacts.firstOrNull { it.userId == member.userId }
+                MemberPolicyItemState(
+                    userId = member.userId,
+                    displayName = matchedContact?.displayName ?: member.userId,
+                    role = member.role,
+                    formattedFingerprint = matchedContact?.formattedFingerprint ?: formatFingerprint(member.userId),
+                    addedAt = member.addedAt,
+                    isRevoked = member.isRevoked,
+                    isCurrentMember = member.userId == currentUserId,
+                )
+            }
         }
 
         return RootAccessPolicyScreen.State(
@@ -122,81 +120,81 @@ public class RootAccessPolicyPresenter(
             isInviteCopied = isInviteCopied,
             policy = policy,
             members = memberItems,
-            availableContacts = availableContacts,
-            selectedContactToAdd = selectedContactToAdd,
+            availableContacts = contacts,
             isOwner = isOwner,
             activeEpoch = policy.epoch,
-            isAddMemberDialogOpen = isAddMemberDialogOpen,
-            addMemberUserIdInput = addMemberUserIdInput,
-            addMemberRole = addMemberRole,
-            revocationTarget = revocationTarget,
-            isRevoking = isRevoking,
-            lastRatchetResult = lastRatchetResult,
+            dialog = activeDialog,
+            rotationFeedback = rotationFeedback,
             eventSink = { event ->
                 when (event) {
                     is RootAccessPolicyScreen.Event.GrantRole -> {
                         scope.launch {
                             accessPolicyStore.grantAccess(screen.rootId, event.userId, event.role)
                         }
-                    }
-                    is RootAccessPolicyScreen.Event.RevokeRole -> {
-                        scope.launch {
-                            accessPolicyStore.revokeAccess(screen.rootId, event.userId)
-                        }
-                    }
-                    is RootAccessPolicyScreen.Event.OpenAddMemberDialog -> {
-                        addMemberUserIdInput = ""
-                        addMemberRole = AccessRole.Editor
-                        selectedContactToAdd = null
-                        isAddMemberDialogOpen = true
-                    }
-                    is RootAccessPolicyScreen.Event.DismissAddMemberDialog -> {
-                        isAddMemberDialogOpen = false
-                        addMemberUserIdInput = ""
-                        selectedContactToAdd = null
-                    }
-                    is RootAccessPolicyScreen.Event.UpdateAddMemberInput -> {
-                        addMemberUserIdInput = event.userId
-                    }
-                    is RootAccessPolicyScreen.Event.UpdateAddMemberRole -> {
-                        addMemberRole = event.role
-                    }
-                    is RootAccessPolicyScreen.Event.SelectContactToAdd -> {
-                        selectedContactToAdd = event.contact
-                        if (event.contact != null) {
-                            addMemberUserIdInput = event.contact.userId
+                        if (activeDialog is RootAccessPolicyScreen.Dialog.AddMember) {
+                            activeDialog = null
                         }
                     }
                     is RootAccessPolicyScreen.Event.AddMember -> {
                         scope.launch {
                             accessPolicyStore.grantAccess(screen.rootId, event.userId, event.role)
-                            isAddMemberDialogOpen = false
-                            addMemberUserIdInput = ""
-                            selectedContactToAdd = null
+                        }
+                        if (activeDialog is RootAccessPolicyScreen.Dialog.AddMember) {
+                            activeDialog = null
+                        }
+                    }
+                    is RootAccessPolicyScreen.Event.OpenAddMemberDialog -> {
+                        activeDialog = RootAccessPolicyScreen.Dialog.AddMember()
+                    }
+                    is RootAccessPolicyScreen.Event.DismissAddMemberDialog,
+                    is RootAccessPolicyScreen.Event.DismissRevokeConfirmation,
+                    is RootAccessPolicyScreen.Event.DismissDialog -> {
+                        activeDialog = null
+                    }
+                    is RootAccessPolicyScreen.Event.UpdateAddMemberInput -> {
+                        val current = activeDialog as? RootAccessPolicyScreen.Dialog.AddMember
+                        if (current != null) {
+                            activeDialog = current.copy(userIdInput = event.userId)
+                        }
+                    }
+                    is RootAccessPolicyScreen.Event.UpdateAddMemberRole -> {
+                        val current = activeDialog as? RootAccessPolicyScreen.Dialog.AddMember
+                        if (current != null) {
+                            activeDialog = current.copy(role = event.role)
+                        }
+                    }
+                    is RootAccessPolicyScreen.Event.SelectContactToAdd -> {
+                        val current = activeDialog as? RootAccessPolicyScreen.Dialog.AddMember
+                        if (current != null) {
+                            activeDialog = current.copy(
+                                selectedContact = event.contact,
+                                userIdInput = event.contact?.userId ?: current.userIdInput,
+                            )
                         }
                     }
                     is RootAccessPolicyScreen.Event.CopyInviteUri -> {
                         isInviteCopied = true
                     }
                     is RootAccessPolicyScreen.Event.RequestRevokeMember -> {
-                        revocationTarget = event.member
-                    }
-                    is RootAccessPolicyScreen.Event.DismissRevokeConfirmation -> {
-                        revocationTarget = null
+                        activeDialog = RootAccessPolicyScreen.Dialog.ConfirmRevoke(target = event.member)
                     }
                     is RootAccessPolicyScreen.Event.ConfirmRevokeMember -> {
+                        val current = activeDialog as? RootAccessPolicyScreen.Dialog.ConfirmRevoke
+                        if (current != null) {
+                            activeDialog = current.copy(isRevoking = true)
+                        }
                         scope.launch {
-                            isRevoking = true
                             try {
                                 val ratchet = accessPolicyStore.revokeAccess(screen.rootId, event.userId)
-                                lastRatchetResult = ratchet
-                                revocationTarget = null
-                                val updatedUri = accessPolicyStore.getRootInviteUri(screen.rootId)
-                                if (updatedUri != null) {
-                                    inviteUri = updatedUri
+                                if (ratchet != null) {
+                                    rotationFeedback = RootAccessPolicyScreen.EpochRotationFeedback(ratchet)
                                 }
+                                activeDialog = null
                             } finally {
-                                isRevoking = false
+                                val active = activeDialog as? RootAccessPolicyScreen.Dialog.ConfirmRevoke
+                                if (active != null) {
+                                    activeDialog = active.copy(isRevoking = false)
+                                }
                             }
                         }
                     }

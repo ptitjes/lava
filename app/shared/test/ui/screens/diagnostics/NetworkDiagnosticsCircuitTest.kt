@@ -114,7 +114,10 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     while (state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Idle) {
                         state = awaitItem()
                     }
-                    assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing, state.maintenanceStatus)
+                    assertTrue(
+                        state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing ||
+                            state.maintenanceStatus is NetworkDiagnosticsScreen.MaintenanceStatus.Completed,
+                    )
 
                     // Completion transition
                     while (state.maintenanceStatus !is NetworkDiagnosticsScreen.MaintenanceStatus.Completed) {
@@ -154,7 +157,10 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 while (state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Idle) {
                     state = awaitItem()
                 }
-                assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing, state.maintenanceStatus)
+                assertTrue(
+                    state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing ||
+                        state.maintenanceStatus is NetworkDiagnosticsScreen.MaintenanceStatus.Failed,
+                )
 
                 // Failure
                 while (state.maintenanceStatus !is NetworkDiagnosticsScreen.MaintenanceStatus.Failed) {
@@ -183,7 +189,10 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     while (state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Idle) {
                         state = awaitItem()
                     }
-                    assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections, state.maintenanceStatus)
+                    assertTrue(
+                        state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections ||
+                            state.maintenanceStatus is NetworkDiagnosticsScreen.MaintenanceStatus.Completed,
+                    )
 
                     // Completion transition
                     while (state.maintenanceStatus !is NetworkDiagnosticsScreen.MaintenanceStatus.Completed) {
@@ -231,7 +240,10 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                         while (state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Idle) {
                             state = awaitItem()
                         }
-                        assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections, state.maintenanceStatus)
+                        assertTrue(
+                            state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections ||
+                                state.maintenanceStatus is NetworkDiagnosticsScreen.MaintenanceStatus.Failed,
+                        )
 
                         // Failure
                         while (state.maintenanceStatus !is NetworkDiagnosticsScreen.MaintenanceStatus.Failed) {

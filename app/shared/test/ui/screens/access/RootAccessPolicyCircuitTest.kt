@@ -9,6 +9,7 @@ import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.access.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
@@ -21,12 +22,14 @@ import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.Dis
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.GrantRole
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.OpenAddMemberDialog
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.RequestRevokeMember
+import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.SelectContactToAdd
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.UpdateAddMemberInput
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen.Event.UpdateAddMemberRole
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyUi
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -51,6 +54,14 @@ val RootAccessPolicyCircuitTest by testSuite {
                 val localIdentity = identityStore.getOrCreateIdentity()
                 accessPolicyStore.grantAccess(rootId, localIdentity.userId, AccessRole.Owner)
 
+                // Pre-populate keyring with a trusted contact
+                val bobContact = ContactCardState(
+                    userId = "user-bob",
+                    displayName = "Bob",
+                    masterPublicKeyHex = "0123456789ABCDEF",
+                )
+                contactStore.addContact(bobContact)
+
                 val presenter = RootAccessPolicyPresenter(
                     accessPolicyStore = accessPolicyStore,
                     keyManagementService = keyManagementService,
@@ -63,10 +74,11 @@ val RootAccessPolicyCircuitTest by testSuite {
                 presenter.test(timeout = 15.seconds) {
                     // Initial state emission
                     var initial = awaitItem()
-                    while (initial.members.isEmpty() || initial.inviteUri.isBlank()) {
+                    while (initial.members.isEmpty() || initial.inviteUri.isBlank() || initial.availableContacts.isEmpty()) {
                         initial = awaitItem()
                     }
 
+                    val initialInviteUri = initial.inviteUri
                     assertEquals(rootId, initial.rootId)
                     assertTrue(initial.inviteUri.startsWith("lava:root?id=$rootId"))
                     assertTrue(initial.inviteUri.contains("key="))
@@ -77,32 +89,40 @@ val RootAccessPolicyCircuitTest by testSuite {
                     assertTrue(initial.members.first().isCurrentMember)
                     assertEquals(AccessRole.Owner, initial.members.first().role)
                     assertFalse(initial.isInviteCopied)
-                    assertFalse(initial.isAddMemberDialogOpen)
-                    assertNull(initial.revocationTarget)
+                    assertNull(initial.dialog)
+                    assertNull(initial.rotationFeedback)
 
                     // Copy invite URI
                     initial.eventSink(CopyInviteUri)
                     val inviteCopied = awaitItem()
                     assertTrue(inviteCopied.isInviteCopied)
 
-                    // Open and dismiss Add Member dialog
+                    // Open Add Member dialog
                     inviteCopied.eventSink(OpenAddMemberDialog)
                     val addOpen = awaitItem()
-                    assertTrue(addOpen.isAddMemberDialogOpen)
-                    assertEquals("", addOpen.addMemberUserIdInput)
-                    assertEquals(AccessRole.Editor, addOpen.addMemberRole)
+                    val addDialog = addOpen.dialog as RootAccessPolicyScreen.Dialog.AddMember
+                    assertEquals("", addDialog.userIdInput)
+                    assertEquals(AccessRole.Editor, addDialog.role)
+                    assertNull(addDialog.selectedContact)
 
-                    addOpen.eventSink(UpdateAddMemberInput("user-bob"))
-                    val inputUpdated = awaitItem()
-                    assertEquals("user-bob", inputUpdated.addMemberUserIdInput)
+                    // Select contact from keyring
+                    val bobContactItem = addOpen.availableContacts.first { it.userId == "user-bob" }
+                    addOpen.eventSink(SelectContactToAdd(bobContactItem))
+                    val contactSelected = awaitItem()
+                    val dialogWithContact = contactSelected.dialog as RootAccessPolicyScreen.Dialog.AddMember
+                    assertEquals("user-bob", dialogWithContact.userIdInput)
+                    assertEquals("user-bob", dialogWithContact.selectedContact?.userId)
 
-                    inputUpdated.eventSink(UpdateAddMemberRole(AccessRole.Viewer))
+                    // Update role assignment in dialog
+                    contactSelected.eventSink(UpdateAddMemberRole(AccessRole.Viewer))
                     val roleUpdated = awaitItem()
-                    assertEquals(AccessRole.Viewer, roleUpdated.addMemberRole)
+                    val dialogWithRole = roleUpdated.dialog as RootAccessPolicyScreen.Dialog.AddMember
+                    assertEquals(AccessRole.Viewer, dialogWithRole.role)
 
+                    // Dismiss Add Member dialog
                     roleUpdated.eventSink(DismissAddMemberDialog)
                     val addDismissed = awaitItem()
-                    assertFalse(addDismissed.isAddMemberDialogOpen)
+                    assertNull(addDismissed.dialog)
 
                     // Add collaborator member (Editor)
                     addDismissed.eventSink(AddMember("user-bob", AccessRole.Editor))
@@ -114,10 +134,11 @@ val RootAccessPolicyCircuitTest by testSuite {
                     }
                     assertEquals(2, withBob.members.size)
                     val bobMember = withBob.members.first { it.userId == "user-bob" }
+                    assertEquals("Bob", bobMember.displayName)
                     assertEquals(AccessRole.Editor, bobMember.role)
                     assertFalse(bobMember.isCurrentMember)
 
-                    // Update role: grant Viewer
+                    // In-place role assignment: grant Viewer
                     withBob.eventSink(GrantRole("user-bob", AccessRole.Viewer))
                     var bobViewer = awaitItem()
                     while (bobViewer.members.first { it.userId == "user-bob" }.role != AccessRole.Viewer) {
@@ -125,35 +146,43 @@ val RootAccessPolicyCircuitTest by testSuite {
                     }
                     assertEquals(AccessRole.Viewer, bobViewer.members.first { it.userId == "user-bob" }.role)
 
-                    // Request revocation confirmation
+                    // Request revocation confirmation (opens ConfirmRevoke dialog)
                     val targetBob = bobViewer.members.first { it.userId == "user-bob" }
                     bobViewer.eventSink(RequestRevokeMember(targetBob))
                     val revokeTargeted = awaitItem()
-                    assertEquals("user-bob", revokeTargeted.revocationTarget?.userId)
+                    val confirmRevokeDialog = revokeTargeted.dialog as RootAccessPolicyScreen.Dialog.ConfirmRevoke
+                    assertEquals("user-bob", confirmRevokeDialog.target.userId)
+                    assertFalse(confirmRevokeDialog.isRevoking)
 
                     // Dismiss revocation
                     revokeTargeted.eventSink(DismissRevokeConfirmation)
                     val revokeDismissed = awaitItem()
-                    assertNull(revokeDismissed.revocationTarget)
+                    assertNull(revokeDismissed.dialog)
 
                     // Request revocation again and confirm
                     revokeDismissed.eventSink(RequestRevokeMember(targetBob))
                     val revokeRequestedAgain = awaitItem()
+                    assertTrue(revokeRequestedAgain.dialog is RootAccessPolicyScreen.Dialog.ConfirmRevoke)
 
                     revokeRequestedAgain.eventSink(ConfirmRevokeMember("user-bob"))
 
-                    // Transition through revocation and key rotation
+                    // Transition through revocation, key rotation, and automatic Root Invite URI refresh
                     var postRevoke = awaitItem()
-                    while (postRevoke.isRevoking || postRevoke.lastRatchetResult == null) {
+                    while (postRevoke.dialog != null || postRevoke.rotationFeedback == null || postRevoke.inviteUri == initialInviteUri) {
                         postRevoke = awaitItem()
                     }
 
-                    assertFalse(postRevoke.isRevoking)
-                    assertNull(postRevoke.revocationTarget)
-                    val ratchet = postRevoke.lastRatchetResult
-                    assertNotNull(ratchet)
-                    assertEquals(2L, ratchet.newEpoch)
+                    assertNull(postRevoke.dialog)
+                    val rotation = postRevoke.rotationFeedback
+                    assertNotNull(rotation)
+                    assertEquals(2L, rotation.newEpoch)
+                    assertEquals(1L, rotation.previousEpoch)
+                    assertEquals("user-bob", rotation.revokedUserId)
                     assertEquals(2L, postRevoke.activeEpoch)
+
+                    // Verify Root Invite capability URI automatically refreshed across Key Epoch rotation
+                    assertNotEquals(initialInviteUri, postRevoke.inviteUri)
+                    assertTrue(postRevoke.inviteUri.startsWith("lava:root?id=$rootId"))
 
                     // Verify Bob is marked revoked or removed
                     val bobAfter = postRevoke.members.firstOrNull { it.userId == "user-bob" }
@@ -230,6 +259,58 @@ val RootAccessPolicyCircuitTest by testSuite {
                     GrantRole("user-bob", AccessRole.Viewer),
                     RequestRevokeMember(editorMember),
                 )
+            }
+        }
+
+        test("dispatches dialog events for AddMember submission and ConfirmRevoke confirmation.") {
+            val addMemberEvents = TestEventSink<RootAccessPolicyScreen.Event>()
+            val addMemberState = RootAccessPolicyScreen.State(
+                rootId = "shared-vault",
+                dialog = RootAccessPolicyScreen.Dialog.AddMember(
+                    userIdInput = "user-charlie",
+                    role = AccessRole.Viewer,
+                ),
+                eventSink = addMemberEvents::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        RootAccessPolicyUi(state = addMemberState)
+                    }
+                }
+
+                onNodeWithText("Grant Access").performClick()
+                addMemberEvents.assertEvent(AddMember("user-charlie", AccessRole.Viewer))
+            }
+
+            val confirmRevokeEvents = TestEventSink<RootAccessPolicyScreen.Event>()
+            val editorMember = MemberPolicyItemState(
+                userId = "user-bob",
+                displayName = "Bob",
+                role = AccessRole.Editor,
+                formattedFingerprint = "AABB-CCDD-EEFF-0011",
+                isCurrentMember = false,
+            )
+            val confirmRevokeState = RootAccessPolicyScreen.State(
+                rootId = "shared-vault",
+                dialog = RootAccessPolicyScreen.Dialog.ConfirmRevoke(
+                    target = editorMember,
+                ),
+                eventSink = confirmRevokeEvents::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        RootAccessPolicyUi(state = confirmRevokeState)
+                    }
+                }
+
+                onNodeWithText("Revoke & Rotate Keys").performClick()
+                confirmRevokeEvents.assertEvent(ConfirmRevokeMember("user-bob"))
             }
         }
     }

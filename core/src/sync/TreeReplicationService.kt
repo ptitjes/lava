@@ -8,6 +8,7 @@ import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.TreeState
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +112,9 @@ public class TreeReplicationService(
                             json.decodeFromString(serializer, bytes.decodeToString())
                         }.getOrNull()
                         if (current != null && current != quilter.state.value) {
-                            quilter.apply(Patch(current))
+                            runSuspendCatching {
+                                quilter.apply(Patch(current))
+                            }
                         }
                     }
                 }

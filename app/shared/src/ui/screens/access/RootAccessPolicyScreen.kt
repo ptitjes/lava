@@ -9,6 +9,9 @@ import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import kotlinx.serialization.Serializable
 
+public const val DEFAULT_REVOCATION_EXPLANATION: String =
+    "Revoking this collaborator will generate fresh security keys for this Shared Root. They will immediately lose access to all future edits and additions, while historical edits already synced will remain on their device."
+
 @Serializable
 public data class RootAccessPolicyScreen(
     val rootId: String,
@@ -16,7 +19,6 @@ public data class RootAccessPolicyScreen(
 
     public sealed interface Event : CircuitUiEvent {
         public data class GrantRole(val userId: String, val role: AccessRole) : Event
-        public data class RevokeRole(val userId: String) : Event
         public data object OpenAddMemberDialog : Event
         public data object DismissAddMemberDialog : Event
         public data class UpdateAddMemberInput(val userId: String) : Event
@@ -27,7 +29,36 @@ public data class RootAccessPolicyScreen(
         public data class RequestRevokeMember(val member: MemberPolicyItemState) : Event
         public data object DismissRevokeConfirmation : Event
         public data class ConfirmRevokeMember(val userId: String) : Event
+        public data object DismissDialog : Event
         public data object Dismiss : Event
+    }
+
+    public sealed interface Dialog {
+        public data class AddMember(
+            val userIdInput: String = "",
+            val role: AccessRole = AccessRole.Editor,
+            val selectedContact: ContactCardItemState? = null,
+        ) : Dialog
+
+        public data class ConfirmRevoke(
+            val target: MemberPolicyItemState,
+            val explanation: String = DEFAULT_REVOCATION_EXPLANATION,
+            val isRevoking: Boolean = false,
+        ) : Dialog
+    }
+
+    public data class EpochRotationFeedback(
+        val newEpoch: Long,
+        val previousEpoch: Long,
+        val revokedUserId: String,
+        val encapsulatedMembers: List<String> = emptyList(),
+    ) {
+        public constructor(ratchet: KeyRatchetState) : this(
+            newEpoch = ratchet.newEpoch,
+            previousEpoch = ratchet.previousEpoch,
+            revokedUserId = ratchet.revokedUserId,
+            encapsulatedMembers = ratchet.encapsulatedMembers,
+        )
     }
 
     public data class State(
@@ -38,18 +69,25 @@ public data class RootAccessPolicyScreen(
         val policy: RootAccessPolicyState = RootAccessPolicyState(rootId = ""),
         val members: List<MemberPolicyItemState> = emptyList(),
         val availableContacts: List<ContactCardItemState> = emptyList(),
-        val selectedContactToAdd: ContactCardItemState? = null,
         val isOwner: Boolean = true,
         val activeEpoch: Long = 1L,
-        val isAddMemberDialogOpen: Boolean = false,
-        val addMemberUserIdInput: String = "",
-        val addMemberRole: AccessRole = AccessRole.Editor,
-        val revocationTarget: MemberPolicyItemState? = null,
-        val revocationExplanation: String = "Revoking this collaborator will generate fresh security keys for this Shared Root. They will immediately lose access to all future edits and additions, while historical edits already synced will remain on their device.",
-        val isRevoking: Boolean = false,
-        val lastRatchetResult: KeyRatchetState? = null,
+        val dialog: Dialog? = null,
+        val rotationFeedback: EpochRotationFeedback? = null,
+        val revocationExplanation: String = DEFAULT_REVOCATION_EXPLANATION,
         val eventSink: (Event) -> Unit,
-    ) : CircuitUiState
+    ) : CircuitUiState {
+        public val epochRotationFeedback: EpochRotationFeedback? get() = rotationFeedback
+
+        public val isAddMemberDialogOpen: Boolean get() = dialog is Dialog.AddMember
+        public val addMemberUserIdInput: String get() = (dialog as? Dialog.AddMember)?.userIdInput ?: ""
+        public val addMemberRole: AccessRole get() = (dialog as? Dialog.AddMember)?.role ?: AccessRole.Editor
+        public val selectedContactToAdd: ContactCardItemState? get() = (dialog as? Dialog.AddMember)?.selectedContact
+        public val revocationTarget: MemberPolicyItemState? get() = (dialog as? Dialog.ConfirmRevoke)?.target
+        public val isRevoking: Boolean get() = (dialog as? Dialog.ConfirmRevoke)?.isRevoking ?: false
+        public val lastRatchetResult: KeyRatchetState? get() = rotationFeedback?.let {
+            KeyRatchetState(it.newEpoch, it.previousEpoch, it.revokedUserId, it.encapsulatedMembers)
+        }
+    }
 }
 
 public data class MemberPolicyItemState(

@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +112,9 @@ public class AccessPolicyReplicationService(
                 if (event.rootId == rootId) {
                     val currentPolicy = accessPolicyStore.getAccessPolicy(rootId)
                     if (currentPolicy != null && currentPolicy != quilter.state.value) {
-                        quilter.apply(Patch(currentPolicy))
+                        runSuspendCatching {
+                            quilter.apply(Patch(currentPolicy))
+                        }
                     }
                 }
             }

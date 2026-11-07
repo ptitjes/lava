@@ -220,30 +220,31 @@ public fun RootAccessPolicyUi(
             }
         }
 
-        // Add Collaborator Dialog
-        if (state.isAddMemberDialogOpen) {
-            AddCollaboratorDialog(
-                contacts = state.availableContacts,
-                selectedContact = state.selectedContactToAdd,
-                userIdInput = state.addMemberUserIdInput,
-                role = state.addMemberRole,
-                onSelectContact = { state.eventSink(RootAccessPolicyScreen.Event.SelectContactToAdd(it)) },
-                onUserIdChange = { state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberInput(it)) },
-                onRoleChange = { state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberRole(it)) },
-                onSubmit = { userId, role -> state.eventSink(RootAccessPolicyScreen.Event.AddMember(userId, role)) },
-                onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.DismissAddMemberDialog) },
-            )
-        }
-
-        // Access Revocation Confirmation Prompt
-        state.revocationTarget?.let { target ->
-            RevocationConfirmationDialog(
-                target = target,
-                explanation = state.revocationExplanation,
-                isRevoking = state.isRevoking,
-                onConfirm = { state.eventSink(RootAccessPolicyScreen.Event.ConfirmRevokeMember(target.userId)) },
-                onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.DismissRevokeConfirmation) },
-            )
+        // Dialogs
+        when (val dialog = state.dialog) {
+            is RootAccessPolicyScreen.Dialog.AddMember -> {
+                AddCollaboratorDialog(
+                    contacts = state.availableContacts,
+                    selectedContact = dialog.selectedContact,
+                    userIdInput = dialog.userIdInput,
+                    role = dialog.role,
+                    onSelectContact = { state.eventSink(RootAccessPolicyScreen.Event.SelectContactToAdd(it)) },
+                    onUserIdChange = { state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberInput(it)) },
+                    onRoleChange = { state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberRole(it)) },
+                    onSubmit = { userId, role -> state.eventSink(RootAccessPolicyScreen.Event.AddMember(userId, role)) },
+                    onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.DismissAddMemberDialog) },
+                )
+            }
+            is RootAccessPolicyScreen.Dialog.ConfirmRevoke -> {
+                RevocationConfirmationDialog(
+                    target = dialog.target,
+                    explanation = dialog.explanation,
+                    isRevoking = dialog.isRevoking,
+                    onConfirm = { state.eventSink(RootAccessPolicyScreen.Event.ConfirmRevokeMember(dialog.target.userId)) },
+                    onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.DismissRevokeConfirmation) },
+                )
+            }
+            null -> {}
         }
     }
 }
