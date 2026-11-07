@@ -1,0 +1,9 @@
+product:
+  type: jvm/amper-plugin
+
+pluginInfo:
+  id: detekt-plugin
+
+dependencies:
+  - $libs.detekt.cli
+  - $libs.detekt.tooling

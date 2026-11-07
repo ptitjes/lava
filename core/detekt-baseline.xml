@@ -1,0 +1,763 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:BTreeRichTextRope.kt$BTreeRichTextRope.Companion$!isDel &amp;&amp; item is RichTextItem.BlockMarker &amp;&amp; lastNonDeletedEntity != null &amp;&amp; lastNonDeletedEntity.item == RichTextItem.Text('\n')</ID>
+    <ID>ComplexCondition:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.BashTokenizer$ch == '$' &amp;&amp; i + 1 &lt; len &amp;&amp; (text[i + 1].isLetterOrDigit() || text[i + 1] in "{_")</ID>
+    <ID>ComplexCondition:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.CStyleLanguageTokenizer$!supportsHashComments &amp;&amp; ch == '/' &amp;&amp; i + 1 &lt; len &amp;&amp; text[i + 1] == '*'</ID>
+    <ID>ComplexCondition:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.CStyleLanguageTokenizer$(!supportsHashComments &amp;&amp; ch == '/' &amp;&amp; i + 1 &lt; len &amp;&amp; text[i + 1] == '/') || (supportsHashComments &amp;&amp; ch == '#')</ID>
+    <ID>ComplexCondition:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.CStyleLanguageTokenizer$end &lt; len &amp;&amp; (text[end].isLetterOrDigit() || text[end] == '.' || text[end] == '_')</ID>
+    <ID>ComplexCondition:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.CStyleLanguageTokenizer$end &lt; len &amp;&amp; (text[end].isLetterOrDigit() || text[end] == '_' || text[end] == '.')</ID>
+    <ID>ComplexCondition:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.CStyleLanguageTokenizer$supportsAnnotations &amp;&amp; ch == '@' &amp;&amp; i + 1 &lt; len &amp;&amp; (text[i + 1].isLetter() || text[i + 1] == '_')</ID>
+    <ID>ComplexCondition:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.TurtleSparqlTokenizer$(ch == '?' || ch == '$') &amp;&amp; i + 1 &lt; len &amp;&amp; (text[i + 1].isLetterOrDigit() || text[i + 1] == '_')</ID>
+    <ID>ComplexCondition:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$(tok == "AND" || tok == "OR" || tok == "NOT") &amp;&amp; resultTokens.isNotEmpty()</ID>
+    <ID>ComplexCondition:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$(upper == "AND" || upper == "OR" || upper == "NOT") &amp;&amp; bareTerm == upper</ID>
+    <ID>ComplexCondition:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$resultTokens.isNotEmpty() &amp;&amp; (resultTokens.last() == "AND" || resultTokens.last() == "OR" || resultTokens.last() == "NOT")</ID>
+    <ID>ComplexCondition:IncrementalTextLayoutCache.kt$IncrementalTextLayoutCache$oldBlock == null || oldBlock.revision != newBlock.revision || oldBlock.text != newBlock.text || oldBlock.spans != newBlock.spans</ID>
+    <ID>ComplexCondition:LavaRoot.kt$LavaRoot$(kind is LavaNodeKind.DocRef &amp;&amp; kind.docId == docId) || (kind is LavaNodeKind.DocAlias &amp;&amp; kind.docId == docId)</ID>
+    <ID>ComplexCondition:MDLDCodec.kt$MDLDAttributeGrammar$colonIdx == -1 &amp;&amp; token.isNotEmpty() &amp;&amp; token.first().isLetter() &amp;&amp; token.all { it.isLetterOrDigit() || it == '_' || it == '-' }</ID>
+    <ID>ComplexCondition:MDLDCodec.kt$MdldAttributesSequentialParser$probe.type != null &amp;&amp; probe.type != MarkdownTokenTypes.EOL &amp;&amp; probe.type != MdldTokenTypes.LBRACE &amp;&amp; probe.type != MdldTokenTypes.RBRACE</ID>
+    <ID>ComplexCondition:MDLDCodec.kt$QuadExtractor$!isSoftObject &amp;&amp; declaredIri.isNotEmpty() &amp;&amp; carrierText.isNotEmpty() &amp;&amp; payload.predicates.isEmpty()</ID>
+    <ID>ComplexCondition:MarkdownCodec.kt$MarkdownCodec$raw.length &gt;= 2 &amp;&amp; raw.startsWith(' ') &amp;&amp; raw.endsWith(' ') &amp;&amp; raw.any { it != ' ' }</ID>
+    <ID>ComplexCondition:MdEditorController.kt$MdEditorController$(prefixText == "--- " || prefixText == "*** " || prefixText == "___ ") &amp;&amp; caretAfter == (if (block.charRange.isEmpty()) blockStart else block.charRange.last + 1)</ID>
+    <ID>ComplexCondition:MdEditorController.kt$MdEditorController$currentBlock.id != slashState.blockId || caretAfter &lt;= slashState.triggerIndex || typedText.contains(" ") || typedText.contains("\n")</ID>
+    <ID>ComplexCondition:MdEditorController.kt$MdEditorController$inner.isNotEmpty() &amp;&amp; (delimChar == '`' || (!inner.startsWith(" ") &amp;&amp; !inner.endsWith(" ")))</ID>
+    <ID>ComplexCondition:MdldEditorController.kt$MdldEditorController$(prefixText == "--- " || prefixText == "*** " || prefixText == "___ ") &amp;&amp; caretAfter == (if (block.charRange.isEmpty()) blockStart else block.charRange.last + 1)</ID>
+    <ID>ComplexCondition:MdldEditorController.kt$MdldEditorController$currentBlock.id != slashState.blockId || caretAfter &lt;= slashState.triggerIndex || typedText.contains(" ") || typedText.contains("\n")</ID>
+    <ID>ComplexCondition:MdldEditorController.kt$MdldEditorController$inner.isNotEmpty() &amp;&amp; (delimChar == '`' || (!inner.startsWith(" ") &amp;&amp; !inner.endsWith(" ")))</ID>
+    <ID>ComplexCondition:NavigationHistory.kt$NavigationHistoryManager$current.rootId == position.rootId &amp;&amp; current.docId == position.docId &amp;&amp; current.blockId == position.blockId &amp;&amp; current.headingFragment == position.headingFragment &amp;&amp; current.scrollOffset == position.scrollOffset &amp;&amp; current.blockIndex == position.blockIndex</ID>
+    <ID>CyclomaticComplexMethod:BTreeBaseTextRope.kt$BTreeBaseTextRope$override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int?</ID>
+    <ID>CyclomaticComplexMethod:BTreeBaseTextRope.kt$BTreeBaseTextRope.Companion$internal fun &lt;V&gt; extractOrderedBaseIds(baseSequence: Fugue&lt;V&gt;): List&lt;FugueId&gt;</ID>
+    <ID>CyclomaticComplexMethod:BTreeRichTextRope.kt$BTreeRichTextRope$private fun resolveSpanByIdWithOrder(spanId: SpanId): Pair&lt;Int, RichSpanRange&lt;Span&gt;&gt;?</ID>
+    <ID>CyclomaticComplexMethod:BTreeRichTextRope.kt$BTreeRichTextRope$public fun resolveInsertEntityIndex( index: Int, bias: CaretBias = CaretBias.Right, ): Int</ID>
+    <ID>CyclomaticComplexMethod:BTreeRichTextRope.kt$BTreeRichTextRope.Companion$public fun &lt;Block, Span&gt; fromBaseAndDeletions( baseSequence: Fugue&lt;RichTextItem&gt;, deletions: ReversibleDeletions&lt;FugueId&gt;, defaultBlockAttributes: Block, blockAttributes: Map&lt;BlockId, Block&gt; = emptyMap(), spanAttributes: Map&lt;SpanId, Span&gt; = emptyMap(), minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE, ): BTreeRichTextRope&lt;Block, Span&gt;</ID>
+    <ID>CyclomaticComplexMethod:BlockDecomposer.kt$BlockDecomposer$public fun decompose( rawText: String, spans: List&lt;EditorSpan&gt; = emptyList(), ): List&lt;EditorBlock&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.BashTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.CStyleLanguageTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.HtmlXmlTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.JsonTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.MarkdownMdldTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.SqlTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.TurtleSparqlTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.YamlTomlTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>CyclomaticComplexMethod:DocumentStore.kt$LavaDocumentStore$override fun getOrCreateDocument(docId: String, docTypeId: String): Document&lt;*, TextRope, out TextEditor&gt;</ID>
+    <ID>CyclomaticComplexMethod:DocumentStore.kt$LavaDocumentStore$override suspend fun readDocumentText(docId: String): String</ID>
+    <ID>CyclomaticComplexMethod:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$internal fun sanitizeFtsQuery(query: String): String</ID>
+    <ID>CyclomaticComplexMethod:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$fun startHosting(payload: PairingPayloadState): DevicePairingSession</ID>
+    <ID>CyclomaticComplexMethod:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$fun startJoining(payload: PairingPayloadState): DevicePairingSession</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$MDLDAttributeGrammar$private fun isCurieOrPropertyToken(token: String): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$MDLDAttributeGrammar$public fun formatAttributes(payload: MDLDPayload): String</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$MDLDAttributeGrammar$public fun parseAttributes(rawBracesContent: String): MDLDPayload?</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$MDLDCodec$internal fun serializeMdldInlineSpans( plainText: String, blockStartOffset: Int, spans: List&lt;RichSpanRange&lt;MdldSpan&gt;&gt;, ): String</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$MDLDCodec$private fun extractMdldBlockAndInlines( children: List&lt;ASTNode&gt;, sourceText: String, isHeading: Boolean, ): Triple&lt;MDLDPayload?, String, List&lt;ParsedMdldInlineSpan&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$MDLDCodec$private fun extractMdldInlineNodes( children: List&lt;ASTNode&gt;, sourceText: String, ): Pair&lt;String, List&lt;ParsedMdldInlineSpan&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$QuadExtractor$private fun computeSingleTargetQuads( payload: MDLDPayload, carrierText: String, linkTargetUrl: String?, prefixes: Map&lt;String, String&gt;, activeSubject: String, activeSubjectBase: String, docId: String, ): List&lt;Quad&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$QuadExtractor$public fun extractQuads(rope: MdldRichTextRope, docId: String): List&lt;Quad&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDCodec.kt$QuadExtractor$public fun extractQuadsForTarget( rope: MdldRichTextRope, docId: String, target: QuadExtractionTarget, ): List&lt;Quad&gt;</ID>
+    <ID>CyclomaticComplexMethod:MDLDParser.kt$MDLDParser$private fun tokenize(input: String): List&lt;Token&gt;</ID>
+    <ID>CyclomaticComplexMethod:MarkdownCodec.kt$MarkdownCodec$internal fun &lt;B, S&gt; parseRichBlocks( text: String, flavour: MarkdownFlavourDescriptor, buildLeafBlock: (kind: BlockKind, wrappers: List&lt;BlockWrapper&gt;, plainText: String) -&gt; ParsedRichBlock&lt;B, S&gt;, buildCodeFenceBlock: (rawInfo: String, codeText: String, wrappers: List&lt;BlockWrapper&gt;) -&gt; ParsedRichBlock&lt;B, S&gt;, buildInlineBlock: ( kind: BlockKind, wrappers: List&lt;BlockWrapper&gt;, trimmedChildren: List&lt;ASTNode&gt;, sourceText: String, ) -&gt; ParsedRichBlock&lt;B, S&gt;, onCustomBlockNode: ( node: ASTNode, wrappers: List&lt;BlockWrapper&gt;, sourceText: String, ) -&gt; ParsedRichBlock&lt;B, S&gt;? = { _, _, _ -&gt; null }, ): List&lt;ParsedRichBlock&lt;B, S&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MarkdownCodec.kt$MarkdownSerializer$internal fun &lt;B, S&gt; serializeRichTextRope( rope: RichTextRope&lt;B, S&gt;, range: IntRange, markdownAttributes: (B) -&gt; BlockAttributes, serializeInlines: (plainText: String, blockStartOffset: Int, spans: List&lt;RichSpanRange&lt;S&gt;&gt;) -&gt; String, serializeCustomBlock: (attributes: B, blockPlainText: String) -&gt; String? = { _, _ -&gt; null }, blockTrailingSuffix: (B) -&gt; String = { "" }, customSeparator: (prev: B, curr: B) -&gt; String? = { _, _ -&gt; null }, ): String</ID>
+    <ID>CyclomaticComplexMethod:MdEditorController.kt$MdEditorController$override fun insertNewline()</ID>
+    <ID>CyclomaticComplexMethod:MdEditorController.kt$MdEditorController$private fun tryApplyBlockPrefixAutoTransform( block: RichBlockRange&lt;MdBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdEditorController.kt$MdEditorController$private fun tryApplyInlineDelimiterAutoTransform( block: RichBlockRange&lt;MdBlock&gt;, caretAfter: Int, typedChar: Char, ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$override fun complete(context: MdldCompletionContext): List&lt;MdldCompletionCandidate&gt;</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt$MdldEditorController$override fun insertNewline()</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt$MdldEditorController$private fun tryApplyMarkdownBlockPrefixAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt$MdldEditorController$private fun tryApplyMarkdownInlineDelimiterAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, typedChar: Char, ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt$MdldEditorController$private fun updateOrTriggerMdldCompletionOnType( typedText: String, wasCollapsed: Boolean, caretBefore: Int, caretAfter: Int, currentBlock: RichBlockRange&lt;MdldBlock&gt;, )</ID>
+    <ID>CyclomaticComplexMethod:MdldEditorController.kt$MdldEditorController$public fun executeSelectedSlashCommand(item: EditorSlashCommandItem? = null): Boolean</ID>
+    <ID>CyclomaticComplexMethod:MetricBTree.kt$MetricBTree$private fun joinNodes(left: Node&lt;E, M&gt;, right: Node&lt;E, M&gt;): Node&lt;E, M&gt;</ID>
+    <ID>CyclomaticComplexMethod:MetricBTree.kt$MetricBTree$private fun splitNodeAt(node: Node&lt;E, M&gt;, index: Int): Pair&lt;Node&lt;E, M&gt;, Node&lt;E, M&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:ProfileDirectoryResolver.kt$ProfileDirectoryResolver$public fun resolve( args: Array&lt;String&gt; = emptyArray(), env: Map&lt;String, String&gt; = emptyMap(), osName: String = "", userHome: String = "", localAppData: String = "", ): String</ID>
+    <ID>CyclomaticComplexMethod:ProjectionManager.kt$ProjectionManager$public suspend fun catchUp()</ID>
+    <ID>CyclomaticComplexMethod:ProjectionManager.kt$ProjectionManager$public suspend fun rebuildAll()</ID>
+    <ID>CyclomaticComplexMethod:ProjectionPipeline.kt$ProjectionPipeline$public suspend fun catchUp(): Unit</ID>
+    <ID>CyclomaticComplexMethod:ProjectionPipeline.kt$ProjectionPipeline$public suspend fun rebuildAll(): Unit</ID>
+    <ID>CyclomaticComplexMethod:RichText.kt$RichText$@Suppress("UNCHECKED_CAST") override fun redo(): Boolean</ID>
+    <ID>CyclomaticComplexMethod:RichText.kt$RichText$@Suppress("UNCHECKED_CAST") override fun undo(): Boolean</ID>
+    <ID>CyclomaticComplexMethod:RichText.kt$RichText.RichTextEditorTransaction$@Suppress("UNCHECKED_CAST") private fun applyBlockAttributeUpdateInternal( blockId: BlockId, attributes: Block, timestamp: Long, ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:RichTextCrdt.kt$RichTextCrdtSerializer$override fun deserialize(decoder: Decoder): RichTextCrdt&lt;Block, Span&gt;</ID>
+    <ID>CyclomaticComplexMethod:RichTextStyleProviders.kt$MarkdownStyleProvider$internal fun computeOrderedItemNumber( projections: List&lt;io.github.ptitjes.lava.core.crdt.block.BlockWrapperProjection&gt;, targetBlockIndex: Int, ): Int?</ID>
+    <ID>CyclomaticComplexMethod:SearchQueryService.kt$LavaSearchQueryService$override suspend fun getOutgoingReferences( docId: String, content: String, ): List&lt;OutgoingReferenceState&gt;</ID>
+    <ID>CyclomaticComplexMethod:SemanticLinkRouter.kt$public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLocation?</ID>
+    <ID>CyclomaticComplexMethod:TextEditorController.kt$BaseEditorController$protected open fun onDocumentRopeUpdated(newRope: R)</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:LavaNetworkRoomManager.kt$LavaNetworkRoomManager$val (job, runtime, roomFlow, muxSeam) = mutex.withLock { val j = roomJobs.remove(channelId) val rt = roomRuntimes.remove(channelId) val flow = roomFlows.remove(channelId) val mux = muxSeams.remove(channelId) updateActiveRoomsState() Tuple4(j, rt, flow, mux) }</ID>
+    <ID>EmptyFunctionBlock:ContactStore.kt$LavaContactStore${ }</ID>
+    <ID>EmptyFunctionBlock:KuiltCryptoProvider.kt$PureEdDsa.PureEdDsaPrivateKey.&lt;no name provided&gt;.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:KuiltCryptoProvider.kt$PureEdDsa.PureEdDsaPublicKey.&lt;no name provided&gt;.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:KuiltCryptoProvider.kt$PureSha256Digest.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:LavaSyncCoordinator.kt$LavaSyncCoordinator${}</ID>
+    <ID>FunctionParameterNaming:ProjectionPipeline.kt$ProjectionPipeline$`object`: String</ID>
+    <ID>FunctionParameterNaming:ProjectionPipeline.kt$ProjectionPipeline$`object`: String? = null</ID>
+    <ID>FunctionParameterNaming:QuadStoreProjection.kt$QuadStoreProjection$`object`: String</ID>
+    <ID>InstanceOfCheckForException:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$e is CancellationException</ID>
+    <ID>InstanceOfCheckForException:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$e is CancellationException</ID>
+    <ID>InvalidPackageDeclaration:Access.kt$package io.github.ptitjes.lava.core.access</ID>
+    <ID>InvalidPackageDeclaration:AccessPolicyReplicationService.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:AccessPolicyStore.kt$package io.github.ptitjes.lava.core.access</ID>
+    <ID>InvalidPackageDeclaration:ActiveEditorOverlay.kt$package io.github.ptitjes.lava.core.editor.model</ID>
+    <ID>InvalidPackageDeclaration:AttributeMap.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:BTreeBaseTextRope.kt$package io.github.ptitjes.lava.core.crdt.rope</ID>
+    <ID>InvalidPackageDeclaration:BTreeRichTextRope.kt$package io.github.ptitjes.lava.core.crdt.rope</ID>
+    <ID>InvalidPackageDeclaration:BTreeTextRope.kt$package io.github.ptitjes.lava.core.crdt.rope</ID>
+    <ID>InvalidPackageDeclaration:BlockDecomposer.kt$package io.github.ptitjes.lava.core.editor.block</ID>
+    <ID>InvalidPackageDeclaration:BlockSchema.kt$package io.github.ptitjes.lava.core.crdt.block</ID>
+    <ID>InvalidPackageDeclaration:BlockStyleProvider.kt$package io.github.ptitjes.lava.core.editor.style</ID>
+    <ID>InvalidPackageDeclaration:CodeSyntaxHighlighter.kt$package io.github.ptitjes.lava.core.editor.syntax</ID>
+    <ID>InvalidPackageDeclaration:ContactStore.kt$package io.github.ptitjes.lava.core.identity</ID>
+    <ID>InvalidPackageDeclaration:Coroutines.kt$package io.github.ptitjes.lava.core.util</ID>
+    <ID>InvalidPackageDeclaration:DevicePairingCoordinator.kt$package io.github.ptitjes.lava.core.identity</ID>
+    <ID>InvalidPackageDeclaration:DevicePairingSession.kt$package io.github.ptitjes.lava.core.repository</ID>
+    <ID>InvalidPackageDeclaration:DeviceRegistryStore.kt$package io.github.ptitjes.lava.core.identity</ID>
+    <ID>InvalidPackageDeclaration:Document.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:DocumentGcCoordinator.kt$package io.github.ptitjes.lava.core.crdt.fugue.gc</ID>
+    <ID>InvalidPackageDeclaration:DocumentReplicationService.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:DocumentReplicator.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:DocumentStore.kt$package io.github.ptitjes.lava.core.document</ID>
+    <ID>InvalidPackageDeclaration:DocumentUrlHelper.kt$package io.github.ptitjes.lava.core.navigation</ID>
+    <ID>InvalidPackageDeclaration:DomainModels.kt$package io.github.ptitjes.lava.core.repository</ID>
+    <ID>InvalidPackageDeclaration:DualCoordinateTranslator.kt$package io.github.ptitjes.lava.core.editor.coords</ID>
+    <ID>InvalidPackageDeclaration:DurableStore.kt$package io.github.ptitjes.lava.core.storage</ID>
+    <ID>InvalidPackageDeclaration:EditResult.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:EditorBlockModels.kt$package io.github.ptitjes.lava.core.editor.model</ID>
+    <ID>InvalidPackageDeclaration:EditorSelectionModels.kt$package io.github.ptitjes.lava.core.editor.model</ID>
+    <ID>InvalidPackageDeclaration:FTS5SearchProjection.kt$package io.github.ptitjes.lava.core.projection</ID>
+    <ID>InvalidPackageDeclaration:FileSystemDurableStore.kt$package io.github.ptitjes.lava.core.storage</ID>
+    <ID>InvalidPackageDeclaration:FragmentResolver.kt$package io.github.ptitjes.lava.core.format.mdld</ID>
+    <ID>InvalidPackageDeclaration:Identity.kt$package io.github.ptitjes.lava.core.identity</ID>
+    <ID>InvalidPackageDeclaration:IdentityStore.kt$package io.github.ptitjes.lava.core.identity</ID>
+    <ID>InvalidPackageDeclaration:InMemoryMeshLoom.kt$package io.github.ptitjes.lava.core.net</ID>
+    <ID>InvalidPackageDeclaration:IncrementalLayoutCache.kt$package io.github.ptitjes.lava.core.editor.layout</ID>
+    <ID>InvalidPackageDeclaration:IncrementalTextLayoutCache.kt$package io.github.ptitjes.lava.core.editor.layout</ID>
+    <ID>InvalidPackageDeclaration:InviteService.kt$package io.github.ptitjes.lava.core.access</ID>
+    <ID>InvalidPackageDeclaration:KeyManagementService.kt$package io.github.ptitjes.lava.core.access</ID>
+    <ID>InvalidPackageDeclaration:KuiltCryptoProvider.kt$package io.github.ptitjes.lava.core.identity</ID>
+    <ID>InvalidPackageDeclaration:LWWRegister.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:LavaDevicePairingCoordinator.kt$package io.github.ptitjes.lava.core.identity</ID>
+    <ID>InvalidPackageDeclaration:LavaNetworkDiagnosticsService.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:LavaNetworkRoomManager.kt$package io.github.ptitjes.lava.core.net</ID>
+    <ID>InvalidPackageDeclaration:LavaRendezvous.kt$package io.github.ptitjes.lava.core.net</ID>
+    <ID>InvalidPackageDeclaration:LavaRoot.kt$package io.github.ptitjes.lava.core.tree</ID>
+    <ID>InvalidPackageDeclaration:LavaSyncCoordinator.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:LavaTreeNode.kt$package io.github.ptitjes.lava.core.tree</ID>
+    <ID>InvalidPackageDeclaration:MDLDCodec.kt$package io.github.ptitjes.lava.core.format.mdld</ID>
+    <ID>InvalidPackageDeclaration:MDLDParser.kt$package io.github.ptitjes.lava.core.format.mdld</ID>
+    <ID>InvalidPackageDeclaration:MDLDSerializer.kt$package io.github.ptitjes.lava.core.format.mdld</ID>
+    <ID>InvalidPackageDeclaration:MarkdownAutoTransforms.kt$package io.github.ptitjes.lava.core.editor.transform</ID>
+    <ID>InvalidPackageDeclaration:MarkdownCodec.kt$package io.github.ptitjes.lava.core.format.markdown</ID>
+    <ID>InvalidPackageDeclaration:MarkdownToc.kt$package io.github.ptitjes.lava.core.format.markdown</ID>
+    <ID>InvalidPackageDeclaration:MdEditorController.kt$package io.github.ptitjes.lava.core.editor.controller</ID>
+    <ID>InvalidPackageDeclaration:MdRichTextSchema.kt$package io.github.ptitjes.lava.core.crdt.markdown</ID>
+    <ID>InvalidPackageDeclaration:MdldCompletionProvider.kt$package io.github.ptitjes.lava.core.editor.completion</ID>
+    <ID>InvalidPackageDeclaration:MdldEditorController.kt$package io.github.ptitjes.lava.core.editor.controller</ID>
+    <ID>InvalidPackageDeclaration:MdldRichTextSchema.kt$package io.github.ptitjes.lava.core.crdt.mdld</ID>
+    <ID>InvalidPackageDeclaration:MetricBTree.kt$package io.github.ptitjes.lava.core.crdt.rope</ID>
+    <ID>InvalidPackageDeclaration:NavigationHistory.kt$package io.github.ptitjes.lava.core.navigation</ID>
+    <ID>InvalidPackageDeclaration:NetworkDiagnosticsService.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:NetworkRoomManager.kt$package io.github.ptitjes.lava.core.net</ID>
+    <ID>InvalidPackageDeclaration:NonClosingSeamView.kt$package io.github.ptitjes.lava.core.net</ID>
+    <ID>InvalidPackageDeclaration:PairingMessages.kt$package io.github.ptitjes.lava.core.net</ID>
+    <ID>InvalidPackageDeclaration:PresenceChannel.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:PresenceModels.kt$package io.github.ptitjes.lava.core.presence</ID>
+    <ID>InvalidPackageDeclaration:PresenceService.kt$package io.github.ptitjes.lava.core.presence</ID>
+    <ID>InvalidPackageDeclaration:ProfileDirectoryResolver.kt$package io.github.ptitjes.lava.core.storage</ID>
+    <ID>InvalidPackageDeclaration:ProjectionManager.kt$package io.github.ptitjes.lava.core.projection</ID>
+    <ID>InvalidPackageDeclaration:ProjectionPipeline.kt$package io.github.ptitjes.lava.core.repository</ID>
+    <ID>InvalidPackageDeclaration:QuadStoreProjection.kt$package io.github.ptitjes.lava.core.projection</ID>
+    <ID>InvalidPackageDeclaration:ReplicatedTree.kt$package io.github.ptitjes.lava.core.tree</ID>
+    <ID>InvalidPackageDeclaration:ReversibleDeletions.kt$package io.github.ptitjes.lava.core.crdt.fugue</ID>
+    <ID>InvalidPackageDeclaration:RichText.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:RichTextCrdt.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:RichTextStyleProviders.kt$package io.github.ptitjes.lava.core.editor.style</ID>
+    <ID>InvalidPackageDeclaration:RopeContracts.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:SearchQueryService.kt$package io.github.ptitjes.lava.core.projection</ID>
+    <ID>InvalidPackageDeclaration:SemanticLinkRouter.kt$package io.github.ptitjes.lava.core.editor.navigation</ID>
+    <ID>InvalidPackageDeclaration:SlashCommandModels.kt$package io.github.ptitjes.lava.core.editor.command</ID>
+    <ID>InvalidPackageDeclaration:SpanId.kt$package io.github.ptitjes.lava.core.crdt.span</ID>
+    <ID>InvalidPackageDeclaration:SpanRange.kt$package io.github.ptitjes.lava.core.crdt.span</ID>
+    <ID>InvalidPackageDeclaration:SqliteDispatcher.kt$package io.github.ptitjes.lava.core.util</ID>
+    <ID>InvalidPackageDeclaration:StateCoalescing.kt$package io.github.ptitjes.lava.core.coalescing</ID>
+    <ID>InvalidPackageDeclaration:SyncCoordinator.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:SyntaxModels.kt$package io.github.ptitjes.lava.core.editor.syntax</ID>
+    <ID>InvalidPackageDeclaration:TestLavaWorkspace.kt$package io.github.ptitjes.lava.core</ID>
+    <ID>InvalidPackageDeclaration:Text.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:TextCrdt.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:TextEditorController.kt$package io.github.ptitjes.lava.core.editor.controller</ID>
+    <ID>InvalidPackageDeclaration:TextPersistence.kt$package io.github.ptitjes.lava.core.storage</ID>
+    <ID>InvalidPackageDeclaration:TreeEditResult.kt$package io.github.ptitjes.lava.core.tree</ID>
+    <ID>InvalidPackageDeclaration:TreeProjection.kt$package io.github.ptitjes.lava.core.projection</ID>
+    <ID>InvalidPackageDeclaration:TreeReplicationService.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:TreeReplicator.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:TreeState.kt$package io.github.ptitjes.lava.core.tree</ID>
+    <ID>InvalidPackageDeclaration:TreeStore.kt$package io.github.ptitjes.lava.core.tree</ID>
+    <ID>InvalidPackageDeclaration:TreeViewStateStore.kt$package io.github.ptitjes.lava.core.tree</ID>
+    <ID>InvalidPackageDeclaration:UndoManager.kt$package io.github.ptitjes.lava.core.crdt</ID>
+    <ID>InvalidPackageDeclaration:UndoableFugue.kt$package io.github.ptitjes.lava.core.crdt.fugue</ID>
+    <ID>InvalidPackageDeclaration:UserCatalogReplicationService.kt$package io.github.ptitjes.lava.core.sync</ID>
+    <ID>InvalidPackageDeclaration:WorkspaceGeometry.kt$package io.github.ptitjes.lava.core.workspace</ID>
+    <ID>LargeClass:MdEditorController.kt$MdEditorController : BaseEditorController</ID>
+    <ID>LargeClass:MdldEditorController.kt$MdldEditorController : BaseEditorController</ID>
+    <ID>LargeClass:MetricBTree.kt$MetricBTree&lt;E, M&gt; : Iterable</ID>
+    <ID>LargeClass:ProjectionPipeline.kt$ProjectionPipeline : AutoCloseable</ID>
+    <ID>LargeClass:TextEditorController.kt$BaseEditorController&lt;S : DocumentCrdt&lt;S&gt;, R : TextRope, E : TextEditor, B : BlockRange&gt; : AutoCloseable</ID>
+    <ID>LargeClass:TreeStore.kt$LavaTreeStore : TreeStore</ID>
+    <ID>LongMethod:BTreeBaseTextRope.kt$BTreeBaseTextRope.Companion$internal fun &lt;V&gt; extractOrderedBaseIds(baseSequence: Fugue&lt;V&gt;): List&lt;FugueId&gt;</ID>
+    <ID>LongMethod:BTreeRichTextRope.kt$BTreeRichTextRope.Companion$public fun &lt;Block, Span&gt; fromBaseAndDeletions( baseSequence: Fugue&lt;RichTextItem&gt;, deletions: ReversibleDeletions&lt;FugueId&gt;, defaultBlockAttributes: Block, blockAttributes: Map&lt;BlockId, Block&gt; = emptyMap(), spanAttributes: Map&lt;SpanId, Span&gt; = emptyMap(), minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE, ): BTreeRichTextRope&lt;Block, Span&gt;</ID>
+    <ID>LongMethod:BlockDecomposer.kt$BlockDecomposer$public fun decompose( rawText: String, spans: List&lt;EditorSpan&gt; = emptyList(), ): List&lt;EditorBlock&gt;</ID>
+    <ID>LongMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.CStyleLanguageTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>LongMethod:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.TurtleSparqlTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>LongMethod:DocumentReplicationService.kt$DocumentReplicationService$@Suppress("UNCHECKED_CAST") private fun setupContentReplication(docLease: DocumentLease, seam: Seam)</ID>
+    <ID>LongMethod:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$internal fun sanitizeFtsQuery(query: String): String</ID>
+    <ID>LongMethod:IdentityStore.kt$LavaIdentityStore$override suspend fun getOrLoadIdentity(): Pair&lt;UserIdentity, DeviceKeyPair&gt;</ID>
+    <ID>LongMethod:KuiltCryptoProvider.kt$PureSha256$fun hash(data: ByteArray): ByteArray</ID>
+    <ID>LongMethod:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$fun startHosting(payload: PairingPayloadState): DevicePairingSession</ID>
+    <ID>LongMethod:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$fun startJoining(payload: PairingPayloadState): DevicePairingSession</ID>
+    <ID>LongMethod:MDLDCodec.kt$MDLDAttributeGrammar$public fun parseAttributes(rawBracesContent: String): MDLDPayload?</ID>
+    <ID>LongMethod:MDLDCodec.kt$MDLDCodec$fun walk(nodes: List&lt;ASTNode&gt;)</ID>
+    <ID>LongMethod:MDLDCodec.kt$QuadExtractor$fun processPayload( payload: MDLDPayload, carrierText: String, linkTargetUrl: String?, isBlockLevel: Boolean, )</ID>
+    <ID>LongMethod:MDLDCodec.kt$QuadExtractor$private fun computeSingleTargetQuads( payload: MDLDPayload, carrierText: String, linkTargetUrl: String?, prefixes: Map&lt;String, String&gt;, activeSubject: String, activeSubjectBase: String, docId: String, ): List&lt;Quad&gt;</ID>
+    <ID>LongMethod:MDLDParser.kt$MDLDParser$private fun tokenize(input: String): List&lt;Token&gt;</ID>
+    <ID>LongMethod:MarkdownAutoTransforms.kt$MarkdownAutoTransforms$public fun checkBlockPrefixTransform( block: EditorBlock, offsetInBlock: Int, insertedText: String = "", ): PrefixTransformResult</ID>
+    <ID>LongMethod:MarkdownCodec.kt$MarkdownCodec$fun visitBlockNode(node: ASTNode, activeWrappers: List&lt;BlockWrapper&gt;)</ID>
+    <ID>LongMethod:MarkdownCodec.kt$MarkdownSerializer$internal fun &lt;B, S&gt; serializeRichTextRope( rope: RichTextRope&lt;B, S&gt;, range: IntRange, markdownAttributes: (B) -&gt; BlockAttributes, serializeInlines: (plainText: String, blockStartOffset: Int, spans: List&lt;RichSpanRange&lt;S&gt;&gt;) -&gt; String, serializeCustomBlock: (attributes: B, blockPlainText: String) -&gt; String? = { _, _ -&gt; null }, blockTrailingSuffix: (B) -&gt; String = { "" }, customSeparator: (prev: B, curr: B) -&gt; String? = { _, _ -&gt; null }, ): String</ID>
+    <ID>LongMethod:MdEditorController.kt$MdEditorController$override fun deleteBackward()</ID>
+    <ID>LongMethod:MdEditorController.kt$MdEditorController$override fun insertNewline()</ID>
+    <ID>LongMethod:MdEditorController.kt$MdEditorController$private fun tryApplyBlockPrefixAutoTransform( block: RichBlockRange&lt;MdBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>LongMethod:MdEditorController.kt$MdEditorController$private fun tryApplyInlineDelimiterAutoTransform( block: RichBlockRange&lt;MdBlock&gt;, caretAfter: Int, typedChar: Char, ): Boolean</ID>
+    <ID>LongMethod:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$override fun complete(context: MdldCompletionContext): List&lt;MdldCompletionCandidate&gt;</ID>
+    <ID>LongMethod:MdldEditorController.kt$MdldEditorController$override fun deleteBackward()</ID>
+    <ID>LongMethod:MdldEditorController.kt$MdldEditorController$override fun insertNewline()</ID>
+    <ID>LongMethod:MdldEditorController.kt$MdldEditorController$private fun tryApplyMarkdownBlockPrefixAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>LongMethod:MdldEditorController.kt$MdldEditorController$private fun tryApplyMarkdownInlineDelimiterAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, typedChar: Char, ): Boolean</ID>
+    <ID>LongMethod:MdldEditorController.kt$MdldEditorController$private fun tryApplyMdldBracesAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>LongMethod:MdldEditorController.kt$MdldEditorController$private fun updateOrTriggerMdldCompletionOnType( typedText: String, wasCollapsed: Boolean, caretBefore: Int, caretAfter: Int, currentBlock: RichBlockRange&lt;MdldBlock&gt;, )</ID>
+    <ID>LongMethod:MetricBTree.kt$MetricBTree$private fun insertInNode( node: Node&lt;E, M&gt;, index: Int, element: E, metric: M, ): InsertSplit&lt;E, M&gt;</ID>
+    <ID>LongMethod:MetricBTree.kt$MetricBTree$private fun joinNodes(left: Node&lt;E, M&gt;, right: Node&lt;E, M&gt;): Node&lt;E, M&gt;</ID>
+    <ID>LongMethod:ProjectionManager.kt$ProjectionManager$public suspend fun catchUp()</ID>
+    <ID>LongMethod:ProjectionManager.kt$ProjectionManager$public suspend fun rebuildAll()</ID>
+    <ID>LongMethod:ProjectionPipeline.kt$ProjectionPipeline$public suspend fun catchUp(): Unit</ID>
+    <ID>LongMethod:ProjectionPipeline.kt$ProjectionPipeline$public suspend fun projectDocument( docId: String, rootId: String, title: String, text: String, lamport: Long, docTypeId: String = DocTypeIds.MARKDOWN_LD, )</ID>
+    <ID>LongMethod:ProjectionPipeline.kt$ProjectionPipeline$public suspend fun rebuildAll(): Unit</ID>
+    <ID>LongMethod:RichText.kt$RichText$@Suppress("UNCHECKED_CAST") override fun redo(): Boolean</ID>
+    <ID>LongMethod:RichText.kt$RichText$@Suppress("UNCHECKED_CAST") override fun undo(): Boolean</ID>
+    <ID>LongMethod:RichText.kt$RichText.RichTextEditorTransaction$@Suppress("UNCHECKED_CAST") private fun applyBlockAttributeUpdateInternal( blockId: BlockId, attributes: Block, timestamp: Long, ): Boolean</ID>
+    <ID>LongMethod:RichTextStyleProviders.kt$MdldStyleProvider$override fun provideStyledRuns( rope: MdldRichTextRope, block: RichBlockRange&lt;MdldBlock&gt;, ): BlockStyledRuns</ID>
+    <ID>LongParameterList:AccessPolicyStore.kt$LavaAccessPolicyStore$( private val store: DurableStore, private val keyManagementService: KeyManagementService, private val inviteService: InviteService, private val identityStore: IdentityStore, private val peerId: String = "peer-default", private val userId: String = peerId, private val dispatcher: CoroutineDispatcher = Dispatchers.Default, )</ID>
+    <ID>LongParameterList:BTreeRichTextRope.kt$BTreeRichTextRope$( tree: MetricBTree&lt;RichTextEntity, RichTextMetric&gt;, val blockAttributes: Map&lt;BlockId, Block&gt;, val defaultBlockAttributes: Block, val spanAttributes: Map&lt;SpanId, Span&gt;, entityIndexById: Map&lt;FugueId, Int&gt;, internal val blockMarkerEntityIndexByBlockId: Map&lt;BlockId, Int&gt;, internal val spanAnchorsById: Map&lt;SpanId, SpanAnchorPair&gt;, compactPositions: Map&lt;FugueId, FugueId&gt; = emptyMap(), )</ID>
+    <ID>LongParameterList:BTreeRichTextRope.kt$BTreeRichTextRope.Companion$( baseSequence: Fugue&lt;RichTextItem&gt;, deletions: ReversibleDeletions&lt;FugueId&gt;, defaultBlockAttributes: Block, blockAttributes: Map&lt;BlockId, Block&gt; = emptyMap(), spanAttributes: Map&lt;SpanId, Span&gt; = emptyMap(), minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE, )</ID>
+    <ID>LongParameterList:BlockSchema.kt$WrapperProjection$( blocks: List&lt;Pair&lt;BlockId, BlockAttributes&gt;&gt;, startBlockIndex: Int, depth: Int, oldWrapperId: WrapperId, newWrapperId: WrapperId, lamport: Long = 0L, replicaId: ReplicaId = ReplicaId(""), )</ID>
+    <ID>LongParameterList:DocumentReplicator.kt$( docId: String = "", document: RichText&lt;Block, Span&gt;, room: Room, blockSerializer: KSerializer&lt;Block&gt;, spanSerializer: KSerializer&lt;Span&gt;, scope: CoroutineScope, config: QuilterConfig = QuilterConfig(), onRemoteMerged: (suspend () -&gt; Unit)? = null, )</ID>
+    <ID>LongParameterList:DocumentReplicator.kt$( docId: String = "", document: RichText&lt;NoBlock, Span&gt;, room: Room, payloadSerializer: KSerializer&lt;Span&gt;, scope: CoroutineScope, config: QuilterConfig = QuilterConfig(), onRemoteMerged: (suspend () -&gt; Unit)? = null, )</ID>
+    <ID>LongParameterList:DocumentReplicator.kt$( docId: String = "", document: Text, room: Room, scope: CoroutineScope, config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds), onRemoteMerged: (suspend () -&gt; Unit)? = null, )</ID>
+    <ID>LongParameterList:DocumentReplicator.kt$DocumentReplicator$( public val docId: String = "", public val document: Document&lt;S, *, *&gt;, public val room: Room, public val stateSerializer: KSerializer&lt;S&gt;, scope: CoroutineScope, config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds), private val onRemoteMerged: (suspend () -&gt; Unit)? = null, )</ID>
+    <ID>LongParameterList:DocumentReplicator.kt$DocumentReplicator.Companion$( docId: String = "", document: Text, room: Room, scope: CoroutineScope, config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds), onRemoteMerged: (suspend () -&gt; Unit)? = null, )</ID>
+    <ID>LongParameterList:DocumentReplicator.kt$DocumentReplicator.Companion$( docId: String = "", richText: RichText&lt;Block, Span&gt;, room: Room, blockSerializer: KSerializer&lt;Block&gt;, spanSerializer: KSerializer&lt;Span&gt;, scope: CoroutineScope, config: QuilterConfig = QuilterConfig(), onRemoteMerged: (suspend () -&gt; Unit)? = null, )</ID>
+    <ID>LongParameterList:DocumentReplicator.kt$DocumentReplicator.Companion$( docId: String = "", richText: RichText&lt;NoBlock, Span&gt;, room: Room, payloadSerializer: KSerializer&lt;Span&gt;, scope: CoroutineScope, config: QuilterConfig = QuilterConfig(), onRemoteMerged: (suspend () -&gt; Unit)? = null, )</ID>
+    <ID>LongParameterList:LavaRendezvous.kt$LavaRendezvous$( rendezvousToken: String, publicKeyHex: String, expiresAt: Long, deviceFingerprint: String = "", sasCode: String = "", wsEndpoint: String? = null, )</ID>
+    <ID>LongParameterList:LavaSyncCoordinator.kt$LavaSyncCoordinator$( private val networkRoomManager: NetworkRoomManager, private val identityStore: IdentityStore, private val deviceRegistryStore: DeviceRegistryStore, private val contactStore: ContactStore, private val treeStore: TreeStore, private val accessPolicyStore: AccessPolicyStore, private val documentStore: DocumentStore, private val keyManagementService: KeyManagementService, private val presenceService: PresenceService, private val dispatcher: CoroutineDispatcher = Dispatchers.Default, )</ID>
+    <ID>LongParameterList:MDLDCodec.kt$QuadExtractor$( payload: MDLDPayload, carrierText: String, linkTargetUrl: String?, prefixes: Map&lt;String, String&gt;, activeSubject: String, activeSubjectBase: String, docId: String, )</ID>
+    <ID>LongParameterList:MarkdownCodec.kt$MarkdownCodec$( text: String, flavour: MarkdownFlavourDescriptor, buildLeafBlock: (kind: BlockKind, wrappers: List&lt;BlockWrapper&gt;, plainText: String) -&gt; ParsedRichBlock&lt;B, S&gt;, buildCodeFenceBlock: (rawInfo: String, codeText: String, wrappers: List&lt;BlockWrapper&gt;) -&gt; ParsedRichBlock&lt;B, S&gt;, buildInlineBlock: ( kind: BlockKind, wrappers: List&lt;BlockWrapper&gt;, trimmedChildren: List&lt;ASTNode&gt;, sourceText: String, ) -&gt; ParsedRichBlock&lt;B, S&gt;, onCustomBlockNode: ( node: ASTNode, wrappers: List&lt;BlockWrapper&gt;, sourceText: String, ) -&gt; ParsedRichBlock&lt;B, S&gt;? = { _, _, _ -&gt; null }, )</ID>
+    <ID>LongParameterList:MarkdownCodec.kt$MarkdownSerializer$( rope: RichTextRope&lt;B, S&gt;, range: IntRange, markdownAttributes: (B) -&gt; BlockAttributes, serializeInlines: (plainText: String, blockStartOffset: Int, spans: List&lt;RichSpanRange&lt;S&gt;&gt;) -&gt; String, serializeCustomBlock: (attributes: B, blockPlainText: String) -&gt; String? = { _, _ -&gt; null }, blockTrailingSuffix: (B) -&gt; String = { "" }, customSeparator: (prev: B, curr: B) -&gt; String? = { _, _ -&gt; null }, )</ID>
+    <ID>LongParameterList:MdldEditorController.kt$MdldEditorController$( document: MdldRichText, public val docId: String = "active-doc", public val completionProvider: MdldCompletionProvider = CompositeMdldCompletionProvider(), public val linkRouter: SemanticLinkRouter = SemanticLinkRouter(), override val styleProvider: BlockStyleProvider&lt;MdldRichTextRope, RichBlockRange&lt;MdldBlock&gt;&gt; = MdldStyleProvider, initialMode: EditorMode = EditorMode.Edit, dispatcher: CoroutineDispatcher = Dispatchers.Default, scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher), inlineActionBarDebounceMs: Long = 150L, )</ID>
+    <ID>LongParameterList:MetricBTree.kt$MetricBTree$( node: Node&lt;E, M&gt;, baseIndex: Int, start: Int, end: Int, shouldVisitSubtree: (subtreeStart: Int, subtreeEnd: Int, summary: M) -&gt; Boolean, visitor: (index: Int, element: E, metric: M) -&gt; Unit, )</ID>
+    <ID>LongParameterList:PresenceService.kt$PresenceService$( docId: String, offset: Int, anchor: CaretAnchor? = null, selectionStart: Int? = null, selectionEnd: Int? = null, selectionStartAnchor: CaretAnchor? = null, selectionEndAnchor: CaretAnchor? = null, )</ID>
+    <ID>LongParameterList:ProjectionPipeline.kt$ProjectionPipeline$( docId: String, rootId: String, title: String, ftsContent: String, quads: List&lt;Quad&gt;, meta: ExtractedPrimaryMetadata, lamport: Long, docTypeId: String, )</ID>
+    <ID>LongParameterList:ProjectionPipeline.kt$ProjectionPipeline$( docId: String, rootId: String, title: String, text: String, lamport: Long, docTypeId: String = DocTypeIds.MARKDOWN_LD, )</ID>
+    <ID>LongParameterList:ProjectionPipeline.kt$ProjectionPipeline$( public val store: DurableStore, public val treeStore: TreeStore, public val documentStore: DocumentStore, public val projectionDriver: SqlDriver? = null, public val peerId: String = "peer-default", public val userId: String = peerId, private val dispatcher: CoroutineDispatcher = Dispatchers.Default, private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher, public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher), )</ID>
+    <ID>LongParameterList:ReplicatedTree.kt$ReplicatedTree$( replicaId: String, kindSerializer: KSerializer&lt;K&gt;, metadataSerializer: KSerializer&lt;M&gt;, initialTree: MovableTree&lt;K&gt;, initialMetadata: LWWMap&lt;String, M&gt; = LWWMap.empty(), initialKinds: LWWMap&lt;String, K&gt; = LWWMap.empty(), initialLamportClock: Long = 0L, )</ID>
+    <ID>LongParameterList:RichTextCrdt.kt$RichTextCrdt$( replicaId: ReplicaId, spanId: SpanId, startEntityIndex: Int, endEntityIndex: Int, payload: Span, expand: ExpandBehavior = ExpandBehavior.Both, )</ID>
+    <ID>LongParameterList:TestLavaWorkspace.kt$TestLavaWorkspace$( public val store: DurableStore = InMemoryDurableStore(), public val peerId: String = "peer-default", public val userId: String = peerId, public val projectionDriver: SqlDriver? = null, public val loom: Loom = InMemoryMeshLoom(PeerId(peerId)), public val evictionTimeoutMs: Long = 0L, dispatcher: CoroutineDispatcher = Dispatchers.Default, sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher, )</ID>
+    <ID>LongParameterList:TextEditorController.kt$BaseEditorController$( anchorIndex: Int, focusIndex: Int, anchorBias: CaretBias = CaretBias.Right, focusBias: CaretBias = CaretBias.Right, preferredX: Float? = null, triggerInlineBarSettle: Boolean = true, )</ID>
+    <ID>LongParameterList:TreeProjection.kt$TreeProjection$( docId: String, docTypeId: String, title: String, primarySubject: String? = null, primaryType: String? = null, primaryLabel: String? = null, primaryComment: String? = null, versionLamport: Long = 0L, updatedAt: Long, )</ID>
+    <ID>LongParameterList:TreeProjection.kt$TreeProjection$( nodeId: String, parentNodeId: String?, name: String, type: String, targetDocId: String?, docTypeId: String?, sortOrder: Double, updatedAt: Long, )</ID>
+    <ID>LongParameterList:TreeProjection.kt$TreeProjection$( nodeId: String, rootId: String, parentNodeId: String?, name: String, type: String, targetDocId: String?, docTypeId: String?, sortOrder: Double, updatedAt: Long, )</ID>
+    <ID>LongParameterList:TreeReplicator.kt$TreeReplicator$( private val replicatedTree: ReplicatedTree&lt;K, M&gt;, public val room: Room, private val rootId: String, private val kindSerializer: KSerializer&lt;K&gt;, private val metadataSerializer: KSerializer&lt;M&gt;, scope: CoroutineScope, config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds), private val onTreeUpdated: (suspend () -&gt; Unit)? = null, )</ID>
+    <ID>LongParameterList:TreeStore.kt$TreeStore$(rootId: String, docId: String, name: String, docTypeId: String = "lava:type:markdown-ld", parentFolderId: String? = null, sortOrder: Double = 0.0)</ID>
+    <ID>LoopWithTooManyJumpStatements:Access.kt$RootAccessPolicy$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BTreeBaseTextRope.kt$BTreeBaseTextRope$while</ID>
+    <ID>LoopWithTooManyJumpStatements:BTreeBaseTextRope.kt$BTreeBaseTextRope.Companion$while</ID>
+    <ID>LoopWithTooManyJumpStatements:BTreeRichTextRope.kt$BTreeRichTextRope$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BTreeRichTextRope.kt$BTreeRichTextRope$while</ID>
+    <ID>LoopWithTooManyJumpStatements:BlockDecomposer.kt$BlockDecomposer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.BashTokenizer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.CStyleLanguageTokenizer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.HtmlXmlTokenizer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.JsonTokenizer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.MarkdownMdldTokenizer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.SqlTokenizer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.TurtleSparqlTokenizer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.YamlTomlTokenizer$while</ID>
+    <ID>LoopWithTooManyJumpStatements:LavaRoot.kt$LavaRoot$for</ID>
+    <ID>LoopWithTooManyJumpStatements:LavaRoot.kt$LavaRoot$while</ID>
+    <ID>LoopWithTooManyJumpStatements:MDLDCodec.kt$MdldAttributesSequentialParser$while</ID>
+    <ID>LoopWithTooManyJumpStatements:MDLDCodec.kt$QuadExtractor$for</ID>
+    <ID>LoopWithTooManyJumpStatements:MDLDParser.kt$MDLDParser$while</ID>
+    <ID>LoopWithTooManyJumpStatements:ProjectionManager.kt$ProjectionManager$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ProjectionPipeline.kt$ProjectionPipeline$for</ID>
+    <ID>LoopWithTooManyJumpStatements:QuadStoreProjection.kt$QuadStoreProjection$while</ID>
+    <ID>LoopWithTooManyJumpStatements:RichTextStyleProviders.kt$MarkdownStyleProvider$for</ID>
+    <ID>LoopWithTooManyJumpStatements:StateCoalescing.kt$while</ID>
+    <ID>LoopWithTooManyJumpStatements:TreeProjection.kt$TreeProjection$for</ID>
+    <ID>LoopWithTooManyJumpStatements:TreeProjection.kt$TreeProjection$while</ID>
+    <ID>LoopWithTooManyJumpStatements:UndoableFugue.kt$UndoableFugue$while</ID>
+    <ID>MatchingDeclarationName:PairingMessages.kt$PairingMessage</ID>
+    <ID>MaxLineLength:AccessPolicyReplicationService.kt$AccessPolicyReplicationService$if</ID>
+    <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$private</ID>
+    <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$result is CommitAuthorizationResult.Authorized || idToKeySnapshot.containsKey(authorPublicKeyHex) || authorPublicKeyHex == this@LavaAccessPolicyStore.userId</ID>
+    <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$val remainingMembers = policy.members.entries.filter { it.value.revokedAt == null }.map { keyToIdSnapshot[it.key] ?: it.key }</ID>
+    <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$val remotePolicy = runCatching { RootAccessPolicy.deserialize(remoteBytes) }.getOrNull() ?: return@withLock false</ID>
+    <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$val targetKeyHex = userIdToKey.load()[userId] ?: policy.memberKeys.firstOrNull { it == userId } ?: policy.memberKeys.firstOrNull() ?: return@withLock null</ID>
+    <ID>MaxLineLength:AttributeMap.kt$AttributeMap$* Overwrite [key] with [value] directly without merging with the prior value (used for local undo/redo restoration).</ID>
+    <ID>MaxLineLength:BTreeBaseTextRope.kt$BTreeBaseTextRope$* Convert a `baseSequence` `entityIndex` (in `0..entityCount`) to the number of visible characters preceding it in $O(\log N)$ time.</ID>
+    <ID>MaxLineLength:BTreeBaseTextRope.kt$BTreeBaseTextRope$* Resolve the `baseSequence` `entityIndex` of the visible character at [index] (in `0 until length`) in $O(\log N)$ time.</ID>
+    <ID>MaxLineLength:BTreeRichTextRope.kt$BTreeRichTextRope.Companion$AnchorType.Start -&gt; if (id in current.startIds) current else current.copy(startIds = current.startIds + id)</ID>
+    <ID>MaxLineLength:BlockDecomposer.kt$BlockDecomposer$is BlockType.Callout -&gt; "&gt; [!${type.flavor.name.uppercase()}]\n" + block.text.lines().joinToString("\n") { "&gt; $it" }</ID>
+    <ID>MaxLineLength:BlockDecomposer.kt$BlockDecomposer$val calloutMatch = Regex("""^&gt;\s*\[!(NOTE|TIP|INFO|WARNING|DANGER)\]""", RegexOption.IGNORE_CASE).find(trimmed)</ID>
+    <ID>MaxLineLength:BlockDecomposer.kt$BlockDecomposer$while</ID>
+    <ID>MaxLineLength:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter$"in"</ID>
+    <ID>MaxLineLength:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.HtmlXmlTokenizer$tokens.add(SyntaxTokenRange(attrStart..&lt;cursor, SyntaxTokenCategory.PropertyOrPredicate))</ID>
+    <ID>MaxLineLength:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.HtmlXmlTokenizer$while (cursor &lt; closeIdx &amp;&amp; (text[cursor].isLetterOrDigit() || text[cursor] in ":_-")) cursor++</ID>
+    <ID>MaxLineLength:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.SqlTokenizer$"TRUE", "FALSE", "NULL" -&gt; tokens.add(SyntaxTokenRange(i..&lt;end, SyntaxTokenCategory.BooleanOrNull))</ID>
+    <ID>MaxLineLength:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.TurtleSparqlTokenizer$word == "true" || word == "false" -&gt; tokens.add(SyntaxTokenRange(i..&lt;end, SyntaxTokenCategory.BooleanOrNull))</ID>
+    <ID>MaxLineLength:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.TurtleSparqlTokenizer$word.uppercase() in sparqlKeywords -&gt; tokens.add(SyntaxTokenRange(i..&lt;end, SyntaxTokenCategory.Keyword))</ID>
+    <ID>MaxLineLength:DeviceRegistryStore.kt$LavaDeviceRegistryStore$return _enrolledDevices.value.firstOrNull { it.isCurrentDevice }?.deviceName?.ifBlank { "Lava Device" } ?: "Lava Device"</ID>
+    <ID>MaxLineLength:DocumentReplicator.kt$DocumentReplicator.Companion$config: QuilterConfig = QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds)</ID>
+    <ID>MaxLineLength:DocumentStore.kt$DocumentStore$public fun getOrCreateDocument(docId: String, docTypeId: String): Document&lt;*, TextRope, out TextEditor&gt;?</ID>
+    <ID>MaxLineLength:DocumentStore.kt$LavaDocumentStore$if</ID>
+    <ID>MaxLineLength:DocumentStore.kt$LavaDocumentStore$saveDocumentByType(managed.document, managed.docTypeId, store, managed.docId)</ID>
+    <ID>MaxLineLength:DocumentUrlHelper.kt$DocumentUrlHelper$ParsedLavaUrl.PathAlias(userId = null, rootName = segments[0], pathSegments = emptyList(), fragment = fragment)</ID>
+    <ID>MaxLineLength:DurableStore.kt$CrashSimulatedDurableStore$throw IllegalStateException("Simulated process crash during write to ${key.path} at byte offset $failOffset")</ID>
+    <ID>MaxLineLength:FTS5SearchProjection.kt$FTS5SearchProjection$results.add(SearchResult(docId = docId, rootId = rootId, title = title, rank = -1.0, snippet = snippet))</ID>
+    <ID>MaxLineLength:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$while</ID>
+    <ID>MaxLineLength:FragmentResolver.kt$FragmentResolver$if</ID>
+    <ID>MaxLineLength:Identity.kt$ContactCard$(if (encryptionPublicKey == null) other.encryptionPublicKey == null else other.encryptionPublicKey != null &amp;&amp; encryptionPublicKey.contentEquals(other.encryptionPublicKey))</ID>
+    <ID>MaxLineLength:Identity.kt$PairingProtocol.Initiator.Companion$public</ID>
+    <ID>MaxLineLength:Identity.kt$UserIdentity$deviceEncryptionPublicKeyBytes = deviceEncryptionPublicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)</ID>
+    <ID>MaxLineLength:Identity.kt$UserIdentity.Companion$public</ID>
+    <ID>MaxLineLength:IdentityStore.kt$LavaIdentityStore.Companion$return@withContext json.decodeFromString(StoredProfileIdentity.serializer(), selfBytes.decodeToString())</ID>
+    <ID>MaxLineLength:IncrementalTextLayoutCache.kt$IncrementalTextLayoutCache$if</ID>
+    <ID>MaxLineLength:InviteService.kt$LavaInviteService$return "lava:pair?token=${payload.rendezvousToken}&amp;key=${payload.masterPublicKeyHex}&amp;exp=${payload.expiresAt}&amp;sas=${payload.sasCode}&amp;fp=${payload.deviceFingerprint}"</ID>
+    <ID>MaxLineLength:KeyManagementService.kt$LavaKeyManagementService$override suspend</ID>
+    <ID>MaxLineLength:KuiltCryptoProvider.kt$PureEdDsa.&lt;no name provided&gt;$override</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.&lt;no name provided&gt;$override suspend fun awaitCompletion(timeout: Duration): Result&lt;Unit&gt;</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.&lt;no name provided&gt;$private val _state = MutableStateFlow&lt;DevicePairingState&gt;(DevicePairingState.Failed("Invalid pairing URI format"))</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$_sessionState.value = DevicePairingState.Failed("Failed to import delegated identity")</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$if</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$is DevicePairingState.Cancelled -&gt; Result.failure(CancellationException("Pairing session cancelled"))</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$val</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$_sessionState.value = DevicePairingState.Failed("SAS code or device fingerprint mismatch")</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$if</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$is DevicePairingState.Cancelled -&gt; Result.failure(CancellationException("Pairing session cancelled"))</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$val</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$val effectiveDeviceName = if (chosenDeviceName.isNullOrBlank()) hello.deviceName else chosenDeviceName</ID>
+    <ID>MaxLineLength:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$while</ID>
+    <ID>MaxLineLength:LavaNetworkDiagnosticsService.kt$LavaNetworkDiagnosticsService$override suspend</ID>
+    <ID>MaxLineLength:LavaRoot.kt$LavaRoot$if</ID>
+    <ID>MaxLineLength:LavaSyncCoordinator.kt$LavaSyncCoordinator$val refreshTrigger = MutableSharedFlow&lt;Unit&gt;(replay = 1, extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$*</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$MDLDAttributeGrammar$predicates.add(last.copy(explicitObject = rawIri, direction = PredicateDirection.SubjectToObject))</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$MDLDAttributeGrammar$token.startsWith("+") &amp;&amp; token.length &gt; 1 &amp;&amp; !token.startsWith("+.") &amp;&amp; !token.startsWith("+?") &amp;&amp; !token.startsWith("+!")</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$MDLDCodec$.</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$MDLDCodec$// Partition semantic spans: those sharing exact (start, end) with a formatting span vs standalone `[carrier] {...}`</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$// Default rdfs:label from carrier text when a subject declaration has non-empty carrier text and no explicit predicates</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$if</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$if (predSpec.explicitObject.isNotEmpty()) expandCurieOrIri(predSpec.explicitObject, prefixes, activeSubjectBase) else objectResourceIri</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$return computeSingleTargetQuads(blockLd, blockCarrier, null, prefixes, currentSubject, currentSubjectBase, docId)</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$return computeSingleTargetQuads(semPayload, carrierText, linkUrl, prefixes, currentSubject, currentSubjectBase, docId)</ID>
+    <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$}</ID>
+    <ID>MaxLineLength:MDLDParser.kt$MDLDPayload$direction = if (p.`object`.isNotEmpty()) PredicateDirection.SubjectToObject else PredicateDirection.SubjectToLiteral</ID>
+    <ID>MaxLineLength:MarkdownCodec.kt$MarkdownCodec$(children[from].type == MarkdownTokenTypes.WHITE_SPACE || children[from].type == MarkdownTokenTypes.BLOCK_QUOTE)</ID>
+    <ID>MaxLineLength:MarkdownCodec.kt$MarkdownCodec$if</ID>
+    <ID>MaxLineLength:MarkdownCodec.kt$MarkdownSerializer$val clipEndExclusive = if (block.charRange.isEmpty()) block.charRange.first else minOf(block.charRange.last + 1, range.last + 1)</ID>
+    <ID>MaxLineLength:MarkdownCodec.kt$MarkdownSerializer$val clipStart = if (block.charRange.isEmpty()) block.charRange.first else maxOf(block.charRange.first, range.first)</ID>
+    <ID>MaxLineLength:MarkdownCodec.kt$MarkdownSerializer$val pre = if (lineIdx == 0 &amp;&amp; calloutHeaderLinePrefix == null) firstLinePrefix else continuationLinePrefix</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("bullet", "Bullet List", "Unordered bulleted list", "•", "Lists", listOf("ul", "bullet", "list"), EditorSlashAction.ToggleList(BlockListKind.Bullet))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("callout-danger", "Callout (Danger)", "Danger alert callout box", "⛔", "Callouts", listOf("danger", "error", "callout"), EditorSlashAction.WrapCallout(BlockCalloutKind.Danger))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("callout-info", "Callout (Info)", "Context info callout box", "ℹ", "Callouts", listOf("info", "callout"), EditorSlashAction.WrapCallout(BlockCalloutKind.Info))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("callout-note", "Callout (Note)", "Informational callout box", "ℹ", "Callouts", listOf("note", "callout"), EditorSlashAction.WrapCallout(BlockCalloutKind.Note))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("callout-tip", "Callout (Tip)", "Helpful tip callout box", "💡", "Callouts", listOf("tip", "callout"), EditorSlashAction.WrapCallout(BlockCalloutKind.Tip))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("callout-warning", "Callout (Warning)", "Warning alert callout box", "⚠", "Callouts", listOf("warning", "warn", "callout"), EditorSlashAction.WrapCallout(BlockCalloutKind.Warning))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("code", "Code Block", "Fenced syntax-highlighted code block", "&lt;/&gt;", "Advanced", listOf("code", "fence"), EditorSlashAction.SetKind(BlockKind.CodeBlock("")))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("divider", "Horizontal Rule", "Thematic section divider", "—", "Advanced", listOf("hr", "divider", "rule"), EditorSlashAction.InsertHorizontalRule)</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("h1", "Heading 1", "Large section heading", "H1", "Headings", listOf("h1", "heading1", "title"), EditorSlashAction.SetKind(BlockKind.Heading(1)))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("h2", "Heading 2", "Medium section heading", "H2", "Headings", listOf("h2", "heading2", "subtitle"), EditorSlashAction.SetKind(BlockKind.Heading(2)))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("h3", "Heading 3", "Small section heading", "H3", "Headings", listOf("h3", "heading3"), EditorSlashAction.SetKind(BlockKind.Heading(3)))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("h4", "Heading 4", "Sub-section heading", "H4", "Headings", listOf("h4", "heading4"), EditorSlashAction.SetKind(BlockKind.Heading(4)))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("h5", "Heading 5", "Minor heading", "H5", "Headings", listOf("h5", "heading5"), EditorSlashAction.SetKind(BlockKind.Heading(5)))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("h6", "Heading 6", "Paragraph-level heading", "H6", "Headings", listOf("h6", "heading6"), EditorSlashAction.SetKind(BlockKind.Heading(6)))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("ordered", "Ordered List", "Numbered list item", "1.", "Lists", listOf("ol", "ordered", "numbered"), EditorSlashAction.ToggleList(BlockListKind.Ordered))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("paragraph", "Paragraph", "Plain text paragraph", "¶", "Basic Blocks", listOf("p", "text", "paragraph"), EditorSlashAction.SetKind(BlockKind.Paragraph))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("quote", "Blockquote", "Indented quotation block", "❝", "Containers", listOf("quote", "blockquote"), EditorSlashAction.ToggleQuote)</ID>
+    <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("task", "Task List", "Interactive checklist item", "☑", "Lists", listOf("todo", "task", "checkbox"), EditorSlashAction.ToggleList(BlockListKind.Task))</ID>
+    <ID>MaxLineLength:MdEditorController.kt$MdEditorController$*</ID>
+    <ID>MaxLineLength:MdEditorController.kt$MdEditorController$if</ID>
+    <ID>MaxLineLength:MdEditorController.kt$MdEditorController$val finalCaret = if (targetItem.action is EditorSlashAction.InsertHorizontalRule) deleteStart + 1 else deleteStart</ID>
+    <ID>MaxLineLength:MdEditorController.kt$MdEditorController$val restoredEnd = if (restoredBlock.charRange.isEmpty()) restoredBlock.charRange.first else restoredBlock.charRange.last + 1</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("dcterms:created", "http://purl.org/dc/terms/created", "created", "Date of creation of the resource", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("dcterms:title", "http://purl.org/dc/terms/title", "title", "A name given to the resource", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("foaf:Person", "http://xmlns.com/foaf/0.1/Person", "Person (FOAF)", "A person in Friend of a Friend", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("foaf:knows", "http://xmlns.com/foaf/0.1/knows", "knows", "A person known by this person", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("rdf:type", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "type", "The subject is an instance of a class", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("rdfs:Class", "http://www.w3.org/2000/01/rdf-schema#Class", "Class", "The class of classes", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("rdfs:comment", "http://www.w3.org/2000/01/rdf-schema#comment", "comment", "A description of the subject resource", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("rdfs:label", "http://www.w3.org/2000/01/rdf-schema#label", "label", "A human-readable name for the subject", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("rdfs:seeAlso", "http://www.w3.org/2000/01/rdf-schema#seeAlso", "seeAlso", "Further information about the subject resource", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:Article", "http://schema.org/Article", "Article", "An article, such as a news article or technical report", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:Organization", "http://schema.org/Organization", "Organization", "An organization such as a school, NGO, corporation, or club", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:Person", "http://schema.org/Person", "Person", "A person (alive, dead, undead, or fictional)", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:Project", "http://schema.org/Project", "Project", "An enterprise (potentially individual) of collaborative effort", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:SoftwareApplication", "http://schema.org/SoftwareApplication", "SoftwareApplication", "A software application", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:SoftwareSourceCode", "http://schema.org/SoftwareSourceCode", "SoftwareSourceCode", "Computer programming source code", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:Thing", "http://schema.org/Thing", "Thing", "The most generic type of item", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:about", "http://schema.org/about", "about", "The subject matter of the content", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:author", "http://schema.org/author", "author", "The author of this content", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:description", "http://schema.org/description", "description", "A description of the item", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:maintainer", "http://schema.org/maintainer", "maintainer", "A maintainer of a Dataset or Software", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:memberOf", "http://schema.org/memberOf", "memberOf", "An Organization to which this Person or Organization belongs", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("schema:name", "http://schema.org/name", "name", "The name of the item", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("skos:Concept", "http://www.w3.org/2004/02/skos/core#Concept", "Concept", "An idea or notion; a unit of thought", SemanticRole.ClassAnnotation)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("skos:broader", "http://www.w3.org/2004/02/skos/core#broader", "broader", "Broader concept in hierarchy", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("skos:prefLabel", "http://www.w3.org/2004/02/skos/core#prefLabel", "prefLabel", "The preferred lexical label for a resource", SemanticRole.Predicate)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("xsd:boolean", "http://www.w3.org/2001/XMLSchema#boolean", "boolean", "XML Schema boolean datatype", SemanticRole.Predicate, isDatatype = true)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("xsd:date", "http://www.w3.org/2001/XMLSchema#date", "date", "XML Schema date datatype", SemanticRole.Predicate, isDatatype = true)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("xsd:dateTime", "http://www.w3.org/2001/XMLSchema#dateTime", "dateTime", "XML Schema dateTime datatype", SemanticRole.Predicate, isDatatype = true)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("xsd:integer", "http://www.w3.org/2001/XMLSchema#integer", "integer", "XML Schema integer datatype", SemanticRole.Predicate, isDatatype = true)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$BuiltInOntologyVocabularyProvider$OntologyTermDescriptor("xsd:string", "http://www.w3.org/2001/XMLSchema#string", "string", "XML Schema string datatype", SemanticRole.Predicate, isDatatype = true)</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$(prefixSym == "" || prefixSym == "?" || prefixSym == "!" || prefixSym == "-" || prefixSym == "-?" || prefixSym == "-!")</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$.</ID>
+    <ID>MaxLineLength:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$description = if (wsItem.docId.isNotEmpty()) "Workspace (${wsItem.docId})" else "Workspace entity"</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$*</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$SemanticRole.ClassAnnotation -&gt; MDLDPayload(typeSpecs = setOf(MDLDClassSpec("schema:Thing")))</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$SemanticRole.Predicate -&gt; MDLDPayload(predicates = listOf(MDLDPredicateSpec("schema:name", PredicateDirection.SubjectToLiteral)))</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$SemanticRole.Subject -&gt; MDLDPayload(iri = "#subject", subjectKind = SubjectDeclarationKind.PersistentSubject)</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$_activeTocEntry.value = resolveActiveTocEntry(entries, newSelection.focus.index, document.currentRope.length)</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$createdSpanId = setSemanticSpan(deleteStart..&lt;(deleteStart + textToInsert.length), defaultPayload)</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$if</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$newBlockAttributes = MdldBlock(markdown = BlockAttributes(kind = BlockKind.Paragraph, wrappers = wrappers))</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$splitBlock(blockStart, MdldBlock(markdown = BlockAttributes.paragraph(wrappers = block.attributes.wrappers)))</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$splitBlock(deleteStart, MdldBlock(markdown = BlockAttributes.paragraph(wrappers = b.attributes.wrappers)))</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$splitBlock(targetStart - 1, MdldBlock(markdown = BlockAttributes.paragraph(wrappers = wrappers)))</ID>
+    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$val restoredEnd = if (restoredBlock.charRange.isEmpty()) restoredBlock.charRange.first else restoredBlock.charRange.last + 1</ID>
+    <ID>MaxLineLength:MetricBTree.kt$MetricBTree$* Split the tree at 0-based [index] into `left` (`0 until index`) and `right` (`index until size`) in $O(\log N)$ time.</ID>
+    <ID>MaxLineLength:MetricBTree.kt$MetricBTree$val r = makeLeaf(ArrayList(allItems.subList(mid, total)), ArrayList(allMetrics.subList(mid, total)))</ID>
+    <ID>MaxLineLength:NonClosingSeamView.kt$NonClosingSeamView$if</ID>
+    <ID>MaxLineLength:PresenceModels.kt$ScrollbarMarkerCalculator$val blockProgress = if (blockLength &gt; 0) (offsetInBlock.toFloat() / blockLength.toFloat()).coerceIn(0f, 1f) else 0f</ID>
+    <ID>MaxLineLength:ProjectionManager.kt$ProjectionManager$val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)</ID>
+    <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$// If an active MdldDocument exists in documentStore for docId, read directly from its live rope without re-parsing!</ID>
+    <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$val docStateHash = "doc:$docId:$title:${ftsContent.hashCode()}:${quads.hashCode()}".hashCode().toString()</ID>
+    <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$val rawText = runSuspendCatching { documentStore.readDocumentText(docId) }.getOrNull()?.ifEmpty { null } ?: text</ID>
+    <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)</ID>
+    <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$val treeProj = TreeProjection(driver = drv, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)</ID>
+    <ID>MaxLineLength:ReplicatedTree.kt$ReplicatedTree.Companion$json.decodeFromString(LWWMap.serializer(String.serializer(), kindSerializer), kindsBytes.decodeToString())</ID>
+    <ID>MaxLineLength:ReplicatedTree.kt$ReplicatedTree.Companion$val loadedMeta = json.decodeFromString(LWWMap.serializer(String.serializer(), metadataSerializer), metaBytes.decodeToString())</ID>
+    <ID>MaxLineLength:RichText.kt$RichText.RichTextEditorTransaction$.</ID>
+    <ID>MaxLineLength:RichText.kt$RichText.RichTextEditorTransaction$val</ID>
+    <ID>MaxLineLength:RichTextCrdt.kt$RichTextCrdt$"RichTextCrdt(text='${text()}', blocks=${blockAttributes.size}, spans=${spanAttributes.size}, deleted=${allDeletedIds().size})"</ID>
+    <ID>MaxLineLength:RichTextCrdt.kt$RichTextCrdt$if</ID>
+    <ID>MaxLineLength:RichTextStyleProviders.kt$MarkdownStyleProvider$MdSpanStyle.InlineCode -&gt; InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, inlineCode = true)</ID>
+    <ID>MaxLineLength:RichTextStyleProviders.kt$MarkdownStyleProvider$MdSpanStyle.Italic -&gt; InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, italic = true)</ID>
+    <ID>MaxLineLength:RichTextStyleProviders.kt$MarkdownStyleProvider$MdSpanStyle.Strikethrough -&gt; InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, strikethrough = true)</ID>
+    <ID>MaxLineLength:RichTextStyleProviders.kt$MarkdownStyleProvider$MdSpanStyle.Underline -&gt; InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, underline = true)</ID>
+    <ID>MaxLineLength:RopeContracts.kt$RichBlockRangeImpl$"RichBlockRange(id=$id, blockIndex=$blockIndex, charRange=$charRange, lineRange=$lineRange, attributes=$attributes)"</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$LavaSearchQueryService$override</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$LavaSearchQueryService$override suspend</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$LavaSearchQueryService$sql = "SELECT node_id, parent_id, name, type, doc_id, doc_type_id FROM tree_nodes WHERE path = '${path.replace("'", "''")}' LIMIT 1"</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$LavaSearchQueryService$sql = "SELECT root_id, node_id, parent_id, name, type, doc_type_id, path FROM tree_nodes WHERE doc_id = '${docId.replace("'", "''")}' LIMIT 1"</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$LavaSearchQueryService$val</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$LavaSearchQueryService$val commentQuads = quads.filter { it.predicate == "http://www.w3.org/2000/01/rdf-schema#comment" }.associateBy { it.subject }</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$LavaSearchQueryService$val labelQuads = quads.filter { it.predicate == "http://www.w3.org/2000/01/rdf-schema#label" }.associateBy { it.subject }</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$LavaSearchQueryService$val subjects = (quads.map { it.subject } + quads.map { it.obj }.filter { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("lava:") }).distinct()</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public fun observeForwardConnections(subjectIriFlow: Flow&lt;String&gt;, debounceMs: Long = 150L): Flow&lt;List&lt;ForwardConnectionState&gt;&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public fun observeForwardLinks(subjectIriFlow: Flow&lt;String&gt;, debounceMs: Long = 150L): Flow&lt;List&lt;ForwardConnectionState&gt;&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public fun observeIncomingBacklinkGroups(docId: String, entityIris: List&lt;String&gt; = emptyList()): Flow&lt;List&lt;BacklinkGroupState&gt;&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public fun observeSemanticAssertionGroups(docId: String, entityIris: List&lt;String&gt; = emptyList()): Flow&lt;List&lt;SemanticAssertionGroupState&gt;&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public fun observeTypedRelationships(subjectIriFlow: Flow&lt;String&gt;, debounceMs: Long = 150L): Flow&lt;List&lt;TypedRelationshipState&gt;&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public fun observeUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List&lt;String&gt; = emptyList()): Flow&lt;List&lt;UnlinkedMentionItemState&gt;&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public suspend fun getIncomingBacklinkGroups(docId: String, entityIris: List&lt;String&gt; = emptyList()): List&lt;BacklinkGroupState&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public suspend fun getSemanticAssertionGroups(docId: String, entityIris: List&lt;String&gt; = emptyList()): List&lt;SemanticAssertionGroupState&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public suspend fun getUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List&lt;String&gt; = emptyList()): List&lt;UnlinkedMentionItemState&gt;</ID>
+    <ID>MaxLineLength:SearchQueryService.kt$SearchQueryService$public suspend fun searchComposite(query: String, now: Long = Clock.System.now().toEpochMilliseconds()): List&lt;SearchResultItemState&gt;</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("bullet", "Bullet List", "Unordered bulleted list", "•", "Lists", SlashAction.ChangeBlockType(BlockType.ListItem(ListItemType.Bullet)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("callout-danger", "Callout (Danger)", "Danger alert callout box", "⛔", "Callouts", SlashAction.ChangeBlockType(BlockType.Callout(CalloutFlavor.Danger)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("callout-note", "Callout (Note)", "Informational callout box", "ℹ", "Callouts", SlashAction.ChangeBlockType(BlockType.Callout(CalloutFlavor.Note)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("callout-tip", "Callout (Tip)", "Helpful tip callout box", "💡", "Callouts", SlashAction.ChangeBlockType(BlockType.Callout(CalloutFlavor.Tip)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("callout-warning", "Callout (Warning)", "Warning alert callout box", "⚠", "Callouts", SlashAction.ChangeBlockType(BlockType.Callout(CalloutFlavor.Warning)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("class", "Class Annotation", "Linked Data ontology class tag", "{.", "Linked Data", SlashAction.InsertSemanticPill(SpanStyleType.ClassAnnotation("schema:Thing")))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("code", "Code Block", "Syntax-highlighted code container", "&lt;/&gt;", "Advanced", SlashAction.ChangeBlockType(BlockType.CodeBlock()))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("h1", "Heading 1", "Large section heading", "H1", "Headings", SlashAction.ChangeBlockType(BlockType.Heading(1)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("h2", "Heading 2", "Medium section heading", "H2", "Headings", SlashAction.ChangeBlockType(BlockType.Heading(2)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("h3", "Heading 3", "Small section heading", "H3", "Headings", SlashAction.ChangeBlockType(BlockType.Heading(3)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("h4", "Heading 4", "Sub-section heading", "H4", "Headings", SlashAction.ChangeBlockType(BlockType.Heading(4)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("h5", "Heading 5", "Minor heading", "H5", "Headings", SlashAction.ChangeBlockType(BlockType.Heading(5)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("h6", "Heading 6", "Paragraph-level heading", "H6", "Headings", SlashAction.ChangeBlockType(BlockType.Heading(6)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("numbered", "Numbered List", "Ordered numbered list", "1.", "Lists", SlashAction.ChangeBlockType(BlockType.ListItem(ListItemType.Ordered)))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("paragraph", "Text", "Plain text paragraph", "¶", "Basic Blocks", SlashAction.ChangeBlockType(BlockType.Paragraph))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("predicate", "Predicate Property", "Linked Data predicate assertion", "{+", "Linked Data", SlashAction.InsertSemanticPill(SpanStyleType.Predicate("lava:entity/Subject", "lava:property/predicate")))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("quote", "Quote", "Indented blockquote", "”", "Advanced", SlashAction.ChangeBlockType(BlockType.Blockquote))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("subject", "Subject Entity", "Linked Data subject declaration", "{=", "Linked Data", SlashAction.InsertSemanticPill(SpanStyleType.Subject("lava:entity/Subject")))</ID>
+    <ID>MaxLineLength:SlashCommandModels.kt$SlashCommandCatalog$SlashMenuItem("task", "Task List", "Interactive checklist item", "☑", "Lists", SlashAction.ChangeBlockType(BlockType.ListItem(ListItemType.Task, checked = false)))</ID>
+    <ID>MaxLineLength:TextCrdt.kt$TextCrdt$public</ID>
+    <ID>MaxLineLength:TextCrdt.kt$TextCrdtSerializer$private val deletionsSerializer: KSerializer&lt;ReversibleDeletions&lt;FugueId&gt;&gt; = ReversibleDeletionsSerializer(FugueId.serializer())</ID>
+    <ID>MaxLineLength:TextEditorController.kt$BaseEditorController$(currentOverlay is ActiveEditorOverlay.None || currentOverlay is ActiveEditorOverlay.InlineActionBar)</ID>
+    <ID>MaxLineLength:TextEditorController.kt$BaseEditorController$if</ID>
+    <ID>MaxLineLength:TextEditorController.kt$BaseEditorController$if (activeLocalEdits.load() &gt; 0 || localMutationEpoch.load() != epochBefore || newRope !== document.currentRope) return</ID>
+    <ID>MaxLineLength:TreeProjection.kt$TreeProjection$upsertNodeOnDispatcher(nodeId, parentForDb, meta.name, type, targetDocId, docTypeId, meta.sortOrder, meta.updatedAt)</ID>
+    <ID>MaxLineLength:TreeStore.kt$LavaTreeStore$collectEager(null, isAncestorPinned = pinned.contains(rootId) || pinned.contains(ReplicatedTree.ROOT_ID) || pinned.contains(""))</ID>
+    <ID>MaxLineLength:TreeStore.kt$LavaTreeStore$override suspend</ID>
+    <ID>MaxLineLength:TreeStore.kt$LavaTreeStore$targetRoot.createDocAlias(node.name, node.docId, node.docTypeId, parentFolderId, node.sortOrder).nodeId</ID>
+    <ID>MaxLineLength:TreeStore.kt$LavaTreeStore$targetRoot.createDocRef(node.name, node.docId, node.docTypeId, parentFolderId, node.sortOrder).nodeId</ID>
+    <ID>MaxLineLength:TreeStore.kt$LavaTreeStore$val isFolderIdPassedAsType = parentFolderId == null &amp;&amp; (docTypeId.startsWith("Folder:") || (!docTypeId.contains("type") &amp;&amp; !docTypeId.contains("markdown") &amp;&amp; !docTypeId.contains("text")))</ID>
+    <ID>MaxLineLength:TreeStore.kt$TreeStore$public suspend</ID>
+    <ID>MaxLineLength:TreeStore.kt$TreeStore$public suspend fun createCrossRootAlias(sourceRootId: String, nodeId: String, targetRootId: String, targetParentId: String?, sortOrder: Double = 0.0): TreeNodeItemState.DocAlias?</ID>
+    <ID>MaxLineLength:TreeStore.kt$TreeStore$public suspend fun createDocAlias(rootId: String, docId: String, name: String, docTypeId: String = "lava:type:markdown-ld", parentFolderId: String? = null, sortOrder: Double = 0.0): TreeNodeItemState.DocAlias</ID>
+    <ID>MaxLineLength:TreeStore.kt$TreeStore$public suspend fun createDocRef(rootId: String, docId: String, name: String, docTypeId: String = "lava:type:markdown-ld", parentFolderId: String? = null, sortOrder: Double = 0.0): TreeNodeItemState.DocRef</ID>
+    <ID>MaxLineLength:TreeStore.kt$TreeStore$public suspend fun createFolder(rootId: String, name: String, parentFolderId: String? = null, sortOrder: Double = 0.0): TreeNodeItemState.Folder</ID>
+    <ID>MaxLineLength:TreeStore.kt$TreeStore$public suspend fun moveNodeAcrossRoots(sourceRootId: String, nodeId: String, targetRootId: String, targetParentId: String?, sortOrder: Double = 0.0): Boolean</ID>
+    <ID>MaxLineLength:TreeStore.kt$TreeStore$public suspend fun relinkAlias(rootId: String, nodeId: String, newDocId: String, newDocTypeId: String = "lava:type:markdown-ld", newName: String? = null): Boolean</ID>
+    <ID>MaxLineLength:TreeStore.kt$TreeStore$public suspend fun setNodePinned(rootId: String, nodeId: String, pinned: Boolean)</ID>
+    <ID>MaxLineLength:TreeViewStateStore.kt$SqliteTreeExpansionStorage$driver.execute(identifier = null, sql = "DELETE FROM tree_expansion_states WHERE root_id = '$escRoot'", parameters = 0)</ID>
+    <ID>MaxLineLength:TreeViewStateStore.kt$SqliteTreeExpansionStorage$override suspend</ID>
+    <ID>MaxLineLength:TreeViewStateStore.kt$SqliteTreeExpansionStorage$sql = "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', $expandedInt, $now)"</ID>
+    <ID>MaxLineLength:TreeViewStateStore.kt$SqliteTreeExpansionStorage$sql = "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', 1, $now)"</ID>
+    <ID>MaxLineLength:TreeViewStateStore.kt$SqliteTreeExpansionStorage$sql = "SELECT node_id FROM tree_expansion_states WHERE root_id = '${rootId.replace("'", "''")}' AND is_expanded = 1"</ID>
+    <ID>MayBeConst:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$private val CREATE_FTS_DOCUMENTS: String = """ CREATE VIRTUAL TABLE IF NOT EXISTS fts_documents USING fts5( doc_id UNINDEXED, root_id UNINDEXED, title, content, tokenize = 'unicode61' ) """</ID>
+    <ID>MayBeConst:QuadStoreProjection.kt$QuadStoreProjection.Companion$private val CREATE_IDX_OPS: String = """ CREATE INDEX IF NOT EXISTS idx_quads_ops ON ld_quads(object, predicate, subject) """</ID>
+    <ID>MayBeConst:QuadStoreProjection.kt$QuadStoreProjection.Companion$private val CREATE_IDX_PSO: String = """ CREATE INDEX IF NOT EXISTS idx_quads_pso ON ld_quads(predicate, subject, object) """</ID>
+    <ID>MayBeConst:QuadStoreProjection.kt$QuadStoreProjection.Companion$private val CREATE_IDX_SPO: String = """ CREATE INDEX IF NOT EXISTS idx_quads_spo ON ld_quads(subject, predicate, object) """</ID>
+    <ID>MayBeConst:QuadStoreProjection.kt$QuadStoreProjection.Companion$private val CREATE_LD_QUADS: String = """ CREATE TABLE IF NOT EXISTS ld_quads ( doc_id TEXT NOT NULL, subject TEXT NOT NULL, predicate TEXT NOT NULL, object TEXT NOT NULL, graph TEXT NOT NULL DEFAULT '', lamport INTEGER NOT NULL, PRIMARY KEY (doc_id, subject, predicate, object, graph) ) """</ID>
+    <ID>MayBeConst:TreeProjection.kt$TreeProjection.Companion$private val CREATE_DOCUMENTS: String = """ CREATE TABLE IF NOT EXISTS documents ( doc_id TEXT NOT NULL PRIMARY KEY, root_id TEXT NOT NULL, doc_type_id TEXT NOT NULL, title TEXT NOT NULL, primary_subject TEXT, primary_type TEXT, primary_label TEXT, primary_comment TEXT, version_lamport INTEGER NOT NULL, updated_at INTEGER NOT NULL ) """</ID>
+    <ID>MayBeConst:TreeProjection.kt$TreeProjection.Companion$private val CREATE_PROJECTION_WATERMARKS: String = """ CREATE TABLE IF NOT EXISTS projection_watermarks ( entity_id TEXT NOT NULL PRIMARY KEY, watermark_lamport INTEGER NOT NULL, watermark_hash TEXT NOT NULL, projected_at INTEGER NOT NULL ) """</ID>
+    <ID>MayBeConst:TreeProjection.kt$TreeProjection.Companion$private val CREATE_TREE_EXPANSION_STATES: String = """ CREATE TABLE IF NOT EXISTS tree_expansion_states ( root_id TEXT NOT NULL, node_id TEXT NOT NULL, is_expanded INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (root_id, node_id) ) """</ID>
+    <ID>MayBeConst:TreeProjection.kt$TreeProjection.Companion$private val CREATE_TREE_NODES: String = """ CREATE TABLE IF NOT EXISTS tree_nodes ( node_id TEXT NOT NULL PRIMARY KEY, root_id TEXT NOT NULL, parent_node_id TEXT, name TEXT NOT NULL, type TEXT NOT NULL, target_doc_id TEXT, doc_type_id TEXT, sort_order REAL NOT NULL DEFAULT 0.0, updated_at INTEGER NOT NULL ) """</ID>
+    <ID>NestedBlockDepth:BTreeRichTextRope.kt$BTreeRichTextRope$public fun resolveInsertEntityIndex( index: Int, bias: CaretBias = CaretBias.Right, ): Int</ID>
+    <ID>NestedBlockDepth:BlockDecomposer.kt$BlockDecomposer$public fun decompose( rawText: String, spans: List&lt;EditorSpan&gt; = emptyList(), ): List&lt;EditorBlock&gt;</ID>
+    <ID>NestedBlockDepth:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.HtmlXmlTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>NestedBlockDepth:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.TurtleSparqlTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>NestedBlockDepth:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$internal fun sanitizeFtsQuery(query: String): String</ID>
+    <ID>NestedBlockDepth:KuiltCryptoProvider.kt$KuiltCryptoProviderInitializer$internal fun ensureRegistered(): CryptographyProvider</ID>
+    <ID>NestedBlockDepth:MDLDCodec.kt$MDLDAttributeGrammar$public fun parseAttributes(rawBracesContent: String): MDLDPayload?</ID>
+    <ID>NestedBlockDepth:MDLDCodec.kt$MDLDCodec$private fun extractMdldBlockAndInlines( children: List&lt;ASTNode&gt;, sourceText: String, isHeading: Boolean, ): Triple&lt;MDLDPayload?, String, List&lt;ParsedMdldInlineSpan&gt;&gt;</ID>
+    <ID>NestedBlockDepth:MDLDCodec.kt$MDLDCodec$private fun extractMdldInlineNodes( children: List&lt;ASTNode&gt;, sourceText: String, ): Pair&lt;String, List&lt;ParsedMdldInlineSpan&gt;&gt;</ID>
+    <ID>NestedBlockDepth:MDLDCodec.kt$MdldAttributesSequentialParser$override fun parse(tokens: TokensCache, rangesToGlue: List&lt;IntRange&gt;): SequentialParser.ParsingResult</ID>
+    <ID>NestedBlockDepth:MDLDCodec.kt$MdldBracketCarrierParser$override fun parse(tokens: TokensCache, rangesToGlue: List&lt;IntRange&gt;): SequentialParser.ParsingResult</ID>
+    <ID>NestedBlockDepth:MDLDCodec.kt$QuadExtractor$public fun extractQuads(rope: MdldRichTextRope, docId: String): List&lt;Quad&gt;</ID>
+    <ID>NestedBlockDepth:MDLDCodec.kt$QuadExtractor$public fun extractQuadsForTarget( rope: MdldRichTextRope, docId: String, target: QuadExtractionTarget, ): List&lt;Quad&gt;</ID>
+    <ID>NestedBlockDepth:MDLDParser.kt$MDLDParser$private fun tokenize(input: String): List&lt;Token&gt;</ID>
+    <ID>NestedBlockDepth:MarkdownAutoTransforms.kt$MarkdownAutoTransforms$public fun checkInlineDelimiterTransform( docText: String, docOffset: Int, ): InlineDelimiterResult</ID>
+    <ID>NestedBlockDepth:MarkdownCodec.kt$MarkdownSerializer$internal fun &lt;B, S&gt; serializeRichTextRope( rope: RichTextRope&lt;B, S&gt;, range: IntRange, markdownAttributes: (B) -&gt; BlockAttributes, serializeInlines: (plainText: String, blockStartOffset: Int, spans: List&lt;RichSpanRange&lt;S&gt;&gt;) -&gt; String, serializeCustomBlock: (attributes: B, blockPlainText: String) -&gt; String? = { _, _ -&gt; null }, blockTrailingSuffix: (B) -&gt; String = { "" }, customSeparator: (prev: B, curr: B) -&gt; String? = { _, _ -&gt; null }, ): String</ID>
+    <ID>NestedBlockDepth:MarkdownCodec.kt$UnderlineTagParser$override fun parse(tokens: TokensCache, rangesToGlue: List&lt;IntRange&gt;): SequentialParser.ParsingResult</ID>
+    <ID>NestedBlockDepth:MarkdownCodec.kt$internal fun &lt;B, S&gt; RichTextEditor&lt;B, S&gt;.insertParsedRichBlocks( index: Int, parsedBlocks: List&lt;ParsedRichBlock&lt;B, S&gt;&gt;, isEmptyDefaultBlock: (B) -&gt; Boolean, mergeFirstBlockWhenNonEmpty: ((existing: B, incoming: B) -&gt; B?)? = null, )</ID>
+    <ID>NestedBlockDepth:MdEditorController.kt$MdEditorController$private fun tryApplyInlineDelimiterAutoTransform( block: RichBlockRange&lt;MdBlock&gt;, caretAfter: Int, typedChar: Char, ): Boolean</ID>
+    <ID>NestedBlockDepth:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$override fun complete(context: MdldCompletionContext): List&lt;MdldCompletionCandidate&gt;</ID>
+    <ID>NestedBlockDepth:MdldEditorController.kt$MdldEditorController$private fun tryApplyMarkdownInlineDelimiterAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, typedChar: Char, ): Boolean</ID>
+    <ID>NestedBlockDepth:MetricBTree.kt$MetricBTree$private fun joinNodes(left: Node&lt;E, M&gt;, right: Node&lt;E, M&gt;): Node&lt;E, M&gt;</ID>
+    <ID>NestedBlockDepth:MetricBTree.kt$MetricBTree$private fun splitNodeAt(node: Node&lt;E, M&gt;, index: Int): Pair&lt;Node&lt;E, M&gt;, Node&lt;E, M&gt;&gt;</ID>
+    <ID>NestedBlockDepth:RichText.kt$RichText.RichTextEditorTransaction$@Suppress("UNCHECKED_CAST") private fun rebindTrailingContinuationBlocksOnSplit( sourceBlockIndex: Int, sourceAttrs: BlockAttributes, newBlockAttrs: BlockAttributes, timestamp: Long, )</ID>
+    <ID>NestedBlockDepth:SemanticLinkRouter.kt$public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLocation?</ID>
+    <ID>ReturnCount:Access.kt$RootAccessPolicy$public fun canWrite(memberKeyHex: String): Boolean</ID>
+    <ID>ReturnCount:Access.kt$RootAccessPolicy$public fun verifyCommitAuthorized(authorPublicKeyHex: String): CommitAuthorizationResult</ID>
+    <ID>ReturnCount:AccessPolicyStore.kt$LavaAccessPolicyStore$private fun getOrCreatePolicyFlow( rootId: String, initialFactory: () -&gt; RootAccessPolicyState = { RootAccessPolicyState(rootId = rootId) }, ): Pair&lt;MutableStateFlow&lt;RootAccessPolicyState&gt;, Boolean&gt;</ID>
+    <ID>ReturnCount:AccessPolicyStore.kt$LavaAccessPolicyStore$private suspend fun loadPolicy(rootId: String): RootAccessPolicy?</ID>
+    <ID>ReturnCount:AttributeMap.kt$AttributeMap$override fun piece(other: AttributeMap&lt;K, V&gt;): AttributeMap&lt;K, V&gt;</ID>
+    <ID>ReturnCount:BTreeBaseTextRope.kt$BTreeBaseTextRope$override fun blockById(blockId: BlockId): R?</ID>
+    <ID>ReturnCount:BTreeBaseTextRope.kt$BTreeBaseTextRope$override fun indexToPosition(index: Int): Position</ID>
+    <ID>ReturnCount:BTreeBaseTextRope.kt$BTreeBaseTextRope$override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int?</ID>
+    <ID>ReturnCount:BTreeBaseTextRope.kt$BTreeBaseTextRope$override fun text(range: IntRange): String</ID>
+    <ID>ReturnCount:BTreeBaseTextRope.kt$BTreeBaseTextRope.Companion$fun isNodeLess(a: FugueTreeNode, b: FugueTreeNode): Boolean</ID>
+    <ID>ReturnCount:BTreeBaseTextRope.kt$BTreeBaseTextRope.Companion$internal fun &lt;V&gt; extractOrderedBaseIds(baseSequence: Fugue&lt;V&gt;): List&lt;FugueId&gt;</ID>
+    <ID>ReturnCount:BTreeRichTextRope.kt$BTreeRichTextRope$override fun spansAt(index: Int): List&lt;RichSpanRange&lt;Span&gt;&gt;</ID>
+    <ID>ReturnCount:BTreeRichTextRope.kt$BTreeRichTextRope$override fun spansIn(range: IntRange): List&lt;RichSpanRange&lt;Span&gt;&gt;</ID>
+    <ID>ReturnCount:BTreeRichTextRope.kt$BTreeRichTextRope$private fun reconcileSingleEntityMarker( currentTree: MetricBTree&lt;RichTextEntity, RichTextMetric&gt;, entityIndex: Int, markerMap: MutableMap&lt;BlockId, Int&gt;, ): MetricBTree&lt;RichTextEntity, RichTextMetric&gt;</ID>
+    <ID>ReturnCount:BTreeRichTextRope.kt$BTreeRichTextRope$private fun resolveSpanByIdWithOrder(spanId: SpanId): Pair&lt;Int, RichSpanRange&lt;Span&gt;&gt;?</ID>
+    <ID>ReturnCount:BTreeRichTextRope.kt$RichTextMetricMonoid$override fun combine(a: RichTextMetric, b: RichTextMetric): RichTextMetric</ID>
+    <ID>ReturnCount:BTreeTextRope.kt$BTreeTextRope$fun insertEntities(entityIndex: Int, entities: List&lt;TextEntity&gt;): BTreeTextRope</ID>
+    <ID>ReturnCount:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter$public fun tokenize(text: String, languageTag: String): List&lt;SyntaxTokenRange&gt;</ID>
+    <ID>ReturnCount:DocumentStore.kt$LavaDocumentStore$override fun getOrCreateDocument(docId: String, docTypeId: String): Document&lt;*, TextRope, out TextEditor&gt;</ID>
+    <ID>ReturnCount:DocumentStore.kt$LavaDocumentStore$private suspend fun getDocTypeIdOrNullInternal(docId: String): String?</ID>
+    <ID>ReturnCount:DocumentUrlHelper.kt$DocumentUrlHelper$public fun parseUrl(url: String): ParsedLavaUrl?</ID>
+    <ID>ReturnCount:DualCoordinateTranslator.kt$DualCoordinateTranslator$public fun shouldExpandSpanAt(span: EditorSpan, unicodeIndex: Int): Boolean</ID>
+    <ID>ReturnCount:DualCoordinateTranslator.kt$DualCoordinateTranslator$public fun unicodeToBlockCoordinate(docUnicodeIndex: Int): BlockCoordinate</ID>
+    <ID>ReturnCount:FTS5SearchProjection.kt$FTS5SearchProjection$internal fun searchOnDispatcher(query: String): List&lt;SearchResult&gt;</ID>
+    <ID>ReturnCount:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$internal fun sanitizeFtsQuery(query: String): String</ID>
+    <ID>ReturnCount:FragmentResolver.kt$FragmentResolver$private fun resolveByEntityIRI( richText: RichText&lt;*, MDLDPayload&gt;, fragment: String, ): FragmentResolution?</ID>
+    <ID>ReturnCount:FragmentResolver.kt$FragmentResolver$public fun resolve( rope: MdldRichTextRope, fragment: String, ): FragmentResolution?</ID>
+    <ID>ReturnCount:FragmentResolver.kt$FragmentResolver$public fun resolve(richText: RichText&lt;*, MDLDPayload&gt;, fragment: String): FragmentResolution?</ID>
+    <ID>ReturnCount:FragmentResolver.kt$FragmentResolver$public fun resolveHeading( rope: RichTextRope&lt;BlockAttributes, *&gt;, fragment: String, ): FragmentResolution?</ID>
+    <ID>ReturnCount:InviteService.kt$LavaInviteService$override fun parsePairingPayload(uriOrText: String): PairingPayload?</ID>
+    <ID>ReturnCount:InviteService.kt$LavaInviteService$override fun parseRootInviteUri(uriOrText: String): RootInvite?</ID>
+    <ID>ReturnCount:LavaRendezvous.kt$LavaRendezvous$public fun parsePairingUri(uriOrText: String): io.github.ptitjes.lava.core.repository.PairingPayloadState?</ID>
+    <ID>ReturnCount:LavaRendezvous.kt$LavaRendezvous$public fun parseRootInviteUri(uriOrText: String): RootInviteState?</ID>
+    <ID>ReturnCount:LavaRoot.kt$LavaRoot$public fun getNode(nodeId: String): LavaTreeNode?</ID>
+    <ID>ReturnCount:LavaRoot.kt$LavaRoot$public fun resolvePathAlias(pathSegments: List&lt;String&gt;): PathAliasResolution?</ID>
+    <ID>ReturnCount:LavaRoot.kt$LavaRoot$public suspend fun deleteNode(nodeId: String): Boolean</ID>
+    <ID>ReturnCount:LavaRoot.kt$LavaRoot$public suspend fun relinkAlias( nodeId: String, newDocId: String, newDocTypeId: String = "lava:type:markdown-ld", newName: String? = null, ): Boolean</ID>
+    <ID>ReturnCount:MDLDCodec.kt$MDLDAttributeGrammar$private fun isCurieOrPropertyToken(token: String): Boolean</ID>
+    <ID>ReturnCount:MDLDCodec.kt$MDLDAttributeGrammar$public fun parseAttributes(rawBracesContent: String): MDLDPayload?</ID>
+    <ID>ReturnCount:MDLDCodec.kt$MDLDCodec$fun consumeAttachedLd(nodes: List&lt;ASTNode&gt;, fromIndex: Int): Pair&lt;MDLDPayload, Int&gt;?</ID>
+    <ID>ReturnCount:MDLDCodec.kt$MDLDCodec$private fun extractCodeFenceInfoLd(rawInfo: String): Pair&lt;String, MDLDPayload?&gt;</ID>
+    <ID>ReturnCount:MDLDCodec.kt$MdldBracketCarrierParser$private fun hasTrailingLdAttributes(text: CharSequence, fromOffset: Int, limitOffset: Int): Boolean</ID>
+    <ID>ReturnCount:MDLDCodec.kt$MdldGeneratedLexer$override fun advance(): IElementType?</ID>
+    <ID>ReturnCount:MDLDCodec.kt$QuadExtractor$public fun expandCurieOrIri( token: String, prefixes: Map&lt;String, String&gt;, currentSubjectBase: String, ): String</ID>
+    <ID>ReturnCount:MDLDCodec.kt$QuadExtractor$public fun extractQuadsForTarget( rope: MdldRichTextRope, docId: String, target: QuadExtractionTarget, ): List&lt;Quad&gt;</ID>
+    <ID>ReturnCount:MarkdownAutoTransforms.kt$MarkdownAutoTransforms$public fun checkBlockPrefixTransform( block: EditorBlock, offsetInBlock: Int, insertedText: String = "", ): PrefixTransformResult</ID>
+    <ID>ReturnCount:MarkdownAutoTransforms.kt$MarkdownAutoTransforms$public fun checkInlineDelimiterTransform( docText: String, docOffset: Int, ): InlineDelimiterResult</ID>
+    <ID>ReturnCount:MarkdownCodec.kt$LavaCalloutMarkerProvider$override fun createMarkerBlocks( pos: LookaheadText.Position, productionHolder: ProductionHolder, stateInfo: MarkerProcessor.StateInfo, ): List&lt;MarkerBlock&gt;</ID>
+    <ID>ReturnCount:MarkdownCodec.kt$MarkdownCodec$internal fun extractListItemWrapper(listItemNode: ASTNode, sourceText: String): BlockWrapper.ListItem</ID>
+    <ID>ReturnCount:MarkdownCodec.kt$MarkdownSerializer$internal fun &lt;B, S&gt; serializeRichTextRope( rope: RichTextRope&lt;B, S&gt;, range: IntRange, markdownAttributes: (B) -&gt; BlockAttributes, serializeInlines: (plainText: String, blockStartOffset: Int, spans: List&lt;RichSpanRange&lt;S&gt;&gt;) -&gt; String, serializeCustomBlock: (attributes: B, blockPlainText: String) -&gt; String? = { _, _ -&gt; null }, blockTrailingSuffix: (B) -&gt; String = { "" }, customSeparator: (prev: B, curr: B) -&gt; String? = { _, _ -&gt; null }, ): String</ID>
+    <ID>ReturnCount:MarkdownCodec.kt$MarkdownSerializer$internal fun serializeInlineSpans( plainText: String, blockStartOffset: Int, spans: List&lt;RichSpanRange&lt;MdSpan&gt;&gt;, ): String</ID>
+    <ID>ReturnCount:MarkdownCodec.kt$MarkdownSerializer$private fun computeBlockSeparator( prevAttrs: BlockAttributes, currAttrs: BlockAttributes, currProj: BlockWrapperProjection, ): String</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$override fun deleteBackward()</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$override fun insertNewline()</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$override fun typeText(text: String)</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$private fun tryApplyBlockPrefixAutoTransform( block: RichBlockRange&lt;MdBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$private fun tryApplyInlineDelimiterAutoTransform( block: RichBlockRange&lt;MdBlock&gt;, caretAfter: Int, typedChar: Char, ): Boolean</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$private fun updateOrTriggerSlashMenuOnType( typedText: String, wasCollapsed: Boolean, caretBefore: Int, caretAfter: Int, currentBlock: RichBlockRange&lt;MdBlock&gt;, ): Boolean</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$public fun applyLinkPopover(url: String, title: String = "", carrierText: String = "")</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$public fun cutSelectionMarkdown(): String?</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$public fun executeSelectedSlashCommand(item: EditorSlashCommandItem? = null): Boolean</ID>
+    <ID>ReturnCount:MdEditorController.kt$MdEditorController$public fun handleTab(isShift: Boolean): Boolean</ID>
+    <ID>ReturnCount:MdRichTextSchema.kt$public fun RichTextEditor&lt;MdBlock, *&gt;.indentBlock(blockId: BlockId): Boolean</ID>
+    <ID>ReturnCount:MdRichTextSchema.kt$public fun RichTextEditor&lt;MdBlock, *&gt;.outdentBlock(blockId: BlockId): Boolean</ID>
+    <ID>ReturnCount:MdRichTextSchema.kt$public fun RichTextEditor&lt;MdBlock, *&gt;.toggleTaskChecked(blockId: BlockId): Boolean</ID>
+    <ID>ReturnCount:MdRichTextSchema.kt$public fun isRangeFullyCoveredBySpans( range: IntRange, matchingSpans: List&lt;RichSpanRange&lt;*&gt;&gt;, ): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$override fun deleteBackward()</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$override fun insertNewline()</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$override fun typeText(text: String)</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$private fun tryApplyMarkdownBlockPrefixAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$private fun tryApplyMarkdownInlineDelimiterAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, typedChar: Char, ): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$private fun tryApplyMdldBracesAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$private fun tryApplyPrefixDeclarationAutoTransform( block: RichBlockRange&lt;MdldBlock&gt;, caretAfter: Int, ): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$private fun updateOrTriggerMdldCompletionOnType( typedText: String, wasCollapsed: Boolean, caretBefore: Int, caretAfter: Int, currentBlock: RichBlockRange&lt;MdldBlock&gt;, )</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$private fun updateOrTriggerSlashMenuOnType( typedText: String, wasCollapsed: Boolean, caretBefore: Int, caretAfter: Int, currentBlock: RichBlockRange&lt;MdldBlock&gt;, ): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$public fun acceptSelectedCompletionCandidate(candidate: MdldCompletionCandidate? = null): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$public fun applyLinkPopover(url: String, title: String = "", carrierText: String = "")</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$public fun cutSelectionMdld(): String?</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$public fun executeSelectedSlashCommand(item: EditorSlashCommandItem? = null): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$public fun handleTab(isShift: Boolean): Boolean</ID>
+    <ID>ReturnCount:MdldEditorController.kt$MdldEditorController$public fun revealEntity(iriOrFragment: String): Boolean</ID>
+    <ID>ReturnCount:MdldRichTextSchema.kt$public fun MdldRichTextEditor.indentMdldBlock(blockId: BlockId): Boolean</ID>
+    <ID>ReturnCount:MdldRichTextSchema.kt$public fun MdldRichTextEditor.outdentMdldBlock(blockId: BlockId): Boolean</ID>
+    <ID>ReturnCount:MdldRichTextSchema.kt$public fun MdldRichTextEditor.toggleMdldTaskChecked(blockId: BlockId): Boolean</ID>
+    <ID>ReturnCount:MetricBTree.kt$MetricBTree$private fun rebalanceChildIfNeeded(children: ArrayList&lt;Node&lt;E, M&gt;&gt;, idx: Int)</ID>
+    <ID>ReturnCount:MetricBTree.kt$MetricBTree$public fun concat(other: MetricBTree&lt;E, M&gt;): MetricBTree&lt;E, M&gt;</ID>
+    <ID>ReturnCount:MetricBTree.kt$MetricBTree$public fun findByMetric(predicate: (M) -&gt; Boolean): MetricLookup&lt;E, M&gt;</ID>
+    <ID>ReturnCount:MetricBTree.kt$MetricBTree$public fun insertAll(index: Int, elements: Collection&lt;E&gt;): MetricBTree&lt;E, M&gt;</ID>
+    <ID>ReturnCount:MetricBTree.kt$MetricBTree$public fun prefixSummary(endExclusive: Int): M</ID>
+    <ID>ReturnCount:MetricBTree.kt$MetricBTree$public fun rangeSummary(startIndex: Int, endExclusive: Int): M</ID>
+    <ID>ReturnCount:MetricBTree.kt$MetricBTree$public fun removeRange(range: IntRange): MetricBTree&lt;E, M&gt;</ID>
+    <ID>ReturnCount:MetricBTree.kt$MetricBTree$public fun splitAt(index: Int): Pair&lt;MetricBTree&lt;E, M&gt;, MetricBTree&lt;E, M&gt;&gt;</ID>
+    <ID>ReturnCount:ProfileDirectoryResolver.kt$ProfileDirectoryResolver$public fun resolve( args: Array&lt;String&gt; = emptyArray(), env: Map&lt;String, String&gt; = emptyMap(), osName: String = "", userHome: String = "", localAppData: String = "", ): String</ID>
+    <ID>ReturnCount:ReplicatedTree.kt$ReplicatedTree.Companion$public suspend fun &lt;K, M&gt; load( store: DurableStore, keyPrefix: String, replicaId: String, kindSerializer: KSerializer&lt;K&gt;, metadataSerializer: KSerializer&lt;M&gt;, ): ReplicatedTree&lt;K, M&gt;?</ID>
+    <ID>ReturnCount:ReversibleDeletions.kt$ReversibleDeletions$override fun piece(other: ReversibleDeletions&lt;Id&gt;): ReversibleDeletions&lt;Id&gt;</ID>
+    <ID>ReturnCount:RichText.kt$RichText.RichTextEditorTransaction$override fun joinBlock(blockId: BlockId): Boolean</ID>
+    <ID>ReturnCount:RichText.kt$RichText.RichTextEditorTransaction$private fun findActiveBlockMarkerIdForNewline(newlineId: FugueId): FugueId?</ID>
+    <ID>ReturnCount:RichTextStyleProviders.kt$MarkdownStyleProvider$internal fun computeOrderedItemNumber( projections: List&lt;io.github.ptitjes.lava.core.crdt.block.BlockWrapperProjection&gt;, targetBlockIndex: Int, ): Int?</ID>
+    <ID>ReturnCount:SemanticLinkRouter.kt$SemanticLinkRouter$public fun resolveTarget( rope: MdldRichTextRope, targetIriOrUrl: String, ): SemanticNavigationTarget?</ID>
+    <ID>ReturnCount:SemanticLinkRouter.kt$public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLocation?</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$protected fun computeWordRangeInRope(rope: TextRope, index: Int): IntRange</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$protected fun findNextGraphemeOffset(rope: TextRope, index: Int): Int</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$protected fun findPreviousGraphemeOffset(rope: TextRope, index: Int): Int</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$protected open fun onDocumentRopeUpdated(newRope: R)</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$public open fun cutSelection(): String?</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$public open fun deleteBackward()</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$public open fun deleteForward()</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$public open fun deleteWordBackward()</ID>
+    <ID>ReturnCount:TextEditorController.kt$BaseEditorController$public open fun deleteWordForward()</ID>
+    <ID>ReturnCount:TextPersistence.kt$public suspend fun loadMdDocument( store: DurableStore, docId: String, replicaId: ReplicaId, ): MdRichText?</ID>
+    <ID>ReturnCount:TextPersistence.kt$public suspend fun loadMdldDocument( store: DurableStore, docId: String, replicaId: ReplicaId, ): MdldRichText?</ID>
+    <ID>ReturnCount:TextPersistence.kt$public suspend fun loadTextDocument( store: DurableStore, docId: String, replicaId: ReplicaId, ): Text?</ID>
+    <ID>ReturnCount:TreeProjection.kt$TreeProjection$public fun resolvePathAliasFromTree( pathSegments: List&lt;String&gt;, tree: ReplicatedTree&lt;LavaNodeKind, LavaNodeMetadata&gt;, ): PathAliasResolution?</ID>
+    <ID>ReturnCount:TreeState.kt$TreeState$public fun contains(nodeId: String): Boolean</ID>
+    <ID>ReturnCount:TreeState.kt$TreeState$public fun deleteNode( replica: ReplicaId, timestamp: Long, nodeId: String, ): TreeEditResult&lt;K, M, Boolean&gt;</ID>
+    <ID>ReturnCount:TreeState.kt$TreeState$public fun move( replica: ReplicaId, timestamp: Long, nodeId: String, newParent: String, ): TreeEditResult&lt;K, M, Boolean&gt;</ID>
+    <ID>ReturnCount:TreeStore.kt$LavaTreeStore$internal fun getEagerDocIdsSync(rootId: String): Set&lt;String&gt;</ID>
+    <ID>ReturnCount:TreeStore.kt$LavaTreeStore$private fun getOrCreateTreeFlow( rootId: String, initialFactory: () -&gt; List&lt;TreeNodeItemState&gt; = { emptyList() }, ): Pair&lt;MutableStateFlow&lt;List&lt;TreeNodeItemState&gt;&gt;, Boolean&gt;</ID>
+    <ID>ReturnCount:UndoManager.kt$UndoManager$private fun shouldCoalesce(op: O): Boolean</ID>
+    <ID>ReturnCount:UndoableFugue.kt$UndoableFugue$public fun toList(): List&lt;V&gt;</ID>
+    <ID>ReturnCount:WorkspaceGeometry.kt$public fun PaneNode.tearOffTab( tabId: String, bounds: WindowBounds = WindowBounds(), ): Pair&lt;PaneNode, DetachedWindow?&gt;</ID>
+    <ID>SwallowedException:Access.kt$RootAccessPolicy$e: Exception</ID>
+    <ID>ThrowsCount:Identity.kt$PairingQRCode.Companion$public fun parsePayload(payload: String): PairingQRPayload</ID>
+    <ID>ThrowsCount:Identity.kt$public fun parseContactCardUri(uri: String): ContactCard</ID>
+    <ID>TooGenericExceptionCaught:Access.kt$RootAccessPolicy$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Coroutines.kt$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:FileSystemDurableStore.kt$FileSystemDurableStore$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$e: Exception</ID>
+    <ID>TooManyFunctions:Access.kt$RootAccessPolicy : Quilted</ID>
+    <ID>TooManyFunctions:AccessPolicyStore.kt$LavaAccessPolicyStore : AccessPolicyStore</ID>
+    <ID>TooManyFunctions:AttributeMap.kt$AttributeMap&lt;K, V : Quilted&lt;V&gt;&gt; : Quilted</ID>
+    <ID>TooManyFunctions:BTreeBaseTextRope.kt$BTreeBaseTextRope&lt;E : BaseTextEntity, M : BaseTextMetric, out R : BlockRange&gt; : TextRopeCharSequence</ID>
+    <ID>TooManyFunctions:BTreeRichTextRope.kt$BTreeRichTextRope&lt;out Block, out Span&gt; : BTreeBaseTextRopeRichTextRope</ID>
+    <ID>TooManyFunctions:ContactStore.kt$LavaContactStore : ContactStoreAutoCloseable</ID>
+    <ID>TooManyFunctions:DeviceRegistryStore.kt$LavaDeviceRegistryStore : DeviceRegistryStoreAutoCloseable</ID>
+    <ID>TooManyFunctions:Document.kt$BaseEditorTransaction&lt;S : DocumentCrdt&lt;S&gt;, B : BTreeBaseTextRope&lt;*, *, *&gt;, U : UndoOperation&lt;K&gt;, K&gt; : TextRopeCharSequence</ID>
+    <ID>TooManyFunctions:Document.kt$Document&lt;S : DocumentCrdt&lt;S&gt;, out R : TextRope, E&gt; : TextRopeAutoCloseableCharSequence</ID>
+    <ID>TooManyFunctions:DocumentStore.kt$DocumentStore : AutoCloseable</ID>
+    <ID>TooManyFunctions:DocumentStore.kt$LavaDocumentStore : DocumentStore</ID>
+    <ID>TooManyFunctions:DurableStore.kt$DurableStoreKeys</ID>
+    <ID>TooManyFunctions:FTS5SearchProjection.kt$FTS5SearchProjection : AutoCloseable</ID>
+    <ID>TooManyFunctions:Identity.kt$io.github.ptitjes.lava.core.identity.Identity.kt</ID>
+    <ID>TooManyFunctions:IdentityStore.kt$IdentityStore : AutoCloseable</ID>
+    <ID>TooManyFunctions:IdentityStore.kt$LavaIdentityStore : IdentityStoreAutoCloseable</ID>
+    <ID>TooManyFunctions:KuiltCryptoProvider.kt$PureAeadCipher : IvAuthenticatedCipher</ID>
+    <ID>TooManyFunctions:KuiltCryptoProvider.kt$X25519Math</ID>
+    <ID>TooManyFunctions:LavaRendezvous.kt$LavaRendezvous</ID>
+    <ID>TooManyFunctions:LavaRoot.kt$LavaRoot</ID>
+    <ID>TooManyFunctions:LavaSyncCoordinator.kt$LavaSyncCoordinator : SyncCoordinatorAutoCloseable</ID>
+    <ID>TooManyFunctions:MarkdownCodec.kt$MarkdownCodec</ID>
+    <ID>TooManyFunctions:MdEditorController.kt$MdEditorController : BaseEditorController</ID>
+    <ID>TooManyFunctions:MdRichTextSchema.kt$io.github.ptitjes.lava.core.crdt.markdown.MdRichTextSchema.kt</ID>
+    <ID>TooManyFunctions:MdldEditorController.kt$MdldEditorController : BaseEditorController</ID>
+    <ID>TooManyFunctions:MdldRichTextSchema.kt$io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextSchema.kt</ID>
+    <ID>TooManyFunctions:MetricBTree.kt$MetricBTree&lt;E, M&gt; : Iterable</ID>
+    <ID>TooManyFunctions:PresenceChannel.kt$PresenceChannel</ID>
+    <ID>TooManyFunctions:PresenceService.kt$LavaPresenceService : PresenceService</ID>
+    <ID>TooManyFunctions:ProjectionPipeline.kt$ProjectionPipeline : AutoCloseable</ID>
+    <ID>TooManyFunctions:QuadStoreProjection.kt$QuadStoreProjection : AutoCloseable</ID>
+    <ID>TooManyFunctions:ReplicatedTree.kt$ReplicatedTree&lt;K, M&gt;</ID>
+    <ID>TooManyFunctions:ReversibleDeletions.kt$ReversibleDeletions&lt;Id : Comparable&lt;Id&gt;&gt; : Quilted</ID>
+    <ID>TooManyFunctions:RichText.kt$RichText$Companion</ID>
+    <ID>TooManyFunctions:RichText.kt$RichText$RichTextEditorTransaction : BaseEditorTransactionRichTextEditor</ID>
+    <ID>TooManyFunctions:RichText.kt$RichText&lt;Block : Quilted&lt;Block&gt;, Span : Quilted&lt;Span&gt;&gt; : DocumentRichTextRope</ID>
+    <ID>TooManyFunctions:RichTextCrdt.kt$RichTextCrdt&lt;Block : Quilted&lt;Block&gt;, Span : Quilted&lt;Span&gt;&gt; : DocumentCrdt</ID>
+    <ID>TooManyFunctions:RopeContracts.kt$RichTextEditor&lt;Block, Span&gt; : TextEditorRichTextRope</ID>
+    <ID>TooManyFunctions:RopeContracts.kt$TextRope : CharSequence</ID>
+    <ID>TooManyFunctions:SearchQueryService.kt$LavaSearchQueryService : SearchQueryService</ID>
+    <ID>TooManyFunctions:SearchQueryService.kt$SearchQueryService : AutoCloseable</ID>
+    <ID>TooManyFunctions:SyncCoordinator.kt$SyncCoordinator : AutoCloseable</ID>
+    <ID>TooManyFunctions:TextCrdt.kt$TextCrdt : DocumentCrdt</ID>
+    <ID>TooManyFunctions:TextEditorController.kt$BaseEditorController&lt;S : DocumentCrdt&lt;S&gt;, R : TextRope, E : TextEditor, B : BlockRange&gt; : AutoCloseable</ID>
+    <ID>TooManyFunctions:TextPersistence.kt$io.github.ptitjes.lava.core.storage.TextPersistence.kt</ID>
+    <ID>TooManyFunctions:TreeProjection.kt$TreeProjection</ID>
+    <ID>TooManyFunctions:TreeState.kt$TreeState&lt;K, M&gt; : Quilted</ID>
+    <ID>TooManyFunctions:TreeStore.kt$LavaTreeStore : TreeStore</ID>
+    <ID>TooManyFunctions:TreeStore.kt$TreeStore : AutoCloseable</ID>
+    <ID>TooManyFunctions:UndoManager.kt$UndoManager&lt;O : UndoOperation&lt;E&gt;, E&gt;</ID>
+    <ID>TooManyFunctions:UndoableFugue.kt$UndoableFugue&lt;V : Any&gt; : Quilted</ID>
+    <ID>TooManyFunctions:WorkspaceGeometry.kt$io.github.ptitjes.lava.core.workspace.WorkspaceGeometry.kt</ID>
+    <ID>UnusedParameter:Access.kt$RootAccessPolicy$remoteEpochKeyStore: List&lt;EpochKeyRecord&gt; = emptyList()</ID>
+    <ID>UnusedParameter:BTreeRichTextRope.kt$BTreeRichTextRope$expand: ExpandBehavior = ExpandBehavior.Both</ID>
+    <ID>UnusedParameter:Identity.kt$PairingQRCode.Companion$deviceKeyPair: DeviceKeyPair</ID>
+    <ID>UnusedParameter:MetricBTree.kt$MetricBTree.Companion$minDegree: Int</ID>
+    <ID>UnusedParameter:RichTextCrdt.kt$RichTextCrdt$replicaId: ReplicaId</ID>
+    <ID>UnusedPrivateProperty:LavaNetworkDiagnosticsService.kt$LavaNetworkDiagnosticsService$private val networkRoomManager: NetworkRoomManager</ID>
+    <ID>UnusedPrivateProperty:MdldEditorController.kt$MdldEditorController$val openBraceDocIdx = blockStart + openBraceInBlock</ID>
+    <ID>UnusedPrivateProperty:TextEditorController.kt$BaseEditorController$val insertBias = if (sel.isCollapsed) sel.focus.bias else CaretBias.Right</ID>
+    <ID>UnusedPrivateProperty:TreeViewStateStore.kt$LavaTreeViewStateStore$dispatcher: CoroutineDispatcher = defaultSqliteDispatcher</ID>
+    <ID>UnusedPrivateProperty:TreeViewStateStore.kt$LavaTreeViewStateStore$store: DurableStore? = null</ID>
+    <ID>UseCheckOrError:BTreeBaseTextRope.kt$BTreeBaseTextRope$throw IllegalStateException("Block splitter at index ${splitterLookup.index} missing openedBlockId")</ID>
+    <ID>UseCheckOrError:DurableStore.kt$CrashSimulatedDurableStore$throw IllegalStateException("Simulated crash during atomic write to ${key.path}; staging aborted")</ID>
+    <ID>UseCheckOrError:DurableStore.kt$CrashSimulatedDurableStore$throw IllegalStateException("Simulated process crash during write to ${key.path} at byte offset $failOffset")</ID>
+    <ID>VariableNaming:Identity.kt$var val_ = 0</ID>
+    <ID>VariableNaming:MDLDParser.kt$MDLDPredicateSpec$public val `object`: String get() = explicitObject</ID>
+    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _activeOverlay: MutableStateFlow&lt;ActiveEditorOverlay&gt; = MutableStateFlow(ActiveEditorOverlay.None)</ID>
+    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _canRedo: MutableStateFlow&lt;Boolean&gt; = MutableStateFlow(document.canRedo())</ID>
+    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _canUndo: MutableStateFlow&lt;Boolean&gt; = MutableStateFlow(document.canUndo())</ID>
+    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _imeComposition: MutableStateFlow&lt;RopeImeCompositionState?&gt; = MutableStateFlow(null)</ID>
+    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _mode: MutableStateFlow&lt;EditorMode&gt; = MutableStateFlow(initialMode)</ID>
+    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _revealRequest: MutableStateFlow&lt;EditorRevealRequest?&gt; = MutableStateFlow(null)</ID>
+    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _rope: MutableStateFlow&lt;R&gt; = MutableStateFlow(document.currentRope)</ID>
+    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _selection: MutableStateFlow&lt;EditorSelection&gt; = MutableStateFlow( createCollapsedSelection(document.currentRope, 0, CaretBias.Right, null), )</ID>
+  </CurrentIssues>
+</SmellBaseline>

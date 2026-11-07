@@ -5,3 +5,7 @@ modules:
   - app/shared
   - app/webApp
   - core
+  - plugins/detekt-plugin
+
+plugins:
+  - //plugins/detekt-plugin

@@ -1,0 +1,16 @@
+build:
+  maxIssues: 0
+
+config:
+  validation: true
+  warningsAsErrors: true
+
+naming:
+  FunctionNaming:
+    functionPattern: '([A-Za-z][A-Za-z0-9]*)|([A-Z][A-Za-z0-9]*)'
+
+style:
+  MagicNumber:
+    active: false
+  UnusedPrivateMember:
+    active: false

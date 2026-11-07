@@ -3,3 +3,7 @@ settings:
     version: 2.5.0-Beta2
     freeCompilerArgs:
       - "-XXLanguage:+UnnamedLocalVariables"
+
+plugins:
+  detekt-plugin:
+    enabled: true
