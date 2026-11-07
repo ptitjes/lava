@@ -324,19 +324,16 @@ private fun MemberRowItem(
                         role = AccessRole.Owner,
                         isSelected = member.role == AccessRole.Owner,
                         onClick = { onRoleChange(AccessRole.Owner) },
-                        userId = member.userId,
                     )
                     RoleBadgeButton(
                         role = AccessRole.Editor,
                         isSelected = member.role == AccessRole.Editor,
                         onClick = { onRoleChange(AccessRole.Editor) },
-                        userId = member.userId,
                     )
                     RoleBadgeButton(
                         role = AccessRole.Viewer,
                         isSelected = member.role == AccessRole.Viewer,
                         onClick = { onRoleChange(AccessRole.Viewer) },
-                        userId = member.userId,
                     )
 
                     Spacer(modifier = Modifier.width(4.dp))
@@ -377,7 +374,6 @@ private fun RoleBadgeButton(
     role: AccessRole,
     isSelected: Boolean,
     onClick: () -> Unit,
-    userId: String,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography

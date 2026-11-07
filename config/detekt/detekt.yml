@@ -8,9 +8,22 @@ config:
 naming:
   FunctionNaming:
     functionPattern: '([A-Za-z][A-Za-z0-9]*)|([A-Z][A-Za-z0-9]*)'
+  FunctionParameterNaming:
+    parameterPattern: '(`object`|[a-z][A-Za-z0-9]*)'
+  InvalidPackageDeclaration:
+    active: false
+  VariableNaming:
+    variablePattern: '(`object`|(_)?[a-z][A-Za-z0-9]*)'
+    privateVariablePattern: '(_)?[a-z][A-Za-z0-9]*'
 
 style:
   MagicNumber:
     active: false
+  MaxLineLength:
+    maxLineLength: 120
+    excludePackageStatements: true
+    excludeImportStatements: true
+    excludeCommentStatements: true
+    excludeRawStrings: true
   UnusedPrivateMember:
     active: false

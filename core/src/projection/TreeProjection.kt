@@ -23,7 +23,7 @@ public class TreeProjection(
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) {
     public companion object {
-        private val CREATE_TREE_NODES: String = """
+        private const val CREATE_TREE_NODES: String = """
             CREATE TABLE IF NOT EXISTS tree_nodes (
                 node_id TEXT NOT NULL PRIMARY KEY,
                 root_id TEXT NOT NULL,
@@ -37,7 +37,7 @@ public class TreeProjection(
             )
         """
 
-        private val CREATE_DOCUMENTS: String = """
+        private const val CREATE_DOCUMENTS: String = """
             CREATE TABLE IF NOT EXISTS documents (
                 doc_id TEXT NOT NULL PRIMARY KEY,
                 root_id TEXT NOT NULL,
@@ -52,7 +52,7 @@ public class TreeProjection(
             )
         """
 
-        private val CREATE_PROJECTION_WATERMARKS: String = """
+        private const val CREATE_PROJECTION_WATERMARKS: String = """
             CREATE TABLE IF NOT EXISTS projection_watermarks (
                 entity_id TEXT NOT NULL PRIMARY KEY,
                 watermark_lamport INTEGER NOT NULL,
@@ -61,7 +61,7 @@ public class TreeProjection(
             )
         """
 
-        private val CREATE_TREE_EXPANSION_STATES: String = """
+        private const val CREATE_TREE_EXPANSION_STATES: String = """
             CREATE TABLE IF NOT EXISTS tree_expansion_states (
                 root_id TEXT NOT NULL,
                 node_id TEXT NOT NULL,

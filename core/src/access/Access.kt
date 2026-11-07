@@ -455,7 +455,7 @@ public data class RootAccessPolicy(
         keyBox: EncryptedKeyBox,
         recipientPrivateKey: XDH.PrivateKey,
     ): ByteArray? {
-        return try {
+        return runCatching {
             val senderPublicKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
                 .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, keyBox.ephemeralSenderPubKey)
 
@@ -469,9 +469,7 @@ public data class RootAccessPolicy(
             )
 
             cipher.cipher().decryptWithIvBlocking(keyBox.nonce, keyBox.ciphertext)
-        } catch (e: Exception) {
-            null
-        }
+        }.getOrNull()
     }
 
     /**
@@ -502,13 +500,19 @@ public data class RootAccessPolicy(
             remoteKeyDistribution[k] != v
         } || remoteKeyDistribution.any { (k, _) -> k !in keyDistribution }
 
+        val mergedEpochKeys = (epochKeyStore + remoteEpochKeyStore)
+            .distinctBy { it.epoch }
+            .sortedBy { it.epoch }
+        val epochKeysChanged = mergedEpochKeys != epochKeyStore
+
         members = mergedMembers
         if (epochChanged) {
             activeEpoch = remoteEpoch
         }
         keyDistribution = keyDistribution + remoteKeyDistribution
+        epochKeyStore = mergedEpochKeys
 
-        return membersChanged || epochChanged || distChanged
+        return membersChanged || epochChanged || distChanged || epochKeysChanged
     }
 
     /**

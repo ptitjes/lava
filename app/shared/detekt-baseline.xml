@@ -38,97 +38,6 @@
     <ID>CyclomaticComplexMethod:TreeNavigatorUi.kt$@CircuitInject(TreeNavigatorScreen::class, AppScope::class) @Composable public fun TreeNavigatorUi( state: TreeNavigatorScreen.State, modifier: Modifier = Modifier, )</ID>
     <ID>CyclomaticComplexMethod:WorkbenchPresenter.kt$WorkbenchPresenter$@Composable override fun present(): WorkbenchScreen.State</ID>
     <ID>CyclomaticComplexMethod:WorkbenchUi.kt$@CircuitInject(WorkbenchScreen::class, AppScope::class) @Composable public fun WorkbenchUi( state: WorkbenchScreen.State, modifier: Modifier = Modifier, )</ID>
-    <ID>InvalidPackageDeclaration:ActivityBar.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:App.kt$package io.github.ptitjes.lava.ui</ID>
-    <ID>InvalidPackageDeclaration:AppGraph.kt$package io.github.ptitjes.lava.ui.di</ID>
-    <ID>InvalidPackageDeclaration:AvatarCircle.kt$package io.github.ptitjes.lava.ui.components</ID>
-    <ID>InvalidPackageDeclaration:BlockTextCanvas.kt$package io.github.ptitjes.lava.ui.screens.editor.canvas</ID>
-    <ID>InvalidPackageDeclaration:BreadcrumbStateProducer.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:CircuitRetainedUtils.kt$package io.github.ptitjes.lava.ui.utils</ID>
-    <ID>InvalidPackageDeclaration:Clipboard.jvm.kt$package io.github.ptitjes.lava.ui.util</ID>
-    <ID>InvalidPackageDeclaration:Clipboard.kt$package io.github.ptitjes.lava.ui.util</ID>
-    <ID>InvalidPackageDeclaration:CodeLanguagePickerPopover.kt$package io.github.ptitjes.lava.ui.screens.editor.popover</ID>
-    <ID>InvalidPackageDeclaration:CollaboratorHeaderRoster.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:CollaboratorPalette.kt$package io.github.ptitjes.lava.ui.theme</ID>
-    <ID>InvalidPackageDeclaration:CollaboratorPresenceStateProducer.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:ContactsStateProducer.kt$package io.github.ptitjes.lava.ui.screens.keyring</ID>
-    <ID>InvalidPackageDeclaration:DefaultWorkspaceBootstrapper.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:DevicePairingPresenter.kt$package io.github.ptitjes.lava.ui.screens.pairing</ID>
-    <ID>InvalidPackageDeclaration:DevicePairingScreen.kt$package io.github.ptitjes.lava.ui.screens.pairing</ID>
-    <ID>InvalidPackageDeclaration:DevicePairingUi.kt$package io.github.ptitjes.lava.ui.screens.pairing</ID>
-    <ID>InvalidPackageDeclaration:DocumentEditorPresenter.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:DocumentEditorScreen.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:DocumentEditorUi.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:DocumentSession.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:DraggableSplitter.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:DrawerCard.kt$package io.github.ptitjes.lava.ui.components</ID>
-    <ID>InvalidPackageDeclaration:DrawerCardHeader.kt$package io.github.ptitjes.lava.ui.components</ID>
-    <ID>InvalidPackageDeclaration:EditorGridPresenter.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:EditorGridScreen.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:EditorGridStateHolder.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:EditorGridUi.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:EditorGridView.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:EditorOverlayPositionProvider.kt$package io.github.ptitjes.lava.ui.screens.editor.layout</ID>
-    <ID>InvalidPackageDeclaration:EditorPaneView.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:EditorTabBar.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:EditorTextInputModifierNode.kt$package io.github.ptitjes.lava.ui.screens.editor.ime</ID>
-    <ID>InvalidPackageDeclaration:EditorToolbars.kt$package io.github.ptitjes.lava.ui.screens.editor.toolbar</ID>
-    <ID>InvalidPackageDeclaration:ImportContactFormState.kt$package io.github.ptitjes.lava.ui.screens.keyring</ID>
-    <ID>InvalidPackageDeclaration:IntegratedTitleBar.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:JoinRootDialogStateHolder.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:JvmAppGraph.kt$package io.github.ptitjes.lava.ui.di</ID>
-    <ID>InvalidPackageDeclaration:LavaColors.kt$package io.github.ptitjes.lava.ui.theme</ID>
-    <ID>InvalidPackageDeclaration:LavaIcons.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:LavaSpacing.kt$package io.github.ptitjes.lava.ui.theme</ID>
-    <ID>InvalidPackageDeclaration:LavaTheme.kt$package io.github.ptitjes.lava.ui.theme</ID>
-    <ID>InvalidPackageDeclaration:LavaTypography.kt$package io.github.ptitjes.lava.ui.theme</ID>
-    <ID>InvalidPackageDeclaration:LoopbackDiscoveryRegistry.kt$package io.github.ptitjes.lava.net</ID>
-    <ID>InvalidPackageDeclaration:MarkdownPopovers.kt$package io.github.ptitjes.lava.ui.screens.editor.popover</ID>
-    <ID>InvalidPackageDeclaration:MdEditorView.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:MdldEditorView.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:MdldPopovers.kt$package io.github.ptitjes.lava.ui.screens.editor.popover</ID>
-    <ID>InvalidPackageDeclaration:MdnsWebSocketMeshLoom.kt$package io.github.ptitjes.lava.net</ID>
-    <ID>InvalidPackageDeclaration:MultiWindowEditorHost.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:NavigationHistoryState.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:NetworkDiagnosticsPresenter.kt$package io.github.ptitjes.lava.ui.screens.diagnostics</ID>
-    <ID>InvalidPackageDeclaration:NetworkDiagnosticsScreen.kt$package io.github.ptitjes.lava.ui.screens.diagnostics</ID>
-    <ID>InvalidPackageDeclaration:NetworkDiagnosticsUi.kt$package io.github.ptitjes.lava.ui.screens.diagnostics</ID>
-    <ID>InvalidPackageDeclaration:NwPlatformLoom.kt$package io.github.ptitjes.lava.net</ID>
-    <ID>InvalidPackageDeclaration:OmnisearchPresenter.kt$package io.github.ptitjes.lava.ui.screens.search</ID>
-    <ID>InvalidPackageDeclaration:OmnisearchScreen.kt$package io.github.ptitjes.lava.ui.screens.search</ID>
-    <ID>InvalidPackageDeclaration:OmnisearchUi.kt$package io.github.ptitjes.lava.ui.screens.search</ID>
-    <ID>InvalidPackageDeclaration:PeerKeyringPresenter.kt$package io.github.ptitjes.lava.ui.screens.keyring</ID>
-    <ID>InvalidPackageDeclaration:PeerKeyringScreen.kt$package io.github.ptitjes.lava.ui.screens.keyring</ID>
-    <ID>InvalidPackageDeclaration:PeerKeyringUi.kt$package io.github.ptitjes.lava.ui.screens.keyring</ID>
-    <ID>InvalidPackageDeclaration:PresenceOverlay.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:PrimarySidebar.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:QuadrantDropOverlay.kt$package io.github.ptitjes.lava.ui.screens.grid</ID>
-    <ID>InvalidPackageDeclaration:RichBlockRow.kt$package io.github.ptitjes.lava.ui.screens.editor.canvas</ID>
-    <ID>InvalidPackageDeclaration:RootAccessPolicyPresenter.kt$package io.github.ptitjes.lava.ui.screens.access</ID>
-    <ID>InvalidPackageDeclaration:RootAccessPolicyScreen.kt$package io.github.ptitjes.lava.ui.screens.access</ID>
-    <ID>InvalidPackageDeclaration:RootAccessPolicyUi.kt$package io.github.ptitjes.lava.ui.screens.access</ID>
-    <ID>InvalidPackageDeclaration:SecondaryInspectorPanel.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:SecondaryInspectorPresenter.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:SectionCard.kt$package io.github.ptitjes.lava.ui.components</ID>
-    <ID>InvalidPackageDeclaration:SectionCardItem.kt$package io.github.ptitjes.lava.ui.components</ID>
-    <ID>InvalidPackageDeclaration:StatusBadge.kt$package io.github.ptitjes.lava.ui.components</ID>
-    <ID>InvalidPackageDeclaration:StatusBanner.kt$package io.github.ptitjes.lava.ui.components</ID>
-    <ID>InvalidPackageDeclaration:StatusBar.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:TextEditorView.kt$package io.github.ptitjes.lava.ui.screens.editor</ID>
-    <ID>InvalidPackageDeclaration:TreeDropOperations.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeGuidelineCanvas.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeIcons.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeItemRowView.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeNavigatorModel.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeNavigatorPresenter.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeNavigatorScreen.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeNavigatorUi.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeSelectionStateHolder.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
-    <ID>InvalidPackageDeclaration:WorkbenchOverlay.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:WorkbenchPresenter.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:WorkbenchScreen.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:WorkbenchUi.kt$package io.github.ptitjes.lava.ui.screens.workbench</ID>
-    <ID>InvalidPackageDeclaration:WorkspaceTreeStateProducer.kt$package io.github.ptitjes.lava.ui.screens.tree</ID>
     <ID>LongMethod:ActivityBar.kt$@Composable public fun ActivityBar( state: WorkbenchScreen.State, modifier: Modifier = Modifier, width: Dp = LavaTheme.spacing.activityBarWidthDesktop, )</ID>
     <ID>LongMethod:BlockTextCanvas.kt$@Composable public fun BlockTextCanvas( blockId: BlockId, blockIndex: Int, charRange: IntRange, blockText: String, styledRuns: BlockStyledRuns, textStyle: TextStyle, selection: EditorSelection, editorMode: EditorMode, imeOverlay: BlockImeOverlay?, layoutCache: IncrementalLayoutCache&lt;Any, Any&gt;, layoutRegistry: VisibleBlockLayoutRegistry, modifier: Modifier = Modifier, placeholderText: String? = null, highlightedSpanId: SpanId? = null, highlightPulseAlpha: Float = 0f, textMeasurer: TextMeasurer = rememberTextMeasurer(), )</ID>
     <ID>LongMethod:BlockTextCanvas.kt$public fun buildBlockAnnotatedString( rawBlockText: String, styledRuns: BlockStyledRuns, imeOverlay: BlockImeOverlay?, colors: LavaColors, ): AnnotatedString</ID>
@@ -148,7 +57,7 @@
     <ID>LongMethod:EditorGridPresenter.kt$EditorGridPresenter$@Composable override fun present(): EditorGridScreen.State</ID>
     <ID>LongMethod:EditorGridView.kt$@Composable public fun EditorGridView( node: PaneNode, draggedTab: EditorTab?, hoveredLeafId: String?, draggedTabQuadrant: DockQuadrant?, eventSink: (EditorGridScreen.Event) -&gt; Unit, modifier: Modifier = Modifier, editorContent: (@Composable (tab: EditorTab) -&gt; Unit)? = null, )</ID>
     <ID>LongMethod:EditorPaneView.kt$@Composable public fun EditorPaneView( leaf: PaneNode.Leaf, draggedTab: EditorTab?, hoveredLeafId: String?, draggedTabQuadrant: DockQuadrant?, eventSink: (EditorGridScreen.Event) -&gt; Unit, modifier: Modifier = Modifier, editorContent: (@Composable (tab: EditorTab) -&gt; Unit)? = null, )</ID>
-    <ID>LongMethod:EditorTabBar.kt$@Composable public fun EditorTabBar( leaf: PaneNode.Leaf, activeTabId: String?, eventSink: (EditorGridScreen.Event) -&gt; Unit, modifier: Modifier = Modifier, onTabDragStart: ((EditorTab) -&gt; Unit)? = null, )</ID>
+    <ID>LongMethod:EditorTabBar.kt$@Composable public fun EditorTabBar( leaf: PaneNode.Leaf, activeTabId: String?, eventSink: (EditorGridScreen.Event) -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>LongMethod:EditorToolbars.kt$@Composable public fun EditorInlineActionBar( mode: EditorMode, selection: EditorSelection, documentLength: Int, selectionBoundsInWindow: SelectionOverlayBounds?, viewportBoundsInWindow: Rect?, onCut: () -&gt; Unit, onCopy: () -&gt; Unit, onPaste: () -&gt; Unit, onSelectAll: () -&gt; Unit, modifier: Modifier = Modifier, inlineFormattingActions: @Composable RowScope.() -&gt; Unit = {}, )</ID>
     <ID>LongMethod:IntegratedTitleBar.kt$@Composable public fun IntegratedTitleBar( state: WorkbenchScreen.State, modifier: Modifier = Modifier, height: Dp = LavaTheme.spacing.titleBarHeightDesktop, )</ID>
     <ID>LongMethod:LavaTypography.kt$@Composable public fun defaultLavaTypography( defaultFontFamily: FontFamily = interFontFamily(), ): LavaTypography</ID>
@@ -214,7 +123,7 @@
     <ID>LongParameterList:EditorGridView.kt$( node: PaneNode, draggedTab: EditorTab?, hoveredLeafId: String?, draggedTabQuadrant: DockQuadrant?, eventSink: (EditorGridScreen.Event) -&gt; Unit, modifier: Modifier = Modifier, editorContent: (@Composable (tab: EditorTab) -&gt; Unit)? = null, )</ID>
     <ID>LongParameterList:EditorOverlayPositionProvider.kt$EditorOverlayPositionProvider.Companion$( anchorRect: Rect, viewportBounds: Rect, preferredPlacement: OverlayPreferredPlacement, verticalGapPx: Int, horizontalMarginPx: Int, fallbackBottomAnchorY: Float = anchorRect.bottom, )</ID>
     <ID>LongParameterList:EditorPaneView.kt$( leaf: PaneNode.Leaf, draggedTab: EditorTab?, hoveredLeafId: String?, draggedTabQuadrant: DockQuadrant?, eventSink: (EditorGridScreen.Event) -&gt; Unit, modifier: Modifier = Modifier, editorContent: (@Composable (tab: EditorTab) -&gt; Unit)? = null, )</ID>
-    <ID>LongParameterList:EditorTabBar.kt$( tab: EditorTab, isActive: Boolean, onSelect: () -&gt; Unit, onClose: () -&gt; Unit, onPin: () -&gt; Unit, onUnpin: () -&gt; Unit, onDragStart: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
+    <ID>LongParameterList:EditorTabBar.kt$( tab: EditorTab, isActive: Boolean, onSelect: () -&gt; Unit, onClose: () -&gt; Unit, onUnpin: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>LongParameterList:EditorToolbars.kt$( label: String, modifier: Modifier = Modifier, tooltip: String? = null, isActive: Boolean = false, enabled: Boolean = true, testTag: String? = null, fontWeight: FontWeight? = null, fontStyle: FontStyle? = null, fontFamily: FontFamily? = null, textDecoration: TextDecoration? = null, onClick: () -&gt; Unit, )</ID>
     <ID>LongParameterList:EditorToolbars.kt$( mode: EditorMode, canUndo: Boolean, canRedo: Boolean, onUndo: () -&gt; Unit, onRedo: () -&gt; Unit, onModeChange: (EditorMode) -&gt; Unit, modifier: Modifier = Modifier, formattingActions: @Composable RowScope.() -&gt; Unit = {}, trailingActions: @Composable RowScope.() -&gt; Unit = {}, )</ID>
     <ID>LongParameterList:EditorToolbars.kt$( mode: EditorMode, selection: EditorSelection, documentLength: Int, selectionBoundsInWindow: SelectionOverlayBounds?, viewportBoundsInWindow: Rect?, onCut: () -&gt; Unit, onCopy: () -&gt; Unit, onPaste: () -&gt; Unit, onSelectAll: () -&gt; Unit, modifier: Modifier = Modifier, inlineFormattingActions: @Composable RowScope.() -&gt; Unit = {}, )</ID>
@@ -226,7 +135,6 @@
     <ID>LongParameterList:MdldPopovers.kt$( state: MdldQuadInspectorState, rope: MdldRichTextRope, anchorRectInWindow: Rect?, viewportBoundsInWindow: Rect?, onApply: (MDLDPayload) -&gt; Unit, onRemove: () -&gt; Unit, onNavigateToEntity: ((String) -&gt; Unit)? = null, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>LongParameterList:MdnsWebSocketMeshLoom.kt$MdnsWebSocketMeshSeam$( override val selfId: PeerId, val sessionName: String, val roomKey: String?, private val host: String, private val boundPort: Int, private val wsPath: String, private val httpClient: HttpClient, private val jmdns: JmDNS?, private val onClosed: (MdnsWebSocketMeshSeam) -&gt; Unit, )</ID>
     <ID>LongParameterList:RichBlockRow.kt$( blockId: BlockId, blockIndex: Int, charRange: IntRange, blockText: String, styledRuns: BlockStyledRuns, selection: EditorSelection, editorMode: EditorMode, imeOverlay: BlockImeOverlay?, layoutCache: IncrementalLayoutCache&lt;Any, Any&gt;, layoutRegistry: VisibleBlockLayoutRegistry, onToggleTaskChecked: (BlockId) -&gt; Unit, onOpenCodeLanguagePicker: (BlockId) -&gt; Unit, onCopyCodeBlock: (String) -&gt; Unit, onClickBlockLdBadge: ((BlockId, MDLDPayload) -&gt; Unit)? = null, highlightedSpanId: SpanId? = null, highlightPulseAlpha: Float = 0f, isBlockPulsed: Boolean = false, modifier: Modifier = Modifier, )</ID>
-    <ID>LongParameterList:RootAccessPolicyPresenter.kt$RootAccessPolicyPresenter$( accessPolicyStore: AccessPolicyStore, keyManagementService: KeyManagementService, inviteService: InviteService, identityStore: IdentityStore, contactStore: ContactStore, screen: RootAccessPolicyScreen, navigator: Navigator? = null, )</ID>
     <ID>LongParameterList:RootAccessPolicyUi.kt$( contacts: List&lt;ContactCardItemState&gt;, selectedContact: ContactCardItemState?, userIdInput: String, role: AccessRole, onSelectContact: (ContactCardItemState?) -&gt; Unit, onUserIdChange: (String) -&gt; Unit, onRoleChange: (AccessRole) -&gt; Unit, onSubmit: (String, AccessRole) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
     <ID>LongParameterList:SectionCard.kt$( modifier: Modifier = Modifier, title: String? = null, subtitle: String? = null, headerTrailing: (@Composable () -&gt; Unit)? = null, cornerRadius: Dp = 10.dp, content: @Composable ColumnScope.() -&gt; Unit, )</ID>
     <ID>LongParameterList:SectionCardItem.kt$( modifier: Modifier = Modifier, cornerRadius: Dp = 8.dp, backgroundColor: Color = LavaTheme.colors.surfaceElevated, horizontalPadding: Dp = LavaTheme.spacing.md, verticalPadding: Dp = LavaTheme.spacing.sm, trailing: (@Composable () -&gt; Unit)? = null, content: @Composable RowScope.() -&gt; Unit, )</ID>
@@ -239,10 +147,8 @@
     <ID>LoopWithTooManyJumpStatements:EditorOverlayPositionProvider.kt$VisibleBlockLayoutRegistry$for</ID>
     <ID>LoopWithTooManyJumpStatements:OmnisearchUi.kt$while</ID>
     <ID>LoopWithTooManyJumpStatements:TextEditorView.kt$while</ID>
-    <ID>MatchingDeclarationName:CollaboratorPalette.kt$CollaboratorThemeColors</ID>
     <ID>MaxLineLength:BlockTextCanvas.kt$val</ID>
     <ID>MaxLineLength:BlockTextCanvas.kt$val x = cursorRect.left.coerceIn(strokeWidth / 2f, (size.width - strokeWidth / 2f).coerceAtLeast(strokeWidth / 2f))</ID>
-    <ID>MaxLineLength:CollaboratorPalette.kt$CollaboratorThemeColors$val normalized = ((slot % CollaboratorPalette.SLOT_COUNT) + CollaboratorPalette.SLOT_COUNT) % CollaboratorPalette.SLOT_COUNT</ID>
     <ID>MaxLineLength:CollaboratorPresenceStateProducer.kt$CollaboratorPresenceStateProducer$val followedCaret = presenceState.remoteCarets.firstOrNull { it.peerId == followedId } ?: return@LaunchedEffect</ID>
     <ID>MaxLineLength:DevicePairingPresenter.kt$DevicePairingPresenter$if</ID>
     <ID>MaxLineLength:DevicePairingPresenter.kt$DevicePairingPresenter$val name = event.deviceName.ifBlank { targetDeviceName?.ifBlank { null } ?: deviceNameInput }.takeIf { it.isNotBlank() }</ID>
@@ -372,14 +278,5 @@
     <ID>TooManyFunctions:LavaIcons.kt$io.github.ptitjes.lava.ui.screens.workbench.LavaIcons.kt</ID>
     <ID>TooManyFunctions:SecondaryInspectorPanel.kt$io.github.ptitjes.lava.ui.screens.workbench.SecondaryInspectorPanel.kt</ID>
     <ID>TooManyFunctions:TreeIcons.kt$io.github.ptitjes.lava.ui.screens.tree.TreeIcons.kt</ID>
-    <ID>UnusedParameter:EditorTabBar.kt$onDragStart: () -&gt; Unit</ID>
-    <ID>UnusedParameter:EditorTabBar.kt$onPin: () -&gt; Unit</ID>
-    <ID>UnusedParameter:OmnisearchPresenter.kt$OmnisearchPresenter$commandId: String</ID>
-    <ID>UnusedParameter:PresenceOverlay.kt$isDark: Boolean</ID>
-    <ID>UnusedParameter:RootAccessPolicyUi.kt$userId: String</ID>
-    <ID>UnusedParameter:SecondaryInspectorPanel.kt$onConvertEntity: (String) -&gt; Unit</ID>
-    <ID>UnusedParameter:SecondaryInspectorPanel.kt$onLink: (String) -&gt; Unit</ID>
-    <ID>UnusedParameter:SecondaryInspectorPanel.kt$targetDocId: String</ID>
-    <ID>UnusedPrivateProperty:NetworkDiagnosticsPresenter.kt$NetworkDiagnosticsPresenter$@Assisted private val screen: NetworkDiagnosticsScreen = NetworkDiagnosticsScreen()</ID>
   </CurrentIssues>
 </SmellBaseline>

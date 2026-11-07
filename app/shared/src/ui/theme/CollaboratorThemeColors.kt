@@ -22,7 +22,8 @@ public object CollaboratorThemeColors {
 
     public fun colorForSlot(slot: Int, isDark: Boolean = true): Color {
         val palette = if (isDark) Dark else Light
-        val normalized = ((slot % CollaboratorPalette.SLOT_COUNT) + CollaboratorPalette.SLOT_COUNT) % CollaboratorPalette.SLOT_COUNT
+        val slotCount = CollaboratorPalette.SLOT_COUNT
+        val normalized = ((slot % slotCount) + slotCount) % slotCount
         return palette[normalized]
     }
 

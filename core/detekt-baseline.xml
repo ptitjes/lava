@@ -88,114 +88,6 @@
     <ID>EmptyFunctionBlock:KuiltCryptoProvider.kt$PureSha256Digest.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:LavaSyncCoordinator.kt$LavaSyncCoordinator${}</ID>
-    <ID>FunctionParameterNaming:ProjectionPipeline.kt$ProjectionPipeline$`object`: String</ID>
-    <ID>FunctionParameterNaming:ProjectionPipeline.kt$ProjectionPipeline$`object`: String? = null</ID>
-    <ID>FunctionParameterNaming:QuadStoreProjection.kt$QuadStoreProjection$`object`: String</ID>
-    <ID>InstanceOfCheckForException:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$e is CancellationException</ID>
-    <ID>InstanceOfCheckForException:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$e is CancellationException</ID>
-    <ID>InvalidPackageDeclaration:Access.kt$package io.github.ptitjes.lava.core.access</ID>
-    <ID>InvalidPackageDeclaration:AccessPolicyReplicationService.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:AccessPolicyStore.kt$package io.github.ptitjes.lava.core.access</ID>
-    <ID>InvalidPackageDeclaration:ActiveEditorOverlay.kt$package io.github.ptitjes.lava.core.editor.model</ID>
-    <ID>InvalidPackageDeclaration:AttributeMap.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:BTreeBaseTextRope.kt$package io.github.ptitjes.lava.core.crdt.rope</ID>
-    <ID>InvalidPackageDeclaration:BTreeRichTextRope.kt$package io.github.ptitjes.lava.core.crdt.rope</ID>
-    <ID>InvalidPackageDeclaration:BTreeTextRope.kt$package io.github.ptitjes.lava.core.crdt.rope</ID>
-    <ID>InvalidPackageDeclaration:BlockDecomposer.kt$package io.github.ptitjes.lava.core.editor.block</ID>
-    <ID>InvalidPackageDeclaration:BlockSchema.kt$package io.github.ptitjes.lava.core.crdt.block</ID>
-    <ID>InvalidPackageDeclaration:BlockStyleProvider.kt$package io.github.ptitjes.lava.core.editor.style</ID>
-    <ID>InvalidPackageDeclaration:CodeSyntaxHighlighter.kt$package io.github.ptitjes.lava.core.editor.syntax</ID>
-    <ID>InvalidPackageDeclaration:ContactStore.kt$package io.github.ptitjes.lava.core.identity</ID>
-    <ID>InvalidPackageDeclaration:Coroutines.kt$package io.github.ptitjes.lava.core.util</ID>
-    <ID>InvalidPackageDeclaration:DevicePairingCoordinator.kt$package io.github.ptitjes.lava.core.identity</ID>
-    <ID>InvalidPackageDeclaration:DevicePairingSession.kt$package io.github.ptitjes.lava.core.repository</ID>
-    <ID>InvalidPackageDeclaration:DeviceRegistryStore.kt$package io.github.ptitjes.lava.core.identity</ID>
-    <ID>InvalidPackageDeclaration:Document.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:DocumentGcCoordinator.kt$package io.github.ptitjes.lava.core.crdt.fugue.gc</ID>
-    <ID>InvalidPackageDeclaration:DocumentReplicationService.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:DocumentReplicator.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:DocumentStore.kt$package io.github.ptitjes.lava.core.document</ID>
-    <ID>InvalidPackageDeclaration:DocumentUrlHelper.kt$package io.github.ptitjes.lava.core.navigation</ID>
-    <ID>InvalidPackageDeclaration:DomainModels.kt$package io.github.ptitjes.lava.core.repository</ID>
-    <ID>InvalidPackageDeclaration:DualCoordinateTranslator.kt$package io.github.ptitjes.lava.core.editor.coords</ID>
-    <ID>InvalidPackageDeclaration:DurableStore.kt$package io.github.ptitjes.lava.core.storage</ID>
-    <ID>InvalidPackageDeclaration:EditResult.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:EditorBlockModels.kt$package io.github.ptitjes.lava.core.editor.model</ID>
-    <ID>InvalidPackageDeclaration:EditorSelectionModels.kt$package io.github.ptitjes.lava.core.editor.model</ID>
-    <ID>InvalidPackageDeclaration:FTS5SearchProjection.kt$package io.github.ptitjes.lava.core.projection</ID>
-    <ID>InvalidPackageDeclaration:FileSystemDurableStore.kt$package io.github.ptitjes.lava.core.storage</ID>
-    <ID>InvalidPackageDeclaration:FragmentResolver.kt$package io.github.ptitjes.lava.core.format.mdld</ID>
-    <ID>InvalidPackageDeclaration:Identity.kt$package io.github.ptitjes.lava.core.identity</ID>
-    <ID>InvalidPackageDeclaration:IdentityStore.kt$package io.github.ptitjes.lava.core.identity</ID>
-    <ID>InvalidPackageDeclaration:InMemoryMeshLoom.kt$package io.github.ptitjes.lava.core.net</ID>
-    <ID>InvalidPackageDeclaration:IncrementalLayoutCache.kt$package io.github.ptitjes.lava.core.editor.layout</ID>
-    <ID>InvalidPackageDeclaration:IncrementalTextLayoutCache.kt$package io.github.ptitjes.lava.core.editor.layout</ID>
-    <ID>InvalidPackageDeclaration:InviteService.kt$package io.github.ptitjes.lava.core.access</ID>
-    <ID>InvalidPackageDeclaration:KeyManagementService.kt$package io.github.ptitjes.lava.core.access</ID>
-    <ID>InvalidPackageDeclaration:KuiltCryptoProvider.kt$package io.github.ptitjes.lava.core.identity</ID>
-    <ID>InvalidPackageDeclaration:LWWRegister.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:LavaDevicePairingCoordinator.kt$package io.github.ptitjes.lava.core.identity</ID>
-    <ID>InvalidPackageDeclaration:LavaNetworkDiagnosticsService.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:LavaNetworkRoomManager.kt$package io.github.ptitjes.lava.core.net</ID>
-    <ID>InvalidPackageDeclaration:LavaRendezvous.kt$package io.github.ptitjes.lava.core.net</ID>
-    <ID>InvalidPackageDeclaration:LavaRoot.kt$package io.github.ptitjes.lava.core.tree</ID>
-    <ID>InvalidPackageDeclaration:LavaSyncCoordinator.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:LavaTreeNode.kt$package io.github.ptitjes.lava.core.tree</ID>
-    <ID>InvalidPackageDeclaration:MDLDCodec.kt$package io.github.ptitjes.lava.core.format.mdld</ID>
-    <ID>InvalidPackageDeclaration:MDLDParser.kt$package io.github.ptitjes.lava.core.format.mdld</ID>
-    <ID>InvalidPackageDeclaration:MDLDSerializer.kt$package io.github.ptitjes.lava.core.format.mdld</ID>
-    <ID>InvalidPackageDeclaration:MarkdownAutoTransforms.kt$package io.github.ptitjes.lava.core.editor.transform</ID>
-    <ID>InvalidPackageDeclaration:MarkdownCodec.kt$package io.github.ptitjes.lava.core.format.markdown</ID>
-    <ID>InvalidPackageDeclaration:MarkdownToc.kt$package io.github.ptitjes.lava.core.format.markdown</ID>
-    <ID>InvalidPackageDeclaration:MdEditorController.kt$package io.github.ptitjes.lava.core.editor.controller</ID>
-    <ID>InvalidPackageDeclaration:MdRichTextSchema.kt$package io.github.ptitjes.lava.core.crdt.markdown</ID>
-    <ID>InvalidPackageDeclaration:MdldCompletionProvider.kt$package io.github.ptitjes.lava.core.editor.completion</ID>
-    <ID>InvalidPackageDeclaration:MdldEditorController.kt$package io.github.ptitjes.lava.core.editor.controller</ID>
-    <ID>InvalidPackageDeclaration:MdldRichTextSchema.kt$package io.github.ptitjes.lava.core.crdt.mdld</ID>
-    <ID>InvalidPackageDeclaration:MetricBTree.kt$package io.github.ptitjes.lava.core.crdt.rope</ID>
-    <ID>InvalidPackageDeclaration:NavigationHistory.kt$package io.github.ptitjes.lava.core.navigation</ID>
-    <ID>InvalidPackageDeclaration:NetworkDiagnosticsService.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:NetworkRoomManager.kt$package io.github.ptitjes.lava.core.net</ID>
-    <ID>InvalidPackageDeclaration:NonClosingSeamView.kt$package io.github.ptitjes.lava.core.net</ID>
-    <ID>InvalidPackageDeclaration:PairingMessages.kt$package io.github.ptitjes.lava.core.net</ID>
-    <ID>InvalidPackageDeclaration:PresenceChannel.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:PresenceModels.kt$package io.github.ptitjes.lava.core.presence</ID>
-    <ID>InvalidPackageDeclaration:PresenceService.kt$package io.github.ptitjes.lava.core.presence</ID>
-    <ID>InvalidPackageDeclaration:ProfileDirectoryResolver.kt$package io.github.ptitjes.lava.core.storage</ID>
-    <ID>InvalidPackageDeclaration:ProjectionManager.kt$package io.github.ptitjes.lava.core.projection</ID>
-    <ID>InvalidPackageDeclaration:ProjectionPipeline.kt$package io.github.ptitjes.lava.core.repository</ID>
-    <ID>InvalidPackageDeclaration:QuadStoreProjection.kt$package io.github.ptitjes.lava.core.projection</ID>
-    <ID>InvalidPackageDeclaration:ReplicatedTree.kt$package io.github.ptitjes.lava.core.tree</ID>
-    <ID>InvalidPackageDeclaration:ReversibleDeletions.kt$package io.github.ptitjes.lava.core.crdt.fugue</ID>
-    <ID>InvalidPackageDeclaration:RichText.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:RichTextCrdt.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:RichTextStyleProviders.kt$package io.github.ptitjes.lava.core.editor.style</ID>
-    <ID>InvalidPackageDeclaration:RopeContracts.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:SearchQueryService.kt$package io.github.ptitjes.lava.core.projection</ID>
-    <ID>InvalidPackageDeclaration:SemanticLinkRouter.kt$package io.github.ptitjes.lava.core.editor.navigation</ID>
-    <ID>InvalidPackageDeclaration:SlashCommandModels.kt$package io.github.ptitjes.lava.core.editor.command</ID>
-    <ID>InvalidPackageDeclaration:SpanId.kt$package io.github.ptitjes.lava.core.crdt.span</ID>
-    <ID>InvalidPackageDeclaration:SpanRange.kt$package io.github.ptitjes.lava.core.crdt.span</ID>
-    <ID>InvalidPackageDeclaration:SqliteDispatcher.kt$package io.github.ptitjes.lava.core.util</ID>
-    <ID>InvalidPackageDeclaration:StateCoalescing.kt$package io.github.ptitjes.lava.core.coalescing</ID>
-    <ID>InvalidPackageDeclaration:SyncCoordinator.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:SyntaxModels.kt$package io.github.ptitjes.lava.core.editor.syntax</ID>
-    <ID>InvalidPackageDeclaration:TestLavaWorkspace.kt$package io.github.ptitjes.lava.core</ID>
-    <ID>InvalidPackageDeclaration:Text.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:TextCrdt.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:TextEditorController.kt$package io.github.ptitjes.lava.core.editor.controller</ID>
-    <ID>InvalidPackageDeclaration:TextPersistence.kt$package io.github.ptitjes.lava.core.storage</ID>
-    <ID>InvalidPackageDeclaration:TreeEditResult.kt$package io.github.ptitjes.lava.core.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeProjection.kt$package io.github.ptitjes.lava.core.projection</ID>
-    <ID>InvalidPackageDeclaration:TreeReplicationService.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:TreeReplicator.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:TreeState.kt$package io.github.ptitjes.lava.core.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeStore.kt$package io.github.ptitjes.lava.core.tree</ID>
-    <ID>InvalidPackageDeclaration:TreeViewStateStore.kt$package io.github.ptitjes.lava.core.tree</ID>
-    <ID>InvalidPackageDeclaration:UndoManager.kt$package io.github.ptitjes.lava.core.crdt</ID>
-    <ID>InvalidPackageDeclaration:UndoableFugue.kt$package io.github.ptitjes.lava.core.crdt.fugue</ID>
-    <ID>InvalidPackageDeclaration:UserCatalogReplicationService.kt$package io.github.ptitjes.lava.core.sync</ID>
-    <ID>InvalidPackageDeclaration:WorkspaceGeometry.kt$package io.github.ptitjes.lava.core.workspace</ID>
     <ID>LargeClass:MdEditorController.kt$MdEditorController : BaseEditorController</ID>
     <ID>LargeClass:MdldEditorController.kt$MdldEditorController : BaseEditorController</ID>
     <ID>LargeClass:MetricBTree.kt$MetricBTree&lt;E, M&gt; : Iterable</ID>
@@ -301,16 +193,12 @@
     <ID>LoopWithTooManyJumpStatements:TreeProjection.kt$TreeProjection$for</ID>
     <ID>LoopWithTooManyJumpStatements:TreeProjection.kt$TreeProjection$while</ID>
     <ID>LoopWithTooManyJumpStatements:UndoableFugue.kt$UndoableFugue$while</ID>
-    <ID>MatchingDeclarationName:PairingMessages.kt$PairingMessage</ID>
     <ID>MaxLineLength:AccessPolicyReplicationService.kt$AccessPolicyReplicationService$if</ID>
     <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$private</ID>
     <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$result is CommitAuthorizationResult.Authorized || idToKeySnapshot.containsKey(authorPublicKeyHex) || authorPublicKeyHex == this@LavaAccessPolicyStore.userId</ID>
     <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$val remainingMembers = policy.members.entries.filter { it.value.revokedAt == null }.map { keyToIdSnapshot[it.key] ?: it.key }</ID>
     <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$val remotePolicy = runCatching { RootAccessPolicy.deserialize(remoteBytes) }.getOrNull() ?: return@withLock false</ID>
     <ID>MaxLineLength:AccessPolicyStore.kt$LavaAccessPolicyStore$val targetKeyHex = userIdToKey.load()[userId] ?: policy.memberKeys.firstOrNull { it == userId } ?: policy.memberKeys.firstOrNull() ?: return@withLock null</ID>
-    <ID>MaxLineLength:AttributeMap.kt$AttributeMap$* Overwrite [key] with [value] directly without merging with the prior value (used for local undo/redo restoration).</ID>
-    <ID>MaxLineLength:BTreeBaseTextRope.kt$BTreeBaseTextRope$* Convert a `baseSequence` `entityIndex` (in `0..entityCount`) to the number of visible characters preceding it in $O(\log N)$ time.</ID>
-    <ID>MaxLineLength:BTreeBaseTextRope.kt$BTreeBaseTextRope$* Resolve the `baseSequence` `entityIndex` of the visible character at [index] (in `0 until length`) in $O(\log N)$ time.</ID>
     <ID>MaxLineLength:BTreeRichTextRope.kt$BTreeRichTextRope.Companion$AnchorType.Start -&gt; if (id in current.startIds) current else current.copy(startIds = current.startIds + id)</ID>
     <ID>MaxLineLength:BlockDecomposer.kt$BlockDecomposer$is BlockType.Callout -&gt; "&gt; [!${type.flavor.name.uppercase()}]\n" + block.text.lines().joinToString("\n") { "&gt; $it" }</ID>
     <ID>MaxLineLength:BlockDecomposer.kt$BlockDecomposer$val calloutMatch = Regex("""^&gt;\s*\[!(NOTE|TIP|INFO|WARNING|DANGER)\]""", RegexOption.IGNORE_CASE).find(trimmed)</ID>
@@ -327,7 +215,6 @@
     <ID>MaxLineLength:DocumentStore.kt$LavaDocumentStore$if</ID>
     <ID>MaxLineLength:DocumentStore.kt$LavaDocumentStore$saveDocumentByType(managed.document, managed.docTypeId, store, managed.docId)</ID>
     <ID>MaxLineLength:DocumentUrlHelper.kt$DocumentUrlHelper$ParsedLavaUrl.PathAlias(userId = null, rootName = segments[0], pathSegments = emptyList(), fragment = fragment)</ID>
-    <ID>MaxLineLength:DurableStore.kt$CrashSimulatedDurableStore$throw IllegalStateException("Simulated process crash during write to ${key.path} at byte offset $failOffset")</ID>
     <ID>MaxLineLength:FTS5SearchProjection.kt$FTS5SearchProjection$results.add(SearchResult(docId = docId, rootId = rootId, title = title, rank = -1.0, snippet = snippet))</ID>
     <ID>MaxLineLength:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$while</ID>
     <ID>MaxLineLength:FragmentResolver.kt$FragmentResolver$if</ID>
@@ -355,12 +242,9 @@
     <ID>MaxLineLength:LavaNetworkDiagnosticsService.kt$LavaNetworkDiagnosticsService$override suspend</ID>
     <ID>MaxLineLength:LavaRoot.kt$LavaRoot$if</ID>
     <ID>MaxLineLength:LavaSyncCoordinator.kt$LavaSyncCoordinator$val refreshTrigger = MutableSharedFlow&lt;Unit&gt;(replay = 1, extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)</ID>
-    <ID>MaxLineLength:MDLDCodec.kt$*</ID>
     <ID>MaxLineLength:MDLDCodec.kt$MDLDAttributeGrammar$predicates.add(last.copy(explicitObject = rawIri, direction = PredicateDirection.SubjectToObject))</ID>
     <ID>MaxLineLength:MDLDCodec.kt$MDLDAttributeGrammar$token.startsWith("+") &amp;&amp; token.length &gt; 1 &amp;&amp; !token.startsWith("+.") &amp;&amp; !token.startsWith("+?") &amp;&amp; !token.startsWith("+!")</ID>
     <ID>MaxLineLength:MDLDCodec.kt$MDLDCodec$.</ID>
-    <ID>MaxLineLength:MDLDCodec.kt$MDLDCodec$// Partition semantic spans: those sharing exact (start, end) with a formatting span vs standalone `[carrier] {...}`</ID>
-    <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$// Default rdfs:label from carrier text when a subject declaration has non-empty carrier text and no explicit predicates</ID>
     <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$if</ID>
     <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$if (predSpec.explicitObject.isNotEmpty()) expandCurieOrIri(predSpec.explicitObject, prefixes, activeSubjectBase) else objectResourceIri</ID>
     <ID>MaxLineLength:MDLDCodec.kt$QuadExtractor$return computeSingleTargetQuads(blockLd, blockCarrier, null, prefixes, currentSubject, currentSubjectBase, docId)</ID>
@@ -390,7 +274,6 @@
     <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("paragraph", "Paragraph", "Plain text paragraph", "¶", "Basic Blocks", listOf("p", "text", "paragraph"), EditorSlashAction.SetKind(BlockKind.Paragraph))</ID>
     <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("quote", "Blockquote", "Indented quotation block", "❝", "Containers", listOf("quote", "blockquote"), EditorSlashAction.ToggleQuote)</ID>
     <ID>MaxLineLength:MdEditorController.kt$EditorSlashCommandCatalog$EditorSlashCommandItem("task", "Task List", "Interactive checklist item", "☑", "Lists", listOf("todo", "task", "checkbox"), EditorSlashAction.ToggleList(BlockListKind.Task))</ID>
-    <ID>MaxLineLength:MdEditorController.kt$MdEditorController$*</ID>
     <ID>MaxLineLength:MdEditorController.kt$MdEditorController$if</ID>
     <ID>MaxLineLength:MdEditorController.kt$MdEditorController$val finalCaret = if (targetItem.action is EditorSlashAction.InsertHorizontalRule) deleteStart + 1 else deleteStart</ID>
     <ID>MaxLineLength:MdEditorController.kt$MdEditorController$val restoredEnd = if (restoredBlock.charRange.isEmpty()) restoredBlock.charRange.first else restoredBlock.charRange.last + 1</ID>
@@ -427,7 +310,6 @@
     <ID>MaxLineLength:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$(prefixSym == "" || prefixSym == "?" || prefixSym == "!" || prefixSym == "-" || prefixSym == "-?" || prefixSym == "-!")</ID>
     <ID>MaxLineLength:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$.</ID>
     <ID>MaxLineLength:MdldCompletionProvider.kt$CompositeMdldCompletionProvider$description = if (wsItem.docId.isNotEmpty()) "Workspace (${wsItem.docId})" else "Workspace entity"</ID>
-    <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$*</ID>
     <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$SemanticRole.ClassAnnotation -&gt; MDLDPayload(typeSpecs = setOf(MDLDClassSpec("schema:Thing")))</ID>
     <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$SemanticRole.Predicate -&gt; MDLDPayload(predicates = listOf(MDLDPredicateSpec("schema:name", PredicateDirection.SubjectToLiteral)))</ID>
     <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$SemanticRole.Subject -&gt; MDLDPayload(iri = "#subject", subjectKind = SubjectDeclarationKind.PersistentSubject)</ID>
@@ -439,12 +321,10 @@
     <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$splitBlock(deleteStart, MdldBlock(markdown = BlockAttributes.paragraph(wrappers = b.attributes.wrappers)))</ID>
     <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$splitBlock(targetStart - 1, MdldBlock(markdown = BlockAttributes.paragraph(wrappers = wrappers)))</ID>
     <ID>MaxLineLength:MdldEditorController.kt$MdldEditorController$val restoredEnd = if (restoredBlock.charRange.isEmpty()) restoredBlock.charRange.first else restoredBlock.charRange.last + 1</ID>
-    <ID>MaxLineLength:MetricBTree.kt$MetricBTree$* Split the tree at 0-based [index] into `left` (`0 until index`) and `right` (`index until size`) in $O(\log N)$ time.</ID>
     <ID>MaxLineLength:MetricBTree.kt$MetricBTree$val r = makeLeaf(ArrayList(allItems.subList(mid, total)), ArrayList(allMetrics.subList(mid, total)))</ID>
     <ID>MaxLineLength:NonClosingSeamView.kt$NonClosingSeamView$if</ID>
     <ID>MaxLineLength:PresenceModels.kt$ScrollbarMarkerCalculator$val blockProgress = if (blockLength &gt; 0) (offsetInBlock.toFloat() / blockLength.toFloat()).coerceIn(0f, 1f) else 0f</ID>
     <ID>MaxLineLength:ProjectionManager.kt$ProjectionManager$val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)</ID>
-    <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$// If an active MdldDocument exists in documentStore for docId, read directly from its live rope without re-parsing!</ID>
     <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$val docStateHash = "doc:$docId:$title:${ftsContent.hashCode()}:${quads.hashCode()}".hashCode().toString()</ID>
     <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$val rawText = runSuspendCatching { documentStore.readDocumentText(docId) }.getOrNull()?.ifEmpty { null } ?: text</ID>
     <ID>MaxLineLength:ProjectionPipeline.kt$ProjectionPipeline$val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)</ID>
@@ -521,15 +401,6 @@
     <ID>MaxLineLength:TreeViewStateStore.kt$SqliteTreeExpansionStorage$sql = "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', $expandedInt, $now)"</ID>
     <ID>MaxLineLength:TreeViewStateStore.kt$SqliteTreeExpansionStorage$sql = "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', 1, $now)"</ID>
     <ID>MaxLineLength:TreeViewStateStore.kt$SqliteTreeExpansionStorage$sql = "SELECT node_id FROM tree_expansion_states WHERE root_id = '${rootId.replace("'", "''")}' AND is_expanded = 1"</ID>
-    <ID>MayBeConst:FTS5SearchProjection.kt$FTS5SearchProjection.Companion$private val CREATE_FTS_DOCUMENTS: String = """ CREATE VIRTUAL TABLE IF NOT EXISTS fts_documents USING fts5( doc_id UNINDEXED, root_id UNINDEXED, title, content, tokenize = 'unicode61' ) """</ID>
-    <ID>MayBeConst:QuadStoreProjection.kt$QuadStoreProjection.Companion$private val CREATE_IDX_OPS: String = """ CREATE INDEX IF NOT EXISTS idx_quads_ops ON ld_quads(object, predicate, subject) """</ID>
-    <ID>MayBeConst:QuadStoreProjection.kt$QuadStoreProjection.Companion$private val CREATE_IDX_PSO: String = """ CREATE INDEX IF NOT EXISTS idx_quads_pso ON ld_quads(predicate, subject, object) """</ID>
-    <ID>MayBeConst:QuadStoreProjection.kt$QuadStoreProjection.Companion$private val CREATE_IDX_SPO: String = """ CREATE INDEX IF NOT EXISTS idx_quads_spo ON ld_quads(subject, predicate, object) """</ID>
-    <ID>MayBeConst:QuadStoreProjection.kt$QuadStoreProjection.Companion$private val CREATE_LD_QUADS: String = """ CREATE TABLE IF NOT EXISTS ld_quads ( doc_id TEXT NOT NULL, subject TEXT NOT NULL, predicate TEXT NOT NULL, object TEXT NOT NULL, graph TEXT NOT NULL DEFAULT '', lamport INTEGER NOT NULL, PRIMARY KEY (doc_id, subject, predicate, object, graph) ) """</ID>
-    <ID>MayBeConst:TreeProjection.kt$TreeProjection.Companion$private val CREATE_DOCUMENTS: String = """ CREATE TABLE IF NOT EXISTS documents ( doc_id TEXT NOT NULL PRIMARY KEY, root_id TEXT NOT NULL, doc_type_id TEXT NOT NULL, title TEXT NOT NULL, primary_subject TEXT, primary_type TEXT, primary_label TEXT, primary_comment TEXT, version_lamport INTEGER NOT NULL, updated_at INTEGER NOT NULL ) """</ID>
-    <ID>MayBeConst:TreeProjection.kt$TreeProjection.Companion$private val CREATE_PROJECTION_WATERMARKS: String = """ CREATE TABLE IF NOT EXISTS projection_watermarks ( entity_id TEXT NOT NULL PRIMARY KEY, watermark_lamport INTEGER NOT NULL, watermark_hash TEXT NOT NULL, projected_at INTEGER NOT NULL ) """</ID>
-    <ID>MayBeConst:TreeProjection.kt$TreeProjection.Companion$private val CREATE_TREE_EXPANSION_STATES: String = """ CREATE TABLE IF NOT EXISTS tree_expansion_states ( root_id TEXT NOT NULL, node_id TEXT NOT NULL, is_expanded INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (root_id, node_id) ) """</ID>
-    <ID>MayBeConst:TreeProjection.kt$TreeProjection.Companion$private val CREATE_TREE_NODES: String = """ CREATE TABLE IF NOT EXISTS tree_nodes ( node_id TEXT NOT NULL PRIMARY KEY, root_id TEXT NOT NULL, parent_node_id TEXT, name TEXT NOT NULL, type TEXT NOT NULL, target_doc_id TEXT, doc_type_id TEXT, sort_order REAL NOT NULL DEFAULT 0.0, updated_at INTEGER NOT NULL ) """</ID>
     <ID>NestedBlockDepth:BTreeRichTextRope.kt$BTreeRichTextRope$public fun resolveInsertEntityIndex( index: Int, bias: CaretBias = CaretBias.Right, ): Int</ID>
     <ID>NestedBlockDepth:BlockDecomposer.kt$BlockDecomposer$public fun decompose( rawText: String, spans: List&lt;EditorSpan&gt; = emptyList(), ): List&lt;EditorBlock&gt;</ID>
     <ID>NestedBlockDepth:CodeSyntaxHighlighter.kt$CodeSyntaxHighlighter.HtmlXmlTokenizer$override fun tokenize(text: String): List&lt;SyntaxTokenRange&gt;</ID>
@@ -676,12 +547,9 @@
     <ID>ReturnCount:UndoManager.kt$UndoManager$private fun shouldCoalesce(op: O): Boolean</ID>
     <ID>ReturnCount:UndoableFugue.kt$UndoableFugue$public fun toList(): List&lt;V&gt;</ID>
     <ID>ReturnCount:WorkspaceGeometry.kt$public fun PaneNode.tearOffTab( tabId: String, bounds: WindowBounds = WindowBounds(), ): Pair&lt;PaneNode, DetachedWindow?&gt;</ID>
-    <ID>SwallowedException:Access.kt$RootAccessPolicy$e: Exception</ID>
     <ID>ThrowsCount:Identity.kt$PairingQRCode.Companion$public fun parsePayload(payload: String): PairingQRPayload</ID>
     <ID>ThrowsCount:Identity.kt$public fun parseContactCardUri(uri: String): ContactCard</ID>
-    <ID>TooGenericExceptionCaught:Access.kt$RootAccessPolicy$e: Exception</ID>
     <ID>TooGenericExceptionCaught:Coroutines.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:FileSystemDurableStore.kt$FileSystemDurableStore$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$e: Exception</ID>
     <ID>TooGenericExceptionCaught:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$e: Exception</ID>
     <ID>TooManyFunctions:Access.kt$RootAccessPolicy : Quilted</ID>
@@ -736,23 +604,10 @@
     <ID>TooManyFunctions:UndoManager.kt$UndoManager&lt;O : UndoOperation&lt;E&gt;, E&gt;</ID>
     <ID>TooManyFunctions:UndoableFugue.kt$UndoableFugue&lt;V : Any&gt; : Quilted</ID>
     <ID>TooManyFunctions:WorkspaceGeometry.kt$io.github.ptitjes.lava.core.workspace.WorkspaceGeometry.kt</ID>
-    <ID>UnusedParameter:Access.kt$RootAccessPolicy$remoteEpochKeyStore: List&lt;EpochKeyRecord&gt; = emptyList()</ID>
     <ID>UnusedParameter:BTreeRichTextRope.kt$BTreeRichTextRope$expand: ExpandBehavior = ExpandBehavior.Both</ID>
     <ID>UnusedParameter:Identity.kt$PairingQRCode.Companion$deviceKeyPair: DeviceKeyPair</ID>
     <ID>UnusedParameter:MetricBTree.kt$MetricBTree.Companion$minDegree: Int</ID>
     <ID>UnusedParameter:RichTextCrdt.kt$RichTextCrdt$replicaId: ReplicaId</ID>
-    <ID>UseCheckOrError:BTreeBaseTextRope.kt$BTreeBaseTextRope$throw IllegalStateException("Block splitter at index ${splitterLookup.index} missing openedBlockId")</ID>
-    <ID>UseCheckOrError:DurableStore.kt$CrashSimulatedDurableStore$throw IllegalStateException("Simulated crash during atomic write to ${key.path}; staging aborted")</ID>
-    <ID>UseCheckOrError:DurableStore.kt$CrashSimulatedDurableStore$throw IllegalStateException("Simulated process crash during write to ${key.path} at byte offset $failOffset")</ID>
     <ID>VariableNaming:Identity.kt$var val_ = 0</ID>
-    <ID>VariableNaming:MDLDParser.kt$MDLDPredicateSpec$public val `object`: String get() = explicitObject</ID>
-    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _activeOverlay: MutableStateFlow&lt;ActiveEditorOverlay&gt; = MutableStateFlow(ActiveEditorOverlay.None)</ID>
-    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _canRedo: MutableStateFlow&lt;Boolean&gt; = MutableStateFlow(document.canRedo())</ID>
-    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _canUndo: MutableStateFlow&lt;Boolean&gt; = MutableStateFlow(document.canUndo())</ID>
-    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _imeComposition: MutableStateFlow&lt;RopeImeCompositionState?&gt; = MutableStateFlow(null)</ID>
-    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _mode: MutableStateFlow&lt;EditorMode&gt; = MutableStateFlow(initialMode)</ID>
-    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _revealRequest: MutableStateFlow&lt;EditorRevealRequest?&gt; = MutableStateFlow(null)</ID>
-    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _rope: MutableStateFlow&lt;R&gt; = MutableStateFlow(document.currentRope)</ID>
-    <ID>VariableNaming:TextEditorController.kt$BaseEditorController$protected val _selection: MutableStateFlow&lt;EditorSelection&gt; = MutableStateFlow( createCollapsedSelection(document.currentRope, 0, CaretBias.Right, null), )</ID>
   </CurrentIssues>
 </SmellBaseline>

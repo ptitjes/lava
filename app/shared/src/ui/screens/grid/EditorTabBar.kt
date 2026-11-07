@@ -45,7 +45,6 @@ public fun EditorTabBar(
     activeTabId: String?,
     eventSink: (EditorGridScreen.Event) -> Unit,
     modifier: Modifier = Modifier,
-    onTabDragStart: ((EditorTab) -> Unit)? = null,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
@@ -72,12 +71,7 @@ public fun EditorTabBar(
                     isActive = isActive,
                     onSelect = { eventSink(EditorGridScreen.Event.SelectTab(leaf.id, tab.id)) },
                     onClose = { eventSink(EditorGridScreen.Event.CloseTab(tab.id)) },
-                    onPin = { eventSink(EditorGridScreen.Event.PinTab(tab.id)) },
                     onUnpin = { eventSink(EditorGridScreen.Event.UnpinTab(tab.id)) },
-                    onDragStart = {
-                        eventSink(EditorGridScreen.Event.StartTabDrag(tab))
-                        onTabDragStart?.invoke(tab)
-                    },
                 )
             }
         }
@@ -135,9 +129,7 @@ public fun EditorTabItem(
     isActive: Boolean,
     onSelect: () -> Unit,
     onClose: () -> Unit,
-    onPin: () -> Unit,
     onUnpin: () -> Unit,
-    onDragStart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors

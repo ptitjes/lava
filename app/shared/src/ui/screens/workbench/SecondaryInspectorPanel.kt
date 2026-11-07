@@ -379,9 +379,6 @@ public fun BacklinksAndLinkedDataContent(
                     for (mention in state.unlinkedMentions) {
                         UnlinkedMentionItemView(
                             mention = mention,
-                            targetDocId = state.activeDocId ?: "",
-                            onLink = {},
-                            onConvertEntity = {},
                         )
                     }
                 }
@@ -661,9 +658,6 @@ private fun SemanticAssertionGroupView(
 @Composable
 private fun UnlinkedMentionItemView(
     mention: UnlinkedMentionItemState,
-    targetDocId: String,
-    onLink: (String) -> Unit,
-    onConvertEntity: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors

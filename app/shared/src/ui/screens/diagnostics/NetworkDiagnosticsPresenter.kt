@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 public class NetworkDiagnosticsPresenter(
     public val diagnosticsService: NetworkDiagnosticsService,
     public val projectionPipeline: ProjectionPipeline? = null,
+    @Suppress("UnusedPrivateProperty")
     @Assisted private val screen: NetworkDiagnosticsScreen = NetworkDiagnosticsScreen(),
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<NetworkDiagnosticsScreen.State> {

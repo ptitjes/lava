@@ -405,7 +405,7 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
             val splitterEntity = splitterLookup.element
                 ?: throw IndexOutOfBoundsException("Block index $blockIndex out of bounds")
             blockId = splitterEntity.openedBlockId
-                ?: throw IllegalStateException("Block splitter at index ${splitterLookup.index} missing openedBlockId")
+                ?: error("Block splitter at index ${splitterLookup.index} missing openedBlockId")
             val prefixAfterNewline = prefixMetricAfterBlockNewline(
                 splitterEntityIndex = splitterLookup.index,
                 prefixBeforeSplitter = splitterLookup.prefixMetric,

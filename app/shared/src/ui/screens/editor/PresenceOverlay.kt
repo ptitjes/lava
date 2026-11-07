@@ -158,7 +158,7 @@ private fun RemoteCaretItem(
     ) {
         // Caret Vertical Line
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCaretFlag(color = color, isDark = isDark)
+            drawCaretFlag(color = color)
         }
 
         // Name Tag Badge / Pip
@@ -185,7 +185,6 @@ private fun RemoteCaretItem(
 
 private fun DrawScope.drawCaretFlag(
     color: Color,
-    isDark: Boolean,
 ) {
     // Caret vertical stroke
     drawLine(

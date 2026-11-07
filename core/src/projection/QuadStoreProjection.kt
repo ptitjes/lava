@@ -40,7 +40,7 @@ public class QuadStoreProjection(
 ) : AutoCloseable {
 
     public companion object {
-        private val CREATE_LD_QUADS: String = """
+        private const val CREATE_LD_QUADS: String = """
             CREATE TABLE IF NOT EXISTS ld_quads (
                 doc_id TEXT NOT NULL,
                 subject TEXT NOT NULL,
@@ -52,15 +52,15 @@ public class QuadStoreProjection(
             )
         """
 
-        private val CREATE_IDX_SPO: String = """
+        private const val CREATE_IDX_SPO: String = """
             CREATE INDEX IF NOT EXISTS idx_quads_spo ON ld_quads(subject, predicate, object)
         """
 
-        private val CREATE_IDX_OPS: String = """
+        private const val CREATE_IDX_OPS: String = """
             CREATE INDEX IF NOT EXISTS idx_quads_ops ON ld_quads(object, predicate, subject)
         """
 
-        private val CREATE_IDX_PSO: String = """
+        private const val CREATE_IDX_PSO: String = """
             CREATE INDEX IF NOT EXISTS idx_quads_pso ON ld_quads(predicate, subject, object)
         """
 

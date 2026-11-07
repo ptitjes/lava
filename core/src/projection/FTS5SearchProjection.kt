@@ -33,7 +33,7 @@ public class FTS5SearchProjection(
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) : AutoCloseable {
     public companion object {
-        private val CREATE_FTS_DOCUMENTS: String = """
+        private const val CREATE_FTS_DOCUMENTS: String = """
             CREATE VIRTUAL TABLE IF NOT EXISTS fts_documents USING fts5(
                 doc_id UNINDEXED,
                 root_id UNINDEXED,

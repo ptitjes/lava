@@ -105,7 +105,6 @@ public class OmnisearchPresenter(
                     }
                     is OmnisearchScreen.Event.ExecuteCommand -> {
                         handleExecuteCommand(
-                            commandId = event.commandId,
                             navigator = navigator,
                         )
                     }
@@ -142,7 +141,7 @@ public class OmnisearchPresenter(
             is OmnisearchMode.CommandPalette -> {
                 val cmd = mode.commands.getOrNull(selectedIndex)
                 if (cmd != null) {
-                    handleExecuteCommand(cmd.id, navigator)
+                    handleExecuteCommand(navigator)
                 }
             }
             is OmnisearchMode.DocumentSearch -> {
@@ -163,7 +162,6 @@ public class OmnisearchPresenter(
     }
 
     private fun handleExecuteCommand(
-        commandId: String,
         navigator: Navigator,
     ) {
         navigator.pop()

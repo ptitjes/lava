@@ -207,8 +207,9 @@ public class LavaDevicePairingCoordinator(
                     loom.weave(Rendezvous.New(pattern)).also {
                         activeSeam = it
                     }
+                } catch (c: CancellationException) {
+                    throw c
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     _sessionState.value = DevicePairingState.Failed(e.message ?: "Failed to weave pairing seam")
                     return@launch
                 }
@@ -393,8 +394,9 @@ public class LavaDevicePairingCoordinator(
                     loom.weave(Rendezvous.New(pattern)).also {
                         activeSeam = it
                     }
+                } catch (c: CancellationException) {
+                    throw c
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     _sessionState.value = DevicePairingState.Failed(e.message ?: "Failed to weave pairing seam")
                     return@launch
                 }

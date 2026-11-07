@@ -64,10 +64,7 @@ public class TestLavaWorkspace(
         dispatcher = dispatcher,
     )
 
-    public val treeViewStateStore: LavaTreeViewStateStore = LavaTreeViewStateStore(
-        store = store,
-        dispatcher = dispatcher,
-    )
+    public val treeViewStateStore: LavaTreeViewStateStore = LavaTreeViewStateStore()
 
     public val keyManagementService: LavaKeyManagementService = LavaKeyManagementService(
         store = store,
@@ -142,10 +139,8 @@ public class TestLavaWorkspace(
     )
 
     public val networkDiagnosticsService: LavaNetworkDiagnosticsService = LavaNetworkDiagnosticsService(
-        networkRoomManager = networkRoomManager,
         syncCoordinator = syncCoordinator,
         treeStore = treeStore,
-        dispatcher = dispatcher,
     )
 
     override fun close() {

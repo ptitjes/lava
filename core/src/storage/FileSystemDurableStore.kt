@@ -78,20 +78,10 @@ public class FileSystemDurableStore(
                 sink.flush()
             }
             fileSystem.atomicMove(tempPath, targetPath)
-        } catch (c: CancellationException) {
+        } finally {
             if (fileSystem.exists(tempPath)) {
-                try {
-                    fileSystem.delete(tempPath, mustExist = false)
-                } catch (_: Exception) {}
+                val _ = runCatching { fileSystem.delete(tempPath, mustExist = false) }
             }
-            throw c
-        } catch (e: Throwable) {
-            if (fileSystem.exists(tempPath)) {
-                try {
-                    fileSystem.delete(tempPath, mustExist = false)
-                } catch (_: Exception) {}
-            }
-            throw e
         }
     }
 
@@ -106,11 +96,7 @@ public class FileSystemDurableStore(
         val results = mutableListOf<String>()
         fun scanDir(dir: Path, relativePrefix: String) {
             if (!fileSystem.exists(dir)) return
-            val children = try {
-                fileSystem.list(dir)
-            } catch (_: Exception) {
-                return
-            }
+            val children = runCatching { fileSystem.list(dir) }.getOrElse { return }
             for (child in children) {
                 val metadata = fileSystem.metadataOrNull(child)
                 val relPath = if (relativePrefix.isEmpty()) child.name else "$relativePrefix/${child.name}"

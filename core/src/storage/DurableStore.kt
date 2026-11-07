@@ -163,7 +163,7 @@ public class CrashSimulatedDurableStore(
                 ByteArray(0)
             }
             delegate.write(key, partial)
-            throw IllegalStateException("Simulated process crash during write to ${key.path} at byte offset $failOffset")
+            error("Simulated process crash during write to ${key.path} at byte offset $failOffset")
         }
         delegate.write(key, bytes)
     }
@@ -182,7 +182,7 @@ public class CrashSimulatedDurableStore(
             }
             delegate.write(stagingKey, partial)
             simulateProcessKill()
-            throw IllegalStateException("Simulated crash during atomic write to ${key.path}; staging aborted")
+            error("Simulated crash during atomic write to ${key.path}; staging aborted")
         }
         val stagingKey = StoreKey("staging/${key.path.replace('/', '_')}_tmp")
         try {
