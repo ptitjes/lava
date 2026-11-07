@@ -53,7 +53,6 @@ public data class TreeNavigatorScreen(
         public data class SubmitJoinRoot(val uri: String) : Event
 
         public data class OpenShareRoot(val rootId: String) : Event
-        public data object DismissShareRoot : Event
 
         public data class UpdateSearchFilter(val query: String) : Event
     }
@@ -77,7 +76,6 @@ public data class TreeNavigatorScreen(
         val joinRootUriInput: String = "",
         val joinRootErrorMessage: String? = null,
         val isJoiningRoot: Boolean = false,
-        val sharingRootId: String? = null,
         val eventSink: (Event) -> Unit = {},
     ) : CircuitUiState
 }

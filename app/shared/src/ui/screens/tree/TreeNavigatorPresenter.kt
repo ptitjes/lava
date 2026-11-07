@@ -81,8 +81,6 @@ public class TreeNavigatorPresenter(
         var joinRootErrorMessage by retain { mutableStateOf<String?>(null) }
         var isJoiningRoot by retain { mutableStateOf(false) }
 
-        var sharingRootId by retain { mutableStateOf<String?>(null) }
-
         val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
 
         // Load persisted expansion on roots change
@@ -172,7 +170,6 @@ public class TreeNavigatorPresenter(
             joinRootUriInput = joinRootUriInput,
             joinRootErrorMessage = joinRootErrorMessage,
             isJoiningRoot = isJoiningRoot,
-            sharingRootId = sharingRootId,
             eventSink = { event ->
                 when (event) {
                     is TreeNavigatorScreen.Event.SelectNode -> {
@@ -545,9 +542,6 @@ public class TreeNavigatorPresenter(
                             treeStore.setRootShared(event.rootId, true)
                         }
                         navigator.goTo(RootAccessPolicyScreen(event.rootId))
-                    }
-                    is TreeNavigatorScreen.Event.DismissShareRoot -> {
-                        sharingRootId = null
                     }
                     is TreeNavigatorScreen.Event.UpdateSearchFilter -> {
                         searchQuery = event.query

@@ -19,14 +19,12 @@ import io.github.ptitjes.lava.core.access.CommitAuthorizationResult
 import io.github.ptitjes.lava.core.access.EncryptedKeyBox
 import io.github.ptitjes.lava.core.access.InviteService
 import io.github.ptitjes.lava.core.access.KeyManagementService
-import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.identity.UserIdentity
 import io.github.ptitjes.lava.core.identity.toState
 import io.github.ptitjes.lava.core.repository.ContactCardState

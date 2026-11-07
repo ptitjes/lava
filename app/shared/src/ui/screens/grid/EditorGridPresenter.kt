@@ -19,7 +19,6 @@ import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
-import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.workspace.DetachedWindow
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
@@ -92,8 +91,7 @@ public class EditorGridPresenter(
         val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
 
         val initialTab = if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
-            val initialTitle = (treeStore as? LavaTreeStore)?.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
-                ?: screen.initialDocId
+            val initialTitle = treeStore.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
             EditorTab(
                 id = "tab-init",
                 rootId = screen.initialRootId,
@@ -155,8 +153,8 @@ public class EditorGridPresenter(
                 val docAlias = nodes.filterIsInstance<TreeNodeItemState.DocAlias>().firstOrNull { it.docId == docId }
                 if (docAlias != null && docAlias.name.isNotBlank()) return docAlias.name
             }
-            val treeTitle = (treeStore as? LavaTreeStore)?.peekDocumentTitle(rootId, docId)
-            if (!treeTitle.isNullOrBlank() && treeTitle != docId) return treeTitle
+            val treeTitle = treeStore.peekDocumentTitle(rootId, docId)
+            if (treeTitle.isNotBlank() && treeTitle != docId) return treeTitle
             return fallback
         }
 
