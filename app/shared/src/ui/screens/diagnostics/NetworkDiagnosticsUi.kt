@@ -67,10 +67,10 @@ public fun NetworkDiagnosticsUi(
         Spacer(modifier = Modifier.height(spacing.md))
 
         // Action Feedback Banner
-        state.lastActionStatus?.let { status ->
+        state.maintenanceStatus.statusText?.let { status ->
             StatusBanner(
                 status = status,
-                isBusy = state.isResyncing || state.isRebuildingProjections,
+                isBusy = state.maintenanceStatus.isBusy,
             )
             Spacer(modifier = Modifier.height(spacing.md))
         }
@@ -153,13 +153,14 @@ private fun SelfHealingActionsSection(
             horizontalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
             // Force Anti-Entropy Resync Button
+            val isResyncing = state.maintenanceStatus is NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing
             Button(
                 onClick = { state.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync()) },
-                enabled = !state.isResyncing,
+                enabled = !state.maintenanceStatus.isBusy,
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                 modifier = Modifier.weight(1f),
             ) {
-                if (state.isResyncing) {
+                if (isResyncing) {
                     CircularProgressIndicator(
                         modifier = Modifier
                             .size(14.dp)
@@ -174,12 +175,14 @@ private fun SelfHealingActionsSection(
             }
 
             // Rebuild Derived Projections Button
+            val isRebuildingProjections =
+                state.maintenanceStatus is NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections
             OutlinedButton(
                 onClick = { state.eventSink(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections) },
-                enabled = !state.isRebuildingProjections,
+                enabled = !state.maintenanceStatus.isBusy,
                 modifier = Modifier.weight(1f),
             ) {
-                if (state.isRebuildingProjections) {
+                if (isRebuildingProjections) {
                     CircularProgressIndicator(
                         modifier = Modifier
                             .size(14.dp)

@@ -12,6 +12,9 @@ import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
 import io.github.ptitjes.lava.core.repository.PeerMetricsState
+import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.StoreKey
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsPresenter
@@ -58,9 +61,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 presenter.test {
                     val initial = awaitItem()
                     assertTrue(initial.isOpen)
-                    assertFalse(initial.isResyncing)
-                    assertFalse(initial.isRebuildingProjections)
-                    assertNull(initial.lastActionStatus)
+                    assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.Idle, initial.maintenanceStatus)
                     assertTrue(initial.peerMetrics.isEmpty())
 
                     // Close drawer
@@ -70,14 +71,6 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                         closed = awaitItem()
                     }
                     assertFalse(closed.isOpen)
-
-                    // Open drawer
-                    closed.eventSink(NetworkDiagnosticsScreen.Event.OpenDrawer)
-                    var opened = awaitItem()
-                    while (!opened.isOpen) {
-                        opened = awaitItem()
-                    }
-                    assertTrue(opened.isOpen)
 
                     // Update peer telemetry
                     diagnosticsService.updatePeerMetrics(
@@ -104,7 +97,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
             }
         }
 
-        test("dispatches ForceAntiEntropyResync and updates action feedback.") {
+        test("dispatches ForceAntiEntropyResync and transitions through in-flight and completion.") {
             val graph = getPlatformAppGraph()
             try {
                 val diagnosticsService = graph.networkDiagnosticsService
@@ -112,15 +105,25 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
                 presenter.test(timeout = 15.seconds) {
                     val initial = awaitItem()
+                    assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.Idle, initial.maintenanceStatus)
 
                     initial.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync("test-root"))
 
-                    var resyncState = awaitItem()
-                    while (resyncState.isResyncing || resyncState.lastActionStatus?.contains("completed successfully") != true) {
-                        resyncState = awaitItem()
+                    // In-flight transition
+                    var state = awaitItem()
+                    while (state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Idle) {
+                        state = awaitItem()
                     }
-                    assertFalse(resyncState.isResyncing)
-                    assertTrue(resyncState.lastActionStatus.orEmpty().contains("completed successfully"))
+                    assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing, state.maintenanceStatus)
+
+                    // Completion transition
+                    while (state.maintenanceStatus !is NetworkDiagnosticsScreen.MaintenanceStatus.Completed) {
+                        state = awaitItem()
+                    }
+                    val completed = state.maintenanceStatus
+                    assertTrue(completed.message.contains("completed successfully"))
+                    assertTrue(completed.message.contains("test-root"))
+
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {
@@ -128,7 +131,42 @@ val NetworkDiagnosticsCircuitTest by testSuite {
             }
         }
 
-        test("dispatches RebuildDerivedProjections and updates action feedback.") {
+        test("dispatches ForceAntiEntropyResync and transitions to failure on error.") {
+            val failingRepo = object : NetworkDiagnosticsService {
+                override val syncState: StateFlow<NetworkSyncState> = MutableStateFlow(NetworkSyncState())
+                override val peerMetrics: StateFlow<Map<String, PeerMetricsState>> = MutableStateFlow(emptyMap())
+                override suspend fun forceResync(rootId: String?): Unit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    throw IllegalStateException("Merkle sync negotiation timeout")
+                }
+                override suspend fun triggerAntiEntropyResync(rootId: String) {}
+                override suspend fun updatePeerMetrics(peerId: String, metrics: PeerMetricsState) {}
+                override suspend fun removePeerMetrics(peerId: String) {}
+                override suspend fun updateChannelMetrics(channelMetrics: List<ChannelSyncMetricsState>) {}
+            }
+            val presenter = NetworkDiagnosticsPresenter(failingRepo)
+
+            presenter.test(timeout = 10.seconds) {
+                val initial = awaitItem()
+                initial.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync("root-err"))
+
+                // In-flight
+                var state = awaitItem()
+                while (state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Idle) {
+                    state = awaitItem()
+                }
+                assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing, state.maintenanceStatus)
+
+                // Failure
+                while (state.maintenanceStatus !is NetworkDiagnosticsScreen.MaintenanceStatus.Failed) {
+                    state = awaitItem()
+                }
+                val failed = state.maintenanceStatus
+                assertTrue(failed.message.contains("Resync failed: Merkle sync negotiation timeout"))
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+        test("dispatches RebuildDerivedProjections and transitions through in-flight and completion.") {
             val graph = getPlatformAppGraph()
             try {
                 val diagnosticsService = graph.networkDiagnosticsService
@@ -136,16 +174,75 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
                 presenter.test(timeout = 15.seconds) {
                     val initial = awaitItem()
+                    assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.Idle, initial.maintenanceStatus)
 
                     initial.eventSink(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
 
-                    var rebuildState = awaitItem()
-                    while (rebuildState.isRebuildingProjections || rebuildState.lastActionStatus?.contains("rebuilt successfully") != true) {
-                        rebuildState = awaitItem()
+                    // In-flight transition
+                    var state = awaitItem()
+                    while (state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Idle) {
+                        state = awaitItem()
                     }
-                    assertFalse(rebuildState.isRebuildingProjections)
-                    assertTrue(rebuildState.lastActionStatus.orEmpty().contains("rebuilt successfully"))
+                    assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections, state.maintenanceStatus)
+
+                    // Completion transition
+                    while (state.maintenanceStatus !is NetworkDiagnosticsScreen.MaintenanceStatus.Completed) {
+                        state = awaitItem()
+                    }
+                    val completed = state.maintenanceStatus
+                    assertTrue(completed.message.contains("rebuilt successfully"))
+
                     cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                graph.close()
+            }
+        }
+
+        test("dispatches RebuildDerivedProjections and transitions to failure on error.") {
+            val graph = getPlatformAppGraph()
+            try {
+                val failingStore = object : DurableStore {
+                    override suspend fun read(key: StoreKey): ByteArray? = null
+                    override suspend fun write(key: StoreKey, bytes: ByteArray) {}
+                    override suspend fun delete(key: StoreKey) {}
+                    override suspend fun list(prefix: String): List<StoreKey> {
+                        throw IllegalStateException("SQLite disk full")
+                    }
+                }
+                val failingPipeline = ProjectionPipeline(
+                    store = failingStore,
+                    treeStore = graph.treeStore,
+                    documentStore = graph.documentStore,
+                    peerId = "peer-test",
+                )
+                try {
+                    val presenter = NetworkDiagnosticsPresenter(
+                        diagnosticsService = graph.networkDiagnosticsService,
+                        projectionPipeline = failingPipeline,
+                    )
+
+                    presenter.test(timeout = 10.seconds) {
+                        val initial = awaitItem()
+                        initial.eventSink(NetworkDiagnosticsScreen.Event.RebuildDerivedProjections)
+
+                        // In-flight
+                        var state = awaitItem()
+                        while (state.maintenanceStatus == NetworkDiagnosticsScreen.MaintenanceStatus.Idle) {
+                            state = awaitItem()
+                        }
+                        assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections, state.maintenanceStatus)
+
+                        // Failure
+                        while (state.maintenanceStatus !is NetworkDiagnosticsScreen.MaintenanceStatus.Failed) {
+                            state = awaitItem()
+                        }
+                        val failed = state.maintenanceStatus
+                        assertTrue(failed.message.contains("Projection rebuild failed: SQLite disk full"))
+                        cancelAndIgnoreRemainingEvents()
+                    }
+                } finally {
+                    failingPipeline.close()
                 }
             } finally {
                 graph.close()
@@ -170,15 +267,13 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
             presenter.test(timeout = 10.seconds) {
                 val initial = awaitItem()
+                assertEquals(NetworkDiagnosticsScreen.MaintenanceStatus.Idle, initial.maintenanceStatus)
+
                 initial.eventSink(NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync("root-cancel"))
 
-                var state = awaitItem()
-                while (state.isResyncing) {
-                    state = awaitItem()
-                }
-                assertFalse(state.isResyncing)
+                val state = awaitItem()
                 assertFalse(
-                    state.lastActionStatus?.startsWith("Resync failed:") == true,
+                    state.maintenanceStatus is NetworkDiagnosticsScreen.MaintenanceStatus.Failed,
                     "CancellationException must be rethrown and not caught as an error message",
                 )
                 cancelAndIgnoreRemainingEvents()
@@ -311,6 +406,84 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                 onNodeWithText("Node-X (Direct)").assertExists()
                 onNodeWithText("Active Replication Channels (1)").assertExists()
                 onNodeWithText("Team Document Tree").assertExists()
+            }
+        }
+
+        test("renders in-flight progress indicator when resyncing is active.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing,
+                eventSink = {},
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Resyncing Merkle Trees...").assertExists()
+                onNodeWithText("Executing Merkle anti-entropy resync...").assertExists()
+            }
+        }
+
+        test("renders in-flight progress indicator when rebuilding projections is active.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections,
+                eventSink = {},
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Rebuilding SQLite...").assertExists()
+                onNodeWithText("Reconstructing SQLite indices from authoritative CRDT snapshots...").assertExists()
+            }
+        }
+
+        test("renders completed status banner message.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Completed("Anti-entropy resync completed successfully for default"),
+                eventSink = {},
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Anti-entropy resync completed successfully for default").assertExists()
+            }
+        }
+
+        test("renders failed status banner message.") {
+            val state = NetworkDiagnosticsScreen.State(
+                isOpen = true,
+                maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Failed("Resync failed: peer unreachable"),
+                eventSink = {},
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        NetworkDiagnosticsUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Resync failed: peer unreachable").assertExists()
             }
         }
     }

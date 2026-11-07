@@ -43,106 +43,69 @@ public class NetworkDiagnosticsPresenter(
     override fun present(): NetworkDiagnosticsScreen.State {
         val scope = rememberStableCoroutineScope()
         var isOpen by retain { mutableStateOf(true) }
-        var isResyncing by retain { mutableStateOf(false) }
-        var isRebuildingProjections by retain { mutableStateOf(false) }
-        var lastActionStatus by retain { mutableStateOf<String?>(null) }
+        var maintenanceStatus by retain {
+            mutableStateOf<NetworkDiagnosticsScreen.MaintenanceStatus>(
+                NetworkDiagnosticsScreen.MaintenanceStatus.Idle,
+            )
+        }
         var selectedPeerId by retain { mutableStateOf<String?>(null) }
 
         val syncState by diagnosticsService.syncState.collectAsRetainedState(NetworkSyncState())
         val peerMetrics by diagnosticsService.peerMetrics.collectAsRetainedState(emptyMap())
 
+        fun runMaintenance(
+            inFlightStatus: NetworkDiagnosticsScreen.MaintenanceStatus,
+            failurePrefix: String,
+            action: suspend () -> String,
+        ) {
+            scope.launch {
+                maintenanceStatus = inFlightStatus
+                try {
+                    val successMessage = action()
+                    maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Completed(successMessage)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Failed(
+                        message = "$failurePrefix: ${e.message}",
+                        cause = e,
+                    )
+                }
+            }
+        }
+
         return NetworkDiagnosticsScreen.State(
             isOpen = isOpen,
             syncState = syncState,
             peerMetrics = peerMetrics,
-            isResyncing = isResyncing,
-            isRebuildingProjections = isRebuildingProjections,
-            lastActionStatus = lastActionStatus,
+            maintenanceStatus = maintenanceStatus,
             selectedPeerId = selectedPeerId,
             eventSink = { event ->
                 when (event) {
                     is NetworkDiagnosticsScreen.Event.ForceAntiEntropyResync -> {
-                        scope.launch {
-                            isResyncing = true
-                            lastActionStatus = "Executing Merkle anti-entropy resync..."
-                            try {
-                                diagnosticsService.forceResync(event.rootId)
-                                lastActionStatus = "Anti-entropy resync completed successfully for ${event.rootId}"
-                            } catch (c: CancellationException) {
-                                throw c
-                            } catch (e: Exception) {
-                                lastActionStatus = "Resync failed: ${e.message}"
-                            } finally {
-                                isResyncing = false
-                            }
-                        }
-                    }
-                    is NetworkDiagnosticsScreen.Event.ForceResync -> {
-                        scope.launch {
-                            isResyncing = true
-                            lastActionStatus = "Executing Merkle anti-entropy resync..."
-                            try {
-                                diagnosticsService.forceResync(event.rootId)
-                                lastActionStatus = "Anti-entropy resync completed successfully for ${event.rootId}"
-                            } catch (c: CancellationException) {
-                                throw c
-                            } catch (e: Exception) {
-                                lastActionStatus = "Resync failed: ${e.message}"
-                            } finally {
-                                isResyncing = false
-                            }
+                        runMaintenance(
+                            inFlightStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing,
+                            failurePrefix = "Resync failed",
+                        ) {
+                            diagnosticsService.forceResync(event.rootId)
+                            "Anti-entropy resync completed successfully for ${event.rootId}"
                         }
                     }
                     is NetworkDiagnosticsScreen.Event.RebuildDerivedProjections -> {
-                        scope.launch {
-                            isRebuildingProjections = true
-                            lastActionStatus = "Reconstructing SQLite indices from authoritative CRDT snapshots..."
-                            try {
-                                projectionPipeline?.rebuildAll()
-                                lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store"
-                            } catch (c: CancellationException) {
-                                throw c
-                            } catch (e: Exception) {
-                                lastActionStatus = "Projection rebuild failed: ${e.message}"
-                            } finally {
-                                isRebuildingProjections = false
-                            }
-                        }
-                    }
-                    is NetworkDiagnosticsScreen.Event.RebuildProjections -> {
-                        scope.launch {
-                            isRebuildingProjections = true
-                            lastActionStatus = "Reconstructing SQLite indices from authoritative CRDT snapshots..."
-                            try {
-                                projectionPipeline?.rebuildAll()
-                                lastActionStatus = "SQLite derived projections rebuilt successfully from Durable Store"
-                            } catch (c: CancellationException) {
-                                throw c
-                            } catch (e: Exception) {
-                                lastActionStatus = "Projection rebuild failed: ${e.message}"
-                            } finally {
-                                isRebuildingProjections = false
-                            }
-                        }
-                    }
-                    is NetworkDiagnosticsScreen.Event.ToggleDrawer -> {
-                        isOpen = !isOpen
-                        if (!isOpen) {
-                            navigator?.pop()
+                        runMaintenance(
+                            inFlightStatus = NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections,
+                            failurePrefix = "Projection rebuild failed",
+                        ) {
+                            projectionPipeline?.rebuildAll()
+                            "SQLite derived projections rebuilt successfully from Durable Store"
                         }
                     }
                     is NetworkDiagnosticsScreen.Event.CloseDrawer -> {
                         isOpen = false
                         navigator?.pop()
                     }
-                    is NetworkDiagnosticsScreen.Event.OpenDrawer -> {
-                        isOpen = true
-                    }
                     is NetworkDiagnosticsScreen.Event.SelectPeer -> {
                         selectedPeerId = event.peerId
-                    }
-                    is NetworkDiagnosticsScreen.Event.SetTransportMode -> {
-                        // Handled by network layers
                     }
                 }
             },
