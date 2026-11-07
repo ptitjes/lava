@@ -4,7 +4,6 @@ import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -14,8 +13,6 @@ import kotlin.time.Clock
 public data object PeerKeyringScreen : Screen {
 
     public sealed interface Event : CircuitUiEvent {
-        public data object StartPairing : Event
-        public data object CancelPairing : Event
         public data class AddContact(val contact: ContactCardState) : Event
         public data class RemoveContact(val userId: String) : Event
         public data class UpdateSearchQuery(val query: String) : Event
@@ -24,27 +21,37 @@ public data object PeerKeyringScreen : Screen {
         public data object DismissShareDialog : Event
         public data object OpenImportDialog : Event
         public data object DismissImportDialog : Event
+        public data object DismissDialog : Event
         public data class UpdateImportInput(val input: String) : Event
         public data class ImportContact(val rawUriOrText: String) : Event
+    }
+
+    public sealed interface Dialog {
+        public data class ShareCard(
+            val uri: String,
+            val fingerprint: String,
+        ) : Dialog
+
+        public data class ImportCard(
+            val form: ImportContactFormState,
+            val inputText: String = form.inputText,
+            val errorMessage: String? = form.errorMessage,
+        ) : Dialog
     }
 
     public data class State(
         val localUser: UserIdentityState? = null,
         val localFingerprint: String = "",
         val localContactCardUri: String = "",
-        val contacts: List<ContactCardState> = emptyList(),
         val contactItems: List<ContactCardItemState> = emptyList(),
         val searchQuery: String = "",
         val filteredContacts: List<ContactCardItemState> = emptyList(),
         val selectedContact: ContactCardItemState? = null,
-        val isShareDialogOpen: Boolean = false,
-        val isImportDialogOpen: Boolean = false,
-        val importInputText: String = "",
-        val importErrorMessage: String? = null,
-        val isPairingActive: Boolean = false,
-        val pairingPayload: PairingPayloadState? = null,
+        val dialog: Dialog? = null,
         val eventSink: (Event) -> Unit,
-    ) : CircuitUiState
+    ) : CircuitUiState {
+        public val contacts: List<ContactCardItemState> get() = contactItems
+    }
 }
 
 public fun formatFingerprint(publicKeyHex: String): String {

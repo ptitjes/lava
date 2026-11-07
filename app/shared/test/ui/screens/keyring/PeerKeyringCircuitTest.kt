@@ -1,20 +1,23 @@
 package io.github.ptitjes.lava.keyring
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
+import io.github.ptitjes.lava.ui.screens.keyring.ContactsStateProducer
+import io.github.ptitjes.lava.ui.screens.keyring.ImportContactFormState
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringPresenter
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.CancelPairing
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.DismissImportDialog
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.DismissShareDialog
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.ImportContact
@@ -22,7 +25,6 @@ import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.OpenImp
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.OpenShareDialog
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.RemoveContact
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.SelectContact
-import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.StartPairing
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.UpdateImportInput
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringScreen.Event.UpdateSearchQuery
 import io.github.ptitjes.lava.ui.screens.keyring.PeerKeyringUi
@@ -34,6 +36,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 val PeerKeyringCircuitTest by testSuite {
@@ -71,8 +74,52 @@ val PeerKeyringCircuitTest by testSuite {
         }
     }
 
+    testSuite("ContactsStateProducer output") {
+        test("observes local user identity and formats trusted contacts without presenter duplication") {
+            val graph = getPlatformAppGraph()
+            try {
+                val producer = ContactsStateProducer(graph.identityStore, graph.contactStore)
+                val testPresenter = object : Presenter<ContactsStateProducer.State> {
+                    @Composable
+                    override fun present(): ContactsStateProducer.State = producer.produce()
+                }
+
+                testPresenter.test {
+                    var initial = awaitItem()
+                    while (initial.localUser == null) {
+                        initial = awaitItem()
+                    }
+                    assertNotNull(initial.localUser)
+                    assertTrue(initial.localFingerprint.isNotBlank())
+                    assertTrue(initial.localContactCardUri.startsWith("lava:user?"))
+                    assertTrue(initial.contactItems.isEmpty())
+
+                    val validCardUri = generateContactCardUri(
+                        userId = "peer-alice",
+                        displayName = "Alice Wonderland",
+                        masterPublicKeyHex = "0102030405060708090a0b0c0d0e0f10",
+                        encryptionPublicKeyHex = "1122334455667788",
+                    )
+                    val parsed = parseContactCardUri(validCardUri)
+                    assertNotNull(parsed)
+                    graph.contactStore.addContact(parsed)
+
+                    var withAlice = awaitItem()
+                    while (withAlice.contactItems.isEmpty()) {
+                        withAlice = awaitItem()
+                    }
+                    assertEquals(1, withAlice.contactItems.size)
+                    assertEquals("Alice Wonderland", withAlice.contactItems.first().displayName)
+                    assertEquals("0102-0304-0506-0708", withAlice.contactItems.first().formattedFingerprint)
+                }
+            } finally {
+                graph.close()
+            }
+        }
+    }
+
     testSuite("Presenter state emissions and intents") {
-        test("emits local identity and manages contact search, import, and removal.") {
+        test("emits local identity and manages dialogs, memoized search filtering, import, and removal.") {
             val graph = getPlatformAppGraph()
             try {
                 val presenter = PeerKeyringPresenter(graph.identityStore, graph.contactStore)
@@ -85,37 +132,45 @@ val PeerKeyringCircuitTest by testSuite {
                     assertNotNull(initial.localUser)
                     assertTrue(initial.localFingerprint.isNotBlank())
                     assertTrue(initial.localContactCardUri.startsWith("lava:user?"))
-                    assertFalse(initial.isShareDialogOpen)
-                    assertFalse(initial.isImportDialogOpen)
-                    assertFalse(initial.isPairingActive)
+                    assertNull(initial.dialog)
 
                     // Open and dismiss share dialog
                     initial.eventSink(OpenShareDialog)
                     val shareOpen = awaitItem()
-                    assertTrue(shareOpen.isShareDialogOpen)
+                    val shareCard = shareOpen.dialog
+                    assertTrue(shareCard is PeerKeyringScreen.Dialog.ShareCard)
+                    assertEquals(shareOpen.localContactCardUri, shareCard.uri)
+                    assertEquals(shareOpen.localFingerprint, shareCard.fingerprint)
 
                     shareOpen.eventSink(DismissShareDialog)
                     val shareClosed = awaitItem()
-                    assertFalse(shareClosed.isShareDialogOpen)
+                    assertNull(shareClosed.dialog)
 
                     // Open import dialog, update text, dismiss
                     shareClosed.eventSink(OpenImportDialog)
                     val importOpen = awaitItem()
-                    assertTrue(importOpen.isImportDialogOpen)
-                    assertEquals("", importOpen.importInputText)
+                    val importCard = importOpen.dialog
+                    assertTrue(importCard is PeerKeyringScreen.Dialog.ImportCard)
+                    assertEquals("", importCard.inputText)
+                    assertNull(importCard.errorMessage)
 
                     importOpen.eventSink(UpdateImportInput("lava:user?id=test"))
                     val inputUpdated = awaitItem()
-                    assertEquals("lava:user?id=test", inputUpdated.importInputText)
+                    val inputUpdatedCard = inputUpdated.dialog as PeerKeyringScreen.Dialog.ImportCard
+                    assertEquals("lava:user?id=test", inputUpdatedCard.inputText)
 
                     inputUpdated.eventSink(DismissImportDialog)
                     val importClosed = awaitItem()
-                    assertFalse(importClosed.isImportDialogOpen)
+                    assertNull(importClosed.dialog)
 
-                    // Import invalid contact card
-                    importClosed.eventSink(ImportContact("invalid:link"))
+                    // Import invalid contact card (validation error)
+                    importClosed.eventSink(OpenImportDialog)
+                    val importReopen = awaitItem()
+                    importReopen.eventSink(ImportContact("invalid:link"))
                     val importFailed = awaitItem()
-                    assertEquals("Invalid Contact Card invite link or payload.", importFailed.importErrorMessage)
+                    val failedCard = importFailed.dialog
+                    assertTrue(failedCard is PeerKeyringScreen.Dialog.ImportCard)
+                    assertEquals("Invalid Contact Card invite link or payload.", failedCard.errorMessage)
 
                     // Import valid contact card
                     val validCardUri = generateContactCardUri(
@@ -126,15 +181,15 @@ val PeerKeyringCircuitTest by testSuite {
                     )
                     importFailed.eventSink(ImportContact(validCardUri))
 
-                    // Consume until contact is present
+                    // Consume until contact is present and dialog dismissed
                     var withBob = awaitItem()
-                    while (withBob.contacts.none { it.userId == "peer-bob" }) {
+                    while (withBob.contactItems.none { it.userId == "peer-bob" } || withBob.dialog != null) {
                         withBob = awaitItem()
                     }
-                    assertEquals(1, withBob.contacts.size)
-                    assertEquals("Bob", withBob.contacts.first().displayName)
                     assertEquals(1, withBob.contactItems.size)
+                    assertEquals("Bob", withBob.contactItems.first().displayName)
                     assertEquals("AABB-CCDD-EEFF-0011", withBob.contactItems.first().formattedFingerprint)
+                    assertNull(withBob.dialog)
 
                     // Search filtering
                     withBob.eventSink(UpdateSearchQuery("nonexistent"))
@@ -160,9 +215,19 @@ val PeerKeyringCircuitTest by testSuite {
                     }
                     assertEquals(1, searchCleared.filteredContacts.size)
 
+                    // Memoization check: opening dialog or updating input does not recompute filtered contacts list instance
+                    val initialFilteredInstance = searchCleared.filteredContacts
+                    searchCleared.eventSink(OpenShareDialog)
+                    val shareModalOpen = awaitItem()
+                    assertSame(initialFilteredInstance, shareModalOpen.filteredContacts)
+
+                    shareModalOpen.eventSink(DismissShareDialog)
+                    val shareModalClosed = awaitItem()
+                    assertSame(initialFilteredInstance, shareModalClosed.filteredContacts)
+
                     // Select contact
-                    val bobItem = searchCleared.contactItems.first()
-                    searchCleared.eventSink(SelectContact(bobItem))
+                    val bobItem = shareModalClosed.contactItems.first()
+                    shareModalClosed.eventSink(SelectContact(bobItem))
                     var contactSelected = awaitItem()
                     while (contactSelected.selectedContact == null) {
                         contactSelected = awaitItem()
@@ -172,28 +237,11 @@ val PeerKeyringCircuitTest by testSuite {
                     // Remove contact
                     contactSelected.eventSink(RemoveContact("peer-bob"))
                     var contactRemoved = awaitItem()
-                    while (contactRemoved.contacts.any { it.userId == "peer-bob" } || contactRemoved.selectedContact != null) {
+                    while (contactRemoved.contactItems.any { it.userId == "peer-bob" } || contactRemoved.selectedContact != null) {
                         contactRemoved = awaitItem()
                     }
-                    assertTrue(contactRemoved.contacts.isEmpty())
+                    assertTrue(contactRemoved.contactItems.isEmpty())
                     assertNull(contactRemoved.selectedContact)
-
-                    // Device pairing
-                    contactRemoved.eventSink(StartPairing)
-                    var pairingActive = awaitItem()
-                    while (!pairingActive.isPairingActive || pairingActive.pairingPayload == null) {
-                        pairingActive = awaitItem()
-                    }
-                    assertTrue(pairingActive.isPairingActive)
-                    assertNotNull(pairingActive.pairingPayload)
-
-                    pairingActive.eventSink(CancelPairing)
-                    var pairingCancelled = awaitItem()
-                    while (pairingCancelled.isPairingActive || pairingCancelled.pairingPayload != null) {
-                        pairingCancelled = awaitItem()
-                    }
-                    assertFalse(pairingCancelled.isPairingActive)
-                    assertNull(pairingCancelled.pairingPayload)
                 }
             } finally {
                 graph.close()
@@ -211,13 +259,6 @@ val PeerKeyringCircuitTest by testSuite {
                 formattedFingerprint = "0102-0304-0506-0708",
             )
             val state = PeerKeyringScreen.State(
-                contacts = listOf(
-                    ContactCardState(
-                        userId = "user-alice",
-                        displayName = "Alice",
-                        masterPublicKeyHex = "0102030405060708090a0b0c0d0e0f10",
-                    ),
-                ),
                 contactItems = listOf(contact),
                 filteredContacts = listOf(contact),
                 eventSink = events::invoke,
@@ -261,7 +302,10 @@ val PeerKeyringCircuitTest by testSuite {
             val events = TestEventSink<PeerKeyringScreen.Event>()
             val sampleUri = "lava:user?id=user-1&key=01020304"
             val state = PeerKeyringScreen.State(
-                isShareDialogOpen = true,
+                dialog = PeerKeyringScreen.Dialog.ShareCard(
+                    uri = sampleUri,
+                    fingerprint = "0102-0304-0506-0708",
+                ),
                 localFingerprint = "0102-0304-0506-0708",
                 localContactCardUri = sampleUri,
                 eventSink = events::invoke,
@@ -279,6 +323,28 @@ val PeerKeyringCircuitTest by testSuite {
                 onNodeWithText(sampleUri).assertExists()
                 onNodeWithText("Copy Link").performClick()
                 onNodeWithText("Copied!").assertExists()
+            }
+        }
+
+        test("renders import contact card dialog with validation error message.") {
+            val events = TestEventSink<PeerKeyringScreen.Event>()
+            val formState = ImportContactFormState(initialInput = "invalid:uri")
+            formState.submit()
+            val state = PeerKeyringScreen.State(
+                dialog = PeerKeyringScreen.Dialog.ImportCard(form = formState),
+                eventSink = events::invoke,
+            )
+
+            @OptIn(ExperimentalTestApi::class)
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        PeerKeyringUi(state = state)
+                    }
+                }
+
+                onNodeWithText("Import Contact Card").assertExists()
+                onNodeWithText("Invalid Contact Card invite link or payload.").assertExists()
             }
         }
     }

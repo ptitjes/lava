@@ -3,153 +3,92 @@ package io.github.ptitjes.lava.ui.screens.keyring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
-import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
-import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore
-import io.github.ptitjes.lava.core.identity.DeviceCertificate
-import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.identity.PairingQRCode
-import io.github.ptitjes.lava.core.identity.ShortAuthenticationCode
-import io.github.ptitjes.lava.core.identity.UserIdentity
-import io.github.ptitjes.lava.core.identity.toState
-import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.repository.ContactCardState
-import io.github.ptitjes.lava.core.repository.DeviceCertificateState
-import io.github.ptitjes.lava.core.repository.PairingPayloadState
-import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import us.tractat.kuilt.crdt.LWWMap
 
 @CircuitInject(PeerKeyringScreen::class, AppScope::class)
 @Inject
 public class PeerKeyringPresenter(
-    private val identityStore: IdentityStore,
+    private val contactsProducer: ContactsStateProducer,
     private val contactStore: ContactStore,
 ) : Presenter<PeerKeyringScreen.State> {
 
-    private suspend fun generatePairingPayload(ttlSeconds: Long = 180): PairingPayloadState {
-        val identity = identityStore.getOrCreateIdentity()
-        val deviceKeyPair = identityStore.getLocalDeviceKeyPair()
-        val qr = PairingQRCode.generate(
-            rendezvousHint = identity.userId,
-            ttlMillis = ttlSeconds * 1000L,
-        )
-        val rawEphemeralPubKey = qr.parsed.decodePublicKeyBytes()
-        val sas = ShortAuthenticationCode.from(rawEphemeralPubKey).display
-        val fingerprint = rawEphemeralPubKey.toHexString().take(16).chunked(4).joinToString("-").uppercase()
+    public constructor(
+        identityStore: IdentityStore,
+        contactStore: ContactStore,
+    ) : this(
+        contactsProducer = ContactsStateProducer(identityStore, contactStore),
+        contactStore = contactStore,
+    )
 
-        val uri = LavaRendezvous.formatPairingUri(
-            rendezvousToken = qr.parsed.rendezvous,
-            publicKeyHex = identity.masterPublicKeyHex,
-            expiresAt = qr.parsed.expiresAtMillis,
-            deviceFingerprint = fingerprint,
-        )
-
-        return PairingPayloadState(
-            rendezvousToken = qr.parsed.rendezvous,
-            masterPublicKeyHex = identity.masterPublicKeyHex,
-            sasCode = sas,
-            expiresAt = qr.parsed.expiresAtMillis,
-            pairingUri = uri,
-            ephemeralPublicKeyHex = qr.parsed.ephemeralPublicKeyBase32,
-            deviceFingerprint = fingerprint,
-            deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
-            deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
-        )
-    }
-
-    @OptIn(ExperimentalStdlibApi::class)
-    private fun ByteArray.toHexString(): String {
-        return joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+    private enum class ActiveDialog {
+        SHARE,
+        IMPORT,
     }
 
     @Composable
     override fun present(): PeerKeyringScreen.State {
         val scope = rememberStableCoroutineScope()
-        var isPairingActive by retain { mutableStateOf(false) }
-        var pairingPayload by retain { mutableStateOf<PairingPayloadState?>(null) }
         var searchQuery by retain { mutableStateOf("") }
         var selectedContact by retain { mutableStateOf<ContactCardItemState?>(null) }
-        var isShareDialogOpen by retain { mutableStateOf(false) }
-        var isImportDialogOpen by retain { mutableStateOf(false) }
-        var importInputText by retain { mutableStateOf("") }
-        var importErrorMessage by retain { mutableStateOf<String?>(null) }
+        var activeDialog by retain { mutableStateOf<ActiveDialog?>(null) }
 
-        val identityState by identityStore.identityState.collectAsRetainedState(null)
-        val contacts by contactStore.trustedContacts.collectAsRetainedState(emptyList())
+        val contactsState = contactsProducer()
 
-        val localFingerprint = identityState?.masterPublicKeyHex?.let { formatFingerprint(it) } ?: ""
-        val localContactCardUri = if (identityState != null) {
-            generateContactCardUri(
-                userId = identityState!!.userId,
-                displayName = "My Device (${identityState!!.userId})",
-                masterPublicKeyHex = identityState!!.masterPublicKeyHex,
-                encryptionPublicKeyHex = identityState!!.deviceEncryptionPublicKeyHex ?: "",
-            )
-        } else ""
-
-        val contactItems = contacts.map { contact ->
-            ContactCardItemState(
-                userId = contact.userId,
-                displayName = contact.displayName,
-                masterPublicKeyHex = contact.masterPublicKeyHex,
-                encryptionPublicKeyHex = contact.encryptionPublicKeyHex,
-                rendezvousHint = contact.rendezvousHint,
-                formattedFingerprint = formatFingerprint(contact.masterPublicKeyHex),
-                verifiedAt = contact.verifiedAt,
-                isVerifiedInPerson = contact.verifiedAt > 0L,
+        val importFormState = retain {
+            ImportContactFormState(
+                contactStore = contactStore,
+                coroutineScope = scope,
+                onDismiss = { activeDialog = null },
             )
         }
 
-        val filteredContacts = if (searchQuery.isBlank()) {
-            contactItems
-        } else {
-            val q = searchQuery.trim().lowercase()
-            contactItems.filter { item ->
-                item.displayName.lowercase().contains(q) ||
-                    item.userId.lowercase().contains(q) ||
-                    item.formattedFingerprint.lowercase().contains(q)
+        val filteredContacts = remember(contactsState.contactItems, searchQuery) {
+            if (searchQuery.isBlank()) {
+                contactsState.contactItems
+            } else {
+                val q = searchQuery.trim().lowercase()
+                contactsState.contactItems.filter { item ->
+                    item.displayName.lowercase().contains(q) ||
+                        item.userId.lowercase().contains(q) ||
+                        item.formattedFingerprint.lowercase().contains(q)
+                }
             }
         }
 
+        val dialog = when (activeDialog) {
+            ActiveDialog.SHARE -> PeerKeyringScreen.Dialog.ShareCard(
+                uri = contactsState.localContactCardUri,
+                fingerprint = contactsState.localFingerprint,
+            )
+            ActiveDialog.IMPORT -> PeerKeyringScreen.Dialog.ImportCard(
+                form = importFormState,
+                inputText = importFormState.inputText,
+                errorMessage = importFormState.errorMessage,
+            )
+            null -> null
+        }
+
         return PeerKeyringScreen.State(
-            localUser = identityState,
-            localFingerprint = localFingerprint,
-            localContactCardUri = localContactCardUri,
-            contacts = contacts,
-            contactItems = contactItems,
+            localUser = contactsState.localUser,
+            localFingerprint = contactsState.localFingerprint,
+            localContactCardUri = contactsState.localContactCardUri,
+            contactItems = contactsState.contactItems,
             searchQuery = searchQuery,
             filteredContacts = filteredContacts,
             selectedContact = selectedContact,
-            isShareDialogOpen = isShareDialogOpen,
-            isImportDialogOpen = isImportDialogOpen,
-            importInputText = importInputText,
-            importErrorMessage = importErrorMessage,
-            isPairingActive = isPairingActive,
-            pairingPayload = pairingPayload,
+            dialog = dialog,
             eventSink = { event ->
                 when (event) {
-                    is PeerKeyringScreen.Event.StartPairing -> {
-                        scope.launch {
-                            val payload = generatePairingPayload()
-                            pairingPayload = payload
-                            isPairingActive = true
-                        }
-                    }
-                    is PeerKeyringScreen.Event.CancelPairing -> {
-                        isPairingActive = false
-                        pairingPayload = null
-                    }
                     is PeerKeyringScreen.Event.AddContact -> {
                         scope.launch {
                             contactStore.addContact(event.contact)
@@ -170,36 +109,23 @@ public class PeerKeyringPresenter(
                         selectedContact = event.contact
                     }
                     is PeerKeyringScreen.Event.OpenShareDialog -> {
-                        isShareDialogOpen = true
+                        activeDialog = ActiveDialog.SHARE
                     }
-                    is PeerKeyringScreen.Event.DismissShareDialog -> {
-                        isShareDialogOpen = false
+                    is PeerKeyringScreen.Event.DismissShareDialog,
+                    is PeerKeyringScreen.Event.DismissImportDialog,
+                    is PeerKeyringScreen.Event.DismissDialog -> {
+                        activeDialog = null
+                        importFormState.reset()
                     }
                     is PeerKeyringScreen.Event.OpenImportDialog -> {
-                        importInputText = ""
-                        importErrorMessage = null
-                        isImportDialogOpen = true
-                    }
-                    is PeerKeyringScreen.Event.DismissImportDialog -> {
-                        isImportDialogOpen = false
-                        importErrorMessage = null
+                        importFormState.reset()
+                        activeDialog = ActiveDialog.IMPORT
                     }
                     is PeerKeyringScreen.Event.UpdateImportInput -> {
-                        importInputText = event.input
-                        importErrorMessage = null
+                        importFormState.updateInput(event.input)
                     }
                     is PeerKeyringScreen.Event.ImportContact -> {
-                        val parsed = parseContactCardUri(event.rawUriOrText)
-                        if (parsed != null) {
-                            scope.launch {
-                                contactStore.addContact(parsed)
-                                isImportDialogOpen = false
-                                importInputText = ""
-                                importErrorMessage = null
-                            }
-                        } else {
-                            importErrorMessage = "Invalid Contact Card invite link or payload."
-                        }
+                        importFormState.submit(event.rawUriOrText)
                     }
                 }
             },

@@ -246,24 +246,24 @@ public fun PeerKeyringUi(
         }
     }
 
-    // Contact Card Share Dialog
-    if (state.isShareDialogOpen) {
-        ShareContactCardDialog(
-            uri = state.localContactCardUri,
-            fingerprint = state.localFingerprint,
-            onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissShareDialog) },
-        )
-    }
-
-    // Contact Card Import Dialog
-    if (state.isImportDialogOpen) {
-        ImportContactCardDialog(
-            inputText = state.importInputText,
-            errorMessage = state.importErrorMessage,
-            onInputChange = { state.eventSink(PeerKeyringScreen.Event.UpdateImportInput(it)) },
-            onImport = { state.eventSink(PeerKeyringScreen.Event.ImportContact(it)) },
-            onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissImportDialog) },
-        )
+    when (val dialog = state.dialog) {
+        is PeerKeyringScreen.Dialog.ShareCard -> {
+            ShareContactCardDialog(
+                uri = dialog.uri.ifEmpty { state.localContactCardUri },
+                fingerprint = dialog.fingerprint.ifEmpty { state.localFingerprint },
+                onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissShareDialog) },
+            )
+        }
+        is PeerKeyringScreen.Dialog.ImportCard -> {
+            ImportContactCardDialog(
+                inputText = dialog.inputText,
+                errorMessage = dialog.errorMessage,
+                onInputChange = { state.eventSink(PeerKeyringScreen.Event.UpdateImportInput(it)) },
+                onImport = { state.eventSink(PeerKeyringScreen.Event.ImportContact(it)) },
+                onDismiss = { state.eventSink(PeerKeyringScreen.Event.DismissImportDialog) },
+            )
+        }
+        null -> {}
     }
 }
 
