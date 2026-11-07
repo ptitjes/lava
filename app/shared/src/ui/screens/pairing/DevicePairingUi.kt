@@ -96,14 +96,14 @@ public fun DevicePairingUi(
 
         Spacer(modifier = Modifier.height(spacing.md))
 
-        when (state.mode) {
-            DevicePairingScreen.Mode.HOST_ENROLL -> {
+        when (state) {
+            is DevicePairingScreen.State.HostEnroll -> {
                 HostEnrollmentPanel(state = state)
             }
-            DevicePairingScreen.Mode.SCANNER_AUTHORIZE -> {
+            is DevicePairingScreen.State.ScannerAuthorize -> {
                 ScannerAuthorizationPanel(state = state)
             }
-            DevicePairingScreen.Mode.DEVICE_MANAGEMENT -> {
+            is DevicePairingScreen.State.DeviceManagement -> {
                 DeviceManagementPanel(state = state)
             }
         }
@@ -258,7 +258,7 @@ private fun ModeTabButton(
 
 @Composable
 private fun HostEnrollmentPanel(
-    state: DevicePairingScreen.State,
+    state: DevicePairingScreen.State.HostEnroll,
 ) {
     val spacing = LavaTheme.spacing
 
@@ -301,7 +301,7 @@ private fun HostEnrollmentPanel(
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun PairingQrWithCountdown(
-    state: DevicePairingScreen.State,
+    state: DevicePairingScreen.State.HostEnroll,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -470,7 +470,7 @@ private fun CircularCountdownRing(
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SasCodeFallbackView(
-    state: DevicePairingScreen.State,
+    state: DevicePairingScreen.State.HostEnroll,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -574,7 +574,7 @@ private fun SasCodeFallbackView(
 
 @Composable
 private fun ScannerAuthorizationPanel(
-    state: DevicePairingScreen.State,
+    state: DevicePairingScreen.State.ScannerAuthorize,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -746,7 +746,7 @@ private fun CameraScannerViewfinder(
 
 @Composable
 private fun ManualSasEntryView(
-    state: DevicePairingScreen.State,
+    state: DevicePairingScreen.State.ScannerAuthorize,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -784,7 +784,7 @@ private fun ManualSasEntryView(
 
 @Composable
 private fun AuthorizationConfirmationSection(
-    state: DevicePairingScreen.State,
+    state: DevicePairingScreen.State.ScannerAuthorize,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
@@ -884,7 +884,7 @@ private fun SuccessDelegationBanner() {
 
 @Composable
 private fun DeviceManagementPanel(
-    state: DevicePairingScreen.State,
+    state: DevicePairingScreen.State.DeviceManagement,
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography

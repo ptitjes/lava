@@ -20,6 +20,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -52,6 +53,7 @@ val DevicePairingCircuitTest by testSuite {
                 eventSink = { events.add(it) },
             )
 
+            assertTrue(state is DevicePairingScreen.State.HostEnroll)
             assertEquals(DevicePairingScreen.Mode.HOST_ENROLL, state.mode)
             assertEquals(DevicePairingScreen.Tab.QR_CODE, state.selectedTab)
             assertEquals(180, state.remainingSeconds)
@@ -82,6 +84,7 @@ val DevicePairingCircuitTest by testSuite {
                 eventSink = { events.add(it) },
             )
 
+            assertTrue(state is DevicePairingScreen.State.ScannerAuthorize)
             assertEquals(DevicePairingScreen.Mode.SCANNER_AUTHORIZE, state.mode)
             assertEquals(DevicePairingScreen.Tab.CAMERA_SCANNER, state.selectedTab)
             assertFalse(state.isTorchEnabled)
@@ -138,6 +141,7 @@ val DevicePairingCircuitTest by testSuite {
                 eventSink = { events.add(it) },
             )
 
+            assertTrue(state is DevicePairingScreen.State.DeviceManagement)
             assertEquals(DevicePairingScreen.Mode.DEVICE_MANAGEMENT, state.mode)
             assertEquals(2, state.enrolledDevices.size)
 
@@ -308,6 +312,162 @@ val DevicePairingCircuitTest by testSuite {
                 val revoked = revokedState.enrolledDevices.find { it.deviceId == secondary.deviceId }
                 assertNotNull(revoked)
                 assertTrue(revoked.isRevoked)
+                cancelAndIgnoreRemainingEvents()
+            }
+            ws.close()
+        }
+
+        test("handles expiration countdown and payload refresh.") {
+            val ws = TestLavaWorkspace(peerId = "peer-countdown-test")
+            val identityStore = ws.identityStore
+            val deviceRegistryStore = ws.deviceRegistryStore
+            val coordinator = ws.devicePairingCoordinator
+            identityStore.getOrCreateIdentity()
+
+            val presenter = DevicePairingPresenter(
+                identityStore = identityStore,
+                deviceRegistryStore = deviceRegistryStore,
+                devicePairingCoordinator = coordinator,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.HOST_ENROLL),
+            )
+
+            presenter.test(timeout = 15.seconds) {
+                var state = awaitItem()
+                while (state.pairingPayload == null) {
+                    state = awaitItem()
+                }
+                assertTrue(state is DevicePairingScreen.State.HostEnroll)
+                val initialUri = state.pairingPayload?.pairingUri
+
+                // Simulate countdown expiration via TickTimer event
+                state.eventSink(DevicePairingScreen.Event.TickTimer(remainingSeconds = 0))
+                var expiredState = awaitItem()
+                while (!expiredState.isExpired) {
+                    expiredState = awaitItem()
+                }
+                assertTrue(expiredState.isExpired)
+                assertEquals(0, expiredState.remainingSeconds)
+                assertEquals(0f, expiredState.countdownProgress)
+
+                // Refresh payload
+                expiredState.eventSink(DevicePairingScreen.Event.RefreshPairingPayload)
+                var refreshedState = awaitItem()
+                while (refreshedState.isExpired || refreshedState.pairingPayload?.pairingUri == initialUri) {
+                    refreshedState = awaitItem()
+                }
+                assertFalse(refreshedState.isExpired)
+                assertEquals(180, refreshedState.remainingSeconds)
+                assertEquals(1.0f, refreshedState.countdownProgress)
+                cancelAndIgnoreRemainingEvents()
+            }
+            ws.close()
+        }
+
+        test("recovers from scanner authorization error on subsequent valid QR scan.") {
+            val wsHost = TestLavaWorkspace(peerId = "peer-host-err-test")
+            val identityStoreHost = wsHost.identityStore
+            val coordinatorHost = wsHost.devicePairingCoordinator
+            identityStoreHost.getOrCreateIdentity()
+            val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
+            val hostHandle = coordinatorHost.startPairingHostSession(hostPayload)
+
+            val wsJoiner = TestLavaWorkspace(peerId = "peer-joiner-err-test")
+            val identityStoreJoiner = wsJoiner.identityStore
+            val deviceRegistryStoreJoiner = wsJoiner.deviceRegistryStore
+            val coordinatorJoiner = wsJoiner.devicePairingCoordinator
+            identityStoreJoiner.getOrCreateIdentity()
+
+            val presenter = DevicePairingPresenter(
+                identityStore = identityStoreJoiner,
+                deviceRegistryStore = deviceRegistryStoreJoiner,
+                devicePairingCoordinator = coordinatorJoiner,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+            )
+
+            try {
+                presenter.test(timeout = 15.seconds) {
+                    var state = awaitItem()
+                    while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                        state = awaitItem()
+                    }
+                    assertTrue(state is DevicePairingScreen.State.ScannerAuthorize)
+
+                    // Scan invalid QR URI
+                    state.eventSink(DevicePairingScreen.Event.ScanQrPayload("invalid:not-a-pairing-uri"))
+                    var errorState = awaitItem()
+                    while (errorState.errorMessage == null) {
+                        errorState = awaitItem()
+                    }
+                    assertEquals("Invalid pairing QR code format", errorState.errorMessage)
+
+                    // Recover by scanning valid QR URI
+                    errorState.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
+                    var recoveredState = awaitItem()
+                    while (recoveredState.errorMessage != null || recoveredState.scannedPayload == null) {
+                        recoveredState = awaitItem()
+                    }
+                    assertNull(recoveredState.errorMessage)
+                    assertNotNull(recoveredState.scannedPayload)
+                    assertTrue(recoveredState.isSasValid)
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                hostHandle.close()
+                wsJoiner.close()
+                wsHost.close()
+            }
+        }
+
+        test("verifies Short Authentication Code input matching in scanner mode.") {
+            val ws = TestLavaWorkspace(peerId = "peer-sas-match-test")
+            val identityStore = ws.identityStore
+            val deviceRegistryStore = ws.deviceRegistryStore
+            val coordinator = ws.devicePairingCoordinator
+            identityStore.getOrCreateIdentity()
+            val hostPayload = coordinator.generatePairingPayload(ttlSeconds = 180)
+
+            val presenter = DevicePairingPresenter(
+                identityStore = identityStore,
+                deviceRegistryStore = deviceRegistryStore,
+                devicePairingCoordinator = coordinator,
+                screen = DevicePairingScreen(initialMode = DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+            )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.mode != DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
+                    state = awaitItem()
+                }
+
+                // Switch to manual SAS entry tab
+                state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.MANUAL_ENTRY))
+                var manualTabState = awaitItem()
+                while (manualTabState.selectedTab != DevicePairingScreen.Tab.MANUAL_ENTRY) {
+                    manualTabState = awaitItem()
+                }
+
+                // Scan QR payload to prime expected SAS
+                manualTabState.eventSink(DevicePairingScreen.Event.ScanQrPayload(hostPayload.pairingUri))
+                var primedState = awaitItem()
+                while (primedState.scannedPayload == null) {
+                    primedState = awaitItem()
+                }
+
+                // Enter non-matching SAS code
+                primedState.eventSink(DevicePairingScreen.Event.UpdateSasInput("0000-0000"))
+                var wrongSasState = awaitItem()
+                while (wrongSasState.sasInput != "0000-0000" || wrongSasState.isSasValid) {
+                    wrongSasState = awaitItem()
+                }
+                assertFalse(wrongSasState.isSasValid)
+
+                // Enter matching SAS code
+                wrongSasState.eventSink(DevicePairingScreen.Event.UpdateSasInput(hostPayload.sasCode))
+                var matchSasState = awaitItem()
+                while (!matchSasState.isSasValid || matchSasState.sasInput != hostPayload.sasCode) {
+                    matchSasState = awaitItem()
+                }
+                assertTrue(matchSasState.isSasValid)
                 cancelAndIgnoreRemainingEvents()
             }
             ws.close()
