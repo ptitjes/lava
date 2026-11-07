@@ -1,15 +1,18 @@
 package io.github.ptitjes.lava.editor
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.Document
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextEditor
@@ -23,24 +26,33 @@ import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.insertMdld
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
+import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.core.sync.CursorPosition
+import io.github.ptitjes.lava.core.sync.PeerPresence
+import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorPresenter
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CopyCanonicalUrl
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.CopyPathAlias
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.DeleteText
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.FollowCollaborator
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.InsertText
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.JumpToCollaborator
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.NavigateToFragment
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Redo
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.RenameDocument
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SetEditorMode
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SetPresenceDensity
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleIncognito
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Undo
+import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateActiveHeading
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateCaret
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUi
 import io.github.ptitjes.lava.ui.screens.editor.StageEditorController
@@ -362,6 +374,316 @@ val DocumentEditorCircuitTest by testSuite {
             }
 
             mdCtrl.close()
+        }
+    }
+
+    testSuite("CollaboratorPresenceStateProducer output, density filtering, and follow tracking") {
+        test("computes collaborator roster and scrollbar markers over Rope blocks and supports density filtering and incognito toggling") {
+            val ws = TestLavaWorkspace(peerId = "peer-local")
+            try {
+                val producer = CollaboratorPresenceStateProducer(ws.presenceService)
+                val textDoc = Text("peer-local").apply {
+                    edit(coalesce = false) {
+                        insert(0, "First Line Heading\nSecond Line Body\nThird Line Footnote\n")
+                    }
+                }
+
+                var lastRevealedBlockId: BlockId? = null
+                val testPresenter = object : Presenter<CollaboratorPresenceStateProducer.State> {
+                    @Composable
+                    override fun present(): CollaboratorPresenceStateProducer.State {
+                        return producer.produce(
+                            docId = "doc-test-collab",
+                            rope = textDoc.currentRope,
+                            onRevealBlock = { lastRevealedBlockId = it },
+                        )
+                    }
+                }
+
+                testPresenter.test {
+                    var state = awaitItem()
+                    assertTrue(state.collaborators.isEmpty())
+                    assertTrue(state.scrollbarMarkers.isEmpty())
+                    assertEquals(PresenceDensity.FullAwareness, state.presenceDensity)
+                    assertEquals(false, state.isIncognito)
+
+                    // Emit remote presence at offset 22 (inside second block)
+                    ws.presenceService.updateRemotePresence(
+                        "doc-test-collab",
+                        PeerPresence(
+                            peerId = "peer-carol",
+                            cursor = CursorPosition(22),
+                            updatedAt = Clock.System.now().toEpochMilliseconds(),
+                        ),
+                    )
+
+                    while (state.collaborators.isEmpty()) {
+                        state = awaitItem()
+                    }
+                    assertEquals(1, state.collaborators.size)
+                    val carol = state.collaborators.first()
+                    assertEquals("peer-carol", carol.peerId)
+                    assertEquals(22, carol.cursorOffset)
+                    assertNotNull(carol.activeBlockId)
+                    assertEquals(PresenceLifecycleState.Active, carol.lifecycleState)
+
+                    assertEquals(1, state.scrollbarMarkers.size)
+                    val marker = state.scrollbarMarkers.first()
+                    assertEquals("peer-carol", marker.peerId)
+                    assertTrue(marker.normalizedPosition > 0f)
+
+                    // Test PresenceDensity.DistractionFree filtering
+                    state.onSetPresenceDensity(PresenceDensity.DistractionFree)
+                    while (state.presenceDensity != PresenceDensity.DistractionFree) {
+                        state = awaitItem()
+                    }
+                    assertEquals(PresenceDensity.DistractionFree, state.presenceDensity)
+                    assertTrue(state.scrollbarMarkers.isEmpty())
+
+                    // Restore to SubtleGutter
+                    state.onSetPresenceDensity(PresenceDensity.SubtleGutter)
+                    while (state.presenceDensity != PresenceDensity.SubtleGutter) {
+                        state = awaitItem()
+                    }
+                    assertEquals(1, state.scrollbarMarkers.size)
+
+                    // Toggle Incognito mode
+                    state.onToggleIncognito(true)
+                    while (!state.isIncognito) {
+                        state = awaitItem()
+                    }
+                    assertTrue(state.isIncognito)
+
+                    state.onToggleIncognito(false)
+                    while (state.isIncognito) {
+                        state = awaitItem()
+                    }
+                    assertEquals(false, state.isIncognito)
+
+                    // Follow mode leader scroll tracking
+                    state.onFollowCollaborator("peer-carol")
+                    while (state.followingPeerId != "peer-carol") {
+                        state = awaitItem()
+                    }
+                    assertEquals("peer-carol", state.followingPeerId)
+
+                    // Move Carol's cursor to third block (offset 40)
+                    ws.presenceService.updateRemotePresence(
+                        "doc-test-collab",
+                        PeerPresence(
+                            peerId = "peer-carol",
+                            cursor = CursorPosition(40),
+                            updatedAt = Clock.System.now().toEpochMilliseconds(),
+                        ),
+                    )
+
+                    while (lastRevealedBlockId == null) {
+                        state = awaitItem()
+                    }
+                    assertNotNull(lastRevealedBlockId)
+
+                    // Disengage follow mode on local interaction
+                    state.onDisengageFollow()
+                    while (state.followingPeerId != null) {
+                        state = awaitItem()
+                    }
+                    assertNull(state.followingPeerId)
+
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                ws.close()
+            }
+        }
+    }
+
+    testSuite("DocumentEditorPresenter rich-text and plain-text editing, Table of Contents, and fragment navigation") {
+        test("edits plain-text and rich-text with undo/redo, updates TOC, resolves initial fragments and generates URLs") {
+            val ws = TestLavaWorkspace(peerId = "peer-editor")
+            try {
+                val root = ws.treeStore.createRoot("DocsRoot", rootId = "root-docs")
+
+                // 1. Plain-text document: verify editing and empty TOC without dummy flow allocations
+                ws.treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = "plain.txt",
+                    name = "plain.txt",
+                    docTypeId = DocTypeIds.TEXT,
+                )
+                ws.documentStore.setDocTypeId("plain.txt", DocTypeIds.TEXT)
+                ws.documentStore.insertText("plain.txt", 0, "Initial plain text", "root-docs")
+
+                val handlePlain = ws.documentStore.acquireLease("plain.txt", DocTypeIds.TEXT)
+                try {
+                    val plainScreen = DocumentEditorScreen("root-docs", "plain.txt")
+                    val plainPresenter = DocumentEditorPresenter(
+                        documentStore = ws.documentStore,
+                        presenceService = ws.presenceService,
+                        treeStore = ws.treeStore,
+                        screen = plainScreen,
+                        navigator = FakeNavigator(plainScreen),
+                    )
+
+                    plainPresenter.test {
+                        var state = awaitItem()
+                        while (!state.isLoaded || state.text != "Initial plain text") {
+                            state = awaitItem()
+                        }
+                        assertTrue(state.stageController is StageEditorController.TextStage)
+                        assertTrue(state.toc.isEmpty())
+                        assertTrue(state.tocTree.isEmpty())
+                        assertNull(state.activeTocEntry)
+
+                        // Edit Plain Text
+                        state.eventSink(InsertText(0, "Prefixed: "))
+                        while (state.text != "Prefixed: Initial plain text") {
+                            state = awaitItem()
+                        }
+
+                        state.eventSink(DeleteText(0, 10))
+                        while (state.text != "Initial plain text") {
+                            state = awaitItem()
+                        }
+
+                        state.eventSink(Undo)
+                        while (state.text != "Prefixed: Initial plain text") {
+                            state = awaitItem()
+                        }
+
+                        state.eventSink(Redo)
+                        while (state.text != "Initial plain text") {
+                            state = awaitItem()
+                        }
+
+                        state.stageController.baseController.close()
+                        cancelAndIgnoreRemainingEvents()
+                    }
+                } finally {
+                    handlePlain.release()
+                }
+
+                // 2. Rich-text Markdown document: verify TOC observation, fragment navigation, URL generation, and presence density/follow mode
+                ws.treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = "spec.md",
+                    name = "spec.md",
+                    docTypeId = DocTypeIds.MARKDOWN,
+                )
+                ws.documentStore.setDocTypeId("spec.md", DocTypeIds.MARKDOWN)
+                val handleMd = ws.documentStore.acquireLease("spec.md", DocTypeIds.MARKDOWN)
+                try {
+                    (handleMd.document as MdRichText).edit(coalesce = false) {
+                        insertMarkdown(0, "# Introduction\nWelcome text.\n\n## Architecture\nSystem design details.\n")
+                    }
+                    ws.documentStore.saveDocument("spec.md")
+
+                    val mdScreen = DocumentEditorScreen(
+                        rootId = "root-docs",
+                        docId = "spec.md",
+                        initialFragment = "#introduction",
+                    )
+                    val mdPresenter = DocumentEditorPresenter(
+                        documentStore = ws.documentStore,
+                        presenceService = ws.presenceService,
+                        treeStore = ws.treeStore,
+                        screen = mdScreen,
+                        navigator = FakeNavigator(mdScreen),
+                    )
+
+                    mdPresenter.test {
+                        var state = awaitItem()
+                        while (!state.isLoaded || state.toc.size < 2) {
+                            state = awaitItem()
+                        }
+                        assertTrue(state.stageController is StageEditorController.MarkdownStage)
+                        assertEquals(2, state.toc.size)
+                        assertEquals("introduction", state.toc[0].slug)
+                        assertEquals("architecture", state.toc[1].slug)
+                        assertTrue(state.tocTree.isNotEmpty())
+                        assertEquals("#introduction", state.activeFragment)
+
+                        // Navigate to fragment
+                        state.eventSink(NavigateToFragment("#architecture"))
+                        while (state.activeFragment != "#architecture") {
+                            state = awaitItem()
+                        }
+                        assertEquals("#architecture", state.activeFragment)
+
+                        // Copy canonical URL
+                        state.eventSink(CopyCanonicalUrl("#architecture"))
+                        while (state.lastCopiedUrl != "lava:doc:spec.md#architecture") {
+                            state = awaitItem()
+                        }
+                        assertEquals("lava:doc:spec.md#architecture", state.lastCopiedUrl)
+
+                        // Copy path alias
+                        state.eventSink(CopyPathAlias("#architecture"))
+                        while (state.lastCopiedUrl != "lava:root-docs/spec.md#architecture") {
+                            state = awaitItem()
+                        }
+                        assertEquals("lava:root-docs/spec.md#architecture", state.lastCopiedUrl)
+
+                        // Update active heading
+                        state.eventSink(UpdateActiveHeading("Custom Section Heading"))
+                        while (state.activeHeading != "Custom Section Heading") {
+                            state = awaitItem()
+                        }
+                        assertEquals("Custom Section Heading", state.activeHeading)
+
+                        // Remote collaborator presence & follow mode in presenter
+                        ws.presenceService.updateRemotePresence(
+                            "spec.md",
+                            PeerPresence(
+                                peerId = "peer-dave",
+                                cursor = CursorPosition(20),
+                                updatedAt = Clock.System.now().toEpochMilliseconds(),
+                            ),
+                        )
+
+                        while (state.collaborators.none { it.peerId == "peer-dave" }) {
+                            state = awaitItem()
+                        }
+                        assertEquals(1, state.collaborators.size)
+                        assertEquals("peer-dave", state.collaborators.first().peerId)
+                        assertEquals(1, state.scrollbarMarkers.size)
+
+                        // Engage Follow Mode
+                        state.eventSink(FollowCollaborator("peer-dave"))
+                        while (state.followingPeerId != "peer-dave") {
+                            state = awaitItem()
+                        }
+                        assertEquals("peer-dave", state.followingPeerId)
+
+                        // Disengage Follow Mode on local edit
+                        state.eventSink(InsertText(0, "Edit: "))
+                        while (state.followingPeerId != null) {
+                            state = awaitItem()
+                        }
+                        assertNull(state.followingPeerId)
+
+                        // Density mode change suppresses markers
+                        state.eventSink(SetPresenceDensity(PresenceDensity.DistractionFree))
+                        while (state.presenceDensity != PresenceDensity.DistractionFree) {
+                            state = awaitItem()
+                        }
+                        assertTrue(state.scrollbarMarkers.isEmpty())
+
+                        // Toggle Incognito
+                        state.eventSink(ToggleIncognito(true))
+                        while (!state.isIncognito) {
+                            state = awaitItem()
+                        }
+                        assertTrue(state.isIncognito)
+
+                        state.stageController.baseController.close()
+                        cancelAndIgnoreRemainingEvents()
+                    }
+                } finally {
+                    handleMd.release()
+                }
+            } finally {
+                ws.close()
+            }
         }
     }
 }
