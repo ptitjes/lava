@@ -222,57 +222,17 @@ private fun DefaultInspectorContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surfaceContainer)
-                            .padding(spacing.sm),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(colors.syncConnected)
-                        )
-                        Text(
-                            text = "Local User (You)",
-                            style = typography.bodySmall,
-                            color = colors.textPrimary,
-                        )
-                    }
+                    CollaboratorItemRow(
+                        displayName = "Local User (You)",
+                        indicatorColor = colors.syncConnected,
+                    )
 
                     for (collaborator in state.collaborators) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.surfaceContainer)
-                                .padding(spacing.sm),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accentPrimary)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = collaborator.displayName,
-                                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = colors.textPrimary,
-                                )
-                                Text(
-                                    text = "Peer: ${collaborator.peerId.take(8)}",
-                                    style = typography.labelSmall,
-                                    color = colors.textMuted,
-                                )
-                            }
-                        }
+                        CollaboratorItemRow(
+                            displayName = collaborator.displayName,
+                            detail = "Peer: ${collaborator.peerId.take(8)}",
+                            indicatorColor = colors.accentPrimary,
+                        )
                     }
                 }
             }
@@ -776,5 +736,49 @@ private fun InspectorItem(
             color = colors.textPrimary,
             fontFamily = FontFamily.Monospace,
         )
+    }
+}
+
+@Composable
+private fun CollaboratorItemRow(
+    displayName: String,
+    detail: String? = null,
+    indicatorColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LavaTheme.colors
+    val typography = LavaTheme.typography
+    val spacing = LavaTheme.spacing
+    val avatarIndicatorSize = spacing.md + spacing.xxs
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(spacing.xs))
+            .background(colors.surfaceContainer)
+            .padding(spacing.sm),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(avatarIndicatorSize)
+                .clip(CircleShape)
+                .background(indicatorColor)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = displayName,
+                style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = colors.textPrimary,
+            )
+            if (!detail.isNullOrBlank()) {
+                Text(
+                    text = detail,
+                    style = typography.labelSmall,
+                    color = colors.textMuted,
+                )
+            }
+        }
     }
 }

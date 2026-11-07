@@ -379,7 +379,7 @@ val WorkbenchCircuitTest by testSuite {
         }
     }
 
-    test("NavigationHistoryState updates coordinates and stack flags atomically") {
+    test("NavigationHistoryState updates coordinates and stack flags atomically.") {
         val history = NavigationHistoryState(
             initialRootId = "root-1",
             initialDocId = "doc-1",
@@ -426,7 +426,7 @@ val WorkbenchCircuitTest by testSuite {
         assertFalse(history.canGoForward)
     }
 
-    test("DefaultWorkspaceBootstrapper bootstraps empty workspace and resolves coordinates") {
+    test("DefaultWorkspaceBootstrapper bootstraps empty workspace and resolves coordinates.") {
         val ws = TestLavaWorkspace()
         try {
             val bootstrapper = DefaultWorkspaceBootstrapper(ws.treeStore, ws.documentStore)
@@ -451,7 +451,7 @@ val WorkbenchCircuitTest by testSuite {
         }
     }
 
-    test("BreadcrumbStateProducer produces breadcrumb segments with root, document, and heading") {
+    test("BreadcrumbStateProducer produces breadcrumb segments with root, document, and heading.") {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
@@ -495,7 +495,7 @@ val WorkbenchCircuitTest by testSuite {
         }
     }
 
-    test("SecondaryInspectorPresenter lazily observes knowledge-graph flows and populates live collaborator roster") {
+    test("SecondaryInspectorPresenter lazily observes knowledge-graph flows and populates live collaborator roster.") {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
@@ -534,13 +534,9 @@ val WorkbenchCircuitTest by testSuite {
 
             testPresenter.test {
                 var state = awaitItem()
-                while (state.collaborators.isEmpty()) {
-                    state = awaitItem()
-                }
-                assertEquals(1, state.collaborators.size)
-                assertEquals("peer-carol", state.collaborators.first().peerId)
 
-                // Inspector is closed: knowledge-graph query flows are empty despite [TargetDoc](TargetDoc) in text
+                // Inspector is closed: knowledge-graph query flows and presence observation are empty
+                assertTrue(state.collaborators.isEmpty())
                 assertTrue(state.incomingBacklinks.isEmpty())
                 assertTrue(state.outgoingReferences.isEmpty())
                 assertTrue(state.semanticAssertions.isEmpty())
@@ -562,14 +558,16 @@ val WorkbenchCircuitTest by testSuite {
                 }
                 assertFalse(state.expandedSections.contains(InspectorSection.INCOMING_BACKLINKS))
 
-                // Open inspector to activate knowledge-graph flows: outgoing references will be parsed
+                // Open inspector to activate knowledge-graph flows and presence observation
                 isInspectorVisibleFlow.value = true
                 state = awaitItem()
-                while (state.outgoingReferences.isEmpty()) {
+                while (state.outgoingReferences.isEmpty() || state.collaborators.isEmpty()) {
                     state = awaitItem()
                 }
                 assertEquals(1, state.outgoingReferences.size)
                 assertEquals("TargetDoc", state.outgoingReferences.first().target)
+                assertEquals(1, state.collaborators.size)
+                assertEquals("peer-carol", state.collaborators.first().peerId)
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -578,7 +576,7 @@ val WorkbenchCircuitTest by testSuite {
         }
     }
 
-    test("handles sealed WorkbenchOverlay transitions and breadcrumb navigation") {
+    test("handles sealed WorkbenchOverlay transitions and breadcrumb navigation.") {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore

@@ -114,7 +114,7 @@ public class SecondaryInspectorPresenter(
             }
         }.collectAsRetainedState(initial = emptyList())
 
-        val presenceState = if (currentDocId != null) {
+        val presenceState = if (isInspectorVisible && currentDocId != null) {
             collaboratorPresenceProducer.produce(docId = currentDocId)
         } else {
             null
