@@ -16,6 +16,25 @@ import io.github.ptitjes.lava.core.workspace.PaneNode
 import io.github.ptitjes.lava.core.workspace.SplitOrientation
 import io.github.ptitjes.lava.ui.screens.workbench.DraggableSplitter
 
+@Composable
+public fun EditorGridView(
+    node: PaneNode,
+    tabDrag: EditorGridScreen.TabDragState?,
+    eventSink: (EditorGridScreen.Event) -> Unit,
+    modifier: Modifier = Modifier,
+    editorContent: (@Composable (tab: EditorTab) -> Unit)? = null,
+) {
+    EditorGridView(
+        node = node,
+        draggedTab = tabDrag?.tab,
+        hoveredLeafId = tabDrag?.hoveredLeafId,
+        draggedTabQuadrant = tabDrag?.quadrant,
+        eventSink = eventSink,
+        modifier = modifier,
+        editorContent = editorContent,
+    )
+}
+
 /**
  * Recursive Compose container rendering a Binary Space Partitioning (BSP) editor grid.
  */

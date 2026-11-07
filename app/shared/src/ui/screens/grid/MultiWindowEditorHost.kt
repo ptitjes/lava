@@ -49,9 +49,7 @@ public fun MultiWindowEditorHost(
         // Main In-Workbench Editor Grid
         EditorGridView(
             node = state.rootPane,
-            draggedTab = state.draggedTab,
-            hoveredLeafId = state.hoveredLeafId,
-            draggedTabQuadrant = state.draggedTabQuadrant,
+            tabDrag = state.tabDrag,
             eventSink = state.eventSink,
             editorContent = editorContent,
         )

@@ -48,13 +48,19 @@ public data class EditorGridScreen(
         public data class RestoreGeometry(val geometry: WorkspaceGeometry) : Event
     }
 
+    public data class TabDragState(
+        val tab: EditorTab,
+        val hoveredLeafId: String? = null,
+        val quadrant: DockQuadrant? = null,
+    ) {
+        public val targetLeafId: String? get() = hoveredLeafId
+    }
+
     public data class State(
         val rootPane: PaneNode,
         val activeLeafId: String?,
         val activeTab: EditorTab?,
-        val draggedTab: EditorTab? = null,
-        val draggedTabQuadrant: DockQuadrant? = null,
-        val hoveredLeafId: String? = null,
+        val tabDrag: TabDragState? = null,
         val detachedWindows: List<DetachedWindow> = emptyList(),
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState

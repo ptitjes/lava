@@ -272,26 +272,25 @@ val EditorGridCircuitTest by testSuite {
                     // Drag tab B and drop into BOTTOM quadrant
                     withDocB.eventSink(StartTabDrag(tabB))
                     var dragStarted = awaitItem()
-                    while (dragStarted.draggedTab?.id != tabB.id) {
+                    while (dragStarted.tabDrag?.tab?.id != tabB.id) {
                         dragStarted = awaitItem()
                     }
-                    assertEquals(tabB.id, requireNotNull(dragStarted.draggedTab).id)
+                    assertEquals(tabB.id, requireNotNull(dragStarted.tabDrag).tab.id)
 
                     dragStarted.eventSink(UpdateTabDrag(leafId, DockQuadrant.BOTTOM))
                     var dragUpdated = awaitItem()
-                    while (dragUpdated.draggedTabQuadrant != DockQuadrant.BOTTOM) {
+                    while (dragUpdated.tabDrag?.quadrant != DockQuadrant.BOTTOM) {
                         dragUpdated = awaitItem()
                     }
-                    assertEquals(DockQuadrant.BOTTOM, dragUpdated.draggedTabQuadrant)
-                    assertEquals(leafId, dragUpdated.hoveredLeafId)
+                    assertEquals(DockQuadrant.BOTTOM, requireNotNull(dragUpdated.tabDrag).quadrant)
+                    assertEquals(leafId, requireNotNull(dragUpdated.tabDrag).hoveredLeafId)
 
                     dragUpdated.eventSink(EndTabDrag(leafId, DockQuadrant.BOTTOM))
                     var docked = awaitItem()
-                    while (docked.rootPane !is PaneNode.Split || docked.draggedTab != null || docked.draggedTabQuadrant != null) {
+                    while (docked.rootPane !is PaneNode.Split || docked.tabDrag != null) {
                         docked = awaitItem()
                     }
-                    assertNull(docked.draggedTab)
-                    assertNull(docked.draggedTabQuadrant)
+                    assertNull(docked.tabDrag)
                     val split = docked.rootPane
                     assertEquals(SplitOrientation.VERTICAL, split.orientation)
                     assertEquals(2, docked.rootPane.allLeaves().size)
@@ -675,6 +674,115 @@ val EditorGridCircuitTest by testSuite {
 
                     cancelAndIgnoreRemainingEvents()
                 }
+            } finally {
+                graph.close()
+            }
+        }
+    }
+
+    testSuite("EditorGridStateHolder retained operations and reference-counted session lifecycle") {
+        test("manages split, tab, drag, detached windows, and reference-counted session acquisition/release") {
+            val graph = getPlatformAppGraph()
+            try {
+                val storage = InMemoryWorkspaceGeometryStorage()
+                val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+                val initialTab = EditorTab(
+                    id = "tab-init",
+                    rootId = "root-1",
+                    docId = "DocInit.md",
+                    title = "DocInit.md",
+                )
+                val holder = io.github.ptitjes.lava.ui.screens.grid.EditorGridStateHolder(
+                    initialTab = initialTab,
+                    documentStore = graph.documentStore,
+                    storage = storage,
+                    coroutineScope = scope,
+                    initialScreenDoc = "root-1" to "DocInit.md",
+                )
+
+                // Verify initial state
+                assertEquals("leaf-main", holder.activeLeafId)
+                assertEquals("DocInit.md", holder.activeTab?.docId)
+                assertEquals(1, holder.rootPane.allTabs().size)
+
+                // Session acquire & sync
+                val lease = holder.acquireSession("root-1", "DocInit.md")
+                assertNotNull(lease)
+                assertEquals("DocInit.md", lease.docId)
+
+                // Open new tab
+                holder.openTab(
+                    rootId = "root-1",
+                    docId = "DocSecond.md",
+                    title = "DocSecond.md",
+                )
+                assertEquals(2, holder.rootPane.allTabs().size)
+                assertEquals("DocSecond.md", holder.activeTab?.docId)
+
+                // Pin and unpin tab
+                val secondTabId = requireNotNull(holder.activeTab?.id)
+                holder.pinTab(secondTabId)
+                assertTrue(holder.rootPane.allTabs().first { it.id == secondTabId }.isPinned)
+                holder.unpinTab(secondTabId)
+                assertFalse(holder.rootPane.allTabs().first { it.id == secondTabId }.isPinned)
+
+                // Select tab
+                val firstLeafId = requireNotNull(holder.activeLeafId)
+                holder.selectTab(firstLeafId, initialTab.id)
+                assertEquals(initialTab.id, holder.activeTab?.id)
+
+                // Focus pane
+                holder.focusPane(firstLeafId)
+                assertEquals(initialTab.id, holder.activeTab?.id)
+
+                // Tab drag and drop into BOTTOM quadrant of firstLeafId
+                val tabToDrag = holder.rootPane.allTabs().first { it.id == secondTabId }
+                holder.startTabDrag(tabToDrag)
+                assertNotNull(holder.tabDrag)
+                assertEquals(tabToDrag.id, holder.tabDrag?.tab?.id)
+
+                holder.updateTabDrag(firstLeafId, DockQuadrant.BOTTOM)
+                assertEquals(DockQuadrant.BOTTOM, holder.tabDrag?.quadrant)
+                assertEquals(firstLeafId, holder.tabDrag?.hoveredLeafId)
+
+                holder.endTabDrag(firstLeafId, DockQuadrant.BOTTOM)
+                assertNull(holder.tabDrag)
+                assertEquals(2, holder.rootPane.allLeaves().size)
+                val leafContainingTab = holder.rootPane.allLeaves().first { l -> l.tabs.any { it.id == secondTabId } }
+                kotlin.test.assertNotEquals(firstLeafId, leafContainingTab.id)
+
+                // Set split ratio
+                val splitNode = holder.rootPane as PaneNode.Split
+                holder.setSplitRatio(splitNode.id, 0.7f)
+                assertEquals(0.7f, (holder.rootPane as PaneNode.Split).ratio)
+
+                // Tear off tab into detached window
+                val detachedWin = holder.tearOffTab(secondTabId, WindowBounds(100, 100, 500, 400))
+                assertNotNull(detachedWin)
+                assertEquals(1, holder.detachedWindows.size)
+                assertEquals(1, holder.rootPane.allTabs().size)
+
+                // Re-dock detached window
+                holder.dockDetachedWindow(detachedWin.windowId, firstLeafId, DockQuadrant.RIGHT)
+                assertEquals(0, holder.detachedWindows.size)
+                assertEquals(2, holder.rootPane.allTabs().size)
+
+                // Close detached window test
+                val win2 = holder.tearOffTab(secondTabId, WindowBounds(50, 50, 400, 300))
+                assertNotNull(win2)
+                assertEquals(1, holder.detachedWindows.size)
+                holder.closeDetachedWindow(win2.windowId)
+                assertEquals(0, holder.detachedWindows.size)
+
+                // Close tab
+                holder.closeTab(initialTab.id)
+                assertEquals(0, holder.rootPane.allTabs().size)
+
+                // Release session
+                holder.releaseSession("root-1", "DocInit.md")
+
+                // Release all sessions
+                holder.releaseAllSessions()
             } finally {
                 graph.close()
             }
