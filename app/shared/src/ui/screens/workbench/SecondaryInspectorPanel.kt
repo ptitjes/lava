@@ -212,31 +212,68 @@ private fun DefaultInspectorContent(
                 }
             }
             InspectorTab.ROSTER -> {
+                val totalCollaborators = maxOf(state.collaboratorCount, state.collaborators.size + 1)
                 Text(
-                    text = "ACTIVE COLLABORATORS (${state.collaboratorCount})",
+                    text = "ACTIVE COLLABORATORS ($totalCollaborators)",
                     style = typography.labelSmall,
                     color = colors.textMuted,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surfaceContainer)
-                        .padding(spacing.sm),
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Box(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                         modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(colors.syncConnected)
-                    )
-                    Text(
-                        text = "Local User (You)",
-                        style = typography.bodySmall,
-                        color = colors.textPrimary,
-                    )
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.surfaceContainer)
+                            .padding(spacing.sm),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(colors.syncConnected)
+                        )
+                        Text(
+                            text = "Local User (You)",
+                            style = typography.bodySmall,
+                            color = colors.textPrimary,
+                        )
+                    }
+
+                    for (collaborator in state.collaborators) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceContainer)
+                                .padding(spacing.sm),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentPrimary)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = collaborator.displayName,
+                                    style = typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = colors.textPrimary,
+                                )
+                                Text(
+                                    text = "Peer: ${collaborator.peerId.take(8)}",
+                                    style = typography.labelSmall,
+                                    color = colors.textMuted,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             InspectorTab.BACKLINKS -> {

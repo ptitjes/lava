@@ -4,6 +4,7 @@ import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.navigation.NavPosition
+import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.repository.BacklinkGroupState
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
@@ -33,8 +34,6 @@ public data class WorkbenchScreen(
         public data class SelectBreadcrumbSibling(val sibling: BreadcrumbSibling) : Event
         public data class NavigateToBreadcrumb(val segment: BreadcrumbSegment) : Event
         public data class UpdateActiveHeading(val heading: String?) : Event
-        public data class CopyCanonicalUrl(val docId: String, val fragment: String? = null) : Event
-        public data class CopyPathAlias(val docId: String, val fragment: String? = null) : Event
         public data class SelectActivity(val activity: ActivityItem) : Event
         public data object ToggleSidebar : Event
         public data class SetSidebarWidth(val widthDp: Float) : Event
@@ -48,6 +47,8 @@ public data class WorkbenchScreen(
         public data class SetDiagnosticsDrawerOpen(val isOpen: Boolean) : Event
         public data class OpenShareRoot(val rootId: String) : Event
         public data object DismissShareRoot : Event
+        public data class ShowOverlay(val overlay: WorkbenchOverlay) : Event
+        public data object DismissOverlay : Event
         public data class UpdateCursorPosition(val position: CursorPosition?) : Event
         public data class UpdateWordCount(val count: Int) : Event
     }
@@ -64,11 +65,8 @@ public data class WorkbenchScreen(
         val isSidebarVisible: Boolean = true,
         val sidebarWidthDp: Float = 240f,
         val isInspectorVisible: Boolean = false,
-        val activeInspectorTab: InspectorTab = InspectorTab.METADATA,
         val inspectorWidthDp: Float = 280f,
-        val isQuickSwitcherOpen: Boolean = false,
-        val isDiagnosticsDrawerOpen: Boolean = false,
-        val activeShareRootId: String? = null,
+        val overlay: WorkbenchOverlay? = null,
         val syncStatus: SyncStatus = SyncStatus.SYNCED,
         val networkTopology: String = "P2P Mesh",
         val collaboratorCount: Int = 1,
@@ -76,17 +74,25 @@ public data class WorkbenchScreen(
         val cursorPosition: CursorPosition? = null,
         val wordCount: Int = 0,
         val statusText: String = "Ready",
-        val incomingBacklinks: List<BacklinkGroupState> = emptyList(),
-        val outgoingReferences: List<OutgoingReferenceState> = emptyList(),
-        val semanticAssertions: List<SemanticAssertionGroupState> = emptyList(),
-        val unlinkedMentions: List<UnlinkedMentionItemState> = emptyList(),
-        val expandedInspectorSections: Set<InspectorSection> = setOf(
-            InspectorSection.INCOMING_BACKLINKS,
-            InspectorSection.OUTGOING_REFERENCES,
-            InspectorSection.SEMANTIC_ASSERTIONS,
-        ),
+        val inspectorState: SecondaryInspectorPresenter.State = SecondaryInspectorPresenter.State(),
+        val activeInspectorTab: InspectorTab = inspectorState.activeTab,
+        val expandedInspectorSections: Set<InspectorSection> = inspectorState.expandedSections,
+        val incomingBacklinks: List<BacklinkGroupState> = inspectorState.incomingBacklinks,
+        val outgoingReferences: List<OutgoingReferenceState> = inspectorState.outgoingReferences,
+        val semanticAssertions: List<SemanticAssertionGroupState> = inspectorState.semanticAssertions,
+        val unlinkedMentions: List<UnlinkedMentionItemState> = inspectorState.unlinkedMentions,
+        val collaborators: List<CollaboratorRosterItem> = inspectorState.collaborators,
         val eventSink: (Event) -> Unit = {},
     ) : CircuitUiState {
+        public val isQuickSwitcherOpen: Boolean
+            get() = overlay is WorkbenchOverlay.QuickSwitcher
+
+        public val isDiagnosticsDrawerOpen: Boolean
+            get() = overlay is WorkbenchOverlay.DiagnosticsDrawer
+
+        public val activeShareRootId: String?
+            get() = (overlay as? WorkbenchOverlay.ShareRoot)?.rootId
+
         public val breadcrumbs: List<String>
             get() = breadcrumbSegments.map { it.title }
     }

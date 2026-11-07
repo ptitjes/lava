@@ -1,16 +1,28 @@
 package io.github.ptitjes.lava.ui.screens.workbench
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.foundation.CircuitCompositionLocals
+import com.slack.circuit.retained.collectAsRetainedState
+import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.TestLavaWorkspace
+import io.github.ptitjes.lava.core.navigation.NavPosition
+import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
+import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
+import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
+import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -84,7 +96,7 @@ val WorkbenchCircuitTest by testSuite {
                 // Navigate back to doc-2
                 state.eventSink(WorkbenchScreen.Event.NavigateBack)
                 state = awaitItem()
-                while (state.activeDocId != "doc-2") {
+                while (state.activeDocId != "doc-2" || !state.canGoForward) {
                     state = awaitItem()
                 }
                 assertEquals("doc-2", state.activeDocId)
@@ -364,6 +376,289 @@ val WorkbenchCircuitTest by testSuite {
             }
         } finally {
             graph.close()
+        }
+    }
+
+    test("NavigationHistoryState updates coordinates and stack flags atomically") {
+        val history = NavigationHistoryState(
+            initialRootId = "root-1",
+            initialDocId = "doc-1",
+            initialHeading = "intro",
+        )
+        assertEquals("root-1", history.activeRootId)
+        assertEquals("doc-1", history.activeDocId)
+        assertEquals("intro", history.activeHeading)
+        assertFalse(history.canGoBack)
+        assertFalse(history.canGoForward)
+
+        history.recordNavigation("root-1", "doc-2")
+        assertEquals("doc-2", history.activeDocId)
+        assertTrue(history.canGoBack)
+        assertFalse(history.canGoForward)
+
+        history.recordNavigation("root-1", "doc-3", "section-1")
+        assertEquals("doc-3", history.activeDocId)
+        assertEquals("section-1", history.activeHeading)
+        assertTrue(history.canGoBack)
+
+        val backPos = history.goBack()
+        assertEquals("doc-2", backPos?.docId)
+        assertEquals("doc-2", history.activeDocId)
+        assertNull(history.activeHeading)
+        assertTrue(history.canGoBack)
+        assertTrue(history.canGoForward)
+
+        val forwardPos = history.goForward()
+        assertEquals("doc-3", forwardPos?.docId)
+        assertEquals("doc-3", history.activeDocId)
+        assertEquals("section-1", history.activeHeading)
+        assertTrue(history.canGoBack)
+        assertFalse(history.canGoForward)
+
+        history.updateActiveHeading("section-2")
+        assertEquals("section-2", history.activeHeading)
+        assertTrue(history.canGoBack)
+
+        history.clear()
+        assertNull(history.activeRootId)
+        assertNull(history.activeDocId)
+        assertFalse(history.canGoBack)
+        assertFalse(history.canGoForward)
+    }
+
+    test("DefaultWorkspaceBootstrapper bootstraps empty workspace and resolves coordinates") {
+        val ws = TestLavaWorkspace()
+        try {
+            val bootstrapper = DefaultWorkspaceBootstrapper(ws.treeStore, ws.documentStore)
+
+            // When workspace is empty
+            val initialCoords = bootstrapper.bootstrapIfNeeded(null, null)
+            assertNotNull(initialCoords)
+            assertEquals("MainWorkspace", initialCoords.rootId)
+            assertEquals("Welcome.md", initialCoords.docId)
+
+            // When already bootstrapped and coordinates provided
+            val subsequentCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", "Welcome.md")
+            assertNull(subsequentCoords)
+
+            // When roots exist but activeDocId is null
+            val resolvedCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", null)
+            assertNotNull(resolvedCoords)
+            assertEquals("MainWorkspace", resolvedCoords.rootId)
+            assertEquals("Welcome.md", resolvedCoords.docId)
+        } finally {
+            ws.close()
+        }
+    }
+
+    test("BreadcrumbStateProducer produces breadcrumb segments with root, document, and heading") {
+        val ws = TestLavaWorkspace()
+        try {
+            val treeStore = ws.treeStore
+            treeStore.createRoot("workspace-1", rootId = "workspace-1")
+            treeStore.createDocRef(rootId = "workspace-1", docId = "doc-alpha", name = "Document Alpha")
+            treeStore.refreshRoots()
+
+            data class TestBreadcrumbState(val segments: List<BreadcrumbSegment>) : com.slack.circuit.runtime.CircuitUiState
+
+            val producer = BreadcrumbStateProducer(treeStore)
+            val testPresenter = object : Presenter<TestBreadcrumbState> {
+                @Composable
+                override fun present(): TestBreadcrumbState = TestBreadcrumbState(
+                    segments = producer(
+                        activeRootId = "workspace-1",
+                        activeDocId = "doc-alpha",
+                        activeDocumentTitle = "Document Alpha",
+                        activeHeading = "Architecture Overview",
+                    )
+                )
+            }
+
+            testPresenter.test {
+                var state = awaitItem()
+                while (state.segments.size < 3) {
+                    state = awaitItem()
+                }
+                val segments = state.segments
+                assertEquals(3, segments.size)
+                assertEquals(BreadcrumbKind.ROOT, segments[0].kind)
+                assertEquals("workspace-1", segments[0].title)
+                assertEquals(BreadcrumbKind.DOCUMENT, segments[1].kind)
+                assertEquals("Document Alpha", segments[1].title)
+                assertEquals(BreadcrumbKind.HEADING, segments[2].kind)
+                assertEquals("Architecture Overview", segments[2].title)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            ws.close()
+        }
+    }
+
+    test("SecondaryInspectorPresenter lazily observes knowledge-graph flows and populates live collaborator roster") {
+        val ws = TestLavaWorkspace()
+        try {
+            val treeStore = ws.treeStore
+            treeStore.createRoot("workspace-1", rootId = "workspace-1")
+            treeStore.createDocRef(rootId = "workspace-1", docId = "doc-1", name = "doc-1")
+            treeStore.refreshRoots()
+
+            ws.presenceService.updateRemotePresence(
+                "doc-1",
+                io.github.ptitjes.lava.core.sync.PeerPresence(
+                    peerId = "peer-carol",
+                    cursor = io.github.ptitjes.lava.core.sync.CursorPosition(10),
+                    updatedAt = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                ),
+            )
+
+            val inspectorPresenter = SecondaryInspectorPresenter(
+                searchQueryService = ws.searchQueryService,
+                collaboratorPresenceProducer = CollaboratorPresenceStateProducer(ws.presenceService),
+            )
+
+            val isInspectorVisibleFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+            val testPresenter = object : Presenter<SecondaryInspectorPresenter.State> {
+                @Composable
+                override fun present(): SecondaryInspectorPresenter.State {
+                    val isInspectorVisible by isInspectorVisibleFlow.collectAsRetainedState(initial = false)
+                    return inspectorPresenter(
+                        currentDocId = "doc-1",
+                        currentDocTitle = "Document One",
+                        currentDocText = "Hello [TargetDoc](TargetDoc) reference",
+                        isInspectorVisible = isInspectorVisible,
+                        isBacklinksActive = false,
+                    )
+                }
+            }
+
+            testPresenter.test {
+                var state = awaitItem()
+                while (state.collaborators.isEmpty()) {
+                    state = awaitItem()
+                }
+                assertEquals(1, state.collaborators.size)
+                assertEquals("peer-carol", state.collaborators.first().peerId)
+
+                // Inspector is closed: knowledge-graph query flows are empty despite [TargetDoc](TargetDoc) in text
+                assertTrue(state.incomingBacklinks.isEmpty())
+                assertTrue(state.outgoingReferences.isEmpty())
+                assertTrue(state.semanticAssertions.isEmpty())
+                assertTrue(state.unlinkedMentions.isEmpty())
+
+                // Toggle inspector tab
+                state.eventSink(SecondaryInspectorPresenter.Event.SelectTab(InspectorTab.ROSTER))
+                state = awaitItem()
+                while (state.activeTab != InspectorTab.ROSTER) {
+                    state = awaitItem()
+                }
+                assertEquals(InspectorTab.ROSTER, state.activeTab)
+
+                // Toggle collapsible section
+                state.eventSink(SecondaryInspectorPresenter.Event.ToggleSection(InspectorSection.INCOMING_BACKLINKS))
+                state = awaitItem()
+                while (state.expandedSections.contains(InspectorSection.INCOMING_BACKLINKS)) {
+                    state = awaitItem()
+                }
+                assertFalse(state.expandedSections.contains(InspectorSection.INCOMING_BACKLINKS))
+
+                // Open inspector to activate knowledge-graph flows: outgoing references will be parsed
+                isInspectorVisibleFlow.value = true
+                state = awaitItem()
+                while (state.outgoingReferences.isEmpty()) {
+                    state = awaitItem()
+                }
+                assertEquals(1, state.outgoingReferences.size)
+                assertEquals("TargetDoc", state.outgoingReferences.first().target)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            ws.close()
+        }
+    }
+
+    test("handles sealed WorkbenchOverlay transitions and breadcrumb navigation") {
+        val ws = TestLavaWorkspace()
+        try {
+            val treeStore = ws.treeStore
+            treeStore.createRoot("vault-main", rootId = "vault-main")
+            treeStore.createDocRef(rootId = "vault-main", docId = "doc-main", name = "doc-main")
+            treeStore.refreshRoots()
+
+            val presenter = WorkbenchPresenter(
+                treeStore = treeStore,
+                documentStore = ws.documentStore,
+                searchQueryService = ws.searchQueryService,
+                networkDiagnosticsService = ws.networkDiagnosticsService,
+                screen = WorkbenchScreen(initialRootId = "vault-main", initialDocId = "doc-main"),
+            )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.activeDocId != "doc-main") {
+                    state = awaitItem()
+                }
+                assertNull(state.overlay)
+
+                // Show QuickSwitcher via sealed ShowOverlay event
+                state.eventSink(WorkbenchScreen.Event.ShowOverlay(WorkbenchOverlay.QuickSwitcher))
+                state = awaitItem()
+                while (state.overlay != WorkbenchOverlay.QuickSwitcher) {
+                    state = awaitItem()
+                }
+                assertEquals(WorkbenchOverlay.QuickSwitcher, state.overlay)
+                assertTrue(state.isQuickSwitcherOpen)
+
+                // Dismiss overlay
+                state.eventSink(WorkbenchScreen.Event.DismissOverlay)
+                state = awaitItem()
+                while (state.overlay != null) {
+                    state = awaitItem()
+                }
+                assertNull(state.overlay)
+                assertFalse(state.isQuickSwitcherOpen)
+
+                // Show DiagnosticsDrawer via sealed ShowOverlay event
+                state.eventSink(WorkbenchScreen.Event.ShowOverlay(WorkbenchOverlay.DiagnosticsDrawer))
+                state = awaitItem()
+                while (state.overlay != WorkbenchOverlay.DiagnosticsDrawer) {
+                    state = awaitItem()
+                }
+                assertEquals(WorkbenchOverlay.DiagnosticsDrawer, state.overlay)
+                assertTrue(state.isDiagnosticsDrawerOpen)
+
+                // Dismiss via SetDiagnosticsDrawerOpen(false)
+                state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false))
+                state = awaitItem()
+                while (state.isDiagnosticsDrawerOpen) {
+                    state = awaitItem()
+                }
+                assertFalse(state.isDiagnosticsDrawerOpen)
+
+                // Navigate to breadcrumb
+                state.eventSink(
+                    WorkbenchScreen.Event.NavigateToBreadcrumb(
+                        BreadcrumbSegment(
+                            id = "seg-1",
+                            title = "Section Heading",
+                            kind = BreadcrumbKind.HEADING,
+                            rootId = "vault-main",
+                            docId = "doc-main",
+                            fragment = "section-overview",
+                        )
+                    )
+                )
+                state = awaitItem()
+                while (state.activeHeading != "section-overview") {
+                    state = awaitItem()
+                }
+                assertEquals("section-overview", state.activeHeading)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            ws.close()
         }
     }
 }
