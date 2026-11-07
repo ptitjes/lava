@@ -1,10 +1,12 @@
 package io.github.ptitjes.lava.tree
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.slack.circuit.runtime.presenter.Presenter
 import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
@@ -20,10 +22,15 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.VersionVector
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.screens.tree.JoinRootDialogStateHolder
 import io.github.ptitjes.lava.ui.screens.tree.TreeDropPosition
+import io.github.ptitjes.lava.ui.screens.tree.TreeDropTarget
 import io.github.ptitjes.lava.ui.screens.tree.TreeItemRow
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorPresenter
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen
+import io.github.ptitjes.lava.ui.screens.tree.TreeSelectionStateHolder
+import io.github.ptitjes.lava.ui.screens.tree.WorkspaceTreeStateProducer
+import io.github.ptitjes.lava.ui.screens.tree.executeTreeDrop
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateDocument
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.OpenJoinRootDialog
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.SelectNode
@@ -45,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -423,7 +431,7 @@ val TreeNavigatorCircuitTest by testSuite {
         test("manages selection, expansion, renaming, and document navigation with FakeNavigator") {
             val fakeRepo = FakeTreeStore(
                 initialRoots = listOf(
-                    RootItemState(rootId = "root-1", name = "Workspace"),
+                    RootItemState(rootId = "root-1", name = "Primary Root"),
                 ),
                 initialNodes = mapOf(
                     "root-1" to listOf(
@@ -451,7 +459,7 @@ val TreeNavigatorCircuitTest by testSuite {
                 }
 
                 assertEquals(1, state.roots.size)
-                assertEquals("Workspace", state.roots.first().name)
+                assertEquals("Primary Root", state.roots.first().name)
                 assertTrue(state.expandedNodeIds.contains("root-1"))
 
                 // Toggle Expand Folder
@@ -465,21 +473,23 @@ val TreeNavigatorCircuitTest by testSuite {
                 // Start Renaming Index.md
                 expandedState.eventSink(StartRenaming("d1"))
                 var renamingState = awaitItem()
-                while (renamingState.renamingSelectionEnd != 5) {
+                while (renamingState.renaming?.selectionEnd != 5) {
                     renamingState = awaitItem()
                 }
-                assertEquals("d1", renamingState.renamingNodeId)
-                assertEquals("Index.md", renamingState.renamingInitialText)
-                assertEquals(0, renamingState.renamingSelectionStart)
-                assertEquals(5, renamingState.renamingSelectionEnd) // "Index" length
+                val ren = renamingState.renaming
+                assertNotNull(ren)
+                assertEquals("d1", ren.nodeId)
+                assertEquals("Index.md", ren.initialText)
+                assertEquals(0, ren.selectionStart)
+                assertEquals(5, ren.selectionEnd) // "Index" length
 
                 // Submit Renaming
                 renamingState.eventSink(SubmitRenaming("root-1", "d1", "Home.md"))
                 var renamedState = awaitItem()
-                while (renamedState.renamingNodeId != null) {
+                while (renamedState.renaming != null) {
                     renamedState = awaitItem()
                 }
-                assertNull(renamedState.renamingNodeId)
+                assertNull(renamedState.renaming)
 
                 // Select Document emits goTo on FakeNavigator
                 renamedState.eventSink(SelectNode("d1"))
@@ -499,7 +509,7 @@ val TreeNavigatorCircuitTest by testSuite {
                 val sharedNodes = listOf(
                     TreeNodeItemState.DocRef(
                         nodeId = "shared-doc-1",
-                        rootId = "shared-vault",
+                        rootId = "shared-root",
                         parentId = null,
                         name = "SharedNote.md",
                         sortOrder = 0.0,
@@ -508,30 +518,376 @@ val TreeNavigatorCircuitTest by testSuite {
                         docTypeId = "lava:type:markdown-ld",
                     )
                 )
-                fakeRepo.setNodesForRoot("shared-vault", sharedNodes)
+                fakeRepo.setNodesForRoot("shared-root", sharedNodes)
 
                 renamedState.eventSink(OpenJoinRootDialog)
                 var dialogState = awaitItem()
-                while (!dialogState.isJoinRootDialogOpen) {
+                while (dialogState.joinRootDialog == null) {
                     dialogState = awaitItem()
                 }
-                assertTrue(dialogState.isJoinRootDialogOpen)
+                assertNotNull(dialogState.joinRootDialog)
 
                 dialogState.eventSink(
-                    SubmitJoinRoot("lava:root?id=shared-vault&name=Shared%20Vault&key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                    SubmitJoinRoot("lava:root?id=shared-root&name=Shared%20Root&key=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
                 )
 
                 var joinedState = awaitItem()
-                while (joinedState.isJoinRootDialogOpen || joinedState.roots.size < 2 || joinedState.linearizedItems.none { it.id == "shared-doc-1" }) {
+                while (joinedState.joinRootDialog != null || joinedState.roots.size < 2 || joinedState.linearizedItems.none { it.id == "shared-doc-1" }) {
                     joinedState = awaitItem()
                 }
-                assertFalse(joinedState.isJoinRootDialogOpen)
-                assertTrue(joinedState.roots.any { it.rootId == "shared-vault" && it.name == "Shared Vault" })
-                assertTrue(joinedState.expandedNodeIds.contains("shared-vault"))
+                assertNull(joinedState.joinRootDialog)
+                assertTrue(joinedState.roots.any { it.rootId == "shared-root" && it.name == "Shared Root" })
+                assertTrue(joinedState.expandedNodeIds.contains("shared-root"))
                 assertTrue(joinedState.linearizedItems.any { it.id == "shared-doc-1" && it.name == "SharedNote.md" })
 
                 cancelAndIgnoreRemainingEvents()
             }
+        }
+
+        test("Keyboard arrow navigation moves selection and toggles expansion.") {
+            val fakeRepo = FakeTreeStore(
+                initialRoots = listOf(
+                    RootItemState(rootId = "root-1", name = "Personal Root"),
+                ),
+                initialNodes = mapOf(
+                    "root-1" to listOf(
+                        TreeNodeItemState.Folder(nodeId = "f1", rootId = "root-1", parentId = null, name = "Notes", sortOrder = 0.0),
+                        TreeNodeItemState.DocRef(nodeId = "d1", rootId = "root-1", parentId = null, name = "Index.md", docId = "doc-index", docTypeId = "lava:type:markdown-ld", sortOrder = 1.0),
+                        TreeNodeItemState.DocRef(nodeId = "d2", rootId = "root-1", parentId = "f1", name = "Sub.md", docId = "doc-sub", docTypeId = "lava:type:markdown-ld", sortOrder = 0.0),
+                    )
+                )
+            )
+
+            val fakeNav = FakeNavigator(TreeNavigatorScreen(initialRootId = "root-1"))
+            val presenter = TreeNavigatorPresenter(
+                treeStore = fakeRepo,
+                treeViewStateStore = LavaTreeViewStateStore(),
+                screen = TreeNavigatorScreen(initialRootId = "root-1"),
+                navigator = fakeNav,
+            )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.linearizedItems.size < 3) {
+                    state = awaitItem()
+                }
+
+                // Initial selected is root-1
+                assertEquals("root-1", state.selectedNodeId)
+
+                // NavigateDown moves to f1
+                state.eventSink(TreeNavigatorScreen.Event.NavigateDown())
+                var navState = awaitItem()
+                while (navState.selectedNodeId != "f1" || navState.selectedNodeIds != setOf("f1")) {
+                    navState = awaitItem()
+                }
+                assertEquals("f1", navState.selectedNodeId)
+                assertEquals(setOf("f1"), navState.selectedNodeIds)
+
+                // NavigateDown with extendSelection
+                navState.eventSink(TreeNavigatorScreen.Event.NavigateDown(extendSelection = true))
+                while (navState.selectedNodeId != "d1" || navState.selectedNodeIds != setOf("f1", "d1")) {
+                    navState = awaitItem()
+                }
+                assertEquals("d1", navState.selectedNodeId)
+                assertEquals(setOf("f1", "d1"), navState.selectedNodeIds)
+
+                // NavigateUp moves back to f1
+                navState.eventSink(TreeNavigatorScreen.Event.NavigateUp())
+                while (navState.selectedNodeId != "f1" || navState.selectedNodeIds != setOf("f1")) {
+                    navState = awaitItem()
+                }
+                assertEquals("f1", navState.selectedNodeId)
+                assertEquals(setOf("f1"), navState.selectedNodeIds)
+
+                // NavigateRight on collapsed folder f1 expands it
+                assertFalse(navState.expandedNodeIds.contains("f1"))
+                navState.eventSink(TreeNavigatorScreen.Event.NavigateRight)
+                while (!navState.expandedNodeIds.contains("f1") || navState.linearizedItems.size < 4) {
+                    navState = awaitItem()
+                }
+                assertTrue(navState.expandedNodeIds.contains("f1"))
+
+                // NavigateRight on expanded folder f1 selects its first child (d2)
+                navState.eventSink(TreeNavigatorScreen.Event.NavigateRight)
+                while (navState.selectedNodeId != "d2") {
+                    navState = awaitItem()
+                }
+                assertEquals("d2", navState.selectedNodeId)
+
+                // NavigateLeft on d2 moves selection to parent folder (f1)
+                navState.eventSink(TreeNavigatorScreen.Event.NavigateLeft)
+                while (navState.selectedNodeId != "f1") {
+                    navState = awaitItem()
+                }
+                assertEquals("f1", navState.selectedNodeId)
+
+                // NavigateLeft on expanded folder f1 collapses it
+                navState.eventSink(TreeNavigatorScreen.Event.NavigateLeft)
+                while (navState.expandedNodeIds.contains("f1")) {
+                    navState = awaitItem()
+                }
+                assertFalse(navState.expandedNodeIds.contains("f1"))
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+        test("Drag and drop dispatches intra-root and cross-root moves and aliases.") {
+            val fakeRepo = FakeTreeStore(
+                initialRoots = listOf(
+                    RootItemState(rootId = "root-1", name = "Primary Root"),
+                    RootItemState(rootId = "root-2", name = "Secondary Root"),
+                ),
+                initialNodes = mapOf(
+                    "root-1" to listOf(
+                        TreeNodeItemState.Folder(nodeId = "f1", rootId = "root-1", parentId = null, name = "Docs", sortOrder = 0.0),
+                        TreeNodeItemState.DocRef(nodeId = "d1", rootId = "root-1", parentId = null, name = "Article.md", docId = "doc-1", docTypeId = "lava:type:markdown-ld", sortOrder = 1.0),
+                    ),
+                    "root-2" to listOf(
+                        TreeNodeItemState.Folder(nodeId = "f2", rootId = "root-2", parentId = null, name = "Archive", sortOrder = 0.0),
+                    )
+                )
+            )
+
+            val fakeNav = FakeNavigator(TreeNavigatorScreen())
+            val presenter = TreeNavigatorPresenter(
+                treeStore = fakeRepo,
+                treeViewStateStore = LavaTreeViewStateStore(),
+                screen = TreeNavigatorScreen(),
+                navigator = fakeNav,
+            )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.linearizedItems.size < 4) {
+                    state = awaitItem()
+                }
+
+                // Start dragging d1
+                state.eventSink(TreeNavigatorScreen.Event.StartDragging("d1"))
+                while (state.drag?.draggedNodeId != "d1") {
+                    state = awaitItem()
+                }
+                assertEquals("d1", state.drag.draggedNodeId)
+
+                // Update drag target
+                val targetInto = TreeDropTarget(targetRootId = "root-1", targetNodeId = "f1", position = TreeDropPosition.Into, isValid = true)
+                state.eventSink(TreeNavigatorScreen.Event.UpdateDragTarget(targetInto))
+                while (state.drag?.dropTarget != targetInto) {
+                    state = awaitItem()
+                }
+                assertEquals(targetInto, state.drag.dropTarget)
+
+                // Cancel dragging
+                state.eventSink(TreeNavigatorScreen.Event.CancelDragging)
+                while (state.drag != null) {
+                    state = awaitItem()
+                }
+                assertNull(state.drag)
+
+                // Execute drop intra-root into folder f1
+                state.eventSink(TreeNavigatorScreen.Event.ExecuteDrop(draggedNodeId = "d1", target = targetInto))
+                while (fakeRepo.observeTree("root-1").value.find { it.nodeId == "d1" }?.parentId != "f1") {
+                    state = awaitItem()
+                }
+
+                // Verify d1 is moved into f1
+                val root1Nodes = fakeRepo.observeTree("root-1").value
+                val movedD1 = root1Nodes.find { it.nodeId == "d1" }
+                assertIs<TreeNodeItemState.DocRef>(movedD1)
+                assertEquals("f1", movedD1.parentId)
+
+                // Expand folder f1 so d1 is visible in linearizedItems
+                state.eventSink(TreeNavigatorScreen.Event.ToggleExpand("f1"))
+                while (!state.expandedNodeIds.contains("f1") || state.linearizedItems.none { it.id == "d1" }) {
+                    state = awaitItem()
+                }
+
+                // Cross-root move: move d1 from root-1 to root-2 into f2
+                val crossTarget = TreeDropTarget(targetRootId = "root-2", targetNodeId = "f2", position = TreeDropPosition.Into, isValid = true)
+                state.eventSink(TreeNavigatorScreen.Event.ExecuteDrop(draggedNodeId = "d1", target = crossTarget))
+                // Allow state to catch up
+                while (fakeRepo.observeTree("root-2").value.none { it.nodeId == "d1" }) {
+                    state = awaitItem()
+                }
+                val root2Nodes = fakeRepo.observeTree("root-2").value
+                val crossMoved = root2Nodes.find { it.nodeId == "d1" }
+                assertIs<TreeNodeItemState.DocRef>(crossMoved)
+                assertEquals("root-2", crossMoved.rootId)
+                assertEquals("f2", crossMoved.parentId)
+
+                // Expand folder f2 so d1 is visible in linearizedItems in root-2
+                state.eventSink(TreeNavigatorScreen.Event.ToggleExpand("f2"))
+                while (!state.expandedNodeIds.contains("f2") || state.linearizedItems.none { it.id == "d1" && it.rootId == "root-2" }) {
+                    state = awaitItem()
+                }
+
+                // Cross-root alias creation with Alt pressed
+                val aliasTarget = TreeDropTarget(targetRootId = "root-1", targetNodeId = "f1", position = TreeDropPosition.Into, isValid = true)
+                state.eventSink(TreeNavigatorScreen.Event.ExecuteDrop(draggedNodeId = "d1", target = aliasTarget, isAltPressed = true))
+                while (fakeRepo.observeTree("root-1").value.none { it is TreeNodeItemState.DocAlias }) {
+                    state = awaitItem()
+                }
+                val aliasNode = fakeRepo.observeTree("root-1").value.find { it is TreeNodeItemState.DocAlias }
+                assertIs<TreeNodeItemState.DocAlias>(aliasNode)
+                assertEquals("doc-1", aliasNode.docId)
+                assertEquals("f1", aliasNode.parentId)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
+    testSuite("WorkspaceTreeStateProducer") {
+        test("Observes roots, combines tree nodes, and resolves document titles.") {
+            val fakeRepo = FakeTreeStore(
+                initialRoots = listOf(
+                    RootItemState(rootId = "root-1", name = "Primary Root"),
+                ),
+                initialNodes = mapOf(
+                    "root-1" to listOf(
+                        TreeNodeItemState.DocRef(nodeId = "d1", rootId = "root-1", parentId = null, name = "Special Title.md", docId = "doc-1", docTypeId = "lava:type:markdown-ld", sortOrder = 0.0),
+                        TreeNodeItemState.DocAlias(nodeId = "a1", rootId = "root-1", parentId = null, name = "Aliased Title.md", docId = "doc-2", docTypeId = "lava:type:markdown-ld", sortOrder = 1.0),
+                    )
+                )
+            )
+
+            val producer = WorkspaceTreeStateProducer(fakeRepo)
+            val testPresenter = object : Presenter<WorkspaceTreeStateProducer.State> {
+                @Composable
+                override fun present(): WorkspaceTreeStateProducer.State = producer.produce()
+            }
+
+            testPresenter.test {
+                var state = awaitItem()
+                while (state.roots.isEmpty() || state.treeNodesByRoot["root-1"]?.size != 2) {
+                    state = awaitItem()
+                }
+
+                assertEquals(1, state.roots.size)
+                assertEquals("Primary Root", state.roots.first().name)
+                assertEquals(2, state.treeNodesByRoot["root-1"]?.size)
+
+                // Resolve title from DocRef
+                assertEquals("Special Title.md", state.resolveTitle("root-1", "doc-1"))
+
+                // Resolve title from DocAlias
+                assertEquals("Aliased Title.md", state.resolveTitle("root-1", "doc-2"))
+
+                // Resolve unknown doc falls back to docId
+                assertEquals("doc-unknown", state.resolveTitle("root-1", "doc-unknown"))
+                assertEquals("Custom Fallback", state.resolveTitle("root-1", "doc-unknown", "Custom Fallback"))
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
+    testSuite("TreeSelectionStateHolder") {
+        test("Manages selection, multi-select, and renaming state.") {
+            val holder = TreeSelectionStateHolder(initialSelectedNodeId = "init-1")
+            assertEquals("init-1", holder.selectedNodeId)
+            assertEquals(setOf("init-1"), holder.selectedNodeIds)
+            assertNull(holder.renaming)
+
+            holder.selectNode("node-2")
+            assertEquals("node-2", holder.selectedNodeId)
+            assertEquals(setOf("node-2"), holder.selectedNodeIds)
+
+            holder.toggleSelectNode("node-3")
+            assertEquals("node-3", holder.selectedNodeId)
+            assertEquals(setOf("node-2", "node-3"), holder.selectedNodeIds)
+
+            holder.toggleSelectNode("node-3")
+            assertEquals("node-2", holder.selectedNodeId)
+            assertEquals(setOf("node-2"), holder.selectedNodeIds)
+
+            holder.toggleSelectNode("node-2")
+            assertNull(holder.selectedNodeId)
+            assertEquals(emptySet(), holder.selectedNodeIds)
+
+            holder.clearSelection()
+            assertNull(holder.selectedNodeId)
+            assertTrue(holder.selectedNodeIds.isEmpty())
+
+            val items = listOf(
+                TreeItemRow.RootRow(id = "root-1", rootId = "root-1", name = "MyRoot", isExpanded = true),
+                TreeItemRow.DocRefRow(id = "doc-1", rootId = "root-1", parentId = null, name = "Readme.txt", docId = "d1", docTypeId = "lava:type:markdown-ld", depth = 1),
+            )
+            holder.startRenaming(items, "doc-1")
+            val ren = holder.renaming
+            assertTrue(ren != null)
+            assertEquals("doc-1", ren.nodeId)
+            assertEquals("Readme.txt", ren.initialText)
+            assertEquals(0, ren.selectionStart)
+            assertEquals(6, ren.selectionEnd) // "Readme" length
+
+            holder.cancelRenaming()
+            assertNull(holder.renaming)
+        }
+    }
+
+    testSuite("TreeDropOperations") {
+        test("Executes drop above, below, and into folders.") {
+            val fakeRepo = FakeTreeStore(
+                initialRoots = listOf(
+                    RootItemState(rootId = "root-1", name = "Primary Root"),
+                ),
+                initialNodes = mapOf(
+                    "root-1" to listOf(
+                        TreeNodeItemState.Folder(nodeId = "f1", rootId = "root-1", parentId = null, name = "Folder1", sortOrder = 0.0),
+                        TreeNodeItemState.DocRef(nodeId = "d1", rootId = "root-1", parentId = null, name = "Doc1.md", docId = "doc-1", docTypeId = "lava:type:markdown-ld", sortOrder = 1.0),
+                        TreeNodeItemState.DocRef(nodeId = "d2", rootId = "root-1", parentId = "f1", name = "Doc2.md", docId = "doc-2", docTypeId = "lava:type:markdown-ld", sortOrder = 0.0),
+                    )
+                )
+            )
+
+            val rows = listOf(
+                TreeItemRow.RootRow(id = "root-1", rootId = "root-1", name = "Primary Root", isExpanded = true),
+                TreeItemRow.FolderRow(id = "f1", rootId = "root-1", parentId = null, name = "Folder1", isExpanded = true, childCount = 1, depth = 1),
+                TreeItemRow.DocRefRow(id = "d2", rootId = "root-1", parentId = "f1", name = "Doc2.md", docId = "doc-2", docTypeId = "lava:type:markdown-ld", depth = 2),
+                TreeItemRow.DocRefRow(id = "d1", rootId = "root-1", parentId = null, name = "Doc1.md", docId = "doc-1", docTypeId = "lava:type:markdown-ld", depth = 1),
+            )
+
+            // Drop d1 Above d2 (targetParentId is f1)
+            executeTreeDrop(
+                treeStore = fakeRepo,
+                linearizedItems = rows,
+                draggedNodeId = "d1",
+                target = TreeDropTarget(targetRootId = "root-1", targetNodeId = "d2", position = TreeDropPosition.Above, isValid = true),
+            )
+            val d1AfterAbove = fakeRepo.observeTree("root-1").value.find { it.nodeId == "d1" }
+            assertIs<TreeNodeItemState.DocRef>(d1AfterAbove)
+            assertEquals("f1", d1AfterAbove.parentId)
+
+            // Move d1 back to root
+            fakeRepo.moveNode(rootId = "root-1", nodeId = "d1", newParentId = "root-1")
+
+            // Drop d1 Below d2 (targetParentId is f1)
+            executeTreeDrop(
+                treeStore = fakeRepo,
+                linearizedItems = rows,
+                draggedNodeId = "d1",
+                target = TreeDropTarget(targetRootId = "root-1", targetNodeId = "d2", position = TreeDropPosition.Below, isValid = true),
+            )
+            val d1AfterBelow = fakeRepo.observeTree("root-1").value.find { it.nodeId == "d1" }
+            assertIs<TreeNodeItemState.DocRef>(d1AfterBelow)
+            assertEquals("f1", d1AfterBelow.parentId)
+
+            // Move d1 back to root
+            fakeRepo.moveNode(rootId = "root-1", nodeId = "d1", newParentId = "root-1")
+
+            // Drop d1 Into f1
+            executeTreeDrop(
+                treeStore = fakeRepo,
+                linearizedItems = rows,
+                draggedNodeId = "d1",
+                target = TreeDropTarget(targetRootId = "root-1", targetNodeId = "f1", position = TreeDropPosition.Into, isValid = true),
+            )
+            val d1AfterInto = fakeRepo.observeTree("root-1").value.find { it.nodeId == "d1" }
+            assertIs<TreeNodeItemState.DocRef>(d1AfterInto)
+            assertEquals("f1", d1AfterInto.parentId)
         }
     }
 
@@ -540,12 +896,12 @@ val TreeNavigatorCircuitTest by testSuite {
         test("renders workspace roots and emits actions on click") {
             val events = TestEventSink<TreeNavigatorScreen.Event>()
             val state = TreeNavigatorScreen.State(
-                roots = listOf(RootItemState(rootId = "root-1", name = "Test Vault", isShared = false)),
+                roots = listOf(RootItemState(rootId = "root-1", name = "Test Root", isShared = false)),
                 linearizedItems = listOf(
                     TreeItemRow.RootRow(
                         id = "root-1",
                         rootId = "root-1",
-                        name = "Test Vault",
+                        name = "Test Root",
                         isExpanded = true,
                     ),
                     TreeItemRow.DocRefRow(
@@ -574,7 +930,7 @@ val TreeNavigatorCircuitTest by testSuite {
 
                 // Verify header text
                 onNodeWithText("WORKSPACE ROOTS").assertExists()
-                onNodeWithText("Test Vault").assertExists()
+                onNodeWithText("Test Root").assertExists()
                 onNodeWithText("Note.md").assertExists()
 
                 // Click doc row
@@ -602,8 +958,9 @@ val TreeNavigatorCircuitTest by testSuite {
         test("renders join shared root dialog and submits input") {
             val events = TestEventSink<TreeNavigatorScreen.Event>()
             val state = TreeNavigatorScreen.State(
-                isJoinRootDialogOpen = true,
-                joinRootUriInput = "lava:root?id=123&name=Shared",
+                joinRootDialog = TreeNavigatorScreen.JoinRootDialogState(
+                    uriInput = "lava:root?id=123&name=Shared",
+                ),
                 eventSink = events::invoke,
             )
 

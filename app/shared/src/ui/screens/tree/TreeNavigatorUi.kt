@@ -253,7 +253,7 @@ public fun TreeNavigatorUi(
                             }
                             Key.F2 -> {
                                 val selectedId = state.selectedNodeId
-                                if (selectedId != null && state.renamingNodeId == null) {
+                                if (selectedId != null && state.renaming == null) {
                                     state.eventSink(TreeNavigatorScreen.Event.StartRenaming(selectedId))
                                     true
                                 } else false
@@ -271,7 +271,9 @@ public fun TreeNavigatorUi(
                         (row is TreeItemRow.DocRefRow && row.docId == state.previewDocId) ||
                         (row is TreeItemRow.DocAliasRow && row.docId == state.previewDocId)
                     )
-                    val isRenaming = state.renamingNodeId == row.id
+                    val renaming = state.renaming
+                    val isRenaming = renaming?.nodeId == row.id
+                    val drag = state.drag
 
                     TreeItemRowView(
                         row = row,
@@ -284,9 +286,9 @@ public fun TreeNavigatorUi(
                             state.eventSink(TreeNavigatorScreen.Event.ToggleExpand(row.id))
                         },
                         isRenaming = isRenaming,
-                        renamingInitialText = if (isRenaming) state.renamingInitialText else null,
-                        renamingSelectionStart = if (isRenaming) state.renamingSelectionStart else 0,
-                        renamingSelectionEnd = if (isRenaming) state.renamingSelectionEnd else 0,
+                        renamingInitialText = if (isRenaming) renaming.initialText else null,
+                        renamingSelectionStart = if (isRenaming) renaming.selectionStart else 0,
+                        renamingSelectionEnd = if (isRenaming) renaming.selectionEnd else 0,
                         onRenameSubmit = { newName ->
                             state.eventSink(TreeNavigatorScreen.Event.SubmitRenaming(row.rootId, row.id, newName))
                         },
@@ -302,33 +304,39 @@ public fun TreeNavigatorUi(
                         onShareRoot = {
                             state.eventSink(TreeNavigatorScreen.Event.OpenShareRoot(row.rootId))
                         },
-                        dropTarget = state.dropTarget,
-                        isDragged = state.draggedNodeId == row.id,
+                        dropTarget = drag?.dropTarget,
+                        isDragged = drag?.draggedNodeId == row.id,
                     )
                 }
             }
         }
 
         // Join Shared Root Dialog
-        if (state.isJoinRootDialogOpen) {
-            JoinSharedRootDialog(state = state)
+        val joinDialog = state.joinRootDialog
+        if (joinDialog != null) {
+            JoinSharedRootDialog(
+                dialogState = joinDialog,
+                eventSink = state.eventSink,
+            )
         }
     }
 }
 
 @Composable
 private fun JoinSharedRootDialog(
-    state: TreeNavigatorScreen.State,
+    dialogState: TreeNavigatorScreen.JoinRootDialogState,
+    eventSink: (TreeNavigatorScreen.Event) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.5f))
-            .clickable { state.eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) }
+            .clickable { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) }
             .testTag("join_shared_root_dialog"),
         contentAlignment = Alignment.Center,
     ) {
@@ -354,8 +362,8 @@ private fun JoinSharedRootDialog(
             Spacer(modifier = Modifier.height(spacing.md))
 
             OutlinedTextField(
-                value = state.joinRootUriInput,
-                onValueChange = { state.eventSink(TreeNavigatorScreen.Event.UpdateJoinRootUriInput(it)) },
+                value = dialogState.uriInput,
+                onValueChange = { eventSink(TreeNavigatorScreen.Event.UpdateJoinRootUriInput(it)) },
                 placeholder = { Text("lava:root?id=...&name=...&addr=...&key=...", style = typography.bodySmall) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -370,7 +378,7 @@ private fun JoinSharedRootDialog(
                 shape = RoundedCornerShape(6.dp),
             )
 
-            state.joinRootErrorMessage?.let { err ->
+            dialogState.errorMessage?.let { err ->
                 Spacer(modifier = Modifier.height(spacing.xs))
                 Text(
                     text = err,
@@ -387,7 +395,7 @@ private fun JoinSharedRootDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(
-                    onClick = { state.eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) },
+                    onClick = { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.padding(end = spacing.sm),
@@ -396,7 +404,7 @@ private fun JoinSharedRootDialog(
                 }
 
                 Button(
-                    onClick = { state.eventSink(TreeNavigatorScreen.Event.SubmitJoinRoot(state.joinRootUriInput)) },
+                    onClick = { eventSink(TreeNavigatorScreen.Event.SubmitJoinRoot(dialogState.uriInput)) },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.testTag("btn_submit_join_root"),

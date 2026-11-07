@@ -57,6 +57,24 @@ public data class TreeNavigatorScreen(
         public data class UpdateSearchFilter(val query: String) : Event
     }
 
+    public data class RenamingState(
+        val nodeId: String,
+        val initialText: String = "",
+        val selectionStart: Int = 0,
+        val selectionEnd: Int = 0,
+    )
+
+    public data class TreeDragState(
+        val draggedNodeId: String,
+        val dropTarget: TreeDropTarget? = null,
+    )
+
+    public data class JoinRootDialogState(
+        val uriInput: String = "",
+        val errorMessage: String? = null,
+        val isJoining: Boolean = false,
+    )
+
     public data class State(
         val roots: List<RootItemState> = emptyList(),
         val linearizedItems: List<TreeItemRow> = emptyList(),
@@ -65,17 +83,10 @@ public data class TreeNavigatorScreen(
         val selectedNodeIds: Set<String> = emptySet(),
         val previewDocId: String? = null,
         val pinnedDocIds: Set<String> = emptySet(),
-        val renamingNodeId: String? = null,
-        val renamingInitialText: String = "",
-        val renamingSelectionStart: Int = 0,
-        val renamingSelectionEnd: Int = 0,
-        val draggedNodeId: String? = null,
-        val dropTarget: TreeDropTarget? = null,
+        val renaming: RenamingState? = null,
+        val drag: TreeDragState? = null,
+        val joinRootDialog: JoinRootDialogState? = null,
         val searchQuery: String = "",
-        val isJoinRootDialogOpen: Boolean = false,
-        val joinRootUriInput: String = "",
-        val joinRootErrorMessage: String? = null,
-        val isJoiningRoot: Boolean = false,
         val eventSink: (Event) -> Unit = {},
     ) : CircuitUiState
 }

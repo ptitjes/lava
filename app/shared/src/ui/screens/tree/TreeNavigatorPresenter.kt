@@ -7,14 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
-import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.TreeViewStateStore
@@ -22,9 +20,6 @@ import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -40,9 +35,23 @@ public val TreeItemRow.name: String
 public class TreeNavigatorPresenter(
     private val treeStore: TreeStore,
     private val treeViewStateStore: TreeViewStateStore,
+    private val workspaceTreeProducer: WorkspaceTreeStateProducer,
     @Assisted private val screen: TreeNavigatorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<TreeNavigatorScreen.State> {
+
+    public constructor(
+        treeStore: TreeStore,
+        treeViewStateStore: TreeViewStateStore,
+        screen: TreeNavigatorScreen,
+        navigator: Navigator,
+    ) : this(
+        treeStore = treeStore,
+        treeViewStateStore = treeViewStateStore,
+        workspaceTreeProducer = WorkspaceTreeStateProducer(treeStore),
+        screen = screen,
+        navigator = navigator,
+    )
 
     @CircuitInject(TreeNavigatorScreen::class, AppScope::class)
     @AssistedFactory
@@ -57,31 +66,31 @@ public class TreeNavigatorPresenter(
     override fun present(): TreeNavigatorScreen.State {
         val scope = rememberStableCoroutineScope()
 
+        val treeState = workspaceTreeProducer()
+        val roots = treeState.roots
+        val treeNodesByRoot = treeState.treeNodesByRoot
+
         var expandedNodeIds by retain {
             mutableStateOf(screen.initialRootId?.let { setOf(it) } ?: emptySet())
         }
-        var selectedNodeId by retain { mutableStateOf(screen.initialRootId) }
-        var selectedNodeIds by retain {
-            mutableStateOf(screen.initialRootId?.let { setOf(it) } ?: emptySet())
+
+        val selectionState = retain {
+            TreeSelectionStateHolder(initialSelectedNodeId = screen.initialRootId)
         }
+
+        val joinRootDialogHolder = retain {
+            JoinRootDialogStateHolder(
+                treeStore = treeStore,
+                coroutineScope = scope,
+                onRootJoined = { rootId ->
+                    expandedNodeIds = expandedNodeIds + rootId
+                },
+            )
+        }
+
         var previewDocId by retain { mutableStateOf<String?>(null) }
-        var pinnedDocIds by retain { mutableStateOf<Set<String>>(emptySet()) }
-
-        var renamingNodeId by retain { mutableStateOf<String?>(null) }
-        var renamingInitialText by retain { mutableStateOf("") }
-        var renamingSelectionStart by retain { mutableStateOf(0) }
-        var renamingSelectionEnd by retain { mutableStateOf(0) }
-
-        var draggedNodeId by retain { mutableStateOf<String?>(null) }
-        var dropTarget by retain { mutableStateOf<TreeDropTarget?>(null) }
+        var dragState by retain { mutableStateOf<TreeNavigatorScreen.TreeDragState?>(null) }
         var searchQuery by retain { mutableStateOf("") }
-
-        var isJoinRootDialogOpen by retain { mutableStateOf(false) }
-        var joinRootUriInput by retain { mutableStateOf("") }
-        var joinRootErrorMessage by retain { mutableStateOf<String?>(null) }
-        var isJoiningRoot by retain { mutableStateOf(false) }
-
-        val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
 
         // Load persisted expansion on roots change
         LaunchedEffect(roots) {
@@ -98,25 +107,8 @@ public class TreeNavigatorPresenter(
             }
         }
 
-        // Observe tree nodes for all roots
-        val treeNodesFlow = remember(roots) {
-            if (roots.isEmpty()) {
-                flowOf(emptyMap<String, List<TreeNodeItemState>>())
-            } else {
-                val flows = roots.map { root ->
-                    treeStore.observeTree(root.rootId)
-                }
-                combine(flows) { arrays ->
-                    roots.mapIndexed { idx, root ->
-                        root.rootId to arrays[idx]
-                    }.toMap()
-                }
-            }
-        }
-        val treeNodesByRoot by treeNodesFlow.collectAsRetainedState(initial = emptyMap())
-
-        // Update pinned doc IDs from tree nodes
-        LaunchedEffect(treeNodesByRoot) {
+        // Derive pinned doc IDs synchronously from tree nodes
+        val pinnedDocIds = remember(treeNodesByRoot) {
             val pinned = mutableSetOf<String>()
             for ((_, items) in treeNodesByRoot) {
                 for (item in items) {
@@ -129,7 +121,7 @@ public class TreeNavigatorPresenter(
                     }
                 }
             }
-            pinnedDocIds = pinned
+            pinned
         }
 
         val linearizedItems = remember(
@@ -155,26 +147,18 @@ public class TreeNavigatorPresenter(
             roots = roots,
             linearizedItems = linearizedItems,
             expandedNodeIds = expandedNodeIds,
-            selectedNodeId = selectedNodeId,
-            selectedNodeIds = selectedNodeIds,
+            selectedNodeId = selectionState.selectedNodeId,
+            selectedNodeIds = selectionState.selectedNodeIds,
             previewDocId = previewDocId,
             pinnedDocIds = pinnedDocIds,
-            renamingNodeId = renamingNodeId,
-            renamingInitialText = renamingInitialText,
-            renamingSelectionStart = renamingSelectionStart,
-            renamingSelectionEnd = renamingSelectionEnd,
-            draggedNodeId = draggedNodeId,
-            dropTarget = dropTarget,
+            renaming = selectionState.renaming,
+            drag = dragState,
+            joinRootDialog = joinRootDialogHolder.state,
             searchQuery = searchQuery,
-            isJoinRootDialogOpen = isJoinRootDialogOpen,
-            joinRootUriInput = joinRootUriInput,
-            joinRootErrorMessage = joinRootErrorMessage,
-            isJoiningRoot = isJoiningRoot,
             eventSink = { event ->
                 when (event) {
                     is TreeNavigatorScreen.Event.SelectNode -> {
-                        selectedNodeId = event.nodeId
-                        selectedNodeIds = setOf(event.nodeId)
+                        selectionState.selectNode(event.nodeId)
                         val row = linearizedItems.firstOrNull { it.id == event.nodeId }
                         when (row) {
                             is TreeItemRow.DocRefRow -> {
@@ -189,14 +173,7 @@ public class TreeNavigatorPresenter(
                         }
                     }
                     is TreeNavigatorScreen.Event.ToggleSelectNode -> {
-                        val current = selectedNodeIds.toMutableSet()
-                        if (current.contains(event.nodeId)) {
-                            current.remove(event.nodeId)
-                        } else {
-                            current.add(event.nodeId)
-                        }
-                        selectedNodeIds = current
-                        selectedNodeId = event.nodeId
+                        selectionState.toggleSelectNode(event.nodeId)
                     }
                     is TreeNavigatorScreen.Event.ToggleExpand -> {
                         val current = expandedNodeIds.toMutableSet()
@@ -226,114 +203,29 @@ public class TreeNavigatorPresenter(
                         expandedNodeIds = emptySet()
                     }
                     is TreeNavigatorScreen.Event.NavigateDown -> {
-                        val currentIndex = linearizedItems.indexOfFirst { it.id == selectedNodeId }
-                        if (currentIndex < linearizedItems.size - 1) {
-                            val nextRow = linearizedItems[currentIndex + 1]
-                            selectedNodeId = nextRow.id
-                            if (event.extendSelection) {
-                                selectedNodeIds = selectedNodeIds + nextRow.id
-                            } else {
-                                selectedNodeIds = setOf(nextRow.id)
-                            }
-                        }
+                        selectionState.navigateDown(linearizedItems, event.extendSelection)
                     }
                     is TreeNavigatorScreen.Event.NavigateUp -> {
-                        val currentIndex = linearizedItems.indexOfFirst { it.id == selectedNodeId }
-                        if (currentIndex > 0) {
-                            val prevRow = linearizedItems[currentIndex - 1]
-                            selectedNodeId = prevRow.id
-                            if (event.extendSelection) {
-                                selectedNodeIds = selectedNodeIds + prevRow.id
-                            } else {
-                                selectedNodeIds = setOf(prevRow.id)
-                            }
-                        }
+                        selectionState.navigateUp(linearizedItems, event.extendSelection)
                     }
                     is TreeNavigatorScreen.Event.NavigateRight -> {
-                        val row = linearizedItems.firstOrNull { it.id == selectedNodeId }
-                        when (row) {
-                            is TreeItemRow.RootRow -> {
-                                if (!row.isExpanded) {
-                                    expandedNodeIds = expandedNodeIds + row.id
-                                    scope.launch { treeViewStateStore.setNodeExpanded(row.rootId, row.id, true) }
-                                } else {
-                                    val idx = linearizedItems.indexOfFirst { it.id == row.id }
-                                    if (idx + 1 < linearizedItems.size && linearizedItems[idx + 1].depth > row.depth) {
-                                        val firstChild = linearizedItems[idx + 1]
-                                        selectedNodeId = firstChild.id
-                                        selectedNodeIds = setOf(firstChild.id)
-                                    }
-                                }
-                            }
-                            is TreeItemRow.FolderRow -> {
-                                if (!row.isExpanded) {
-                                    expandedNodeIds = expandedNodeIds + row.id
-                                    scope.launch { treeViewStateStore.setNodeExpanded(row.rootId, row.id, true) }
-                                } else {
-                                    val idx = linearizedItems.indexOfFirst { it.id == row.id }
-                                    if (idx + 1 < linearizedItems.size && linearizedItems[idx + 1].depth > row.depth) {
-                                        val firstChild = linearizedItems[idx + 1]
-                                        selectedNodeId = firstChild.id
-                                        selectedNodeIds = setOf(firstChild.id)
-                                    }
-                                }
-                            }
-                            else -> {}
+                        selectionState.navigateRight(linearizedItems) { rootId, nodeId ->
+                            expandedNodeIds = expandedNodeIds + nodeId
+                            scope.launch { treeViewStateStore.setNodeExpanded(rootId, nodeId, true) }
                         }
                     }
                     is TreeNavigatorScreen.Event.NavigateLeft -> {
-                        val row = linearizedItems.firstOrNull { it.id == selectedNodeId }
-                        when (row) {
-                            is TreeItemRow.RootRow -> {
-                                if (row.isExpanded) {
-                                    expandedNodeIds = expandedNodeIds - row.id
-                                    scope.launch { treeViewStateStore.setNodeExpanded(row.rootId, row.id, false) }
-                                }
-                            }
-                            is TreeItemRow.FolderRow -> {
-                                if (row.isExpanded) {
-                                    expandedNodeIds = expandedNodeIds - row.id
-                                    scope.launch { treeViewStateStore.setNodeExpanded(row.rootId, row.id, false) }
-                                } else {
-                                    val parentId = row.parentId
-                                    if (parentId != null) {
-                                        selectedNodeId = parentId
-                                        selectedNodeIds = setOf(parentId)
-                                    } else {
-                                        selectedNodeId = row.rootId
-                                        selectedNodeIds = setOf(row.rootId)
-                                    }
-                                }
-                            }
-                            is TreeItemRow.DocRefRow -> {
-                                val parentId = row.parentId
-                                if (parentId != null) {
-                                    selectedNodeId = parentId
-                                    selectedNodeIds = setOf(parentId)
-                                } else {
-                                    selectedNodeId = row.rootId
-                                    selectedNodeIds = setOf(row.rootId)
-                                }
-                            }
-                            is TreeItemRow.DocAliasRow -> {
-                                val parentId = row.parentId
-                                if (parentId != null) {
-                                    selectedNodeId = parentId
-                                    selectedNodeIds = setOf(parentId)
-                                } else {
-                                    selectedNodeId = row.rootId
-                                    selectedNodeIds = setOf(row.rootId)
-                                }
-                            }
-                            null -> {}
+                        selectionState.navigateLeft(linearizedItems) { rootId, nodeId ->
+                            expandedNodeIds = expandedNodeIds - nodeId
+                            scope.launch { treeViewStateStore.setNodeExpanded(rootId, nodeId, false) }
                         }
                     }
                     is TreeNavigatorScreen.Event.QuickPreview -> {
-                        val targetDocId = event.docId ?: (linearizedItems.firstOrNull { it.id == selectedNodeId } as? TreeItemRow.DocRefRow)?.docId
+                        val targetDocId = event.docId ?: (linearizedItems.firstOrNull { it.id == selectionState.selectedNodeId } as? TreeItemRow.DocRefRow)?.docId
                         previewDocId = targetDocId
                     }
                     is TreeNavigatorScreen.Event.ActivateSelected -> {
-                        val row = linearizedItems.firstOrNull { it.id == selectedNodeId }
+                        val row = linearizedItems.firstOrNull { it.id == selectionState.selectedNodeId }
                         when (row) {
                             is TreeItemRow.DocRefRow -> {
                                 navigator.goTo(DocumentEditorScreen(rootId = row.rootId, docId = row.docId))
@@ -357,14 +249,7 @@ public class TreeNavigatorPresenter(
                         }
                     }
                     is TreeNavigatorScreen.Event.StartRenaming -> {
-                        val row = linearizedItems.firstOrNull { it.id == event.nodeId }
-                        if (row != null) {
-                            renamingNodeId = event.nodeId
-                            renamingInitialText = row.name
-                            val (start, end) = calculateBaseNameSelection(row.name)
-                            renamingSelectionStart = start
-                            renamingSelectionEnd = end
-                        }
+                        selectionState.startRenaming(linearizedItems, event.nodeId)
                     }
                     is TreeNavigatorScreen.Event.SubmitRenaming -> {
                         val targetNodeId = event.nodeId
@@ -374,10 +259,10 @@ public class TreeNavigatorPresenter(
                                 treeStore.renameNode(event.rootId, targetNodeId, newName)
                             }
                         }
-                        renamingNodeId = null
+                        selectionState.finishRenaming()
                     }
                     is TreeNavigatorScreen.Event.CancelRenaming -> {
-                        renamingNodeId = null
+                        selectionState.cancelRenaming()
                     }
                     is TreeNavigatorScreen.Event.TogglePin -> {
                         val isPinned = pinnedDocIds.contains(event.docId)
@@ -413,74 +298,29 @@ public class TreeNavigatorPresenter(
                         }
                     }
                     is TreeNavigatorScreen.Event.StartDragging -> {
-                        draggedNodeId = event.nodeId
+                        dragState = TreeNavigatorScreen.TreeDragState(draggedNodeId = event.nodeId)
                     }
                     is TreeNavigatorScreen.Event.UpdateDragTarget -> {
-                        dropTarget = event.target
+                        dragState = dragState?.copy(dropTarget = event.target)
                     }
                     is TreeNavigatorScreen.Event.CancelDragging -> {
-                        draggedNodeId = null
-                        dropTarget = null
+                        dragState = null
                     }
                     is TreeNavigatorScreen.Event.ExecuteDrop -> {
                         val target = event.target
                         val draggedId = event.draggedNodeId
                         if (target.isValid) {
                             scope.launch {
-                                val draggedRow = linearizedItems.firstOrNull { it.id == draggedId }
-                                val targetRow = linearizedItems.firstOrNull { it.id == target.targetNodeId }
-                                if (draggedRow != null && targetRow != null) {
-                                    val targetParentId = when (target.position) {
-                                        TreeDropPosition.Into -> targetRow.id
-                                        TreeDropPosition.Above, TreeDropPosition.Below -> when (targetRow) {
-                                            is TreeItemRow.FolderRow -> targetRow.parentId
-                                            is TreeItemRow.DocRefRow -> targetRow.parentId
-                                            is TreeItemRow.DocAliasRow -> targetRow.parentId
-                                            is TreeItemRow.RootRow -> null
-                                        }
-                                    }
-                                    if (target.isAliasCreation || event.isAltPressed) {
-                                        if (draggedRow.rootId != targetRow.rootId) {
-                                            treeStore.createCrossRootAlias(
-                                                sourceRootId = draggedRow.rootId,
-                                                nodeId = draggedId,
-                                                targetRootId = targetRow.rootId,
-                                                targetParentId = targetParentId,
-                                            )
-                                        } else {
-                                            val docId = when (draggedRow) {
-                                                is TreeItemRow.DocRefRow -> draggedRow.docId
-                                                is TreeItemRow.DocAliasRow -> draggedRow.docId
-                                                else -> draggedId
-                                            }
-                                            treeStore.createDocAlias(
-                                                rootId = targetRow.rootId,
-                                                docId = docId,
-                                                name = draggedRow.name,
-                                                parentFolderId = targetParentId,
-                                            )
-                                        }
-                                    } else {
-                                        if (draggedRow.rootId != targetRow.rootId) {
-                                            treeStore.moveNodeAcrossRoots(
-                                                sourceRootId = draggedRow.rootId,
-                                                nodeId = draggedId,
-                                                targetRootId = targetRow.rootId,
-                                                targetParentId = targetParentId,
-                                            )
-                                        } else {
-                                            treeStore.moveNode(
-                                                rootId = targetRow.rootId,
-                                                nodeId = draggedId,
-                                                newParentId = targetParentId ?: targetRow.rootId,
-                                            )
-                                        }
-                                    }
-                                }
+                                executeTreeDrop(
+                                    treeStore = treeStore,
+                                    linearizedItems = linearizedItems,
+                                    draggedNodeId = draggedId,
+                                    target = target,
+                                    isAltPressed = event.isAltPressed,
+                                )
                             }
                         }
-                        draggedNodeId = null
-                        dropTarget = null
+                        dragState = null
                     }
                     is TreeNavigatorScreen.Event.RelinkAlias -> {
                         scope.launch {
@@ -497,45 +337,16 @@ public class TreeNavigatorPresenter(
                         }
                     }
                     is TreeNavigatorScreen.Event.OpenJoinRootDialog -> {
-                        isJoinRootDialogOpen = true
-                        joinRootUriInput = ""
-                        joinRootErrorMessage = null
+                        joinRootDialogHolder.open()
                     }
                     is TreeNavigatorScreen.Event.DismissJoinRootDialog -> {
-                        isJoinRootDialogOpen = false
-                        joinRootUriInput = ""
-                        joinRootErrorMessage = null
+                        joinRootDialogHolder.dismiss()
                     }
                     is TreeNavigatorScreen.Event.UpdateJoinRootUriInput -> {
-                        joinRootUriInput = event.uri
+                        joinRootDialogHolder.updateUriInput(event.uri)
                     }
                     is TreeNavigatorScreen.Event.SubmitJoinRoot -> {
-                        scope.launch {
-                            isJoiningRoot = true
-                            try {
-                                val uri = event.uri.ifBlank { joinRootUriInput }.trim()
-                                val parsed = LavaRendezvous.parseRootInviteUri(uri)
-                                val (targetRootId, targetRootName) = if (parsed != null) {
-                                    parsed.rootId to parsed.name
-                                } else if (uri.isNotBlank()) {
-                                    uri to uri
-                                } else {
-                                    null to "Joined Root"
-                                }
-                                val created = treeStore.createRoot(name = targetRootName, rootId = targetRootId)
-                                treeStore.setRootShared(created.rootId, true)
-                                val resultRoot = created.copy(isShared = true)
-                                expandedNodeIds = expandedNodeIds + resultRoot.rootId
-                                isJoinRootDialogOpen = false
-                                joinRootUriInput = ""
-                            } catch (c: CancellationException) {
-                                throw c
-                            } catch (e: Exception) {
-                                joinRootErrorMessage = e.message ?: "Failed to join root"
-                            } finally {
-                                isJoiningRoot = false
-                            }
-                        }
+                        joinRootDialogHolder.submit(event.uri)
                     }
                     is TreeNavigatorScreen.Event.OpenShareRoot -> {
                         scope.launch {
