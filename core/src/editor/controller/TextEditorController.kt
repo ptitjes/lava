@@ -350,7 +350,6 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         if (_mode.value != EditorMode.Edit || text.isEmpty()) return
         cancelImeComposition()
         val sel = _selection.value
-        val insertBias = if (sel.isCollapsed) sel.focus.bias else CaretBias.Right
         val targetStart = sel.minIndex
 
         performLocalEdit {

@@ -741,11 +741,6 @@
     <ID>UnusedParameter:Identity.kt$PairingQRCode.Companion$deviceKeyPair: DeviceKeyPair</ID>
     <ID>UnusedParameter:MetricBTree.kt$MetricBTree.Companion$minDegree: Int</ID>
     <ID>UnusedParameter:RichTextCrdt.kt$RichTextCrdt$replicaId: ReplicaId</ID>
-    <ID>UnusedPrivateProperty:LavaNetworkDiagnosticsService.kt$LavaNetworkDiagnosticsService$private val networkRoomManager: NetworkRoomManager</ID>
-    <ID>UnusedPrivateProperty:MdldEditorController.kt$MdldEditorController$val openBraceDocIdx = blockStart + openBraceInBlock</ID>
-    <ID>UnusedPrivateProperty:TextEditorController.kt$BaseEditorController$val insertBias = if (sel.isCollapsed) sel.focus.bias else CaretBias.Right</ID>
-    <ID>UnusedPrivateProperty:TreeViewStateStore.kt$LavaTreeViewStateStore$dispatcher: CoroutineDispatcher = defaultSqliteDispatcher</ID>
-    <ID>UnusedPrivateProperty:TreeViewStateStore.kt$LavaTreeViewStateStore$store: DurableStore? = null</ID>
     <ID>UseCheckOrError:BTreeBaseTextRope.kt$BTreeBaseTextRope$throw IllegalStateException("Block splitter at index ${splitterLookup.index} missing openedBlockId")</ID>
     <ID>UseCheckOrError:DurableStore.kt$CrashSimulatedDurableStore$throw IllegalStateException("Simulated crash during atomic write to ${key.path}; staging aborted")</ID>
     <ID>UseCheckOrError:DurableStore.kt$CrashSimulatedDurableStore$throw IllegalStateException("Simulated process crash during write to ${key.path} at byte offset $failOffset")</ID>

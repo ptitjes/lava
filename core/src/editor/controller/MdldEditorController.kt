@@ -315,7 +315,6 @@ public class MdldEditorController(
 
         val braceContent = textBeforeCaret.substring(openBraceInBlock + 1, textBeforeCaret.length - 1)
         val payload = MDLDAttributeGrammar.parseAttributes(braceContent) ?: return false
-        val openBraceDocIdx = blockStart + openBraceInBlock
 
         // Case A: `[carrier] {...}` preceding `{`
         val beforeBraceInBlock = textBeforeCaret.substring(0, openBraceInBlock)

@@ -5,7 +5,6 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.repository.ChannelSyncMetricsState
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.NetworkTransportMode
@@ -31,7 +30,6 @@ import kotlinx.coroutines.withContext
 @ContributesBinding(AppScope::class, binding = binding<NetworkDiagnosticsService>())
 @Inject
 public class LavaNetworkDiagnosticsService(
-    private val networkRoomManager: NetworkRoomManager,
     private val syncCoordinator: SyncCoordinator,
     private val treeStore: TreeStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,

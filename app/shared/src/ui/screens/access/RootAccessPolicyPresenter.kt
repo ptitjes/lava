@@ -16,8 +16,6 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.access.InviteService
-import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
@@ -36,20 +34,6 @@ public class RootAccessPolicyPresenter(
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<RootAccessPolicyScreen.State> {
 
-    public constructor(
-        accessPolicyStore: AccessPolicyStore,
-        keyManagementService: KeyManagementService,
-        inviteService: InviteService,
-        identityStore: IdentityStore,
-        contactStore: ContactStore,
-        screen: RootAccessPolicyScreen,
-        navigator: Navigator? = null,
-    ) : this(
-        accessPolicyStore = accessPolicyStore,
-        contactsProducer = ContactsStateProducer(identityStore, contactStore),
-        screen = screen,
-        navigator = navigator,
-    )
 
     public constructor(
         accessPolicyStore: AccessPolicyStore,

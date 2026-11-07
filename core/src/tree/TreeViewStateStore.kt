@@ -7,7 +7,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.projection.TreeProjection
-import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -123,10 +122,7 @@ public class LavaTreeViewStateStore(
             ?: InMemoryTreeExpansionStorage()
     )
 
-    public constructor(
-        store: DurableStore? = null,
-        dispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
-    ) : this(
+    public constructor() : this(
         expansionStorage = InMemoryTreeExpansionStorage()
     )
 
