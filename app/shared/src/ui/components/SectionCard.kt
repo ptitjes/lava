@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
- * A section card container with title, optional subtitle, optional header trailing slot, and elevated content.
+ * A section card container with title, optional subtitle, optional header trailing slot, and
+ * elevated content.
  */
 @Composable
 public fun SectionCard(
@@ -35,11 +36,12 @@ public fun SectionCard(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(colors.surfaceContainer)
-            .padding(spacing.md),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(colors.surfaceContainer)
+                .padding(spacing.md),
     ) {
         if (title != null || headerTrailing != null) {
             Row(

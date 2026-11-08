@@ -44,19 +44,16 @@ public fun WorkbenchUi(
     val colors = LavaTheme.colors
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface)
+        modifier = modifier.fillMaxSize().background(colors.surface),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Integrated Title Bar (traffic lights, breadcrumbs, search pill, inspector toggle)
             IntegratedTitleBar(state = state)
 
-            // Main Workspace Row (Activity Bar + Primary Sidebar + Editor Grid + Secondary Inspector)
+            // Main Workspace Row (Activity Bar + Primary Sidebar + Editor Grid + Secondary
+            // Inspector)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
                 // Activity Bar on extreme left
                 ActivityBar(state = state)
@@ -76,14 +73,16 @@ public fun WorkbenchUi(
                                                     rootId = targetScreen.rootId,
                                                     docId = targetScreen.docId,
                                                     initialFragment = targetScreen.initialFragment,
-                                                )
+                                                ),
                                             )
                                         } else if (targetScreen is RootAccessPolicyScreen) {
                                             state.eventSink(
-                                                WorkbenchScreen.Event.OpenShareRoot(targetScreen.rootId)
+                                                WorkbenchScreen.Event.OpenShareRoot(
+                                                    targetScreen.rootId,
+                                                ),
                                             )
                                         }
-                                    }
+                                    },
                                 )
                             }
 
@@ -98,10 +97,10 @@ public fun WorkbenchUi(
                                                     rootId = targetScreen.rootId,
                                                     docId = targetScreen.docId,
                                                     initialFragment = targetScreen.initialFragment,
-                                                )
+                                                ),
                                             )
                                         }
-                                    }
+                                    },
                                 )
                             }
 
@@ -113,7 +112,7 @@ public fun WorkbenchUi(
                                         if (targetScreen is DevicePairingScreen) {
                                             // Handle pairing navigation
                                         }
-                                    }
+                                    },
                                 )
                             }
 
@@ -130,15 +129,14 @@ public fun WorkbenchUi(
 
                 // Central Editor Grid (BSP Tab Management)
                 Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
                     CircuitContent(
-                        screen = EditorGridScreen(
-                            initialRootId = state.activeRootId,
-                            initialDocId = state.activeDocId,
-                        ),
+                        screen =
+                            EditorGridScreen(
+                                initialRootId = state.activeRootId,
+                                initialDocId = state.activeDocId,
+                            ),
                         key = "editor-grid",
                         onNavEvent = { navEvent ->
                             val targetScreen = (navEvent as? NavEvent.GoTo)?.screen
@@ -148,10 +146,10 @@ public fun WorkbenchUi(
                                         rootId = targetScreen.rootId,
                                         docId = targetScreen.docId,
                                         initialFragment = targetScreen.initialFragment,
-                                    )
+                                    ),
                                 )
                             }
-                        }
+                        },
                     )
                 }
 
@@ -168,28 +166,30 @@ public fun WorkbenchUi(
         // Quick Switcher / Omnisearch Modal Overlay
         if (state.isQuickSwitcherOpen) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.5f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher) }
-                    ),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 80.dp)
-                        .width(560.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .shadow(16.dp, RoundedCornerShape(8.dp))
-                        .background(colors.surfaceElevated)
+                modifier =
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.5f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = {} // Consume clicks inside modal
-                        )
+                            onClick = {
+                                state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
+                            },
+                        ),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Box(
+                    modifier =
+                        Modifier.padding(top = 80.dp)
+                            .width(560.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .shadow(16.dp, RoundedCornerShape(8.dp))
+                            .background(colors.surfaceElevated)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}, // Consume clicks inside modal
+                            ),
                 ) {
                     CircuitContent(
                         screen = OmnisearchScreen(),
@@ -201,13 +201,13 @@ public fun WorkbenchUi(
                                         rootId = targetScreen.rootId,
                                         docId = targetScreen.docId,
                                         initialFragment = targetScreen.initialFragment,
-                                    )
+                                    ),
                                 )
                                 state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
                             } else if (navEvent is NavEvent.Pop) {
                                 state.eventSink(WorkbenchScreen.Event.DismissQuickSwitcher)
                             }
-                        }
+                        },
                     )
                 }
             }
@@ -216,7 +216,9 @@ public fun WorkbenchUi(
         // Diagnostics Drawer Overlay
         if (state.isDiagnosticsDrawerOpen) {
             DrawerCard(
-                onDismissRequest = { state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false)) },
+                onDismissRequest = {
+                    state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false))
+                },
             ) {
                 CircuitContent(
                     screen = NetworkDiagnosticsScreen(),
@@ -224,7 +226,7 @@ public fun WorkbenchUi(
                         if (navEvent is NavEvent.Pop) {
                             state.eventSink(WorkbenchScreen.Event.SetDiagnosticsDrawerOpen(false))
                         }
-                    }
+                    },
                 )
             }
         }
@@ -237,7 +239,7 @@ public fun WorkbenchUi(
                     if (navEvent is NavEvent.Pop) {
                         state.eventSink(WorkbenchScreen.Event.DismissShareRoot)
                     }
-                }
+                },
             )
         }
     }

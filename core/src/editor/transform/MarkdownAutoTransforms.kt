@@ -8,8 +8,8 @@ import io.github.ptitjes.lava.core.editor.model.ListItemType
 import io.github.ptitjes.lava.core.editor.model.SpanStyleType
 
 /**
- * Engine for detecting and executing Markdown inline/prefix auto-transformations
- * and performing instantaneous Backspace reversions.
+ * Engine for detecting and executing Markdown inline/prefix auto-transformations and performing
+ * instantaneous Backspace reversions.
  */
 public object MarkdownAutoTransforms {
 
@@ -38,8 +38,8 @@ public object MarkdownAutoTransforms {
     }
 
     /**
-     * Checks whether the typed text or space at [offsetInBlock] within [block] triggers
-     * a Markdown block prefix transformation.
+     * Checks whether the typed text or space at [offsetInBlock] within [block] triggers a Markdown
+     * block prefix transformation.
      */
     public fun checkBlockPrefixTransform(
         block: EditorBlock,
@@ -60,13 +60,14 @@ public object MarkdownAutoTransforms {
             val level = headingMatch.groupValues[1].length
             val prefix = headingMatch.value
             return PrefixTransformResult.Transformed(
-                record = AutoTransformRecord.BlockPrefix(
-                    blockId = block.id,
-                    prefix = prefix,
-                    previousType = block.type,
-                    transformedType = BlockType.Heading(level),
-                    offsetInDoc = block.docStartIndex,
-                ),
+                record =
+                    AutoTransformRecord.BlockPrefix(
+                        blockId = block.id,
+                        prefix = prefix,
+                        previousType = block.type,
+                        transformedType = BlockType.Heading(level),
+                        offsetInDoc = block.docStartIndex,
+                    ),
                 strippedPrefix = prefix,
                 remainingText = textAfter,
                 newType = BlockType.Heading(level),
@@ -81,13 +82,14 @@ public object MarkdownAutoTransforms {
             val prefix = taskMatch.value
             val newType = BlockType.ListItem(itemType = ListItemType.Task, checked = isChecked)
             return PrefixTransformResult.Transformed(
-                record = AutoTransformRecord.BlockPrefix(
-                    blockId = block.id,
-                    prefix = prefix,
-                    previousType = block.type,
-                    transformedType = newType,
-                    offsetInDoc = block.docStartIndex,
-                ),
+                record =
+                    AutoTransformRecord.BlockPrefix(
+                        blockId = block.id,
+                        prefix = prefix,
+                        previousType = block.type,
+                        transformedType = newType,
+                        offsetInDoc = block.docStartIndex,
+                    ),
                 strippedPrefix = prefix,
                 remainingText = textAfter,
                 newType = newType,
@@ -101,13 +103,14 @@ public object MarkdownAutoTransforms {
             val prefix = bulletMatch.value
             val newType = BlockType.ListItem(itemType = ListItemType.Bullet)
             return PrefixTransformResult.Transformed(
-                record = AutoTransformRecord.BlockPrefix(
-                    blockId = block.id,
-                    prefix = prefix,
-                    previousType = block.type,
-                    transformedType = newType,
-                    offsetInDoc = block.docStartIndex,
-                ),
+                record =
+                    AutoTransformRecord.BlockPrefix(
+                        blockId = block.id,
+                        prefix = prefix,
+                        previousType = block.type,
+                        transformedType = newType,
+                        offsetInDoc = block.docStartIndex,
+                    ),
                 strippedPrefix = prefix,
                 remainingText = textAfter,
                 newType = newType,
@@ -121,13 +124,14 @@ public object MarkdownAutoTransforms {
             val prefix = orderedMatch.value
             val newType = BlockType.ListItem(itemType = ListItemType.Ordered)
             return PrefixTransformResult.Transformed(
-                record = AutoTransformRecord.BlockPrefix(
-                    blockId = block.id,
-                    prefix = prefix,
-                    previousType = block.type,
-                    transformedType = newType,
-                    offsetInDoc = block.docStartIndex,
-                ),
+                record =
+                    AutoTransformRecord.BlockPrefix(
+                        blockId = block.id,
+                        prefix = prefix,
+                        previousType = block.type,
+                        transformedType = newType,
+                        offsetInDoc = block.docStartIndex,
+                    ),
                 strippedPrefix = prefix,
                 remainingText = textAfter,
                 newType = newType,
@@ -138,13 +142,14 @@ public object MarkdownAutoTransforms {
         if (textBefore == "> ") {
             val newType = BlockType.Blockquote
             return PrefixTransformResult.Transformed(
-                record = AutoTransformRecord.BlockPrefix(
-                    blockId = block.id,
-                    prefix = "> ",
-                    previousType = block.type,
-                    transformedType = newType,
-                    offsetInDoc = block.docStartIndex,
-                ),
+                record =
+                    AutoTransformRecord.BlockPrefix(
+                        blockId = block.id,
+                        prefix = "> ",
+                        previousType = block.type,
+                        transformedType = newType,
+                        offsetInDoc = block.docStartIndex,
+                    ),
                 strippedPrefix = "> ",
                 remainingText = textAfter,
                 newType = newType,
@@ -155,13 +160,14 @@ public object MarkdownAutoTransforms {
         if (textBefore == "```") {
             val newType = BlockType.CodeBlock()
             return PrefixTransformResult.Transformed(
-                record = AutoTransformRecord.BlockPrefix(
-                    blockId = block.id,
-                    prefix = "```",
-                    previousType = block.type,
-                    transformedType = newType,
-                    offsetInDoc = block.docStartIndex,
-                ),
+                record =
+                    AutoTransformRecord.BlockPrefix(
+                        blockId = block.id,
+                        prefix = "```",
+                        previousType = block.type,
+                        transformedType = newType,
+                        offsetInDoc = block.docStartIndex,
+                    ),
                 strippedPrefix = "```",
                 remainingText = textAfter,
                 newType = newType,
@@ -172,8 +178,8 @@ public object MarkdownAutoTransforms {
     }
 
     /**
-     * Checks whether an inline delimiter pair (e.g. `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`)
-     * has just been closed at [docOffset] in [docText].
+     * Checks whether an inline delimiter pair (e.g. `**bold**`, `*italic*`, `` `code` ``,
+     * `~~strike~~`) has just been closed at [docOffset] in [docText].
      */
     public fun checkInlineDelimiterTransform(
         docText: String,
@@ -185,14 +191,15 @@ public object MarkdownAutoTransforms {
         val textAfter = docText.substring(docOffset)
 
         // Delimiter patterns to check in priority order
-        val delimiterRules = listOf(
-            Triple("**", "**", SpanStyleType.Bold),
-            Triple("__", "__", SpanStyleType.Bold),
-            Triple("~~", "~~", SpanStyleType.Strikethrough),
-            Triple("`", "`", SpanStyleType.InlineCode),
-            Triple("*", "*", SpanStyleType.Italic),
-            Triple("_", "_", SpanStyleType.Italic),
-        )
+        val delimiterRules =
+            listOf(
+                Triple("**", "**", SpanStyleType.Bold),
+                Triple("__", "__", SpanStyleType.Bold),
+                Triple("~~", "~~", SpanStyleType.Strikethrough),
+                Triple("`", "`", SpanStyleType.InlineCode),
+                Triple("*", "*", SpanStyleType.Italic),
+                Triple("_", "_", SpanStyleType.Italic),
+            )
 
         for ((openDelim, closeDelim, style) in delimiterRules) {
             if (textBefore.endsWith(closeDelim)) {
@@ -204,35 +211,40 @@ public object MarkdownAutoTransforms {
                     // Check that opening delimiter isn't escaped or preceded by the same delimiter
                     if (openDelim.length == 1) {
                         val beforeOpen = if (startOfOpen > 0) searchSub[startOfOpen - 1] else null
-                        if (beforeOpen == openDelim[0]) continue // Part of a double delimiter (e.g. **)
+                        if (beforeOpen == openDelim[0])
+                            continue // Part of a double delimiter (e.g. **)
                     }
 
                     val contentStart = startOfOpen + openDelim.length
                     val content = searchSub.substring(contentStart)
 
                     // Content must not be empty and must not start/end with spaces
-                    if (content.isNotEmpty() && !content.startsWith(" ") && !content.endsWith(" ")) {
+                    if (
+                        content.isNotEmpty() && !content.startsWith(" ") && !content.endsWith(" ")
+                    ) {
                         val spanId = "span-auto-${(100000..999999).random()}"
                         val newDocText = docText.substring(0, startOfOpen) + content + textAfter
                         val spanStart = startOfOpen
                         val spanEnd = startOfOpen + content.length
                         val newCaretOffset = spanEnd
 
-                        val record = AutoTransformRecord.InlineDelimiter(
-                            spanId = spanId,
-                            prefixDelimiter = openDelim,
-                            suffixDelimiter = closeDelim,
-                            textStartInDoc = spanStart,
-                            textLength = content.length,
-                            style = style,
-                        )
+                        val record =
+                            AutoTransformRecord.InlineDelimiter(
+                                spanId = spanId,
+                                prefixDelimiter = openDelim,
+                                suffixDelimiter = closeDelim,
+                                textStartInDoc = spanStart,
+                                textLength = content.length,
+                                style = style,
+                            )
 
-                        val span = EditorSpan(
-                            spanId = spanId,
-                            start = spanStart,
-                            end = spanEnd,
-                            style = style,
-                        )
+                        val span =
+                            EditorSpan(
+                                spanId = spanId,
+                                start = spanStart,
+                                end = spanEnd,
+                                style = style,
+                            )
 
                         return InlineDelimiterResult.Transformed(
                             record = record,

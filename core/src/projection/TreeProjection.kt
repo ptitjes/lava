@@ -5,10 +5,10 @@ import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlin.time.Clock
 
 /**
  * SQLite-derived projection of a Root's tree hierarchy.
@@ -23,7 +23,8 @@ public class TreeProjection(
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) {
     public companion object {
-        private const val CREATE_TREE_NODES: String = """
+        private const val CREATE_TREE_NODES: String =
+            """
             CREATE TABLE IF NOT EXISTS tree_nodes (
                 node_id TEXT NOT NULL PRIMARY KEY,
                 root_id TEXT NOT NULL,
@@ -37,7 +38,8 @@ public class TreeProjection(
             )
         """
 
-        private const val CREATE_DOCUMENTS: String = """
+        private const val CREATE_DOCUMENTS: String =
+            """
             CREATE TABLE IF NOT EXISTS documents (
                 doc_id TEXT NOT NULL PRIMARY KEY,
                 root_id TEXT NOT NULL,
@@ -52,7 +54,8 @@ public class TreeProjection(
             )
         """
 
-        private const val CREATE_PROJECTION_WATERMARKS: String = """
+        private const val CREATE_PROJECTION_WATERMARKS: String =
+            """
             CREATE TABLE IF NOT EXISTS projection_watermarks (
                 entity_id TEXT NOT NULL PRIMARY KEY,
                 watermark_lamport INTEGER NOT NULL,
@@ -61,7 +64,8 @@ public class TreeProjection(
             )
         """
 
-        private const val CREATE_TREE_EXPANSION_STATES: String = """
+        private const val CREATE_TREE_EXPANSION_STATES: String =
+            """
             CREATE TABLE IF NOT EXISTS tree_expansion_states (
                 root_id TEXT NOT NULL,
                 node_id TEXT NOT NULL,
@@ -74,9 +78,10 @@ public class TreeProjection(
         public suspend fun createTables(
             driver: SqlDriver,
             sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
-        ): Unit = withContext(sqliteDispatcher) {
-            createTablesOnDispatcher(driver)
-        }
+        ): Unit =
+            withContext(sqliteDispatcher) {
+                createTablesOnDispatcher(driver)
+            }
 
         internal fun createTablesOnDispatcher(driver: SqlDriver) {
             driver.execute(identifier = null, sql = CREATE_TREE_NODES, parameters = 0)
@@ -91,19 +96,21 @@ public class TreeProjection(
     // -- Tree node projection (write-only, using string interpolation for simplicity) --
 
     /**
-     * Check whether a node has already been projected at the given Lamport timestamp.
-     * Returns true if the watermark indicates the node was already projected at this
-     * timestamp or higher, meaning the upsert can be skipped (idempotency guard).
+     * Check whether a node has already been projected at the given Lamport timestamp. Returns true
+     * if the watermark indicates the node was already projected at this timestamp or higher,
+     * meaning the upsert can be skipped (idempotency guard).
      */
     public suspend fun isAlreadyProjected(
         nodeId: String,
         lamportTimestamp: Long,
-    ): Boolean = withContext(sqliteDispatcher) {
-        isAlreadyProjectedOnDispatcher(nodeId, lamportTimestamp)
-    }
+    ): Boolean =
+        withContext(sqliteDispatcher) {
+            isAlreadyProjectedOnDispatcher(nodeId, lamportTimestamp)
+        }
 
     internal fun isAlreadyProjectedOnDispatcher(nodeId: String, lamportTimestamp: Long): Boolean {
-        val sql = "SELECT watermark_lamport FROM projection_watermarks WHERE entity_id = '${esc(nodeId)}'"
+        val sql =
+            "SELECT watermark_lamport FROM projection_watermarks WHERE entity_id = '${esc(nodeId)}'"
         var storedLamport: Long? = null
         driver.executeQuery(
             identifier = null,
@@ -121,31 +128,34 @@ public class TreeProjection(
     }
 
     /**
-     * Record a projection watermark for the given entity.
-     * This tracks the highest Lamport timestamp and a state hash to prevent
-     * duplicate or out-of-order projection writes during multi-peer sync.
+     * Record a projection watermark for the given entity. This tracks the highest Lamport timestamp
+     * and a state hash to prevent duplicate or out-of-order projection writes during multi-peer
+     * sync.
      */
     public suspend fun upsertWatermark(
         entityId: String,
         lamportTimestamp: Long,
         stateHash: String,
-    ): Unit = withContext(sqliteDispatcher) {
-        upsertWatermarkOnDispatcher(entityId, lamportTimestamp, stateHash)
-    }
+    ): Unit =
+        withContext(sqliteDispatcher) {
+            upsertWatermarkOnDispatcher(entityId, lamportTimestamp, stateHash)
+        }
 
     internal fun upsertWatermarkOnDispatcher(
         entityId: String,
         lamportTimestamp: Long,
         stateHash: String,
     ) {
-        val sql = """
+        val sql =
+            """
             INSERT INTO projection_watermarks (entity_id, watermark_lamport, watermark_hash, projected_at)
             VALUES ('${esc(entityId)}', $lamportTimestamp, '${esc(stateHash)}', ${Clock.System.now().toEpochMilliseconds()})
             ON CONFLICT(entity_id) DO UPDATE SET
                 watermark_lamport = MAX(excluded.watermark_lamport, projection_watermarks.watermark_lamport),
                 watermark_hash = excluded.watermark_hash,
                 projected_at = excluded.projected_at
-        """.trimIndent()
+        """
+                .trimIndent()
         driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
@@ -158,9 +168,19 @@ public class TreeProjection(
         docTypeId: String?,
         sortOrder: Double,
         updatedAt: Long,
-    ): Unit = withContext(sqliteDispatcher) {
-        upsertNodeOnDispatcher(nodeId, parentNodeId, name, type, targetDocId, docTypeId, sortOrder, updatedAt)
-    }
+    ): Unit =
+        withContext(sqliteDispatcher) {
+            upsertNodeOnDispatcher(
+                nodeId,
+                parentNodeId,
+                name,
+                type,
+                targetDocId,
+                docTypeId,
+                sortOrder,
+                updatedAt,
+            )
+        }
 
     internal fun upsertNodeOnDispatcher(
         nodeId: String,
@@ -172,17 +192,18 @@ public class TreeProjection(
         sortOrder: Double,
         updatedAt: Long,
     ) {
-        val sql = buildUpsertSql(
-            nodeId = nodeId,
-            rootId = rootId,
-            parentNodeId = parentNodeId,
-            name = name,
-            type = type,
-            targetDocId = targetDocId,
-            docTypeId = docTypeId,
-            sortOrder = sortOrder,
-            updatedAt = updatedAt,
-        )
+        val sql =
+            buildUpsertSql(
+                nodeId = nodeId,
+                rootId = rootId,
+                parentNodeId = parentNodeId,
+                name = name,
+                type = type,
+                targetDocId = targetDocId,
+                docTypeId = docTypeId,
+                sortOrder = sortOrder,
+                updatedAt = updatedAt,
+            )
         driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
@@ -196,19 +217,20 @@ public class TreeProjection(
         primaryComment: String? = null,
         versionLamport: Long = 0L,
         updatedAt: Long,
-    ): Unit = withContext(sqliteDispatcher) {
-        upsertDocumentOnDispatcher(
-            docId = docId,
-            docTypeId = docTypeId,
-            title = title,
-            primarySubject = primarySubject,
-            primaryType = primaryType,
-            primaryLabel = primaryLabel,
-            primaryComment = primaryComment,
-            versionLamport = versionLamport,
-            updatedAt = updatedAt,
-        )
-    }
+    ): Unit =
+        withContext(sqliteDispatcher) {
+            upsertDocumentOnDispatcher(
+                docId = docId,
+                docTypeId = docTypeId,
+                title = title,
+                primarySubject = primarySubject,
+                primaryType = primaryType,
+                primaryLabel = primaryLabel,
+                primaryComment = primaryComment,
+                versionLamport = versionLamport,
+                updatedAt = updatedAt,
+            )
+        }
 
     internal fun upsertDocumentOnDispatcher(
         docId: String,
@@ -225,7 +247,8 @@ public class TreeProjection(
         val typeVal = if (primaryType != null) "'${esc(primaryType)}'" else "NULL"
         val labelVal = if (primaryLabel != null) "'${esc(primaryLabel)}'" else "NULL"
         val commentVal = if (primaryComment != null) "'${esc(primaryComment)}'" else "NULL"
-        val sql = """
+        val sql =
+            """
             INSERT INTO documents (doc_id, root_id, doc_type_id, title, primary_subject, primary_type, primary_label, primary_comment, version_lamport, updated_at)
             VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(docTypeId)}', '${esc(title)}', $subjectVal, $typeVal, $labelVal, $commentVal, $versionLamport, $updatedAt)
             ON CONFLICT(doc_id) DO UPDATE SET
@@ -236,19 +259,21 @@ public class TreeProjection(
                 primary_comment = excluded.primary_comment,
                 version_lamport = excluded.version_lamport,
                 updated_at = excluded.updated_at
-        """.trimIndent()
+        """
+                .trimIndent()
         driver.execute(identifier = null, sql = sql, parameters = 0)
     }
 
     /**
-     * Rebuild the entire projection from the authoritative CRDT tree state.
-     * Clears and repopulates all tree_nodes for this root.
+     * Rebuild the entire projection from the authoritative CRDT tree state. Clears and repopulates
+     * all tree_nodes for this root.
      */
     public suspend fun rebuildFromTree(
         tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-    ): Unit = withContext(sqliteDispatcher) {
-        rebuildFromTreeOnDispatcher(tree)
-    }
+    ): Unit =
+        withContext(sqliteDispatcher) {
+            rebuildFromTreeOnDispatcher(tree)
+        }
 
     internal fun rebuildFromTreeOnDispatcher(tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>) {
         driver.execute(
@@ -272,13 +297,23 @@ public class TreeProjection(
             val parent = tree.parentOf(nodeId)
             val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
 
-            val (type, targetDocId, docTypeId) = when (kind) {
-                is LavaNodeKind.Folder -> Triple("Folder", null, null)
-                is LavaNodeKind.DocRef -> Triple("DocRef", kind.docId, kind.docTypeId)
-                is LavaNodeKind.DocAlias -> Triple("DocAlias", kind.docId, kind.docTypeId)
-            }
+            val (type, targetDocId, docTypeId) =
+                when (kind) {
+                    is LavaNodeKind.Folder -> Triple("Folder", null, null)
+                    is LavaNodeKind.DocRef -> Triple("DocRef", kind.docId, kind.docTypeId)
+                    is LavaNodeKind.DocAlias -> Triple("DocAlias", kind.docId, kind.docTypeId)
+                }
 
-            upsertNodeOnDispatcher(nodeId, parentForDb, meta.name, type, targetDocId, docTypeId, meta.sortOrder, meta.updatedAt)
+            upsertNodeOnDispatcher(
+                nodeId,
+                parentForDb,
+                meta.name,
+                type,
+                targetDocId,
+                docTypeId,
+                meta.sortOrder,
+                meta.updatedAt,
+            )
 
             if (kind is LavaNodeKind.DocRef) {
                 upsertDocumentOnDispatcher(
@@ -303,9 +338,7 @@ public class TreeProjection(
 
     // -- In-memory resolution (delegates to LavaRoot's tree) --
 
-    /**
-     * Resolve a Canonical URL (`lava:doc:<docId>`) by scanning the in-memory tree.
-     */
+    /** Resolve a Canonical URL (`lava:doc:<docId>`) by scanning the in-memory tree. */
     public fun resolveCanonicalUrlFromTree(
         docId: String,
         tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
@@ -339,9 +372,7 @@ public class TreeProjection(
         return null
     }
 
-    /**
-     * Resolve a Path Alias by walking the in-memory tree.
-     */
+    /** Resolve a Path Alias by walking the in-memory tree. */
     public fun resolvePathAliasFromTree(
         pathSegments: List<String>,
         tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
@@ -369,30 +400,33 @@ public class TreeProjection(
         val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
 
         return when (kind) {
-            is LavaNodeKind.Folder -> PathAliasResolution(
-                nodeId = currentParent,
-                parentNodeId = parentForDb,
-                name = meta.name,
-                type = "Folder",
-                targetDocId = null,
-                docTypeId = null,
-            )
-            is LavaNodeKind.DocRef -> PathAliasResolution(
-                nodeId = currentParent,
-                parentNodeId = parentForDb,
-                name = meta.name,
-                type = "DocRef",
-                targetDocId = kind.docId,
-                docTypeId = kind.docTypeId,
-            )
-            is LavaNodeKind.DocAlias -> PathAliasResolution(
-                nodeId = currentParent,
-                parentNodeId = parentForDb,
-                name = meta.name,
-                type = "DocAlias",
-                targetDocId = kind.docId,
-                docTypeId = kind.docTypeId,
-            )
+            is LavaNodeKind.Folder ->
+                PathAliasResolution(
+                    nodeId = currentParent,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "Folder",
+                    targetDocId = null,
+                    docTypeId = null,
+                )
+            is LavaNodeKind.DocRef ->
+                PathAliasResolution(
+                    nodeId = currentParent,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "DocRef",
+                    targetDocId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                )
+            is LavaNodeKind.DocAlias ->
+                PathAliasResolution(
+                    nodeId = currentParent,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "DocAlias",
+                    targetDocId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                )
         }
     }
 
@@ -453,7 +487,8 @@ public class TreeProjection(
                 doc_type_id = excluded.doc_type_id,
                 sort_order = excluded.sort_order,
                 updated_at = excluded.updated_at
-        """.trimIndent()
+        """
+            .trimIndent()
     }
 }
 

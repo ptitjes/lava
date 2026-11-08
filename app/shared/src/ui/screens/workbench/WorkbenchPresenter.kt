@@ -49,10 +49,11 @@ public class WorkbenchPresenter(
         treeStore = treeStore,
         documentStore = documentStore,
         networkDiagnosticsService = networkDiagnosticsService,
-        secondaryInspectorPresenter = SecondaryInspectorPresenter(
-            searchQueryService = searchQueryService,
-            collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
-        ),
+        secondaryInspectorPresenter =
+            SecondaryInspectorPresenter(
+                searchQueryService = searchQueryService,
+                collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
+            ),
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
         defaultBootstrapper = DefaultWorkspaceBootstrapper(treeStore, documentStore),
         screen = screen,
@@ -71,11 +72,12 @@ public class WorkbenchPresenter(
     @Composable
     override fun present(): WorkbenchScreen.State {
         val scope = rememberStableCoroutineScope()
-        val navHistory = rememberNavigationHistoryState(
-            historyManager = historyManager,
-            initialRootId = screen.initialRootId,
-            initialDocId = screen.initialDocId,
-        )
+        val navHistory =
+            rememberNavigationHistoryState(
+                historyManager = historyManager,
+                initialRootId = screen.initialRootId,
+                initialDocId = screen.initialDocId,
+            )
 
         var activeActivity by retain { mutableStateOf(ActivityItem.EXPLORER) }
         var isSidebarVisible by retain { mutableStateOf(true) }
@@ -92,47 +94,53 @@ public class WorkbenchPresenter(
 
         // Default workspace bootstrapping
         LaunchedEffect(roots) {
-            val coords = defaultBootstrapper.bootstrapIfNeeded(
-                activeRootId = navHistory.activeRootId,
-                activeDocId = navHistory.activeDocId,
-            )
+            val coords =
+                defaultBootstrapper.bootstrapIfNeeded(
+                    activeRootId = navHistory.activeRootId,
+                    activeDocId = navHistory.activeDocId,
+                )
             if (coords != null) {
                 navHistory.recordNavigation(coords.rootId, coords.docId)
             }
         }
 
-        val activeDocState by remember(navHistory.activeRootId, navHistory.activeDocId) {
-            val root = navHistory.activeRootId
-            val doc = navHistory.activeDocId
-            if (root != null && doc != null) {
-                documentStore.observeDocument(doc, root)
-            } else {
-                flowOf(null)
-            }
-        }.collectAsRetainedState(initial = null)
+        val activeDocState by
+            remember(navHistory.activeRootId, navHistory.activeDocId) {
+                    val root = navHistory.activeRootId
+                    val doc = navHistory.activeDocId
+                    if (root != null && doc != null) {
+                        documentStore.observeDocument(doc, root)
+                    } else {
+                        flowOf(null)
+                    }
+                }
+                .collectAsRetainedState(initial = null)
 
         val syncState by networkDiagnosticsService.syncState.collectAsRetainedState(initial = null)
 
-        val activeDocumentTitle = activeDocState?.title?.ifBlank { navHistory.activeDocId ?: "Untitled" }
-            ?: (navHistory.activeDocId ?: "Untitled")
+        val activeDocumentTitle =
+            activeDocState?.title?.ifBlank { navHistory.activeDocId ?: "Untitled" }
+                ?: (navHistory.activeDocId ?: "Untitled")
 
         // Breadcrumbs calculation
-        val breadcrumbSegments = breadcrumbProducer(
-            activeRootId = navHistory.activeRootId,
-            activeDocId = navHistory.activeDocId,
-            activeDocumentTitle = activeDocumentTitle,
-            activeHeading = navHistory.activeHeading,
-        )
+        val breadcrumbSegments =
+            breadcrumbProducer(
+                activeRootId = navHistory.activeRootId,
+                activeDocId = navHistory.activeDocId,
+                activeDocumentTitle = activeDocumentTitle,
+                activeHeading = navHistory.activeHeading,
+            )
 
         // Secondary Inspector data
         val isBacklinksActive = isSidebarVisible && activeActivity == ActivityItem.BACKLINKS
-        val inspectorState = secondaryInspectorPresenter(
-            currentDocId = navHistory.activeDocId,
-            currentDocTitle = activeDocState?.title,
-            currentDocText = activeDocState?.text,
-            isInspectorVisible = isInspectorVisible,
-            isBacklinksActive = isBacklinksActive,
-        )
+        val inspectorState =
+            secondaryInspectorPresenter(
+                currentDocId = navHistory.activeDocId,
+                currentDocTitle = activeDocState?.title,
+                currentDocText = activeDocState?.text,
+                isInspectorVisible = isInspectorVisible,
+                isBacklinksActive = isBacklinksActive,
+            )
 
         return WorkbenchScreen.State(
             activeRootId = navHistory.activeRootId,
@@ -148,9 +156,11 @@ public class WorkbenchPresenter(
             isInspectorVisible = isInspectorVisible,
             inspectorWidthDp = inspectorWidthDp,
             overlay = overlay,
-            syncStatus = if (syncState?.isConnected == true) SyncStatus.SYNCED else SyncStatus.OFFLINE,
+            syncStatus =
+                if (syncState?.isConnected == true) SyncStatus.SYNCED else SyncStatus.OFFLINE,
             networkTopology = syncState?.transportMode?.name ?: "P2P Mesh",
-            collaboratorCount = maxOf(syncState?.connectedPeerCount ?: 1, inspectorState.collaborators.size + 1),
+            collaboratorCount =
+                maxOf(syncState?.connectedPeerCount ?: 1, inspectorState.collaborators.size + 1),
             lamportEpoch = activeDocState?.lamportClock ?: 0L,
             cursorPosition = cursorPosition,
             wordCount = wordCount,
@@ -161,7 +171,10 @@ public class WorkbenchPresenter(
                     is WorkbenchScreen.Event.NavigateTo -> {
                         val target = event.screen
                         if (target is DocumentEditorScreen) {
-                            navHistory.recordNavigation(rootId = target.rootId, docId = target.docId)
+                            navHistory.recordNavigation(
+                                rootId = target.rootId,
+                                docId = target.docId,
+                            )
                         }
                     }
                     is WorkbenchScreen.Event.SelectDocument -> {
@@ -231,11 +244,15 @@ public class WorkbenchPresenter(
                         isInspectorVisible = !isInspectorVisible
                     }
                     is WorkbenchScreen.Event.SelectInspectorTab -> {
-                        inspectorState.eventSink(SecondaryInspectorPresenter.Event.SelectTab(event.tab))
+                        inspectorState.eventSink(
+                            SecondaryInspectorPresenter.Event.SelectTab(event.tab),
+                        )
                         isInspectorVisible = true
                     }
                     is WorkbenchScreen.Event.ToggleInspectorSection -> {
-                        inspectorState.eventSink(SecondaryInspectorPresenter.Event.ToggleSection(event.section))
+                        inspectorState.eventSink(
+                            SecondaryInspectorPresenter.Event.ToggleSection(event.section),
+                        )
                     }
                     is WorkbenchScreen.Event.SetInspectorWidth -> {
                         inspectorWidthDp = event.widthDp.coerceIn(200f, 600f)
@@ -249,20 +266,22 @@ public class WorkbenchPresenter(
                         }
                     }
                     is WorkbenchScreen.Event.ToggleDiagnosticsDrawer -> {
-                        overlay = if (overlay is WorkbenchOverlay.DiagnosticsDrawer) {
-                            null
-                        } else {
-                            WorkbenchOverlay.DiagnosticsDrawer
-                        }
+                        overlay =
+                            if (overlay is WorkbenchOverlay.DiagnosticsDrawer) {
+                                null
+                            } else {
+                                WorkbenchOverlay.DiagnosticsDrawer
+                            }
                     }
                     is WorkbenchScreen.Event.SetDiagnosticsDrawerOpen -> {
-                        overlay = if (event.isOpen) {
-                            WorkbenchOverlay.DiagnosticsDrawer
-                        } else if (overlay is WorkbenchOverlay.DiagnosticsDrawer) {
-                            null
-                        } else {
-                            overlay
-                        }
+                        overlay =
+                            if (event.isOpen) {
+                                WorkbenchOverlay.DiagnosticsDrawer
+                            } else if (overlay is WorkbenchOverlay.DiagnosticsDrawer) {
+                                null
+                            } else {
+                                overlay
+                            }
                     }
                     is WorkbenchScreen.Event.OpenShareRoot -> {
                         scope.launch {

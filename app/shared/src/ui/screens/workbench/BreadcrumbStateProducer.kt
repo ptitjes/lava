@@ -8,9 +8,8 @@ import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.tree.TreeStore
 
 /**
- * Resolves the hierarchical breadcrumb path for the active workspace document,
- * including root, document segment, active heading fragment, and sibling nodes
- * for quick dropdown switching.
+ * Resolves the hierarchical breadcrumb path for the active workspace document, including root,
+ * document segment, active heading fragment, and sibling nodes for quick dropdown switching.
  */
 @Inject
 public class BreadcrumbStateProducer(
@@ -46,7 +45,7 @@ public class BreadcrumbStateProducer(
                         kind = BreadcrumbKind.ROOT,
                         rootId = currentRoot,
                         siblings = rootSiblings,
-                    )
+                    ),
                 )
 
                 val currentDoc = activeDocId
@@ -59,7 +58,7 @@ public class BreadcrumbStateProducer(
                             kind = BreadcrumbKind.DOCUMENT,
                             rootId = currentRoot,
                             docId = currentDoc,
-                        )
+                        ),
                     )
 
                     val heading = activeHeading
@@ -72,7 +71,7 @@ public class BreadcrumbStateProducer(
                                 rootId = currentRoot,
                                 docId = currentDoc,
                                 fragment = heading,
-                            )
+                            ),
                         )
                     }
                 }
@@ -87,5 +86,6 @@ public class BreadcrumbStateProducer(
         activeDocId: String?,
         activeDocumentTitle: String?,
         activeHeading: String?,
-    ): List<BreadcrumbSegment> = produce(activeRootId, activeDocId, activeDocumentTitle, activeHeading)
+    ): List<BreadcrumbSegment> =
+        produce(activeRootId, activeDocId, activeDocumentTitle, activeHeading)
 }

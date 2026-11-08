@@ -17,8 +17,8 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
- * A generic item container for rows inside a [SectionCard], providing surface styling,
- * rounded corners, and customizable content and trailing slots.
+ * A generic item container for rows inside a [SectionCard], providing surface styling, rounded
+ * corners, and customizable content and trailing slots.
  */
 @Composable
 public fun SectionCardItem(
@@ -31,11 +31,12 @@ public fun SectionCardItem(
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(backgroundColor)
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(backgroundColor)
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

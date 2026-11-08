@@ -13,6 +13,10 @@ import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.sync.PresenceChannel
 import io.github.ptitjes.lava.core.sync.SelectionRange
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +28,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
-import kotlin.time.Clock
 
 /**
  * Zero-dependency ephemeral awareness service managing per-document collaborator presence.
@@ -40,31 +40,25 @@ public interface PresenceService : AutoCloseable {
 
     override fun close() {}
 
-    /**
-     * Observe the reactive presence map of collaborating peers for [docId].
-     */
+    /** Observe the reactive presence map of collaborating peers for [docId]. */
     public fun observePresence(docId: String): StateFlow<Map<String, PeerPresence>>
 
-    /**
-     * Observe frame-paced (16ms throttled) collaborator presence for [docId].
-     */
-    public fun observePresenceFramePaced(docId: String, frameDurationMs: Long = 16L): Flow<Map<String, PeerPresence>> =
-        observePresence(docId).framePaced(frameDurationMs)
+    /** Observe frame-paced (16ms throttled) collaborator presence for [docId]. */
+    public fun observePresenceFramePaced(
+        docId: String,
+        frameDurationMs: Long = 16L,
+    ): Flow<Map<String, PeerPresence>> = observePresence(docId).framePaced(frameDurationMs)
 
-    /**
-     * Observe the high-level [PresenceState] for [docId].
-     */
+    /** Observe the high-level [PresenceState] for [docId]. */
     public fun observePresenceState(docId: String): StateFlow<PresenceState>
 
-    /**
-     * Observe frame-paced (16ms throttled) [PresenceState] for [docId].
-     */
-    public fun observePresenceStateFramePaced(docId: String, frameDurationMs: Long = 16L): Flow<PresenceState> =
-        observePresenceState(docId).framePaced(frameDurationMs)
+    /** Observe frame-paced (16ms throttled) [PresenceState] for [docId]. */
+    public fun observePresenceStateFramePaced(
+        docId: String,
+        frameDurationMs: Long = 16L,
+    ): Flow<PresenceState> = observePresenceState(docId).framePaced(frameDurationMs)
 
-    /**
-     * Update the local peer's cursor position and optional selection range for [docId].
-     */
+    /** Update the local peer's cursor position and optional selection range for [docId]. */
     public suspend fun updateLocalCaret(
         docId: String,
         offset: Int,
@@ -75,25 +69,18 @@ public interface PresenceService : AutoCloseable {
         selectionEndAnchor: CaretAnchor? = null,
     )
 
-    /**
-     * Update or merge remote peer presence for [docId].
-     */
+    /** Update or merge remote peer presence for [docId]. */
     public suspend fun updateRemotePresence(docId: String, presence: PeerPresence)
 
-    /**
-     * Remove presence for a peer from [docId] (e.g. on peer departure).
-     */
+    /** Remove presence for a peer from [docId] (e.g. on peer departure). */
     public suspend fun removePeerPresence(docId: String, peerId: String)
 
-    /**
-     * Clear all presence state for [docId].
-     */
+    /** Clear all presence state for [docId]. */
     public suspend fun clearPresence(docId: String)
 
-    /**
-     * Register an active [PresenceChannel] for [docId] to bridge network presence.
-     */
-    public fun bindPresenceChannel(docId: String, channel: PresenceChannel): AutoCloseable = AutoCloseable {}
+    /** Register an active [PresenceChannel] for [docId] to bridge network presence. */
+    public fun bindPresenceChannel(docId: String, channel: PresenceChannel): AutoCloseable =
+        AutoCloseable {}
 }
 
 @OptIn(ExperimentalAtomicApi::class)
@@ -106,8 +93,10 @@ public class LavaPresenceService(
 ) : PresenceService {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val presenceFlows = AtomicReference<Map<String, MutableStateFlow<Map<String, PeerPresence>>>>(emptyMap())
-    private val presenceStateFlows = AtomicReference<Map<String, MutableStateFlow<PresenceState>>>(emptyMap())
+    private val presenceFlows =
+        AtomicReference<Map<String, MutableStateFlow<Map<String, PeerPresence>>>>(emptyMap())
+    private val presenceStateFlows =
+        AtomicReference<Map<String, MutableStateFlow<PresenceState>>>(emptyMap())
     private val activeChannels = AtomicReference<Map<String, List<PresenceChannel>>>(emptyMap())
 
     override fun observePresence(docId: String): StateFlow<Map<String, PeerPresence>> {
@@ -139,26 +128,30 @@ public class LavaPresenceService(
     }
 
     private fun updateStateFlow(docId: String, currentMap: Map<String, PeerPresence>) {
-        val remoteCarets = currentMap.values.filter { it.peerId != localPeerId }.map { p ->
-            PresenceCaret(
-                peerId = p.peerId,
-                displayName = p.peerId,
-                offset = p.cursor.index,
-                selectionStart = p.selection?.start,
-                selectionEnd = p.selection?.end,
-                colorIndex = 0,
-                lastActiveTimestamp = p.updatedAt,
-                caretAnchor = p.cursor.anchor,
-                selectionStartAnchor = p.selection?.startAnchor,
-                selectionEndAnchor = p.selection?.endAnchor,
-            )
-        }
+        val remoteCarets =
+            currentMap.values
+                .filter { it.peerId != localPeerId }
+                .map { p ->
+                    PresenceCaret(
+                        peerId = p.peerId,
+                        displayName = p.peerId,
+                        offset = p.cursor.index,
+                        selectionStart = p.selection?.start,
+                        selectionEnd = p.selection?.end,
+                        colorIndex = 0,
+                        lastActiveTimestamp = p.updatedAt,
+                        caretAnchor = p.cursor.anchor,
+                        selectionStartAnchor = p.selection?.startAnchor,
+                        selectionEndAnchor = p.selection?.endAnchor,
+                    )
+                }
         val flow = getOrCreateStateFlow(docId)
-        val nextState = PresenceState(
-            docId = docId,
-            localPeerId = localPeerId,
-            remoteCarets = remoteCarets,
-        )
+        val nextState =
+            PresenceState(
+                docId = docId,
+                localPeerId = localPeerId,
+                remoteCarets = remoteCarets,
+            )
         if (flow.value != nextState) {
             flow.value = nextState
         }
@@ -175,21 +168,23 @@ public class LavaPresenceService(
     ) {
         val now = Clock.System.now().toEpochMilliseconds()
         val cursor = CursorPosition(index = offset, anchor = anchor)
-        val selection = if (selectionStart != null && selectionEnd != null) {
-            SelectionRange(
-                start = selectionStart,
-                end = selectionEnd,
-                startAnchor = selectionStartAnchor,
-                endAnchor = selectionEndAnchor,
-            )
-        } else null
+        val selection =
+            if (selectionStart != null && selectionEnd != null) {
+                SelectionRange(
+                    start = selectionStart,
+                    end = selectionEnd,
+                    startAnchor = selectionStartAnchor,
+                    endAnchor = selectionEndAnchor,
+                )
+            } else null
 
-        val localPresence = PeerPresence(
-            peerId = localPeerId,
-            cursor = cursor,
-            selection = selection,
-            updatedAt = now,
-        )
+        val localPresence =
+            PeerPresence(
+                peerId = localPeerId,
+                cursor = cursor,
+                selection = selection,
+                updatedAt = now,
+            )
 
         val flow = getOrCreateFlow(docId)
         flow.update { current ->
@@ -202,7 +197,12 @@ public class LavaPresenceService(
         for (ch in channels) {
             ch.setCursor(offset, anchor)
             if (selectionStart != null && selectionEnd != null) {
-                ch.setSelection(selectionStart, selectionEnd, selectionStartAnchor, selectionEndAnchor)
+                ch.setSelection(
+                    selectionStart,
+                    selectionEnd,
+                    selectionStartAnchor,
+                    selectionEndAnchor,
+                )
             }
         }
     }

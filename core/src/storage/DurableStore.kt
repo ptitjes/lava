@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.storage
 
+import kotlin.jvm.JvmInline
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlin.jvm.JvmInline
 
 @Serializable
 @JvmInline
@@ -11,39 +11,57 @@ public value class StoreKey(public val path: String) {
         require(path.isNotBlank()) { "StoreKey path cannot be blank" }
         require(!path.startsWith("/")) { "StoreKey path must be relative: $path" }
     }
+
     override fun toString(): String = path
 }
 
-/**
- * Standardized deterministic store key conventions across Lava.
- */
+/** Standardized deterministic store key conventions across Lava. */
 public object DurableStoreKeys {
     public const val ROOT_SYNC_METADATA_PREFIX: String = "sync/roots/"
 
     public fun rootManifest(rootId: String): StoreKey = StoreKey("roots/$rootId/manifest.json")
+
     public fun rootTree(rootId: String): StoreKey = StoreKey("roots/$rootId/tree.crdt")
+
     public fun rootNodeMeta(rootId: String): StoreKey = StoreKey("roots/$rootId/node-meta.crdt")
+
     public fun rootKinds(rootId: String): StoreKey = StoreKey("roots/$rootId/kinds.json")
+
     public fun rootClock(rootId: String): StoreKey = StoreKey("roots/$rootId/clock.meta")
+
     public fun rootPolicy(rootId: String): StoreKey = StoreKey("roots/$rootId/policy.crdt")
-    public fun rootSyncMetadata(rootId: String): StoreKey = StoreKey("${ROOT_SYNC_METADATA_PREFIX}$rootId.json")
+
+    public fun rootSyncMetadata(rootId: String): StoreKey =
+        StoreKey("${ROOT_SYNC_METADATA_PREFIX}$rootId.json")
+
     public fun rootContentKey(rootId: String): StoreKey = StoreKey("keys/roots/$rootId.bin")
+
     public fun docContent(docId: String): StoreKey = StoreKey("docs/$docId/content.crdt")
+
     public fun docText(docId: String): StoreKey = StoreKey("docs/$docId/content.txt")
+
     public fun docFrontier(docId: String): StoreKey = StoreKey("docs/$docId/frontier.clock")
+
     public fun docMeta(docId: String): StoreKey = StoreKey("docs/$docId/meta.json")
+
     public fun identityDeviceKey(): StoreKey = StoreKey("identity/device-key.enc")
+
     public fun keyringContacts(): StoreKey = StoreKey("keyring/contacts.crdt")
 }
 
 public interface DurableStore : AutoCloseable {
     public suspend fun read(key: StoreKey): ByteArray?
+
     public suspend fun write(key: StoreKey, bytes: ByteArray)
+
     public suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
         write(key, bytes)
     }
+
     public suspend fun delete(key: StoreKey)
+
     public suspend fun list(prefix: String = ""): List<StoreKey>
+
     override fun close() {}
 }
 
@@ -77,8 +95,8 @@ public class InMemoryDurableStore : DurableStore {
 }
 
 /**
- * An atomic wrapper over a [DurableStore] that enforces two-phase staging and commit
- * semantics for snapshot writes, preventing half-written states or corruption from unexpected process kills.
+ * An atomic wrapper over a [DurableStore] that enforces two-phase staging and commit semantics for
+ * snapshot writes, preventing half-written states or corruption from unexpected process kills.
  */
 public class AtomicDurableStore(
     private val underlying: DurableStore,
@@ -121,8 +139,8 @@ public class AtomicDurableStore(
 }
 
 /**
- * A crash-simulating durable store wrapper for verifying recovery after sudden process kills
- * and partial write failures.
+ * A crash-simulating durable store wrapper for verifying recovery after sudden process kills and
+ * partial write failures.
  */
 public class CrashSimulatedDurableStore(
     private val delegate: DurableStore = InMemoryDurableStore(),
@@ -157,11 +175,12 @@ public class CrashSimulatedDurableStore(
         val failOffset = failNextWriteAtOffset
         if (failOffset != null) {
             failNextWriteAtOffset = null
-            val partial = if (failOffset in 0 until bytes.size) {
-                bytes.copyOf(failOffset)
-            } else {
-                ByteArray(0)
-            }
+            val partial =
+                if (failOffset in 0 until bytes.size) {
+                    bytes.copyOf(failOffset)
+                } else {
+                    ByteArray(0)
+                }
             delegate.write(key, partial)
             error("Simulated process crash during write to ${key.path} at byte offset $failOffset")
         }
@@ -175,11 +194,12 @@ public class CrashSimulatedDurableStore(
             failNextWriteAtOffset = null
             // In atomic mode, a crash during staging leaves the target key untouched
             val stagingKey = StoreKey("staging/${key.path.replace('/', '_')}_crash_tmp")
-            val partial = if (failOffset in 0 until bytes.size) {
-                bytes.copyOf(failOffset)
-            } else {
-                ByteArray(0)
-            }
+            val partial =
+                if (failOffset in 0 until bytes.size) {
+                    bytes.copyOf(failOffset)
+                } else {
+                    ByteArray(0)
+                }
             delegate.write(stagingKey, partial)
             simulateProcessKill()
             error("Simulated crash during atomic write to ${key.path}; staging aborted")

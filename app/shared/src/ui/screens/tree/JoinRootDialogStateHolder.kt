@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -49,13 +48,14 @@ public class JoinRootDialogStateHolder(
             val result = runSuspendCatching {
                 val rawUri = uri.ifBlank { uriInput }.trim()
                 val parsed = LavaRendezvous.parseRootInviteUri(rawUri)
-                val (targetRootId, targetRootName) = if (parsed != null) {
-                    parsed.rootId to parsed.name
-                } else if (rawUri.isNotBlank()) {
-                    rawUri to rawUri
-                } else {
-                    null to "Joined Root"
-                }
+                val (targetRootId, targetRootName) =
+                    if (parsed != null) {
+                        parsed.rootId to parsed.name
+                    } else if (rawUri.isNotBlank()) {
+                        rawUri to rawUri
+                    } else {
+                        null to "Joined Root"
+                    }
                 val created = treeStore.createRoot(name = targetRootName, rootId = targetRootId)
                 treeStore.setRootShared(created.rootId, true)
                 val resultRoot = created.copy(isShared = true)
@@ -71,13 +71,14 @@ public class JoinRootDialogStateHolder(
     }
 
     public val state: TreeNavigatorScreen.JoinRootDialogState?
-        get() = if (isOpen) {
-            TreeNavigatorScreen.JoinRootDialogState(
-                uriInput = uriInput,
-                errorMessage = errorMessage,
-                isJoining = isJoining,
-            )
-        } else {
-            null
-        }
+        get() =
+            if (isOpen) {
+                TreeNavigatorScreen.JoinRootDialogState(
+                    uriInput = uriInput,
+                    errorMessage = errorMessage,
+                    isJoining = isJoining,
+                )
+            } else {
+                null
+            }
 }

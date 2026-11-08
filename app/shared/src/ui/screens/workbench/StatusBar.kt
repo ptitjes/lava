@@ -32,11 +32,12 @@ public fun StatusBar(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .background(colors.surfaceStatusBar)
-            .padding(horizontal = spacing.md),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(height)
+                .background(colors.surfaceStatusBar)
+                .padding(horizontal = spacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -47,23 +48,24 @@ public fun StatusBar(
         ) {
             // Sync status pill & Diagnostics drawer toggle
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(3.dp))
-                    .clickable { state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer) }
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                modifier =
+                    Modifier.clip(RoundedCornerShape(3.dp))
+                        .clickable {
+                            state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                val syncColor = when (state.syncStatus) {
-                    SyncStatus.SYNCED, SyncStatus.CONNECTED -> colors.syncConnected
-                    SyncStatus.CONNECTING -> colors.syncConnecting
-                    SyncStatus.OFFLINE -> colors.syncOffline
-                }
+                val syncColor =
+                    when (state.syncStatus) {
+                        SyncStatus.SYNCED,
+                        SyncStatus.CONNECTED -> colors.syncConnected
+                        SyncStatus.CONNECTING -> colors.syncConnecting
+                        SyncStatus.OFFLINE -> colors.syncOffline
+                    }
                 Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(syncColor)
+                    modifier = Modifier.size(7.dp).clip(CircleShape).background(syncColor),
                 )
                 Text(
                     text = state.syncStatus.name.lowercase().replaceFirstChar { it.uppercase() },
@@ -74,7 +76,8 @@ public fun StatusBar(
 
             // Topology & Collaborators
             Text(
-                text = "${state.networkTopology} • ${state.collaboratorCount} peer${if (state.collaboratorCount != 1) "s" else ""}",
+                text =
+                    "${state.networkTopology} • ${state.collaboratorCount} peer${if (state.collaboratorCount != 1) "s" else ""}",
                 style = typography.labelSmall,
                 color = colors.textMuted,
             )
@@ -114,22 +117,34 @@ public fun StatusBar(
 
             // Diagnostics Button
             Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (state.isDiagnosticsDrawerOpen) colors.surfaceElevated else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer) }
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                modifier =
+                    Modifier.clip(RoundedCornerShape(3.dp))
+                        .background(
+                            if (state.isDiagnosticsDrawerOpen) colors.surfaceElevated
+                            else androidx.compose.ui.graphics.Color.Transparent,
+                        )
+                        .clickable {
+                            state.eventSink(WorkbenchScreen.Event.ToggleDiagnosticsDrawer)
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    NetworkIcon(tint = if (state.isDiagnosticsDrawerOpen) colors.accentPrimary else colors.textMuted, size = 12.dp)
+                    NetworkIcon(
+                        tint =
+                            if (state.isDiagnosticsDrawerOpen) colors.accentPrimary
+                            else colors.textMuted,
+                        size = 12.dp,
+                    )
                     Text(
                         text = "Diagnostics",
                         style = typography.labelSmall,
-                        color = if (state.isDiagnosticsDrawerOpen) colors.accentPrimary else colors.textMuted,
+                        color =
+                            if (state.isDiagnosticsDrawerOpen) colors.accentPrimary
+                            else colors.textMuted,
                     )
                 }
             }

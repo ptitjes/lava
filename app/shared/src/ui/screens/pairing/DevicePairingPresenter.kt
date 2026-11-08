@@ -49,8 +49,10 @@ public class DevicePairingPresenter(
         var mode by retain { mutableStateOf(screen.initialMode) }
 
         val localUser by identityStore.identityState.collectAsRetainedState(null)
-        val enrolledDevices by deviceRegistryStore.enrolledDevices.collectAsRetainedState(emptyList())
-        val currentDeviceName = enrolledDevices.firstOrNull { it.isCurrentDevice }?.deviceName ?: "Lava Device"
+        val enrolledDevices by
+            deviceRegistryStore.enrolledDevices.collectAsRetainedState(emptyList())
+        val currentDeviceName =
+            enrolledDevices.firstOrNull { it.isCurrentDevice }?.deviceName ?: "Lava Device"
 
         val onSetMode: (DevicePairingScreen.Mode) -> Unit = { mode = it }
         val onUpdateCurrentDeviceName: (String) -> Unit = { name ->
@@ -65,29 +67,32 @@ public class DevicePairingPresenter(
         }
 
         return when (mode) {
-            DevicePairingScreen.Mode.HOST_ENROLL -> presentHostEnroll(
-                currentDeviceName = currentDeviceName,
-                localUser = localUser,
-                onSetMode = onSetMode,
-                onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
-                onRevokeDevice = onRevokeDevice,
-            )
-            DevicePairingScreen.Mode.SCANNER_AUTHORIZE -> presentScannerAuthorize(
-                currentDeviceName = currentDeviceName,
-                localUser = localUser,
-                scope = scope,
-                onSetMode = onSetMode,
-                onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
-                onRevokeDevice = onRevokeDevice,
-            )
-            DevicePairingScreen.Mode.DEVICE_MANAGEMENT -> presentDeviceManagement(
-                currentDeviceName = currentDeviceName,
-                localUser = localUser,
-                enrolledDevices = enrolledDevices,
-                onSetMode = onSetMode,
-                onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
-                onRevokeDevice = onRevokeDevice,
-            )
+            DevicePairingScreen.Mode.HOST_ENROLL ->
+                presentHostEnroll(
+                    currentDeviceName = currentDeviceName,
+                    localUser = localUser,
+                    onSetMode = onSetMode,
+                    onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
+                    onRevokeDevice = onRevokeDevice,
+                )
+            DevicePairingScreen.Mode.SCANNER_AUTHORIZE ->
+                presentScannerAuthorize(
+                    currentDeviceName = currentDeviceName,
+                    localUser = localUser,
+                    scope = scope,
+                    onSetMode = onSetMode,
+                    onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
+                    onRevokeDevice = onRevokeDevice,
+                )
+            DevicePairingScreen.Mode.DEVICE_MANAGEMENT ->
+                presentDeviceManagement(
+                    currentDeviceName = currentDeviceName,
+                    localUser = localUser,
+                    enrolledDevices = enrolledDevices,
+                    onSetMode = onSetMode,
+                    onUpdateCurrentDeviceName = onUpdateCurrentDeviceName,
+                    onRevokeDevice = onRevokeDevice,
+                )
         }
     }
 
@@ -150,7 +155,8 @@ public class DevicePairingPresenter(
             }
         }
 
-        val countdownProgress = if (totalTtlSeconds > 0) remainingSeconds.toFloat() / totalTtlSeconds.toFloat() else 0f
+        val countdownProgress =
+            if (totalTtlSeconds > 0) remainingSeconds.toFloat() / totalTtlSeconds.toFloat() else 0f
         val isExpired = remainingSeconds <= 0
 
         return DevicePairingScreen.State.HostEnroll(
@@ -168,7 +174,8 @@ public class DevicePairingPresenter(
             errorMessage = errorMessage,
             eventSink = { event ->
                 when (event) {
-                    is DevicePairingScreen.Event.UpdateCurrentDeviceName -> onUpdateCurrentDeviceName(event.name)
+                    is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
+                        onUpdateCurrentDeviceName(event.name)
                     is DevicePairingScreen.Event.SetMode -> {
                         if (event.mode == DevicePairingScreen.Mode.HOST_ENROLL) {
                             selectedTab = DevicePairingScreen.Tab.QR_CODE
@@ -181,7 +188,8 @@ public class DevicePairingPresenter(
                         remainingSeconds = event.ttlSeconds.toInt()
                         refreshTrigger++
                     }
-                    is DevicePairingScreen.Event.TickTimer -> remainingSeconds = event.remainingSeconds.coerceAtLeast(0)
+                    is DevicePairingScreen.Event.TickTimer ->
+                        remainingSeconds = event.remainingSeconds.coerceAtLeast(0)
                     is DevicePairingScreen.Event.RefreshPairingPayload -> refreshTrigger++
                     is DevicePairingScreen.Event.CancelPairing -> refreshTrigger++
                     is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
@@ -233,7 +241,11 @@ public class DevicePairingPresenter(
                         is DevicePairingState.WaitingForConfirmation -> {
                             targetDeviceFingerprint = sessionState.deviceFingerprint
                             targetDeviceName = sessionState.deviceName
-                            if ((deviceNameInput.isBlank() || deviceNameInput == "New Secondary Device") && pendingConfirmDeviceName == null) {
+                            if (
+                                (deviceNameInput.isBlank() ||
+                                    deviceNameInput == "New Secondary Device") &&
+                                    pendingConfirmDeviceName == null
+                            ) {
                                 deviceNameInput = sessionState.deviceName
                             }
                         }
@@ -274,7 +286,8 @@ public class DevicePairingPresenter(
             errorMessage = errorMessage,
             eventSink = { event ->
                 when (event) {
-                    is DevicePairingScreen.Event.UpdateCurrentDeviceName -> onUpdateCurrentDeviceName(event.name)
+                    is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
+                        onUpdateCurrentDeviceName(event.name)
                     is DevicePairingScreen.Event.SetMode -> {
                         if (event.mode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE) {
                             selectedTab = DevicePairingScreen.Tab.CAMERA_SCANNER
@@ -299,14 +312,20 @@ public class DevicePairingPresenter(
                         sasInput = event.code
                         val currentPayload = scannedPayload
                         if (currentPayload != null) {
-                            isSasValid = event.code.trim().equals(currentPayload.sasCode.trim(), ignoreCase = true)
+                            isSasValid =
+                                event.code
+                                    .trim()
+                                    .equals(currentPayload.sasCode.trim(), ignoreCase = true)
                         }
                     }
                     is DevicePairingScreen.Event.SetDeviceNameInput -> {
                         deviceNameInput = event.name
                     }
                     is DevicePairingScreen.Event.ConfirmAuthorization -> {
-                        val name = event.deviceName.ifBlank { targetDeviceName?.ifBlank { null } ?: deviceNameInput }.takeIf { it.isNotBlank() }
+                        val name =
+                            event.deviceName
+                                .ifBlank { targetDeviceName?.ifBlank { null } ?: deviceNameInput }
+                                .takeIf { it.isNotBlank() }
                         pendingConfirmDeviceName = name
                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
                             sessionHolder.session?.confirmDelegation(name)
@@ -340,10 +359,12 @@ public class DevicePairingPresenter(
             enrolledDevices = enrolledDevices,
             eventSink = { event ->
                 when (event) {
-                    is DevicePairingScreen.Event.UpdateCurrentDeviceName -> onUpdateCurrentDeviceName(event.name)
+                    is DevicePairingScreen.Event.UpdateCurrentDeviceName ->
+                        onUpdateCurrentDeviceName(event.name)
                     is DevicePairingScreen.Event.SetMode -> onSetMode(event.mode)
                     is DevicePairingScreen.Event.RevokeDevice -> onRevokeDevice(event.deviceId)
-                    is DevicePairingScreen.Event.CancelPairing -> onSetMode(DevicePairingScreen.Mode.HOST_ENROLL)
+                    is DevicePairingScreen.Event.CancelPairing ->
+                        onSetMode(DevicePairingScreen.Mode.HOST_ENROLL)
                     else -> {}
                 }
             },

@@ -11,6 +11,9 @@ import io.github.ptitjes.lava.core.repository.DevicePairingSession
 import io.github.ptitjes.lava.core.repository.DevicePairingState
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -38,10 +41,6 @@ import us.tractat.kuilt.core.CloseReason
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.Rendezvous
 import us.tractat.kuilt.core.Seam
-import kotlin.time.Clock
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalStdlibApi::class)
 @SingleIn(AppScope::class)
@@ -54,76 +53,96 @@ public class LavaDevicePairingCoordinator(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : DevicePairingCoordinator, AutoCloseable {
 
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-    override suspend fun generatePairingPayload(ttlSeconds: Long): PairingPayloadState = withContext(dispatcher) {
-        val identity = identityStore.getOrCreateIdentity()
-        val deviceKeyPair = identityStore.getLocalDeviceKeyPair()
-        val qr = PairingQRCode.generate(
-            rendezvousHint = identity.userId,
-            ttlMillis = ttlSeconds * 1000L,
-        )
-        val rawEphemeralPubKey = qr.parsed.decodePublicKeyBytes()
-        val sas = ShortAuthenticationCode.from(rawEphemeralPubKey).display
-        val fingerprint = rawEphemeralPubKey.toHexString().take(16).chunked(4).joinToString("-").uppercase()
+    override suspend fun generatePairingPayload(ttlSeconds: Long): PairingPayloadState =
+        withContext(dispatcher) {
+            val identity = identityStore.getOrCreateIdentity()
+            val deviceKeyPair = identityStore.getLocalDeviceKeyPair()
+            val qr =
+                PairingQRCode.generate(
+                    rendezvousHint = identity.userId,
+                    ttlMillis = ttlSeconds * 1000L,
+                )
+            val rawEphemeralPubKey = qr.parsed.decodePublicKeyBytes()
+            val sas = ShortAuthenticationCode.from(rawEphemeralPubKey).display
+            val fingerprint =
+                rawEphemeralPubKey.toHexString().take(16).chunked(4).joinToString("-").uppercase()
 
-        val uri = LavaRendezvous.formatPairingUri(
-            rendezvousToken = qr.parsed.rendezvous,
-            publicKeyHex = identity.masterPublicKeyHex,
-            expiresAt = qr.parsed.expiresAtMillis,
-            deviceFingerprint = fingerprint,
-            sasCode = sas,
-        )
+            val uri =
+                LavaRendezvous.formatPairingUri(
+                    rendezvousToken = qr.parsed.rendezvous,
+                    publicKeyHex = identity.masterPublicKeyHex,
+                    expiresAt = qr.parsed.expiresAtMillis,
+                    deviceFingerprint = fingerprint,
+                    sasCode = sas,
+                )
 
-        PairingPayloadState(
-            rendezvousToken = qr.parsed.rendezvous,
-            masterPublicKeyHex = identity.masterPublicKeyHex,
-            sasCode = sas,
-            expiresAt = qr.parsed.expiresAtMillis,
-            pairingUri = uri,
-            ephemeralPublicKeyHex = qr.parsed.ephemeralPublicKeyBase32,
-            deviceFingerprint = fingerprint,
-            deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
-            deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
-        )
-    }
+            PairingPayloadState(
+                rendezvousToken = qr.parsed.rendezvous,
+                masterPublicKeyHex = identity.masterPublicKeyHex,
+                sasCode = sas,
+                expiresAt = qr.parsed.expiresAtMillis,
+                pairingUri = uri,
+                ephemeralPublicKeyHex = qr.parsed.ephemeralPublicKeyBase32,
+                deviceFingerprint = fingerprint,
+                deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
+                deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+            )
+        }
 
-    override suspend fun startPairingHostSession(payload: PairingPayloadState): DevicePairingSession {
-        val session = CoordinatorPairingHoster(
-            loom = loom,
-            identityStore = identityStore,
-            deviceRegistryStore = deviceRegistryStore,
-            dispatcher = dispatcher,
-            json = json,
-            parentScope = scope,
-        )
+    override suspend fun startPairingHostSession(
+        payload: PairingPayloadState,
+    ): DevicePairingSession {
+        val session =
+            CoordinatorPairingHoster(
+                loom = loom,
+                identityStore = identityStore,
+                deviceRegistryStore = deviceRegistryStore,
+                dispatcher = dispatcher,
+                json = json,
+                parentScope = scope,
+            )
         return session.startHosting(payload)
     }
 
-    override suspend fun createPairingJoinerSession(payload: PairingPayloadState): DevicePairingSession {
-        val session = CoordinatorPairingJoiner(
-            loom = loom,
-            identityStore = identityStore,
-            deviceRegistryStore = deviceRegistryStore,
-            dispatcher = dispatcher,
-            json = json,
-            parentScope = scope,
-        )
+    override suspend fun createPairingJoinerSession(
+        payload: PairingPayloadState,
+    ): DevicePairingSession {
+        val session =
+            CoordinatorPairingJoiner(
+                loom = loom,
+                identityStore = identityStore,
+                deviceRegistryStore = deviceRegistryStore,
+                dispatcher = dispatcher,
+                json = json,
+                parentScope = scope,
+            )
         return session.startJoining(payload)
     }
 
     override suspend fun createPairingJoinerSession(pairingUri: String): DevicePairingSession {
         val payload = LavaRendezvous.parsePairingUri(pairingUri)
         if (payload == null) {
-            val failedSession = object : DevicePairingSession {
-                private val _state = MutableStateFlow<DevicePairingState>(DevicePairingState.Failed("Invalid pairing URI format"))
-                override val state: StateFlow<DevicePairingState> = _state.asStateFlow()
-                override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = Result.failure(IllegalArgumentException("Invalid pairing URI format"))
-                override fun close() {
-                    // No-op for failed session with no allocated resources.
+            val failedSession =
+                object : DevicePairingSession {
+                    private val _state =
+                        MutableStateFlow<DevicePairingState>(
+                            DevicePairingState.Failed("Invalid pairing URI format"),
+                        )
+                    override val state: StateFlow<DevicePairingState> = _state.asStateFlow()
+
+                    override suspend fun awaitCompletion(timeout: Duration): Result<Unit> =
+                        Result.failure(IllegalArgumentException("Invalid pairing URI format"))
+
+                    override fun close() {
+                        // No-op for failed session with no allocated resources.
+                    }
                 }
-            }
             return failedSession
         }
         return createPairingJoinerSession(payload)
@@ -144,33 +163,37 @@ public class LavaDevicePairingCoordinator(
         }
     }
 
-    override suspend fun executeJoin(pairingUri: String, deviceName: String): Boolean = withContext(dispatcher) {
-        val session = createPairingJoinerSession(pairingUri)
-        try {
-            val completed = withTimeoutOrNull(15.seconds) {
-                val st = session.state.first {
-                    it is DevicePairingState.WaitingForConfirmation ||
-                        it is DevicePairingState.Completed ||
-                        it is DevicePairingState.Failed ||
-                        it is DevicePairingState.Cancelled
-                }
-                if (st is DevicePairingState.WaitingForConfirmation) {
-                    session.confirmDelegation(deviceName)
-                    val nextSt = session.state.first {
-                        it is DevicePairingState.Completed ||
-                            it is DevicePairingState.Failed ||
-                            it is DevicePairingState.Cancelled
-                    }
-                    nextSt is DevicePairingState.Completed
-                } else {
-                    st is DevicePairingState.Completed
-                }
-            } ?: false
-            completed
-        } finally {
-            session.close()
+    override suspend fun executeJoin(pairingUri: String, deviceName: String): Boolean =
+        withContext(dispatcher) {
+            val session = createPairingJoinerSession(pairingUri)
+            try {
+                val completed =
+                    withTimeoutOrNull(15.seconds) {
+                        val st =
+                            session.state.first {
+                                it is DevicePairingState.WaitingForConfirmation ||
+                                    it is DevicePairingState.Completed ||
+                                    it is DevicePairingState.Failed ||
+                                    it is DevicePairingState.Cancelled
+                            }
+                        if (st is DevicePairingState.WaitingForConfirmation) {
+                            session.confirmDelegation(deviceName)
+                            val nextSt =
+                                session.state.first {
+                                    it is DevicePairingState.Completed ||
+                                        it is DevicePairingState.Failed ||
+                                        it is DevicePairingState.Cancelled
+                                }
+                            nextSt is DevicePairingState.Completed
+                        } else {
+                            st is DevicePairingState.Completed
+                        }
+                    } ?: false
+                completed
+            } finally {
+                session.close()
+            }
         }
-    }
 
     override fun close() {
         scope.cancel()
@@ -202,122 +225,155 @@ public class LavaDevicePairingCoordinator(
             val hostScope = CoroutineScope(Dispatchers.Unconfined + job)
 
             hostScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                val pattern = LavaRendezvous.createPairingPattern(
-                    sessionName = "lava:pairing:${payload.rendezvousToken}",
-                    rendezvousToken = payload.rendezvousToken,
-                )
-                val seam = try {
-                    loom.weave(Rendezvous.New(pattern)).also {
-                        activeSeam = it
+                val pattern =
+                    LavaRendezvous.createPairingPattern(
+                        sessionName = "lava:pairing:${payload.rendezvousToken}",
+                        rendezvousToken = payload.rendezvousToken,
+                    )
+                val seam =
+                    try {
+                        loom.weave(Rendezvous.New(pattern)).also {
+                            activeSeam = it
+                        }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (e: Exception) {
+                        _sessionState.value =
+                            DevicePairingState.Failed(e.message ?: "Failed to weave pairing seam")
+                        return@launch
                     }
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (e: Exception) {
-                    _sessionState.value = DevicePairingState.Failed(e.message ?: "Failed to weave pairing seam")
-                    return@launch
-                }
 
                 try {
                     val localDevice = identityStore.getLocalDeviceKeyPair()
                     val currentDeviceName = deviceRegistryStore.getCurrentDeviceName()
-                    val hello = PairingMessage.EnrollingHello(
-                        deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
-                        deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
-                        ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
-                        deviceFingerprint = payload.deviceFingerprint,
-                        sasCode = payload.sasCode,
-                        deviceName = currentDeviceName,
-                    )
-                    val helloBytes = json.encodeToString(PairingMessage.serializer(), hello).encodeToByteArray()
+                    val hello =
+                        PairingMessage.EnrollingHello(
+                            deviceSigningPublicKeyHex =
+                                localDevice.signingPublicKeyBytes.toHexString(),
+                            deviceEncryptionPublicKeyHex =
+                                localDevice.encryptionPublicKeyBytes.toHexString(),
+                            ephemeralPublicKeyHex = payload.ephemeralPublicKeyHex,
+                            deviceFingerprint = payload.deviceFingerprint,
+                            sasCode = payload.sasCode,
+                            deviceName = currentDeviceName,
+                        )
+                    val helloBytes =
+                        json.encodeToString(PairingMessage.serializer(), hello).encodeToByteArray()
 
                     var announcementJob: Job? = null
 
-                    announcementJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                    announcementJob =
                         launch(start = CoroutineStart.UNDISPATCHED) {
-                            seam.peers.collect { peers ->
-                                if (peers.size > 1 && _sessionState.value is DevicePairingState.Advertising) {
-                                    runSuspendCatching { seam.broadcast(helloBytes) }
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                seam.peers.collect { peers ->
+                                    if (
+                                        peers.size > 1 &&
+                                            _sessionState.value is DevicePairingState.Advertising
+                                    ) {
+                                        runSuspendCatching { seam.broadcast(helloBytes) }
+                                    }
                                 }
                             }
+                            while (
+                                isActive && _sessionState.value is DevicePairingState.Advertising
+                            ) {
+                                runSuspendCatching { seam.broadcast(helloBytes) }
+                                delay(50.milliseconds)
+                            }
                         }
-                        while (isActive && _sessionState.value is DevicePairingState.Advertising) {
-                            runSuspendCatching { seam.broadcast(helloBytes) }
-                            delay(50.milliseconds)
+
+                    seam.incoming
+                        .takeWhile {
+                            _sessionState.value !is DevicePairingState.Completed &&
+                                _sessionState.value !is DevicePairingState.Failed &&
+                                _sessionState.value !is DevicePairingState.Cancelled
                         }
-                    }
-
-                    seam.incoming.takeWhile {
-                        _sessionState.value !is DevicePairingState.Completed &&
-                            _sessionState.value !is DevicePairingState.Failed &&
-                            _sessionState.value !is DevicePairingState.Cancelled
-                    }.collect { swatch ->
-                        val rawText = swatch.decodeToString()
-                        val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), rawText) }.getOrNull()
-                            ?: return@collect
-
-                        when (msg) {
-                            is PairingMessage.AuthorizeDelegation -> {
-                                _sessionState.value = DevicePairingState.Delegating(payload.rendezvousToken)
-                                if (!msg.personalSyncSecretHex.isNullOrBlank()) {
-                                    val secretBytes = msg.personalSyncSecretHex.chunked(2)
-                                        .map { it.toInt(16).toByte() }
-                                        .toByteArray()
-                                    identityStore.setPersonalSyncSecret(secretBytes)
+                        .collect { swatch ->
+                            val rawText = swatch.decodeToString()
+                            val msg =
+                                runCatching {
+                                    json.decodeFromString(PairingMessage.serializer(), rawText)
                                 }
+                                    .getOrNull() ?: return@collect
 
-                                val imported = identityStore.importDelegatedIdentity(
-                                    masterPublicKeyHex = msg.masterPublicKeyHex,
-                                    deviceCertificate = msg.deviceCertificate,
-                                )
-
-                                if (imported) {
-                                    val localDev = identityStore.getLocalDeviceKeyPair()
-                                    if (msg.deviceName.isNotBlank()) {
-                                        deviceRegistryStore.enrollDevice(
-                                            deviceName = msg.deviceName,
-                                            signingPubKeyHex = localDev.signingPublicKeyBytes.toHexString(),
-                                            encryptionPubKeyHex = localDev.encryptionPublicKeyBytes.toHexString(),
-                                        )
+                            when (msg) {
+                                is PairingMessage.AuthorizeDelegation -> {
+                                    _sessionState.value =
+                                        DevicePairingState.Delegating(payload.rendezvousToken)
+                                    if (!msg.personalSyncSecretHex.isNullOrBlank()) {
+                                        val secretBytes =
+                                            msg.personalSyncSecretHex
+                                                .chunked(2)
+                                                .map { it.toInt(16).toByte() }
+                                                .toByteArray()
+                                        identityStore.setPersonalSyncSecret(secretBytes)
                                     }
-                                    for (dev in msg.enrolledDevices) {
-                                        deviceRegistryStore.enrollDevice(
-                                            EnrolledDevice(
-                                                deviceId = dev.deviceId,
-                                                deviceName = dev.deviceName,
-                                                deviceSigningPublicKeyHex = dev.deviceSigningPublicKeyHex,
-                                                deviceEncryptionPublicKeyHex = dev.deviceEncryptionPublicKeyHex,
-                                                enrolledAt = dev.enrolledAt,
-                                                isRevoked = dev.isRevoked,
-                                                signatureHex = dev.signatureHex,
+
+                                    val imported =
+                                        identityStore.importDelegatedIdentity(
+                                            masterPublicKeyHex = msg.masterPublicKeyHex,
+                                            deviceCertificate = msg.deviceCertificate,
+                                        )
+
+                                    if (imported) {
+                                        val localDev = identityStore.getLocalDeviceKeyPair()
+                                        if (msg.deviceName.isNotBlank()) {
+                                            deviceRegistryStore.enrollDevice(
+                                                deviceName = msg.deviceName,
+                                                signingPubKeyHex =
+                                                    localDev.signingPublicKeyBytes.toHexString(),
+                                                encryptionPubKeyHex =
+                                                    localDev.encryptionPublicKeyBytes.toHexString(),
                                             )
-                                        )
+                                        }
+                                        for (dev in msg.enrolledDevices) {
+                                            deviceRegistryStore.enrollDevice(
+                                                EnrolledDevice(
+                                                    deviceId = dev.deviceId,
+                                                    deviceName = dev.deviceName,
+                                                    deviceSigningPublicKeyHex =
+                                                        dev.deviceSigningPublicKeyHex,
+                                                    deviceEncryptionPublicKeyHex =
+                                                        dev.deviceEncryptionPublicKeyHex,
+                                                    enrolledAt = dev.enrolledAt,
+                                                    isRevoked = dev.isRevoked,
+                                                    signatureHex = dev.signatureHex,
+                                                ),
+                                            )
+                                        }
+                                        _sessionState.value = DevicePairingState.Completed
+                                    } else {
+                                        _sessionState.value =
+                                            DevicePairingState.Failed(
+                                                "Failed to import delegated identity",
+                                            )
                                     }
-                                    _sessionState.value = DevicePairingState.Completed
-                                } else {
-                                    _sessionState.value = DevicePairingState.Failed("Failed to import delegated identity")
+
+                                    val ack = PairingMessage.DelegationAck(success = imported)
+                                    val ackBytes =
+                                        json
+                                            .encodeToString(PairingMessage.serializer(), ack)
+                                            .encodeToByteArray()
+
+                                    repeat(3) {
+                                        runSuspendCatching { seam.broadcast(ackBytes) }
+                                        delay(100.milliseconds)
+                                    }
+
+                                    delay(300.milliseconds)
+                                    announcementJob.cancel()
                                 }
-
-                                val ack = PairingMessage.DelegationAck(success = imported)
-                                val ackBytes = json.encodeToString(PairingMessage.serializer(), ack).encodeToByteArray()
-
-                                repeat(3) {
-                                    runSuspendCatching { seam.broadcast(ackBytes) }
-                                    delay(100.milliseconds)
-                                }
-
-                                delay(300.milliseconds)
-                                announcementJob.cancel()
+                                else -> {}
                             }
-                            else -> {}
                         }
-                    }
                 } catch (c: CancellationException) {
                     if (_sessionState.value !is DevicePairingState.Completed) {
                         _sessionState.value = DevicePairingState.Cancelled
                     }
                     throw c
                 } catch (e: Exception) {
-                    _sessionState.value = DevicePairingState.Failed(e.message ?: "Pairing host error")
+                    _sessionState.value =
+                        DevicePairingState.Failed(e.message ?: "Pairing host error")
                 } finally {
                     withContext(NonCancellable) {
                         runSuspendCatching { seam.close(CloseReason.Normal) }
@@ -329,31 +385,38 @@ public class LavaDevicePairingCoordinator(
             return this
         }
 
-        override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = withContext(dispatcher) {
-            try {
-                withTimeout(timeout) {
-                    val terminal = state.first {
-                        it is DevicePairingState.Completed ||
-                            it is DevicePairingState.Failed ||
-                            it is DevicePairingState.Cancelled
+        override suspend fun awaitCompletion(timeout: Duration): Result<Unit> =
+            withContext(dispatcher) {
+                try {
+                    withTimeout(timeout) {
+                        val terminal = state.first {
+                            it is DevicePairingState.Completed ||
+                                it is DevicePairingState.Failed ||
+                                it is DevicePairingState.Cancelled
+                        }
+                        when (terminal) {
+                            is DevicePairingState.Completed -> Result.success(Unit)
+                            is DevicePairingState.Failed ->
+                                Result.failure(IllegalStateException(terminal.message))
+                            is DevicePairingState.Cancelled ->
+                                Result.failure(CancellationException("Pairing session cancelled"))
+                            else ->
+                                Result.failure(IllegalStateException("Unexpected state $terminal"))
+                        }
                     }
-                    when (terminal) {
-                        is DevicePairingState.Completed -> Result.success(Unit)
-                        is DevicePairingState.Failed -> Result.failure(IllegalStateException(terminal.message))
-                        is DevicePairingState.Cancelled -> Result.failure(CancellationException("Pairing session cancelled"))
-                        else -> Result.failure(IllegalStateException("Unexpected state $terminal"))
-                    }
+                } catch (t: TimeoutCancellationException) {
+                    Result.failure(t)
                 }
-            } catch (t: TimeoutCancellationException) {
-                Result.failure(t)
             }
-        }
 
         override fun close() {
             hostingJob?.cancel()
             hostingJob = null
             activeSeam = null
-            if (_sessionState.value !is DevicePairingState.Completed && _sessionState.value !is DevicePairingState.Failed) {
+            if (
+                _sessionState.value !is DevicePairingState.Completed &&
+                    _sessionState.value !is DevicePairingState.Failed
+            ) {
                 _sessionState.value = DevicePairingState.Cancelled
             }
         }
@@ -390,20 +453,23 @@ public class LavaDevicePairingCoordinator(
             val joinScope = CoroutineScope(Dispatchers.Unconfined + job)
 
             joinScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                val pattern = LavaRendezvous.createPairingPattern(
-                    sessionName = "lava:pairing:$token",
-                    rendezvousToken = token,
-                )
-                val seam = try {
-                    loom.weave(Rendezvous.New(pattern)).also {
-                        activeSeam = it
+                val pattern =
+                    LavaRendezvous.createPairingPattern(
+                        sessionName = "lava:pairing:$token",
+                        rendezvousToken = token,
+                    )
+                val seam =
+                    try {
+                        loom.weave(Rendezvous.New(pattern)).also {
+                            activeSeam = it
+                        }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (e: Exception) {
+                        _sessionState.value =
+                            DevicePairingState.Failed(e.message ?: "Failed to weave pairing seam")
+                        return@launch
                     }
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (e: Exception) {
-                    _sessionState.value = DevicePairingState.Failed(e.message ?: "Failed to weave pairing seam")
-                    return@launch
-                }
 
                 if (!isActive || _sessionState.value is DevicePairingState.Cancelled) {
                     return@launch
@@ -416,18 +482,25 @@ public class LavaDevicePairingCoordinator(
 
                     joinScope.launch {
                         val chosenDeviceName = confirmationDeferred.await()
-                        while (discoveredHello == null && isActive && _sessionState.value !is DevicePairingState.Failed) {
+                        while (
+                            discoveredHello == null &&
+                                isActive &&
+                                _sessionState.value !is DevicePairingState.Failed
+                        ) {
                             delay(20.milliseconds)
                         }
                         val hello = discoveredHello ?: return@launch
-                        val effectiveDeviceName = if (chosenDeviceName.isNullOrBlank()) hello.deviceName else chosenDeviceName
+                        val effectiveDeviceName =
+                            if (chosenDeviceName.isNullOrBlank()) hello.deviceName
+                            else chosenDeviceName
 
                         _sessionState.value = DevicePairingState.Delegating(token)
 
-                        val cert = identityStore.issueCertificateForDevice(
-                            signingPubKeyHex = hello.deviceSigningPublicKeyHex,
-                            encryptionPubKeyHex = hello.deviceEncryptionPublicKeyHex,
-                        )
+                        val cert =
+                            identityStore.issueCertificateForDevice(
+                                signingPubKeyHex = hello.deviceSigningPublicKeyHex,
+                                encryptionPubKeyHex = hello.deviceEncryptionPublicKeyHex,
+                            )
                         val identity = identityStore.getOrCreateIdentity()
                         val personalSecret = identityStore.getPersonalSyncSecret()
 
@@ -439,20 +512,27 @@ public class LavaDevicePairingCoordinator(
 
                         val enrolledList = deviceRegistryStore.enrolledDevices.value
 
-                        val authMsg = PairingMessage.AuthorizeDelegation(
-                            userId = identity.userId,
-                            masterPublicKeyHex = identity.masterPublicKeyHex,
-                            deviceCertificate = cert,
-                            deviceName = effectiveDeviceName,
-                            personalSyncSecretHex = personalSecret.toHexString(),
-                            enrolledDevices = enrolledList,
-                        )
+                        val authMsg =
+                            PairingMessage.AuthorizeDelegation(
+                                userId = identity.userId,
+                                masterPublicKeyHex = identity.masterPublicKeyHex,
+                                deviceCertificate = cert,
+                                deviceName = effectiveDeviceName,
+                                personalSyncSecretHex = personalSecret.toHexString(),
+                                enrolledDevices = enrolledList,
+                            )
 
-                        val authBytes = json.encodeToString(PairingMessage.serializer(), authMsg).encodeToByteArray()
+                        val authBytes =
+                            json
+                                .encodeToString(PairingMessage.serializer(), authMsg)
+                                .encodeToByteArray()
 
                         launch(start = CoroutineStart.UNDISPATCHED) {
                             seam.peers.collect { peers ->
-                                if (peers.size > 1 && _sessionState.value is DevicePairingState.Delegating) {
+                                if (
+                                    peers.size > 1 &&
+                                        _sessionState.value is DevicePairingState.Delegating
+                                ) {
                                     runSuspendCatching { seam.broadcast(authBytes) }
                                 }
                             }
@@ -463,53 +543,68 @@ public class LavaDevicePairingCoordinator(
                         }
                     }
 
-                    seam.incoming.takeWhile {
-                        _sessionState.value !is DevicePairingState.Completed &&
-                            _sessionState.value !is DevicePairingState.Failed &&
-                            _sessionState.value !is DevicePairingState.Cancelled
-                    }.collect { swatch ->
-                        val rawText = swatch.decodeToString()
-                        val msg = runCatching { json.decodeFromString(PairingMessage.serializer(), rawText) }.getOrNull()
-                            ?: return@collect
-
-                        when (msg) {
-                            is PairingMessage.EnrollingHello -> {
-                                val expectedSas = payload.sasCode
-                                val expectedFingerprint = payload.deviceFingerprint
-
-                                if (msg.sasCode != expectedSas || msg.deviceFingerprint != expectedFingerprint) {
-                                    _sessionState.value = DevicePairingState.Failed("SAS code or device fingerprint mismatch")
-                                    return@collect
-                                }
-
-                                discoveredHello = msg
-                                _sessionState.value = DevicePairingState.WaitingForConfirmation(
-                                    rendezvousToken = token,
-                                    sasCode = msg.sasCode,
-                                    deviceFingerprint = msg.deviceFingerprint,
-                                    deviceName = msg.deviceName,
-                                    deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
-                                    deviceEncryptionPubKeyHex = msg.deviceEncryptionPublicKeyHex,
-                                )
-                            }
-
-                            is PairingMessage.DelegationAck -> {
-                                if (msg.success) {
-                                    _sessionState.value = DevicePairingState.Completed
-                                } else {
-                                    _sessionState.value = DevicePairingState.Failed("Host rejected delegation")
-                                }
-                            }
-                            is PairingMessage.AuthorizeDelegation -> {}
+                    seam.incoming
+                        .takeWhile {
+                            _sessionState.value !is DevicePairingState.Completed &&
+                                _sessionState.value !is DevicePairingState.Failed &&
+                                _sessionState.value !is DevicePairingState.Cancelled
                         }
-                    }
+                        .collect { swatch ->
+                            val rawText = swatch.decodeToString()
+                            val msg =
+                                runCatching {
+                                    json.decodeFromString(PairingMessage.serializer(), rawText)
+                                }
+                                    .getOrNull() ?: return@collect
+
+                            when (msg) {
+                                is PairingMessage.EnrollingHello -> {
+                                    val expectedSas = payload.sasCode
+                                    val expectedFingerprint = payload.deviceFingerprint
+
+                                    if (
+                                        msg.sasCode != expectedSas ||
+                                            msg.deviceFingerprint != expectedFingerprint
+                                    ) {
+                                        _sessionState.value =
+                                            DevicePairingState.Failed(
+                                                "SAS code or device fingerprint mismatch",
+                                            )
+                                        return@collect
+                                    }
+
+                                    discoveredHello = msg
+                                    _sessionState.value =
+                                        DevicePairingState.WaitingForConfirmation(
+                                            rendezvousToken = token,
+                                            sasCode = msg.sasCode,
+                                            deviceFingerprint = msg.deviceFingerprint,
+                                            deviceName = msg.deviceName,
+                                            deviceSigningPubKeyHex = msg.deviceSigningPublicKeyHex,
+                                            deviceEncryptionPubKeyHex =
+                                                msg.deviceEncryptionPublicKeyHex,
+                                        )
+                                }
+
+                                is PairingMessage.DelegationAck -> {
+                                    if (msg.success) {
+                                        _sessionState.value = DevicePairingState.Completed
+                                    } else {
+                                        _sessionState.value =
+                                            DevicePairingState.Failed("Host rejected delegation")
+                                    }
+                                }
+                                is PairingMessage.AuthorizeDelegation -> {}
+                            }
+                        }
                 } catch (c: CancellationException) {
                     if (_sessionState.value !is DevicePairingState.Completed) {
                         _sessionState.value = DevicePairingState.Cancelled
                     }
                     throw c
                 } catch (e: Exception) {
-                    _sessionState.value = DevicePairingState.Failed(e.message ?: "Pairing joiner error")
+                    _sessionState.value =
+                        DevicePairingState.Failed(e.message ?: "Pairing joiner error")
                 } finally {
                     withContext(NonCancellable) {
                         runSuspendCatching { seam.close(CloseReason.Normal) }
@@ -525,25 +620,29 @@ public class LavaDevicePairingCoordinator(
             pendingConfirmationDeferred?.complete(customDeviceName)
         }
 
-        override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = withContext(dispatcher) {
-            try {
-                withTimeout(timeout) {
-                    val terminal = state.first {
-                        it is DevicePairingState.Completed ||
-                            it is DevicePairingState.Failed ||
-                            it is DevicePairingState.Cancelled
+        override suspend fun awaitCompletion(timeout: Duration): Result<Unit> =
+            withContext(dispatcher) {
+                try {
+                    withTimeout(timeout) {
+                        val terminal = state.first {
+                            it is DevicePairingState.Completed ||
+                                it is DevicePairingState.Failed ||
+                                it is DevicePairingState.Cancelled
+                        }
+                        when (terminal) {
+                            is DevicePairingState.Completed -> Result.success(Unit)
+                            is DevicePairingState.Failed ->
+                                Result.failure(IllegalStateException(terminal.message))
+                            is DevicePairingState.Cancelled ->
+                                Result.failure(CancellationException("Pairing session cancelled"))
+                            else ->
+                                Result.failure(IllegalStateException("Unexpected state $terminal"))
+                        }
                     }
-                    when (terminal) {
-                        is DevicePairingState.Completed -> Result.success(Unit)
-                        is DevicePairingState.Failed -> Result.failure(IllegalStateException(terminal.message))
-                        is DevicePairingState.Cancelled -> Result.failure(CancellationException("Pairing session cancelled"))
-                        else -> Result.failure(IllegalStateException("Unexpected state $terminal"))
-                    }
+                } catch (t: TimeoutCancellationException) {
+                    Result.failure(t)
                 }
-            } catch (t: TimeoutCancellationException) {
-                Result.failure(t)
             }
-        }
 
         override fun close() {
             joiningJob?.cancel()
@@ -551,7 +650,10 @@ public class LavaDevicePairingCoordinator(
             activeSeam = null
             pendingConfirmationDeferred?.cancel()
             pendingConfirmationDeferred = null
-            if (_sessionState.value !is DevicePairingState.Completed && _sessionState.value !is DevicePairingState.Failed) {
+            if (
+                _sessionState.value !is DevicePairingState.Completed &&
+                    _sessionState.value !is DevicePairingState.Failed
+            ) {
                 _sessionState.value = DevicePairingState.Cancelled
             }
         }

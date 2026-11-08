@@ -8,24 +8,30 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.projection.TreeProjection
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.withContext
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
 import kotlin.time.Clock
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 public interface TreeViewStateStore : AutoCloseable {
     override fun close() {}
+
     public suspend fun getExpandedNodes(rootId: String): Set<String>
+
     public suspend fun setNodeExpanded(rootId: String, nodeId: String, isExpanded: Boolean)
+
     public suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>)
 }
 
 public interface TreeExpansionStorage : AutoCloseable {
     public suspend fun loadExpandedNodes(rootId: String): Set<String>
+
     public suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>)
+
     public suspend fun setNodeExpanded(rootId: String, nodeId: String, isExpanded: Boolean)
+
     override fun close() {}
 }
 
@@ -60,51 +66,65 @@ public class SqliteTreeExpansionStorage(
         TreeProjection.createTablesOnDispatcher(driver)
     }
 
-    override suspend fun loadExpandedNodes(rootId: String): Set<String> = withContext(sqliteDispatcher) {
-        createTables()
-        val results = mutableSetOf<String>()
-        driver.executeQuery(
-            identifier = null,
-            sql = "SELECT node_id FROM tree_expansion_states WHERE root_id = '${rootId.replace("'", "''")}' AND is_expanded = 1",
-            mapper = { cur ->
-                while (cur.next().value) {
-                    val nId = cur.getString(0) ?: continue
-                    results.add(nId)
-                }
-                app.cash.sqldelight.db.QueryResult.Value(Unit)
-            },
-            parameters = 0,
-        )
-        results
-    }
+    override suspend fun loadExpandedNodes(rootId: String): Set<String> =
+        withContext(sqliteDispatcher) {
+            createTables()
+            val results = mutableSetOf<String>()
+            driver.executeQuery(
+                identifier = null,
+                sql =
+                    "SELECT node_id FROM tree_expansion_states WHERE root_id = '${rootId.replace("'", "''")}' AND is_expanded = 1",
+                mapper = { cur ->
+                    while (cur.next().value) {
+                        val nId = cur.getString(0) ?: continue
+                        results.add(nId)
+                    }
+                    app.cash.sqldelight.db.QueryResult.Value(Unit)
+                },
+                parameters = 0,
+            )
+            results
+        }
 
-    override suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>): Unit = withContext(sqliteDispatcher) {
-        createTables()
-        val escRoot = rootId.replace("'", "''")
-        val now = Clock.System.now().toEpochMilliseconds()
-        driver.execute(identifier = null, sql = "DELETE FROM tree_expansion_states WHERE root_id = '$escRoot'", parameters = 0)
-        for (nodeId in expandedNodeIds) {
-            val escNode = nodeId.replace("'", "''")
+    override suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>): Unit =
+        withContext(sqliteDispatcher) {
+            createTables()
+            val escRoot = rootId.replace("'", "''")
+            val now = Clock.System.now().toEpochMilliseconds()
             driver.execute(
                 identifier = null,
-                sql = "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', 1, $now)",
+                sql = "DELETE FROM tree_expansion_states WHERE root_id = '$escRoot'",
+                parameters = 0,
+            )
+            for (nodeId in expandedNodeIds) {
+                val escNode = nodeId.replace("'", "''")
+                driver.execute(
+                    identifier = null,
+                    sql =
+                        "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', 1, $now)",
+                    parameters = 0,
+                )
+            }
+        }
+
+    override suspend fun setNodeExpanded(
+        rootId: String,
+        nodeId: String,
+        isExpanded: Boolean,
+    ): Unit =
+        withContext(sqliteDispatcher) {
+            createTables()
+            val escRoot = rootId.replace("'", "''")
+            val escNode = nodeId.replace("'", "''")
+            val expandedInt = if (isExpanded) 1 else 0
+            val now = Clock.System.now().toEpochMilliseconds()
+            driver.execute(
+                identifier = null,
+                sql =
+                    "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', $expandedInt, $now)",
                 parameters = 0,
             )
         }
-    }
-
-    override suspend fun setNodeExpanded(rootId: String, nodeId: String, isExpanded: Boolean): Unit = withContext(sqliteDispatcher) {
-        createTables()
-        val escRoot = rootId.replace("'", "''")
-        val escNode = nodeId.replace("'", "''")
-        val expandedInt = if (isExpanded) 1 else 0
-        val now = Clock.System.now().toEpochMilliseconds()
-        driver.execute(
-            identifier = null,
-            sql = "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', $expandedInt, $now)",
-            parameters = 0,
-        )
-    }
 }
 
 @SingleIn(AppScope::class)
@@ -118,19 +138,24 @@ public class LavaTreeViewStateStore(
         driver: SqlDriver? = null,
         sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
     ) : this(
-        expansionStorage = driver?.let { SqliteTreeExpansionStorage(it, sqliteDispatcher) }
-            ?: InMemoryTreeExpansionStorage()
+        expansionStorage =
+            driver?.let { SqliteTreeExpansionStorage(it, sqliteDispatcher) }
+                ?: InMemoryTreeExpansionStorage(),
     )
 
-    public constructor() : this(
-        expansionStorage = InMemoryTreeExpansionStorage()
-    )
+    public constructor() :
+        this(
+            expansionStorage = InMemoryTreeExpansionStorage(),
+        )
 
     override suspend fun getExpandedNodes(rootId: String): Set<String> =
         expansionStorage.loadExpandedNodes(rootId)
 
-    override suspend fun setNodeExpanded(rootId: String, nodeId: String, isExpanded: Boolean): Unit =
-        expansionStorage.setNodeExpanded(rootId, nodeId, isExpanded)
+    override suspend fun setNodeExpanded(
+        rootId: String,
+        nodeId: String,
+        isExpanded: Boolean,
+    ): Unit = expansionStorage.setNodeExpanded(rootId, nodeId, isExpanded)
 
     override suspend fun saveExpandedNodes(rootId: String, expandedNodeIds: Set<String>): Unit =
         expansionStorage.saveExpandedNodes(rootId, expandedNodeIds)

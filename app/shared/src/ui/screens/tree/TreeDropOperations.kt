@@ -13,15 +13,18 @@ public suspend fun executeTreeDrop(
     val draggedRow = linearizedItems.firstOrNull { it.id == draggedNodeId } ?: return
     val targetRow = linearizedItems.firstOrNull { it.id == target.targetNodeId } ?: return
 
-    val targetParentId = when (target.position) {
-        TreeDropPosition.Into -> targetRow.id
-        TreeDropPosition.Above, TreeDropPosition.Below -> when (targetRow) {
-            is TreeItemRow.FolderRow -> targetRow.parentId
-            is TreeItemRow.DocRefRow -> targetRow.parentId
-            is TreeItemRow.DocAliasRow -> targetRow.parentId
-            is TreeItemRow.RootRow -> null
+    val targetParentId =
+        when (target.position) {
+            TreeDropPosition.Into -> targetRow.id
+            TreeDropPosition.Above,
+            TreeDropPosition.Below ->
+                when (targetRow) {
+                    is TreeItemRow.FolderRow -> targetRow.parentId
+                    is TreeItemRow.DocRefRow -> targetRow.parentId
+                    is TreeItemRow.DocAliasRow -> targetRow.parentId
+                    is TreeItemRow.RootRow -> null
+                }
         }
-    }
 
     if (target.isAliasCreation || isAltPressed) {
         if (draggedRow.rootId != targetRow.rootId) {
@@ -32,11 +35,12 @@ public suspend fun executeTreeDrop(
                 targetParentId = targetParentId,
             )
         } else {
-            val docId = when (draggedRow) {
-                is TreeItemRow.DocRefRow -> draggedRow.docId
-                is TreeItemRow.DocAliasRow -> draggedRow.docId
-                else -> draggedNodeId
-            }
+            val docId =
+                when (draggedRow) {
+                    is TreeItemRow.DocRefRow -> draggedRow.docId
+                    is TreeItemRow.DocAliasRow -> draggedRow.docId
+                    else -> draggedNodeId
+                }
             treeStore.createDocAlias(
                 rootId = targetRow.rootId,
                 docId = docId,

@@ -17,9 +17,7 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.decodeStructure
 import kotlinx.serialization.encoding.encodeStructure
 
-/**
- * Custom [KSerializer] for [IntRange].
- */
+/** Custom [KSerializer] for [IntRange]. */
 public object IntRangeAsPairSerializer : KSerializer<IntRange> {
     override val descriptor: SerialDescriptor =
         buildClassSerialDescriptor("kotlin.ranges.IntRange") {
@@ -50,9 +48,7 @@ public object IntRangeAsPairSerializer : KSerializer<IntRange> {
         }
 }
 
-/**
- * Semantic role classification for Linked Data (`MD-LD`) annotations.
- */
+/** Semantic role classification for Linked Data (`MD-LD`) annotations. */
 @Serializable
 public enum class SemanticRole {
     Subject,
@@ -61,12 +57,12 @@ public enum class SemanticRole {
 }
 
 /**
- * Inline formatting run within a single block's local character coordinates (`0..blockText.length`).
+ * Inline formatting run within a single block's local character coordinates
+ * (`0..blockText.length`).
  */
 @Serializable
 public data class InlineStyleRun(
-    @Serializable(with = IntRangeAsPairSerializer::class)
-    public val localRange: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val localRange: IntRange,
     @Serializable(with = IntRangeAsPairSerializer::class)
     public val docRange: IntRange = localRange,
     public val spanId: SpanId? = null,
@@ -86,17 +82,15 @@ public data class InlineStyleRun(
 @Serializable
 public data class SemanticPillDecoration(
     public val spanId: SpanId,
-    @Serializable(with = IntRangeAsPairSerializer::class)
-    public val localRange: IntRange,
-    @Serializable(with = IntRangeAsPairSerializer::class)
-    public val docRange: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val localRange: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val docRange: IntRange,
     public val role: SemanticRole,
     public val payload: MDLDPayload,
 )
 
 /**
- *Block-local styled runs, syntax tokens, semantic pill decorations, and wrapper chrome
- * produced by a [BlockStyleProvider] for a single visible block.
+ * Block-local styled runs, syntax tokens, semantic pill decorations, and wrapper chrome produced by
+ * a [BlockStyleProvider] for a single visible block.
  */
 @Serializable
 public data class BlockStyledRuns(
@@ -104,7 +98,8 @@ public data class BlockStyledRuns(
     public val wrapperProjection: BlockWrapperProjection? = null,
     public val orderedItemNumber: Int? = null,
     public val inlineRuns: List<InlineStyleRun> = emptyList(),
-    public val syntaxTokens: List<io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenRange> = emptyList(),
+    public val syntaxTokens: List<io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenRange> =
+        emptyList(),
     public val semanticPills: List<SemanticPillDecoration> = emptyList(),
     public val blockLdPayload: MDLDPayload? = null,
     public val blockPrefixDeclaration: Pair<String, String>? = null,
@@ -115,16 +110,14 @@ public data class BlockStyledRuns(
 }
 
 /**
- * Pluggable block styling strategy bridging `TextRope` (`Stage 1`) and `RichTextRope` (`Stages 2 & 3`)
- * in the shared virtualized block layout pipeline.
+ * Pluggable block styling strategy bridging `TextRope` (`Stage 1`) and `RichTextRope` (`Stages 2 &
+ * 3`) in the shared virtualized block layout pipeline.
  */
 public fun interface BlockStyleProvider<in R : TextRope, in B : BlockRange> {
     public fun provideStyledRuns(rope: R, block: B): BlockStyledRuns
 }
 
-/**
- * Default [BlockStyleProvider] for plain-text documents (`Stage 1`), producing unstyled runs.
- */
+/** Default [BlockStyleProvider] for plain-text documents (`Stage 1`), producing unstyled runs. */
 public object PlainTextStyleProvider : BlockStyleProvider<TextRope, BlockRange> {
     override fun provideStyledRuns(rope: TextRope, block: BlockRange): BlockStyledRuns =
         BlockStyledRuns.EMPTY

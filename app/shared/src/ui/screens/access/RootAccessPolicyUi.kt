@@ -27,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -62,20 +61,20 @@ public fun RootAccessPolicyUi(
     val coroutineScope = rememberCoroutineScope()
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
-            .clickable { state.eventSink(RootAccessPolicyScreen.Event.Dismiss) },
+        modifier =
+            modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable {
+                state.eventSink(RootAccessPolicyScreen.Event.Dismiss)
+            },
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier
-                .width(520.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                .clickable(enabled = false) {}
-                .padding(spacing.xl),
+            modifier =
+                Modifier.width(520.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
+                    .clickable(enabled = false) {}
+                    .padding(spacing.xl),
         ) {
             // Header
             Row(
@@ -86,7 +85,11 @@ public fun RootAccessPolicyUi(
                 Column {
                     Text(
                         text = "Share Root: ${state.rootId}",
-                        style = typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                        style =
+                            typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary,
+                            ),
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -97,18 +100,19 @@ public fun RootAccessPolicyUi(
 
                 // Epoch Badge
                 Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.accentSelected)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(6.dp))
+                            .background(colors.accentSelected)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "Key Epoch ${state.activeEpoch}",
-                        style = typography.bodySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.accentPrimary,
-                            fontSize = 11.sp,
-                        ),
+                        style =
+                            typography.bodySmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accentPrimary,
+                                fontSize = 11.sp,
+                            ),
                     )
                 }
             }
@@ -118,7 +122,11 @@ public fun RootAccessPolicyUi(
             // Invite URI section
             Text(
                 text = "Root Invite Link",
-                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textSecondary),
+                style =
+                    typography.bodySmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                    ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
             Row(
@@ -131,11 +139,16 @@ public fun RootAccessPolicyUi(
                     onValueChange = {},
                     readOnly = true,
                     modifier = Modifier.weight(1f),
-                    textStyle = typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainer,
-                        unfocusedContainerColor = colors.surfaceContainer,
-                    ),
+                    textStyle =
+                        typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                        ),
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.surfaceContainer,
+                            unfocusedContainerColor = colors.surfaceContainer,
+                        ),
                     shape = RoundedCornerShape(6.dp),
                 )
 
@@ -148,9 +161,12 @@ public fun RootAccessPolicyUi(
                         }
                         state.eventSink(RootAccessPolicyScreen.Event.CopyInviteUri)
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (state.isInviteCopied) Color(0xFF4CAF50) else colors.accentPrimary,
-                    ),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor =
+                                if (state.isInviteCopied) Color(0xFF4CAF50)
+                                else colors.accentPrimary,
+                        ),
                     shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
@@ -170,16 +186,26 @@ public fun RootAccessPolicyUi(
             ) {
                 Text(
                     text = "Collaborators (${state.members.size})",
-                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textSecondary),
+                    style =
+                        typography.bodySmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary,
+                        ),
                 )
 
                 if (state.isOwner) {
                     Button(
-                        onClick = { state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog) },
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
+                        onClick = {
+                            state.eventSink(RootAccessPolicyScreen.Event.OpenAddMemberDialog)
+                        },
+                        colors =
+                            ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                         shape = RoundedCornerShape(6.dp),
                     ) {
-                        Text(text = "+ Add Collaborator", style = typography.bodySmall.copy(color = colors.textPrimary))
+                        Text(
+                            text = "+ Add Collaborator",
+                            style = typography.bodySmall.copy(color = colors.textPrimary),
+                        )
                     }
                 }
             }
@@ -188,17 +214,23 @@ public fun RootAccessPolicyUi(
 
             // Member list
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp),
+                modifier = Modifier.fillMaxWidth().height(160.dp),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 items(state.members, key = { it.userId }) { member ->
                     MemberRowItem(
                         member = member,
                         isOwner = state.isOwner,
-                        onRoleChange = { role -> state.eventSink(RootAccessPolicyScreen.Event.GrantRole(member.userId, role)) },
-                        onRevoke = { state.eventSink(RootAccessPolicyScreen.Event.RequestRevokeMember(member)) },
+                        onRoleChange = { role ->
+                            state.eventSink(
+                                RootAccessPolicyScreen.Event.GrantRole(member.userId, role),
+                            )
+                        },
+                        onRevoke = {
+                            state.eventSink(
+                                RootAccessPolicyScreen.Event.RequestRevokeMember(member),
+                            )
+                        },
                     )
                 }
             }
@@ -215,7 +247,10 @@ public fun RootAccessPolicyUi(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "Done", style = typography.bodyMedium.copy(color = colors.textOnAccent))
+                    Text(
+                        text = "Done",
+                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                    )
                 }
             }
         }
@@ -228,11 +263,21 @@ public fun RootAccessPolicyUi(
                     selectedContact = dialog.selectedContact,
                     userIdInput = dialog.userIdInput,
                     role = dialog.role,
-                    onSelectContact = { state.eventSink(RootAccessPolicyScreen.Event.SelectContactToAdd(it)) },
-                    onUserIdChange = { state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberInput(it)) },
-                    onRoleChange = { state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberRole(it)) },
-                    onSubmit = { userId, role -> state.eventSink(RootAccessPolicyScreen.Event.AddMember(userId, role)) },
-                    onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.DismissAddMemberDialog) },
+                    onSelectContact = {
+                        state.eventSink(RootAccessPolicyScreen.Event.SelectContactToAdd(it))
+                    },
+                    onUserIdChange = {
+                        state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberInput(it))
+                    },
+                    onRoleChange = {
+                        state.eventSink(RootAccessPolicyScreen.Event.UpdateAddMemberRole(it))
+                    },
+                    onSubmit = { userId, role ->
+                        state.eventSink(RootAccessPolicyScreen.Event.AddMember(userId, role))
+                    },
+                    onDismiss = {
+                        state.eventSink(RootAccessPolicyScreen.Event.DismissAddMemberDialog)
+                    },
                 )
             }
             is RootAccessPolicyScreen.Dialog.ConfirmRevoke -> {
@@ -240,8 +285,14 @@ public fun RootAccessPolicyUi(
                     target = dialog.target,
                     explanation = dialog.explanation,
                     isRevoking = dialog.isRevoking,
-                    onConfirm = { state.eventSink(RootAccessPolicyScreen.Event.ConfirmRevokeMember(dialog.target.userId)) },
-                    onDismiss = { state.eventSink(RootAccessPolicyScreen.Event.DismissRevokeConfirmation) },
+                    onConfirm = {
+                        state.eventSink(
+                            RootAccessPolicyScreen.Event.ConfirmRevokeMember(dialog.target.userId),
+                        )
+                    },
+                    onDismiss = {
+                        state.eventSink(RootAccessPolicyScreen.Event.DismissRevokeConfirmation)
+                    },
                 )
             }
             null -> {}
@@ -261,12 +312,12 @@ private fun MemberRowItem(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                .padding(horizontal = spacing.md, vertical = spacing.sm),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -275,15 +326,17 @@ private fun MemberRowItem(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceElevated),
+                    modifier =
+                        Modifier.size(32.dp).clip(CircleShape).background(colors.surfaceElevated),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = member.displayName.take(1).uppercase(),
-                        style = typography.bodySmall.copy(fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                        style =
+                            typography.bodySmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary,
+                            ),
                     )
                 }
 
@@ -293,32 +346,41 @@ private fun MemberRowItem(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = member.displayName,
-                            style = typography.bodySmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary,
-                            ),
+                            style =
+                                typography.bodySmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary,
+                                ),
                         )
                         if (member.isCurrentMember) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "(You)",
-                                style = typography.bodySmall.copy(color = colors.accentPrimary, fontSize = 10.sp),
+                                style =
+                                    typography.bodySmall.copy(
+                                        color = colors.accentPrimary,
+                                        fontSize = 10.sp,
+                                    ),
                             )
                         }
                     }
                     Text(
                         text = member.formattedFingerprint,
-                        style = typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            color = colors.textSecondary,
-                            fontSize = 10.sp,
-                        ),
+                        style =
+                            typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                color = colors.textSecondary,
+                                fontSize = 10.sp,
+                            ),
                     )
                 }
             }
 
             // Role Selector & Revoke Action
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 if (isOwner && !member.isCurrentMember) {
                     RoleBadgeButton(
                         role = AccessRole.Owner,
@@ -339,28 +401,29 @@ private fun MemberRowItem(
                     Spacer(modifier = Modifier.width(4.dp))
 
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { onRevoke() }
-                            .semantics { contentDescription = "Revoke ${member.displayName}" }
-                            .padding(4.dp),
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(4.dp))
+                                .clickable { onRevoke() }
+                                .semantics { contentDescription = "Revoke ${member.displayName}" }
+                                .padding(4.dp),
                     ) {
                         TrashIcon(tint = Color(0xFFE57373), size = 16.dp)
                     }
                 } else {
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surfaceElevated)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceElevated)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = member.role.name,
-                            style = typography.bodySmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.accentPrimary,
-                                fontSize = 11.sp,
-                            ),
+                            style =
+                                typography.bodySmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.accentPrimary,
+                                    fontSize = 11.sp,
+                                ),
                         )
                     }
                 }
@@ -379,24 +442,25 @@ private fun RoleBadgeButton(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
-            .border(
-                1.dp,
-                if (isSelected) colors.accentPrimary else Color.Transparent,
-                RoundedCornerShape(4.dp),
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier =
+            Modifier.clip(RoundedCornerShape(4.dp))
+                .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
+                .border(
+                    1.dp,
+                    if (isSelected) colors.accentPrimary else Color.Transparent,
+                    RoundedCornerShape(4.dp),
+                )
+                .clickable { onClick() }
+                .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text = role.name,
-            style = typography.bodySmall.copy(
-                fontSize = 10.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                color = if (isSelected) colors.accentPrimary else colors.textSecondary,
-            ),
+            style =
+                typography.bodySmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) colors.accentPrimary else colors.textSecondary,
+                ),
         )
     }
 }
@@ -418,28 +482,33 @@ private fun AddCollaboratorDialog(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.5f))
-            .clickable { onDismiss() },
+        modifier =
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable {
+                onDismiss()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier
-                .width(440.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                .clickable(enabled = false) {}
-                .padding(spacing.xl),
+            modifier =
+                Modifier.width(440.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
+                    .clickable(enabled = false) {}
+                    .padding(spacing.xl),
         ) {
             Text(
                 text = "Add Collaborator",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                style =
+                    typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    ),
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Select from trusted contacts or enter a user ID to grant root access permissions.",
+                text =
+                    "Select from trusted contacts or enter a user ID to grant root access permissions.",
                 style = typography.bodySmall.copy(color = colors.textSecondary),
             )
 
@@ -449,24 +518,31 @@ private fun AddCollaboratorDialog(
             if (contacts.isNotEmpty()) {
                 Text(
                     text = "Pick from Keyring",
-                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textSecondary),
+                    style =
+                        typography.bodySmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary,
+                        ),
                 )
                 Spacer(modifier = Modifier.height(spacing.xs))
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(100.dp),
+                    modifier = Modifier.fillMaxWidth().height(100.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(contacts, key = { it.userId }) { contact ->
                         val isSelected = selectedContact?.userId == contact.userId
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isSelected) colors.accentSelected else colors.surfaceContainer)
-                                .clickable { onSelectContact(if (isSelected) null else contact) }
-                                .padding(horizontal = spacing.sm, vertical = 6.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        if (isSelected) colors.accentSelected
+                                        else colors.surfaceContainer,
+                                    )
+                                    .clickable {
+                                        onSelectContact(if (isSelected) null else contact)
+                                    }
+                                    .padding(horizontal = spacing.sm, vertical = 6.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -475,18 +551,24 @@ private fun AddCollaboratorDialog(
                             ) {
                                 Text(
                                     text = "${contact.displayName} (${contact.userId})",
-                                    style = typography.bodySmall.copy(
-                                        color = if (isSelected) colors.accentPrimary else colors.textPrimary,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    ),
+                                    style =
+                                        typography.bodySmall.copy(
+                                            color =
+                                                if (isSelected) colors.accentPrimary
+                                                else colors.textPrimary,
+                                            fontWeight =
+                                                if (isSelected) FontWeight.Bold
+                                                else FontWeight.Normal,
+                                        ),
                                 )
                                 Text(
                                     text = contact.formattedFingerprint,
-                                    style = typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
-                                        color = colors.textSecondary,
-                                    ),
+                                    style =
+                                        typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            color = colors.textSecondary,
+                                        ),
                                 )
                             }
                         }
@@ -498,7 +580,11 @@ private fun AddCollaboratorDialog(
             // User ID Input
             Text(
                 text = "User ID",
-                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textSecondary),
+                style =
+                    typography.bodySmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                    ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
             OutlinedTextField(
@@ -507,10 +593,11 @@ private fun AddCollaboratorDialog(
                 placeholder = { Text("e.g. user-alice-123", style = typography.bodySmall) },
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = typography.bodySmall,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.surfaceContainer,
-                    unfocusedContainerColor = colors.surfaceContainer,
-                ),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceContainer,
+                        unfocusedContainerColor = colors.surfaceContainer,
+                    ),
                 shape = RoundedCornerShape(6.dp),
                 singleLine = true,
             )
@@ -520,30 +607,42 @@ private fun AddCollaboratorDialog(
             // Role Picker
             Text(
                 text = "Role",
-                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textSecondary),
+                style =
+                    typography.bodySmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                    ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                listOf(AccessRole.Editor, AccessRole.Viewer, AccessRole.Owner).forEach { candidateRole ->
+                listOf(AccessRole.Editor, AccessRole.Viewer, AccessRole.Owner).forEach {
+                    candidateRole ->
                     val isSelected = role == candidateRole
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (isSelected) colors.accentSelected else colors.surfaceContainer)
-                            .border(
-                                1.dp,
-                                if (isSelected) colors.accentPrimary else colors.borderDefault,
-                                RoundedCornerShape(6.dp),
-                            )
-                            .clickable { onRoleChange(candidateRole) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (isSelected) colors.accentSelected
+                                    else colors.surfaceContainer,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isSelected) colors.accentPrimary else colors.borderDefault,
+                                    RoundedCornerShape(6.dp),
+                                )
+                                .clickable { onRoleChange(candidateRole) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
                             text = candidateRole.name,
-                            style = typography.bodySmall.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) colors.accentPrimary else colors.textPrimary,
-                            ),
+                            style =
+                                typography.bodySmall.copy(
+                                    fontWeight =
+                                        if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color =
+                                        if (isSelected) colors.accentPrimary
+                                        else colors.textPrimary,
+                                ),
                         )
                     }
                 }
@@ -560,7 +659,10 @@ private fun AddCollaboratorDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "Cancel", style = typography.bodyMedium.copy(color = colors.textPrimary))
+                    Text(
+                        text = "Cancel",
+                        style = typography.bodyMedium.copy(color = colors.textPrimary),
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(spacing.sm))
@@ -571,7 +673,10 @@ private fun AddCollaboratorDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "Grant Access", style = typography.bodyMedium.copy(color = colors.textOnAccent))
+                    Text(
+                        text = "Grant Access",
+                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                    )
                 }
             }
         }
@@ -591,51 +696,73 @@ private fun RevocationConfirmationDialog(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
-            .clickable(enabled = !isRevoking) { onDismiss() },
+        modifier =
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(
+                enabled = !isRevoking,
+            ) {
+                onDismiss()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier
-                .width(460.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface)
-                .border(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                .clickable(enabled = false) {}
-                .padding(spacing.xl),
+            modifier =
+                Modifier.width(460.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .clickable(enabled = false) {}
+                    .padding(spacing.xl),
         ) {
             Text(
                 text = "Revoke Collaborator Access",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = Color(0xFFEF5350)),
+                style =
+                    typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFEF5350),
+                    ),
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "Are you sure you want to remove ${target.displayName} (${target.userId})?",
-                style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                style =
+                    typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                    ),
             )
 
             Spacer(modifier = Modifier.height(spacing.md))
 
             // Forward secrecy security explanation callout
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFEF5350).copy(alpha = 0.08f))
-                    .border(1.dp, Color(0xFFEF5350).copy(alpha = 0.2f), RoundedCornerShape(8.dp))
-                    .padding(spacing.md),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFEF5350).copy(alpha = 0.08f))
+                        .border(
+                            1.dp,
+                            Color(0xFFEF5350).copy(alpha = 0.2f),
+                            RoundedCornerShape(8.dp),
+                        )
+                        .padding(spacing.md),
             ) {
                 Column {
                     Text(
                         text = "🔒 Cryptographic Forward Secrecy",
-                        style = typography.bodySmall.copy(fontWeight = FontWeight.Bold, color = Color(0xFFEF5350)),
+                        style =
+                            typography.bodySmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFEF5350),
+                            ),
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = explanation,
-                        style = typography.bodySmall.copy(color = colors.textSecondary, fontSize = 11.sp),
+                        style =
+                            typography.bodySmall.copy(
+                                color = colors.textSecondary,
+                                fontSize = 11.sp,
+                            ),
                     )
                 }
             }
@@ -653,7 +780,10 @@ private fun RevocationConfirmationDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "Cancel", style = typography.bodyMedium.copy(color = colors.textPrimary))
+                    Text(
+                        text = "Cancel",
+                        style = typography.bodyMedium.copy(color = colors.textPrimary),
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(spacing.sm))
@@ -666,9 +796,7 @@ private fun RevocationConfirmationDialog(
                 ) {
                     if (isRevoking) {
                         CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .padding(end = 6.dp),
+                            modifier = Modifier.size(14.dp).padding(end = 6.dp),
                             strokeWidth = 2.dp,
                             color = Color.White,
                         )

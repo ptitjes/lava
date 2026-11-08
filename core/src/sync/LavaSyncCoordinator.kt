@@ -19,7 +19,6 @@ import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
-import io.github.ptitjes.lava.core.sync.PresenceChannel
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
@@ -27,6 +26,7 @@ import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,11 +43,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import us.tractat.kuilt.session.Room
-import kotlin.time.Duration.Companion.seconds
 
 /**
- * Concrete implementation of [SyncCoordinator] coordinating replication services
- * reactively over the single-responsibility domain store DAG.
+ * Concrete implementation of [SyncCoordinator] coordinating replication services reactively over
+ * the single-responsibility domain store DAG.
  */
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class, binding = binding<SyncCoordinator>())
@@ -116,11 +115,12 @@ public class LavaSyncCoordinator(
         val rootRooms = treeServices.keys.map { NetworkRoomManager.rootChannelId(it) }
         val userRooms = userCatalogServices.keys.map { NetworkRoomManager.userChannelId(it) }
         val allActive = (networkRooms + rootRooms + userRooms).toList()
-        _syncState.value = _syncState.value.copy(
-            activeRooms = allActive,
-            isConnected = allActive.isNotEmpty(),
-            connectedPeerCount = allActive.size,
-        )
+        _syncState.value =
+            _syncState.value.copy(
+                activeRooms = allActive,
+                isConnected = allActive.isNotEmpty(),
+                connectedPeerCount = allActive.size,
+            )
     }
 
     private fun observeIdentityAndUserCatalog() {
@@ -130,14 +130,15 @@ public class LavaSyncCoordinator(
                     val userId = identity.userId
                     mutex.withLock {
                         if (!userCatalogServices.containsKey(userId)) {
-                            val service = UserCatalogReplicationService(
-                                userId = userId,
-                                networkRoomManager = networkRoomManager,
-                                treeStore = treeStore,
-                                deviceRegistryStore = deviceRegistryStore,
-                                contactStore = contactStore,
-                                dispatcher = dispatcher,
-                            )
+                            val service =
+                                UserCatalogReplicationService(
+                                    userId = userId,
+                                    networkRoomManager = networkRoomManager,
+                                    treeStore = treeStore,
+                                    deviceRegistryStore = deviceRegistryStore,
+                                    contactStore = contactStore,
+                                    dispatcher = dispatcher,
+                                )
                             userCatalogServices[userId] = service
                             service.start()
                             updateSyncState()
@@ -162,12 +163,13 @@ public class LavaSyncCoordinator(
                 mutex.withLock {
                     for (root in rootList) {
                         if (!treeServices.containsKey(root.rootId)) {
-                            val treeService = TreeReplicationService(
-                                rootId = root.rootId,
-                                networkRoomManager = networkRoomManager,
-                                treeStore = treeStore,
-                                dispatcher = dispatcher,
-                            )
+                            val treeService =
+                                TreeReplicationService(
+                                    rootId = root.rootId,
+                                    networkRoomManager = networkRoomManager,
+                                    treeStore = treeStore,
+                                    dispatcher = dispatcher,
+                                )
                             treeServices[root.rootId] = treeService
                             toStartTree.add(treeService)
                         }
@@ -175,14 +177,15 @@ public class LavaSyncCoordinator(
 
                     for (sharedRootId in sharedRootIds) {
                         if (!accessPolicyServices.containsKey(sharedRootId)) {
-                            val accessService = AccessPolicyReplicationService(
-                                rootId = sharedRootId,
-                                networkRoomManager = networkRoomManager,
-                                accessPolicyStore = accessPolicyStore,
-                                keyManagementService = keyManagementService,
-                                identityStore = identityStore,
-                                dispatcher = dispatcher,
-                            )
+                            val accessService =
+                                AccessPolicyReplicationService(
+                                    rootId = sharedRootId,
+                                    networkRoomManager = networkRoomManager,
+                                    accessPolicyStore = accessPolicyStore,
+                                    keyManagementService = keyManagementService,
+                                    identityStore = identityStore,
+                                    dispatcher = dispatcher,
+                                )
                             accessPolicyServices[sharedRootId] = accessService
                             toStartAccess.add(accessService)
                         }
@@ -211,7 +214,12 @@ public class LavaSyncCoordinator(
     }
 
     private fun observeDocumentLeases() {
-        val refreshTrigger = MutableSharedFlow<Unit>(replay = 1, extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        val refreshTrigger =
+            MutableSharedFlow<Unit>(
+                replay = 1,
+                extraBufferCapacity = 16,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            )
         refreshTrigger.tryEmit(Unit)
 
         scope.launch {
@@ -251,13 +259,14 @@ public class LavaSyncCoordinator(
                 mutex.withLock {
                     for (docId in eagerDocs) {
                         if (!documentServices.containsKey(docId)) {
-                            val docService = DocumentReplicationService(
-                                docId = docId,
-                                networkRoomManager = networkRoomManager,
-                                documentStore = documentStore,
-                                presenceService = presenceService,
-                                dispatcher = dispatcher,
-                            )
+                            val docService =
+                                DocumentReplicationService(
+                                    docId = docId,
+                                    networkRoomManager = networkRoomManager,
+                                    documentStore = documentStore,
+                                    presenceService = presenceService,
+                                    dispatcher = dispatcher,
+                                )
                             documentServices[docId] = docService
                             toStart.add(docService)
                         }
@@ -308,7 +317,8 @@ public class LavaSyncCoordinator(
             }
 
             val contentKey = keyManagementService.getOrCreateRootContentKey(rootId, event.newEpoch)
-            val newRoomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, event.newEpoch)
+            val newRoomKey =
+                LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, event.newEpoch)
             rotateSharedRootEpoch(rootId, newRoomKey)
         }
     }
@@ -318,12 +328,13 @@ public class LavaSyncCoordinator(
         val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, key, 1L)
         rotateSharedRootEpoch(rootId, roomKey)
         treeStore.setRootShared(rootId, true)
-        val inviteUri = LavaRendezvous.formatRootInviteUri(
-            wsEndpoint = wsEndpoint,
-            rootId = rootId,
-            rootName = treeStore.roots.value.find { it.rootId == rootId }?.name ?: rootId,
-            roomKey = roomKey,
-        )
+        val inviteUri =
+            LavaRendezvous.formatRootInviteUri(
+                wsEndpoint = wsEndpoint,
+                rootId = rootId,
+                rootName = treeStore.roots.value.find { it.rootId == rootId }?.name ?: rootId,
+                roomKey = roomKey,
+            )
         return inviteUri
     }
 
@@ -345,22 +356,24 @@ public class LavaSyncCoordinator(
             val oldAccess = accessPolicyServices.remove(rootId)
             oldAccess?.close()
 
-            val newTree = TreeReplicationService(
-                rootId = rootId,
-                networkRoomManager = networkRoomManager,
-                treeStore = treeStore,
-                dispatcher = dispatcher,
-            )
+            val newTree =
+                TreeReplicationService(
+                    rootId = rootId,
+                    networkRoomManager = networkRoomManager,
+                    treeStore = treeStore,
+                    dispatcher = dispatcher,
+                )
             treeServices[rootId] = newTree
 
-            val newAccess = AccessPolicyReplicationService(
-                rootId = rootId,
-                networkRoomManager = networkRoomManager,
-                accessPolicyStore = accessPolicyStore,
-                keyManagementService = keyManagementService,
-                identityStore = identityStore,
-                dispatcher = dispatcher,
-            )
+            val newAccess =
+                AccessPolicyReplicationService(
+                    rootId = rootId,
+                    networkRoomManager = networkRoomManager,
+                    accessPolicyStore = accessPolicyStore,
+                    keyManagementService = keyManagementService,
+                    identityStore = identityStore,
+                    dispatcher = dispatcher,
+                )
             accessPolicyServices[rootId] = newAccess
 
             newTree.start()
@@ -375,14 +388,19 @@ public class LavaSyncCoordinator(
         }
     }
 
-    override suspend fun connectDocumentReplication(room: Room, docId: String, rootId: String): DocumentReplicator<*> {
+    override suspend fun connectDocumentReplication(
+        room: Room,
+        docId: String,
+        rootId: String,
+    ): DocumentReplicator<*> {
         val peeked = documentStore.peekDocument(docId)
-        val doc = if (peeked != null) {
-            peeked
-        } else {
-            val lease = documentStore.acquireLease(docId)
-            lease.document
-        }
+        val doc =
+            if (peeked != null) {
+                peeked
+            } else {
+                val lease = documentStore.acquireLease(docId)
+                lease.document
+            }
         return if (doc is Text) {
             DocumentReplicator.forText(docId, doc, room, scope)
         } else {
@@ -398,7 +416,10 @@ public class LavaSyncCoordinator(
         }
     }
 
-    override fun connectTreeReplication(room: Room, rootId: String): TreeReplicator<LavaNodeKind, LavaNodeMetadata> {
+    override fun connectTreeReplication(
+        room: Room,
+        rootId: String,
+    ): TreeReplicator<LavaNodeKind, LavaNodeMetadata> {
         val internalRoot = (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId)
         val tree = internalRoot?.tree ?: error("Root $rootId not found")
         return TreeReplicator(
@@ -412,12 +433,13 @@ public class LavaSyncCoordinator(
     }
 
     override fun connectPresenceChannel(room: Room, docId: String): PresenceChannel? {
-        val channel = PresenceChannel(
-            room = room,
-            docId = docId,
-            localPeerId = presenceService.localPeerId,
-            scope = scope,
-        )
+        val channel =
+            PresenceChannel(
+                room = room,
+                docId = docId,
+                localPeerId = presenceService.localPeerId,
+                scope = scope,
+            )
         presenceService.bindPresenceChannel(docId, channel)
         return channel
     }

@@ -10,12 +10,11 @@ package io.github.ptitjes.lava.core.crdt.rope
  */
 internal interface Monoid<M> {
     val zero: M
+
     fun combine(a: M, b: M): M
 }
 
-/**
- * Measures an individual element [E] into its monoid summary [M].
- */
+/** Measures an individual element [E] into its monoid summary [M]. */
 internal fun interface Measurer<in E, out M> {
     fun measure(element: E): M
 }
@@ -23,9 +22,10 @@ internal fun interface Measurer<in E, out M> {
 /**
  * Result of a prefix metric search in [MetricBTree.findByMetric].
  *
- * @param index 0-based element index in `0..size` where the predicate first became true
- *   (or `size` if the predicate remained false across the entire tree)
- * @param prefixMetric the accumulated monoid summary of all elements strictly before [index] (`0 until index`)
+ * @param index 0-based element index in `0..size` where the predicate first became true (or `size`
+ *   if the predicate remained false across the entire tree)
+ * @param prefixMetric the accumulated monoid summary of all elements strictly before [index] (`0
+ *   until index`)
  * @param element the element at [index], or `null` if `index == size`
  * @param elementMetric the monoid summary of [element], or `monoid.zero` if `index == size`
  */
@@ -37,42 +37,46 @@ internal data class MetricLookup<out E, out M>(
 )
 
 /**
- * Generic, immutable, persistent (path-copied) augmented B-tree parameterized by
- * a [Monoid] summary [M] and item [Measurer] for elements [E].
+ * Generic, immutable, persistent (path-copied) augmented B-tree parameterized by a [Monoid] summary
+ * [M] and item [Measurer] for elements [E].
  *
  * Supports:
  * - $O(N)$ bottom-up bulk construction ([fromList], [build])
  * - $O(\log N)$ point insertion ([insert]) and batch insertion ([insertAll])
  * - $O(\log N)$ point removal ([removeAt]) and range removal ([removeRange])
  * - $O(\log N)$ in-place element replacement ([set], [update])
- * - $O(\log N)$ prefix metric search ([findByMetric]) and prefix summary ([prefixSummary], [rangeSummary])
+ * - $O(\log N)$ prefix metric search ([findByMetric]) and prefix summary ([prefixSummary],
+ *   [rangeSummary])
  * - $O(\log N + K)$ range traversal ([forEachRange], [subList], [foldRange])
  */
-internal class MetricBTree<E, M> private constructor(
+internal class MetricBTree<E, M>
+private constructor(
     val monoid: Monoid<M>,
     val measurer: Measurer<E, M>,
     val minDegree: Int,
     internal val root: Node<E, M>,
 ) : Iterable<E> {
 
-    public val maxChildren: Int get() = 2 * minDegree
+    public val maxChildren: Int
+        get() = 2 * minDegree
 
     /** Total number of elements stored in the tree. */
-    public val size: Int get() = root.size
+    public val size: Int
+        get() = root.size
 
     /** Aggregate monoid summary across all elements in the tree. */
-    public val summary: M get() = root.summary
+    public val summary: M
+        get() = root.summary
 
     /** Height of the B-tree (0 for a single leaf root). */
-    public val height: Int get() = root.height
+    public val height: Int
+        get() = root.height
 
     public fun isEmpty(): Boolean = root.size == 0
 
     public fun isNotEmpty(): Boolean = root.size > 0
 
-    /**
-     * Retrieve the element at 0-based [index] in $O(\log N)$ time.
-     */
+    /** Retrieve the element at 0-based [index] in $O(\log N)$ time. */
     public operator fun get(index: Int): E {
         if (index < 0 || index >= size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
@@ -80,9 +84,7 @@ internal class MetricBTree<E, M> private constructor(
         return getInNode(root, index)
     }
 
-    /**
-     * Retrieve the element at 0-based [index] or `null` if out of bounds.
-     */
+    /** Retrieve the element at 0-based [index] or `null` if out of bounds. */
     public fun getOrNull(index: Int): E? {
         if (index < 0 || index >= size) return null
         return getInNode(root, index)
@@ -119,7 +121,8 @@ internal class MetricBTree<E, M> private constructor(
     }
 
     /**
-     * Transform the element at 0-based [index] using [transform] in $O(\log N)$ time via path copying.
+     * Transform the element at 0-based [index] using [transform] in $O(\log N)$ time via path
+     * copying.
      */
     public fun update(index: Int, transform: (E) -> E): MetricBTree<E, M> {
         if (index < 0 || index >= size) {
@@ -172,28 +175,27 @@ internal class MetricBTree<E, M> private constructor(
         }
     }
 
-    /**
-     * Insert a single [element] at 0-based [index] (in `0..size`) in $O(\log N)$ time.
-     */
+    /** Insert a single [element] at 0-based [index] (in `0..size`) in $O(\log N)$ time. */
     public fun insert(index: Int, element: E): MetricBTree<E, M> {
         if (index < 0 || index > size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
         }
         val metric = measurer.measure(element)
         val splitResult = insertInNode(root, index, element, metric)
-        val newRoot = if (splitResult.right == null) {
-            splitResult.left
-        } else {
-            makeInternal(listOf(splitResult.left, splitResult.right))
-        }
+        val newRoot =
+            if (splitResult.right == null) {
+                splitResult.left
+            } else {
+                makeInternal(listOf(splitResult.left, splitResult.right))
+            }
         return MetricBTree(monoid, measurer, minDegree, newRoot)
     }
 
     /**
      * Insert a collection of [elements] starting at 0-based [index] (in `0..size`).
      *
-     * For small batches, performs $O(K \log N)$ point insertions; for larger batches,
-     * uses tree split/join or bulk construction.
+     * For small batches, performs $O(K \log N)$ point insertions; for larger batches, uses tree
+     * split/join or bulk construction.
      */
     public fun insertAll(index: Int, elements: Collection<E>): MetricBTree<E, M> {
         if (index < 0 || index > size) {
@@ -245,14 +247,16 @@ internal class MetricBTree<E, M> private constructor(
                     InsertSplit(makeLeaf(newItems, newMetrics))
                 } else {
                     val mid = newItems.size / 2
-                    val leftLeaf = makeLeaf(
-                        ArrayList(newItems.subList(0, mid)),
-                        ArrayList(newMetrics.subList(0, mid)),
-                    )
-                    val rightLeaf = makeLeaf(
-                        ArrayList(newItems.subList(mid, newItems.size)),
-                        ArrayList(newMetrics.subList(mid, newMetrics.size)),
-                    )
+                    val leftLeaf =
+                        makeLeaf(
+                            ArrayList(newItems.subList(0, mid)),
+                            ArrayList(newMetrics.subList(0, mid)),
+                        )
+                    val rightLeaf =
+                        makeLeaf(
+                            ArrayList(newItems.subList(mid, newItems.size)),
+                            ArrayList(newMetrics.subList(mid, newMetrics.size)),
+                        )
                     InsertSplit(leftLeaf, rightLeaf)
                 }
             }
@@ -282,7 +286,8 @@ internal class MetricBTree<E, M> private constructor(
                 } else {
                     val mid = newChildren.size / 2
                     val leftInternal = makeInternal(ArrayList(newChildren.subList(0, mid)))
-                    val rightInternal = makeInternal(ArrayList(newChildren.subList(mid, newChildren.size)))
+                    val rightInternal =
+                        makeInternal(ArrayList(newChildren.subList(mid, newChildren.size)))
                     InsertSplit(leftInternal, rightInternal)
                 }
             }
@@ -301,9 +306,7 @@ internal class MetricBTree<E, M> private constructor(
         return MetricBTree(monoid, measurer, minDegree, normalizedRoot)
     }
 
-    /**
-     * Remove all elements in [range] (`range.first..range.last` inclusive).
-     */
+    /** Remove all elements in [range] (`range.first..range.last` inclusive). */
     public fun removeRange(range: IntRange): MetricBTree<E, M> {
         if (range.isEmpty()) return this
         val start = range.first
@@ -370,10 +373,11 @@ internal class MetricBTree<E, M> private constructor(
         }
     }
 
-    private fun childCapacity(child: Node<E, M>): Int = when (child) {
-        is Node.Leaf -> child.items.size
-        is Node.Internal -> child.children.size
-    }
+    private fun childCapacity(child: Node<E, M>): Int =
+        when (child) {
+            is Node.Leaf -> child.items.size
+            is Node.Internal -> child.children.size
+        }
 
     private fun rebalanceChildIfNeeded(children: ArrayList<Node<E, M>>, idx: Int) {
         val child = children[idx]
@@ -419,23 +423,26 @@ internal class MetricBTree<E, M> private constructor(
                 val movedMetric = left.metrics.last()
                 val newLeftItems = ArrayList(left.items.subList(0, left.items.size - 1))
                 val newLeftMetrics = ArrayList(left.metrics.subList(0, left.metrics.size - 1))
-                val newRightItems = ArrayList<E>(right.items.size + 1).apply {
-                    add(movedItem)
-                    addAll(right.items)
-                }
-                val newRightMetrics = ArrayList<M>(right.metrics.size + 1).apply {
-                    add(movedMetric)
-                    addAll(right.metrics)
-                }
+                val newRightItems =
+                    ArrayList<E>(right.items.size + 1).apply {
+                        add(movedItem)
+                        addAll(right.items)
+                    }
+                val newRightMetrics =
+                    ArrayList<M>(right.metrics.size + 1).apply {
+                        add(movedMetric)
+                        addAll(right.metrics)
+                    }
                 makeLeaf(newLeftItems, newLeftMetrics) to makeLeaf(newRightItems, newRightMetrics)
             }
             left is Node.Internal && right is Node.Internal -> {
                 val movedChild = left.children.last()
                 val newLeftChildren = ArrayList(left.children.subList(0, left.children.size - 1))
-                val newRightChildren = ArrayList<Node<E, M>>(right.children.size + 1).apply {
-                    add(movedChild)
-                    addAll(right.children)
-                }
+                val newRightChildren =
+                    ArrayList<Node<E, M>>(right.children.size + 1).apply {
+                        add(movedChild)
+                        addAll(right.children)
+                    }
                 makeInternal(newLeftChildren) to makeInternal(newRightChildren)
             }
             else -> error("Mismatched node types at same depth")
@@ -447,24 +454,27 @@ internal class MetricBTree<E, M> private constructor(
             left is Node.Leaf && right is Node.Leaf -> {
                 val movedItem = right.items.first()
                 val movedMetric = right.metrics.first()
-                val newLeftItems = ArrayList<E>(left.items.size + 1).apply {
-                    addAll(left.items)
-                    add(movedItem)
-                }
-                val newLeftMetrics = ArrayList<M>(left.metrics.size + 1).apply {
-                    addAll(left.metrics)
-                    add(movedMetric)
-                }
+                val newLeftItems =
+                    ArrayList<E>(left.items.size + 1).apply {
+                        addAll(left.items)
+                        add(movedItem)
+                    }
+                val newLeftMetrics =
+                    ArrayList<M>(left.metrics.size + 1).apply {
+                        addAll(left.metrics)
+                        add(movedMetric)
+                    }
                 val newRightItems = ArrayList(right.items.subList(1, right.items.size))
                 val newRightMetrics = ArrayList(right.metrics.subList(1, right.metrics.size))
                 makeLeaf(newLeftItems, newLeftMetrics) to makeLeaf(newRightItems, newRightMetrics)
             }
             left is Node.Internal && right is Node.Internal -> {
                 val movedChild = right.children.first()
-                val newLeftChildren = ArrayList<Node<E, M>>(left.children.size + 1).apply {
-                    addAll(left.children)
-                    add(movedChild)
-                }
+                val newLeftChildren =
+                    ArrayList<Node<E, M>>(left.children.size + 1).apply {
+                        addAll(left.children)
+                        add(movedChild)
+                    }
                 val newRightChildren = ArrayList(right.children.subList(1, right.children.size))
                 makeInternal(newLeftChildren) to makeInternal(newRightChildren)
             }
@@ -475,30 +485,31 @@ internal class MetricBTree<E, M> private constructor(
     private fun mergeNodes(left: Node<E, M>, right: Node<E, M>): Node<E, M> {
         return when {
             left is Node.Leaf && right is Node.Leaf -> {
-                val newItems = ArrayList<E>(left.items.size + right.items.size).apply {
-                    addAll(left.items)
-                    addAll(right.items)
-                }
-                val newMetrics = ArrayList<M>(left.metrics.size + right.metrics.size).apply {
-                    addAll(left.metrics)
-                    addAll(right.metrics)
-                }
+                val newItems =
+                    ArrayList<E>(left.items.size + right.items.size).apply {
+                        addAll(left.items)
+                        addAll(right.items)
+                    }
+                val newMetrics =
+                    ArrayList<M>(left.metrics.size + right.metrics.size).apply {
+                        addAll(left.metrics)
+                        addAll(right.metrics)
+                    }
                 makeLeaf(newItems, newMetrics)
             }
             left is Node.Internal && right is Node.Internal -> {
-                val newChildren = ArrayList<Node<E, M>>(left.children.size + right.children.size).apply {
-                    addAll(left.children)
-                    addAll(right.children)
-                }
+                val newChildren =
+                    ArrayList<Node<E, M>>(left.children.size + right.children.size).apply {
+                        addAll(left.children)
+                        addAll(right.children)
+                    }
                 makeInternal(newChildren)
             }
             else -> error("Mismatched node types at same depth")
         }
     }
 
-    /**
-     * Concatenate this tree with [other] in $O(\log N)$ time.
-     */
+    /** Concatenate this tree with [other] in $O(\log N)$ time. */
     public fun concat(other: MetricBTree<E, M>): MetricBTree<E, M> {
         if (this.isEmpty()) return other
         if (other.isEmpty()) return this
@@ -517,30 +528,43 @@ internal class MetricBTree<E, M> private constructor(
                     } else if (left.items.size >= minDegree && right.items.size >= minDegree) {
                         makeInternal(listOf(left, right))
                     } else {
-                        val allItems = ArrayList<E>(total).apply {
-                            addAll(left.items)
-                            addAll(right.items)
-                        }
-                        val allMetrics = ArrayList<M>(total).apply {
-                            addAll(left.metrics)
-                            addAll(right.metrics)
-                        }
+                        val allItems =
+                            ArrayList<E>(total).apply {
+                                addAll(left.items)
+                                addAll(right.items)
+                            }
+                        val allMetrics =
+                            ArrayList<M>(total).apply {
+                                addAll(left.metrics)
+                                addAll(right.metrics)
+                            }
                         val mid = total / 2
-                        val l = makeLeaf(ArrayList(allItems.subList(0, mid)), ArrayList(allMetrics.subList(0, mid)))
-                        val r = makeLeaf(ArrayList(allItems.subList(mid, total)), ArrayList(allMetrics.subList(mid, total)))
+                        val l =
+                            makeLeaf(
+                                ArrayList(allItems.subList(0, mid)),
+                                ArrayList(allMetrics.subList(0, mid)),
+                            )
+                        val r =
+                            makeLeaf(
+                                ArrayList(allItems.subList(mid, total)),
+                                ArrayList(allMetrics.subList(mid, total)),
+                            )
                         makeInternal(listOf(l, r))
                     }
                 } else if (left is Node.Internal && right is Node.Internal) {
                     val total = left.children.size + right.children.size
                     if (total <= maxChildren) {
                         mergeNodes(left, right)
-                    } else if (left.children.size >= minDegree && right.children.size >= minDegree) {
+                    } else if (
+                        left.children.size >= minDegree && right.children.size >= minDegree
+                    ) {
                         makeInternal(listOf(left, right))
                     } else {
-                        val allChildren = ArrayList<Node<E, M>>(total).apply {
-                            addAll(left.children)
-                            addAll(right.children)
-                        }
+                        val allChildren =
+                            ArrayList<Node<E, M>>(total).apply {
+                                addAll(left.children)
+                                addAll(right.children)
+                            }
                         val mid = total / 2
                         val l = makeInternal(ArrayList(allChildren.subList(0, mid)))
                         val r = makeInternal(ArrayList(allChildren.subList(mid, total)))
@@ -555,11 +579,12 @@ internal class MetricBTree<E, M> private constructor(
                 val lastIdx = left.children.size - 1
                 val mergedLast = joinNodes(left.children[lastIdx], right)
                 if (mergedLast.height < left.height - 1) {
-                    val leftWithoutLast = if (left.children.size - 1 == 1) {
-                        left.children[0]
-                    } else {
-                        makeInternal(left.children.subList(0, lastIdx))
-                    }
+                    val leftWithoutLast =
+                        if (left.children.size - 1 == 1) {
+                            left.children[0]
+                        } else {
+                            makeInternal(left.children.subList(0, lastIdx))
+                        }
                     joinNodes(leftWithoutLast, mergedLast)
                 } else {
                     val newChildren = ArrayList<Node<E, M>>(left.children.size + 1)
@@ -589,11 +614,12 @@ internal class MetricBTree<E, M> private constructor(
                 right as Node.Internal
                 val mergedFirst = joinNodes(left, right.children[0])
                 if (mergedFirst.height < right.height - 1) {
-                    val rightWithoutFirst = if (right.children.size - 1 == 1) {
-                        right.children[1]
-                    } else {
-                        makeInternal(right.children.subList(1, right.children.size))
-                    }
+                    val rightWithoutFirst =
+                        if (right.children.size - 1 == 1) {
+                            right.children[1]
+                        } else {
+                            makeInternal(right.children.subList(1, right.children.size))
+                        }
                     joinNodes(mergedFirst, rightWithoutFirst)
                 } else {
                     val newChildren = ArrayList<Node<E, M>>(right.children.size + 1)
@@ -625,7 +651,8 @@ internal class MetricBTree<E, M> private constructor(
     }
 
     /**
-     * Split the tree at 0-based [index] into `left` (`0 until index`) and `right` (`index until size`) in $O(\log N)$ time.
+     * Split the tree at 0-based [index] into `left` (`0 until index`) and `right` (`index until
+     * size`) in $O(\log N)$ time.
      */
     public fun splitAt(index: Int): Pair<MetricBTree<E, M>, MetricBTree<E, M>> {
         if (index < 0 || index > size) {
@@ -660,53 +687,68 @@ internal class MetricBTree<E, M> private constructor(
                 val targetChild = node.children[childIdx]
                 val rightSiblings = node.children.subList(childIdx + 1, node.children.size)
 
-                var leftAcc: Node<E, M>? = when {
-                    leftSiblings.isEmpty() -> null
-                    leftSiblings.size == 1 -> leftSiblings[0]
-                    else -> makeInternal(ArrayList(leftSiblings))
-                }
-                var rightAcc: Node<E, M>? = when {
-                    rightSiblings.isEmpty() -> null
-                    rightSiblings.size == 1 -> rightSiblings[0]
-                    else -> makeInternal(ArrayList(rightSiblings))
-                }
+                var leftAcc: Node<E, M>? =
+                    when {
+                        leftSiblings.isEmpty() -> null
+                        leftSiblings.size == 1 -> leftSiblings[0]
+                        else -> makeInternal(ArrayList(leftSiblings))
+                    }
+                var rightAcc: Node<E, M>? =
+                    when {
+                        rightSiblings.isEmpty() -> null
+                        rightSiblings.size == 1 -> rightSiblings[0]
+                        else -> makeInternal(ArrayList(rightSiblings))
+                    }
 
                 when {
                     rem == 0 -> {
-                        rightAcc = if (rightAcc == null) targetChild else joinNodes(targetChild, shrinkRoot(rightAcc))
+                        rightAcc =
+                            if (rightAcc == null) targetChild
+                            else joinNodes(targetChild, shrinkRoot(rightAcc))
                     }
                     rem == targetChild.size -> {
-                        leftAcc = if (leftAcc == null) targetChild else joinNodes(shrinkRoot(leftAcc), targetChild)
+                        leftAcc =
+                            if (leftAcc == null) targetChild
+                            else joinNodes(shrinkRoot(leftAcc), targetChild)
                     }
                     else -> {
                         val (splitL, splitR) = splitNodeAt(targetChild, rem)
                         val normL = shrinkRoot(splitL)
                         val normR = shrinkRoot(splitR)
                         if (normL.size > 0) {
-                            leftAcc = if (leftAcc == null) normL else joinNodes(shrinkRoot(leftAcc), normL)
+                            leftAcc =
+                                if (leftAcc == null) normL
+                                else joinNodes(shrinkRoot(leftAcc), normL)
                         }
                         if (normR.size > 0) {
-                            rightAcc = if (rightAcc == null) normR else joinNodes(normR, shrinkRoot(rightAcc))
+                            rightAcc =
+                                if (rightAcc == null) normR
+                                else joinNodes(normR, shrinkRoot(rightAcc))
                         }
                     }
                 }
 
-                val finalLeft = leftAcc?.let { shrinkRoot(it) } ?: Node.Leaf(emptyList(), emptyList(), monoid.zero)
-                val finalRight = rightAcc?.let { shrinkRoot(it) } ?: Node.Leaf(emptyList(), emptyList(), monoid.zero)
+                val finalLeft =
+                    leftAcc?.let { shrinkRoot(it) }
+                        ?: Node.Leaf(emptyList(), emptyList(), monoid.zero)
+                val finalRight =
+                    rightAcc?.let { shrinkRoot(it) }
+                        ?: Node.Leaf(emptyList(), emptyList(), monoid.zero)
                 finalLeft to finalRight
             }
         }
     }
 
     /**
-     * Find the first element position where [predicate] becomes `true` on the inclusive prefix summary
-     * `combine(prefixSummary, elementMetric)` in $O(\log N)$ time.
+     * Find the first element position where [predicate] becomes `true` on the inclusive prefix
+     * summary `combine(prefixSummary, elementMetric)` in $O(\log N)$ time.
      *
-     * [predicate] must be monotonic with respect to prefix accumulation (once `true`, it remains `true`
-     * for all larger prefixes).
+     * [predicate] must be monotonic with respect to prefix accumulation (once `true`, it remains
+     * `true` for all larger prefixes).
      *
      * If [predicate] is `false` even for the entire tree's [summary], returns a [MetricLookup] with
-     * `index = size`, `prefixMetric = summary`, `element = null`, and `elementMetric = monoid.zero`.
+     * `index = size`, `prefixMetric = summary`, `element = null`, and `elementMetric =
+     * monoid.zero`.
      */
     public fun findByMetric(predicate: (M) -> Boolean): MetricLookup<E, M> {
         if (isEmpty()) {
@@ -779,11 +821,14 @@ internal class MetricBTree<E, M> private constructor(
     }
 
     /**
-     * Compute the accumulated monoid summary of all elements in `0 until endExclusive` in $O(\log N)$ time.
+     * Compute the accumulated monoid summary of all elements in `0 until endExclusive` in $O(\log
+     * N)$ time.
      */
     public fun prefixSummary(endExclusive: Int): M {
         if (endExclusive < 0 || endExclusive > size) {
-            throw IndexOutOfBoundsException("endExclusive $endExclusive out of bounds for size $size")
+            throw IndexOutOfBoundsException(
+                "endExclusive $endExclusive out of bounds for size $size",
+            )
         }
         if (endExclusive == 0) return monoid.zero
         if (endExclusive == size) return root.summary
@@ -818,11 +863,14 @@ internal class MetricBTree<E, M> private constructor(
     }
 
     /**
-     * Compute the accumulated monoid summary of elements in `startIndex until endExclusive` in $O(\log N)$ time.
+     * Compute the accumulated monoid summary of elements in `startIndex until endExclusive` in
+     * $O(\log N)$ time.
      */
     public fun rangeSummary(startIndex: Int, endExclusive: Int): M {
         if (startIndex < 0 || endExclusive > size || startIndex > endExclusive) {
-            throw IndexOutOfBoundsException("Range $startIndex..<$endExclusive out of bounds for size $size")
+            throw IndexOutOfBoundsException(
+                "Range $startIndex..<$endExclusive out of bounds for size $size",
+            )
         }
         if (startIndex == endExclusive) return monoid.zero
         if (startIndex == 0 && endExclusive == size) return root.summary
@@ -831,7 +879,8 @@ internal class MetricBTree<E, M> private constructor(
     }
 
     /**
-     * Compute the accumulated monoid summary of elements in [range] (`range.first..range.last` inclusive).
+     * Compute the accumulated monoid summary of elements in [range] (`range.first..range.last`
+     * inclusive).
      */
     public fun rangeSummary(range: IntRange): M {
         if (range.isEmpty()) return monoid.zero
@@ -870,12 +919,12 @@ internal class MetricBTree<E, M> private constructor(
         }
     }
 
-    /**
-     * Visit every element in `startIndex until endExclusive` in $O(\log N + K)$ time.
-     */
+    /** Visit every element in `startIndex until endExclusive` in $O(\log N + K)$ time. */
     public fun forEachRange(startIndex: Int = 0, endExclusive: Int = size, action: (E) -> Unit) {
         if (startIndex < 0 || endExclusive > size || startIndex > endExclusive) {
-            throw IndexOutOfBoundsException("Range $startIndex..<$endExclusive out of bounds for size $size")
+            throw IndexOutOfBoundsException(
+                "Range $startIndex..<$endExclusive out of bounds for size $size",
+            )
         }
         if (startIndex == endExclusive) return
         forEachInNode(root, startIndex, endExclusive, action)
@@ -916,7 +965,8 @@ internal class MetricBTree<E, M> private constructor(
     }
 
     /**
-     * Visit every element in `startIndex until endExclusive` along with its 0-based index and item metric.
+     * Visit every element in `startIndex until endExclusive` along with its 0-based index and item
+     * metric.
      */
     public fun forEachIndexedRange(
         startIndex: Int = 0,
@@ -924,7 +974,9 @@ internal class MetricBTree<E, M> private constructor(
         action: (index: Int, element: E, metric: M) -> Unit,
     ) {
         if (startIndex < 0 || endExclusive > size || startIndex > endExclusive) {
-            throw IndexOutOfBoundsException("Range $startIndex..<$endExclusive out of bounds for size $size")
+            throw IndexOutOfBoundsException(
+                "Range $startIndex..<$endExclusive out of bounds for size $size",
+            )
         }
         if (startIndex == endExclusive) return
         forEachIndexedInNode(root, 0, startIndex, endExclusive, action)
@@ -954,7 +1006,13 @@ internal class MetricBTree<E, M> private constructor(
                     if (start < childEnd) {
                         val subStart = (start - childStart).coerceAtLeast(0)
                         val subEnd = (end - childStart).coerceAtMost(child.size)
-                        forEachIndexedInNode(child, baseIndex + childStart, subStart, subEnd, action)
+                        forEachIndexedInNode(
+                            child,
+                            baseIndex + childStart,
+                            subStart,
+                            subEnd,
+                            action,
+                        )
                     }
                     offset = childEnd
                 }
@@ -966,7 +1024,8 @@ internal class MetricBTree<E, M> private constructor(
      * Prune-capable traversal over `startIndex until endExclusive`.
      *
      * [shouldVisitSubtree] receives `(subtreeStartIndex, subtreeEndExclusive, subtreeSummary)` and
-     * returns `true` if the subtree should be descended into, allowing $O(\log N + K)$ filtered queries.
+     * returns `true` if the subtree should be descended into, allowing $O(\log N + K)$ filtered
+     * queries.
      */
     public fun queryRange(
         startIndex: Int = 0,
@@ -975,7 +1034,9 @@ internal class MetricBTree<E, M> private constructor(
         visitor: (index: Int, element: E, metric: M) -> Unit,
     ) {
         if (startIndex < 0 || endExclusive > size || startIndex > endExclusive) {
-            throw IndexOutOfBoundsException("Range $startIndex..<$endExclusive out of bounds for size $size")
+            throw IndexOutOfBoundsException(
+                "Range $startIndex..<$endExclusive out of bounds for size $size",
+            )
         }
         if (startIndex == endExclusive || isEmpty()) return
         queryInNode(root, 0, startIndex, endExclusive, shouldVisitSubtree, visitor)
@@ -1011,7 +1072,14 @@ internal class MetricBTree<E, M> private constructor(
                     if (start < childEnd) {
                         val subStart = (start - childStart).coerceAtLeast(0)
                         val subEnd = (end - childStart).coerceAtMost(child.size)
-                        queryInNode(child, baseIndex + childStart, subStart, subEnd, shouldVisitSubtree, visitor)
+                        queryInNode(
+                            child,
+                            baseIndex + childStart,
+                            subStart,
+                            subEnd,
+                            shouldVisitSubtree,
+                            visitor,
+                        )
                     }
                     offset = childEnd
                 }
@@ -1019,9 +1087,7 @@ internal class MetricBTree<E, M> private constructor(
         }
     }
 
-    /**
-     * Fold elements in `startIndex until endExclusive` into an accumulator [R].
-     */
+    /** Fold elements in `startIndex until endExclusive` into an accumulator [R]. */
     public fun <R> foldRange(
         startIndex: Int = 0,
         endExclusive: Int = size,
@@ -1035,12 +1101,12 @@ internal class MetricBTree<E, M> private constructor(
         return acc
     }
 
-    /**
-     * Extract a list of elements in `startIndex until endExclusive` in $O(\log N + K)$ time.
-     */
+    /** Extract a list of elements in `startIndex until endExclusive` in $O(\log N + K)$ time. */
     public fun subList(startIndex: Int, endExclusive: Int): List<E> {
         if (startIndex < 0 || endExclusive > size || startIndex > endExclusive) {
-            throw IndexOutOfBoundsException("Range $startIndex..<$endExclusive out of bounds for size $size")
+            throw IndexOutOfBoundsException(
+                "Range $startIndex..<$endExclusive out of bounds for size $size",
+            )
         }
         val count = endExclusive - startIndex
         if (count == 0) return emptyList()
@@ -1049,15 +1115,14 @@ internal class MetricBTree<E, M> private constructor(
         return result
     }
 
-    /**
-     * Return all elements in sequence order as a [List].
-     */
+    /** Return all elements in sequence order as a [List]. */
     public fun toList(): List<E> = subList(0, size)
 
     override fun iterator(): Iterator<E> = toList().iterator()
 
     /**
-     * Verify all B-tree structural and monoid summary invariants (intended for tests and assertions).
+     * Verify all B-tree structural and monoid summary invariants (intended for tests and
+     * assertions).
      */
     public fun checkInvariants() {
         checkNodeInvariants(root, isRoot = true)
@@ -1149,8 +1214,11 @@ internal class MetricBTree<E, M> private constructor(
             val metrics: List<M>,
             override val summary: M,
         ) : Node<E, M>() {
-            override val size: Int get() = items.size
-            override val height: Int get() = 0
+            override val size: Int
+                get() = items.size
+
+            override val height: Int
+                get() = 0
         }
 
         class Internal<E, M>(
@@ -1164,9 +1232,7 @@ internal class MetricBTree<E, M> private constructor(
     public companion object {
         public const val DEFAULT_MIN_DEGREE: Int = 16
 
-        /**
-         * Create an empty [MetricBTree].
-         */
+        /** Create an empty [MetricBTree]. */
         public fun <E, M> empty(
             monoid: Monoid<M>,
             measurer: Measurer<E, M>,
@@ -1177,9 +1243,7 @@ internal class MetricBTree<E, M> private constructor(
             return MetricBTree(monoid, measurer, minDegree, emptyRoot)
         }
 
-        /**
-         * Construct a [MetricBTree] from [elements] in $O(N)$ bottom-up bulk construction.
-         */
+        /** Construct a [MetricBTree] from [elements] in $O(N)$ bottom-up bulk construction. */
         public fun <E, M> fromList(
             elements: List<E>,
             monoid: Monoid<M>,
@@ -1250,8 +1314,8 @@ internal class MetricBTree<E, M> private constructor(
         }
 
         /**
-         * Partition [total] items into chunks where every chunk has size in `minDegree..maxCap`
-         * (or a single chunk of size `total` if `total <= maxCap`).
+         * Partition [total] items into chunks where every chunk has size in `minDegree..maxCap` (or
+         * a single chunk of size `total` if `total <= maxCap`).
          */
         private fun partitionSizes(total: Int, maxCap: Int): IntArray {
             if (total <= maxCap) {

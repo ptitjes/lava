@@ -74,16 +74,16 @@ import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistr
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.time.Clock
 
 /**
  * Stage 1 Pure Text Editor composable (`lava:type:text`) backed by [TextEditorController].
  *
  * Mounts a single outer focus target, hardware key handler, pointer multi-click & drag selection
- * handler, and `EditorTextInputModifierNode` wrapping a `BlockId`-keyed `LazyColumn` of
- * lightweight [BlockTextCanvas] items.
+ * handler, and `EditorTextInputModifierNode` wrapping a `BlockId`-keyed `LazyColumn` of lightweight
+ * [BlockTextCanvas] items.
  */
 @Composable
 public fun TextEditorView(
@@ -99,8 +99,7 @@ public fun TextEditorView(
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
     val typography = LavaTheme.typography
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
+    @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
 
     val rope by controller.rope.collectAsState()
@@ -123,7 +122,8 @@ public fun TextEditorView(
         val req = revealRequest ?: return@LaunchedEffect
         val targetBlock = rope.blockById(req.blockId) ?: return@LaunchedEffect
         pulsedBlockId = req.blockId
-        val itemIdx = if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
+        val itemIdx =
+            if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
         listState.animateScrollToItem(itemIdx)
         pulseAlpha.snapTo(0f)
         pulseAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
@@ -134,10 +134,7 @@ public fun TextEditorView(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface)
-            .testTag("text_editor_view"),
+        modifier = modifier.fillMaxSize().background(colors.surface).testTag("text_editor_view"),
     ) {
         if (showTopToolbar) {
             EditorActionToolbar(
@@ -152,45 +149,43 @@ public fun TextEditorView(
         }
 
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .focusRequester(focusRequester)
-                .focusable()
-                .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
-                .onPreviewKeyEvent { event ->
-                    handleEditorHardwareKeyEvent(
-                        event = event,
+            modifier =
+                Modifier.weight(1f)
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .focusable()
+                    .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
+                    .onPreviewKeyEvent { event ->
+                        handleEditorHardwareKeyEvent(
+                            event = event,
+                            controller = controller,
+                            onCopyToClipboard = { text ->
+                                clipboardManager.setText(AnnotatedString(text))
+                            },
+                            onReadFromClipboard = {
+                                clipboardManager.getText()?.text
+                            },
+                        )
+                    }
+                    .editorPointerSelectionInput(
                         controller = controller,
-                        onCopyToClipboard = { text ->
-                            clipboardManager.setText(AnnotatedString(text))
-                        },
-                        onReadFromClipboard = {
-                            clipboardManager.getText()?.text
+                        layoutRegistry = layoutRegistry,
+                        listState = listState,
+                        onRequestFocus = {
+                            try {
+                                focusRequester.requestFocus()
+                            } catch (_: Exception) {}
                         },
                     )
-                }
-                .editorPointerSelectionInput(
-                    controller = controller,
-                    layoutRegistry = layoutRegistry,
-                    listState = listState,
-                    onRequestFocus = {
-                        try {
-                            focusRequester.requestFocus()
-                        } catch (_: Exception) {
-                        }
-                    },
-                )
-                .onGloballyPositioned { coords ->
-                    layoutRegistry.viewportCoordinates = coords
-                }
-                .testTag("text_editor_viewport"),
+                    .onGloballyPositioned { coords ->
+                        layoutRegistry.viewportCoordinates = coords
+                    }
+                    .testTag("text_editor_viewport"),
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = spacing.xl, vertical = spacing.lg),
+                modifier =
+                    Modifier.fillMaxSize().padding(horizontal = spacing.xl, vertical = spacing.lg),
             ) {
                 if (headerContent != null) {
                     item(key = "editor-header") {
@@ -203,35 +198,37 @@ public fun TextEditorView(
                     key = { block: BlockRange -> block.id },
                 ) { block ->
                     val blockText = rope.text(block.charRange)
-                    val styledRuns = remember(rope, block) {
-                        controller.styleProvider.provideStyledRuns(rope, block)
-                    }
-                    val blockIme = if (imeComposition?.blockId == block.id) {
-                        BlockImeOverlay(
-                            offsetInBlock = imeComposition!!.offsetInBlock,
-                            composingText = imeComposition!!.composingText,
-                            compositionSelection = imeComposition!!.compositionSelection,
-                        )
-                    } else {
-                        null
-                    }
-                    val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
-                    val pulseMod = if (isPulsed) {
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(spacing.xs))
-                            .background(colors.accentPrimary.copy(alpha = 0.12f * pulseAlpha.value))
-                            .border(
-                                1.5.dp,
-                                colors.accentPrimary.copy(alpha = 0.45f * pulseAlpha.value),
-                                RoundedCornerShape(spacing.xs),
+                    val styledRuns =
+                        remember(rope, block) {
+                            controller.styleProvider.provideStyledRuns(rope, block)
+                        }
+                    val blockIme =
+                        if (imeComposition?.blockId == block.id) {
+                            BlockImeOverlay(
+                                offsetInBlock = imeComposition!!.offsetInBlock,
+                                composingText = imeComposition!!.composingText,
+                                compositionSelection = imeComposition!!.compositionSelection,
                             )
-                            .padding(vertical = 2.dp)
-                    } else {
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                    }
+                        } else {
+                            null
+                        }
+                    val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
+                    val pulseMod =
+                        if (isPulsed) {
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(spacing.xs))
+                                .background(
+                                    colors.accentPrimary.copy(alpha = 0.12f * pulseAlpha.value),
+                                )
+                                .border(
+                                    1.5.dp,
+                                    colors.accentPrimary.copy(alpha = 0.45f * pulseAlpha.value),
+                                    RoundedCornerShape(spacing.xs),
+                                )
+                                .padding(vertical = 2.dp)
+                        } else {
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                        }
 
                     BlockTextCanvas(
                         blockId = block.id,
@@ -261,9 +258,13 @@ public fun TextEditorView(
             // Render active overlay (in Stage 1, InlineActionBar)
             when (val overlay = activeOverlay) {
                 is ActiveEditorOverlay.InlineActionBar -> {
-                    val selBounds = remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
-                        layoutRegistry.selectionAnchorBoundsInWindow(rope, overlay.selectionRange)
-                    }
+                    val selBounds =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                            layoutRegistry.selectionAnchorBoundsInWindow(
+                                rope,
+                                overlay.selectionRange,
+                            )
+                        }
                     val vpBounds = layoutRegistry.viewportBoundsInWindow
                     EditorInlineActionBar(
                         mode = mode,
@@ -272,10 +273,14 @@ public fun TextEditorView(
                         selectionBoundsInWindow = selBounds,
                         viewportBoundsInWindow = vpBounds,
                         onCut = {
-                            controller.cutSelection()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                            controller.cutSelection()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
+                            }
                         },
                         onCopy = {
-                            controller.copySelection()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                            controller.copySelection()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
+                            }
                         },
                         onPaste = {
                             clipboardManager.getText()?.text?.let { controller.pastePlainText(it) }
@@ -289,9 +294,7 @@ public fun TextEditorView(
     }
 }
 
-/**
- * Shared hardware keyboard handler for Stage 1, Stage 2, and Stage 3 editor viewports.
- */
+/** Shared hardware keyboard handler for Stage 1, Stage 2, and Stage 3 editor viewports. */
 public fun handleEditorHardwareKeyEvent(
     event: KeyEvent,
     controller: BaseEditorController<*, *, *, *>,
@@ -400,7 +403,8 @@ public fun handleEditorHardwareKeyEvent(
             controller.moveLineEnd(extendSelection = isShift)
             return true
         }
-        Key.Enter, Key.NumPadEnter -> {
+        Key.Enter,
+        Key.NumPadEnter -> {
             controller.insertNewline()
             return true
         }
@@ -425,11 +429,17 @@ public fun handleEditorHardwareKeyEvent(
 
     // Ignore modifier-only key presses
     when (event.key) {
-        Key.ShiftLeft, Key.ShiftRight,
-        Key.CtrlLeft, Key.CtrlRight,
-        Key.AltLeft, Key.AltRight,
-        Key.MetaLeft, Key.MetaRight,
-        Key.CapsLock, Key.ScrollLock, Key.NumLock -> return false
+        Key.ShiftLeft,
+        Key.ShiftRight,
+        Key.CtrlLeft,
+        Key.CtrlRight,
+        Key.AltLeft,
+        Key.AltRight,
+        Key.MetaLeft,
+        Key.MetaRight,
+        Key.CapsLock,
+        Key.ScrollLock,
+        Key.NumLock -> return false
     }
 
     // Printable character typing when no Ctrl/Meta modifier is held
@@ -458,7 +468,9 @@ public fun Modifier.editorPointerSelectionInput(
     layoutRegistry: VisibleBlockLayoutRegistry,
     listState: LazyListState,
     onRequestFocus: () -> Unit,
-    onCustomClick: ((hit: VisibleBlockLayoutRegistry.PointerHitResult, isModPressed: Boolean) -> Boolean)? = null,
+    onCustomClick:
+        ((hit: VisibleBlockLayoutRegistry.PointerHitResult, isModPressed: Boolean) -> Boolean)? =
+        null,
 ): Modifier {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -467,9 +479,7 @@ public fun Modifier.editorPointerSelectionInput(
     var lastClickOffset by remember { mutableStateOf(Offset.Zero) }
     var clickCount by remember { mutableIntStateOf(0) }
 
-    return this
-        .pointerHoverIcon(PointerIcon.Text)
-        .pointerInput(controller, layoutRegistry) {
+    return this.pointerHoverIcon(PointerIcon.Text).pointerInput(controller, layoutRegistry) {
         awaitPointerEventScope {
             var dragAnchorIndex: Int? = null
             var dragInitialWordRange: IntRange? = null
@@ -495,7 +505,9 @@ public fun Modifier.editorPointerSelectionInput(
 
                         if (!event.buttons.isPrimaryPressed) continue
 
-                        val isModPressed = event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed
+                        val isModPressed =
+                            event.keyboardModifiers.isCtrlPressed ||
+                                event.keyboardModifiers.isMetaPressed
                         if (onCustomClick != null && onCustomClick(hit, isModPressed)) {
                             dragAnchorIndex = null
                             dragInitialWordRange = null
@@ -557,7 +569,8 @@ public fun Modifier.editorPointerSelectionInput(
                             if (hit != null) {
                                 val initialWord = dragInitialWordRange
                                 if (initialWord != null) {
-                                    val currentWord = controller.resolveWordRangeAt(hit.documentIndex)
+                                    val currentWord =
+                                        controller.resolveWordRangeAt(hit.documentIndex)
                                     val currentWordStart = currentWord.first
                                     val currentWordEnd = currentWord.last + 1
                                     if (hit.documentIndex < initialWord.first) {
@@ -583,19 +596,26 @@ public fun Modifier.editorPointerSelectionInput(
                                 }
                             }
 
-                            // Auto-scroll when pointer is within 32.dp of top or bottom edge of viewport
+                            // Auto-scroll when pointer is within 32.dp of top or bottom edge of
+                            // viewport
                             val vpHeight = size.height.toFloat()
                             if (vpHeight > 0f) {
                                 when {
                                     pos.y < edgeThresholdPx && listState.canScrollBackward -> {
                                         scope.launch {
-                                            val firstIdx = (listState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+                                            val firstIdx =
+                                                (listState.firstVisibleItemIndex - 1).coerceAtLeast(
+                                                    0,
+                                                )
                                             listState.scrollToItem(firstIdx)
                                         }
                                     }
-                                    pos.y > vpHeight - edgeThresholdPx && listState.canScrollForward -> {
+                                    pos.y > vpHeight - edgeThresholdPx &&
+                                        listState.canScrollForward -> {
                                         scope.launch {
-                                            listState.scrollToItem(listState.firstVisibleItemIndex + 1)
+                                            listState.scrollToItem(
+                                                listState.firstVisibleItemIndex + 1,
+                                            )
                                         }
                                     }
                                 }

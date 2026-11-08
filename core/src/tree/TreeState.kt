@@ -10,8 +10,8 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
 /**
- * Composite CRDT state representing hierarchical tree topology, node metadata,
- * and node kind registries unified into a single join-semilattice conforming to [Quilted].
+ * Composite CRDT state representing hierarchical tree topology, node metadata, and node kind
+ * registries unified into a single join-semilattice conforming to [Quilted].
  *
  * Merging satisfies semilattice invariants:
  * - Commutativity: `a.piece(b) == b.piece(a)`
@@ -40,7 +40,8 @@ public data class TreeState<K, M>(
         )
     }
 
-    override fun causalDots(): Set<Dot> = tree.causalDots() + metadata.causalDots() + kinds.causalDots()
+    override fun causalDots(): Set<Dot> =
+        tree.causalDots() + metadata.causalDots() + kinds.causalDots()
 
     override fun causalFloor(): VersionVector =
         tree.causalFloor().ceilWith(metadata.causalFloor()).ceilWith(kinds.causalFloor())
@@ -80,8 +81,8 @@ public data class TreeState<K, M>(
     /**
      * Add a fresh node under [parent] tagged with ([replica], [timestamp]).
      *
-     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch],
-     * and the newly minted [nodeId] satisfying `priorState.piece(patch.delta) == state`.
+     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch], and the
+     * newly minted [nodeId] satisfying `priorState.piece(patch.delta) == state`.
      */
     public fun addNode(
         replica: ReplicaId,
@@ -95,16 +96,18 @@ public data class TreeState<K, M>(
         val metaPatch = this.metadata.set(replica, timestamp, nodeId, metadata)
         val kindPatch = this.kinds.set(replica, timestamp, nodeId, kind)
 
-        val deltaState = TreeState(
-            tree = treeResult.patch.delta,
-            metadata = metaPatch.delta,
-            kinds = kindPatch.delta,
-        )
-        val newState = TreeState(
-            tree = treeResult.tree,
-            metadata = this.metadata.piece(metaPatch.delta),
-            kinds = this.kinds.piece(kindPatch.delta),
-        )
+        val deltaState =
+            TreeState(
+                tree = treeResult.patch.delta,
+                metadata = metaPatch.delta,
+                kinds = kindPatch.delta,
+            )
+        val newState =
+            TreeState(
+                tree = treeResult.tree,
+                metadata = this.metadata.piece(metaPatch.delta),
+                kinds = this.kinds.piece(kindPatch.delta),
+            )
         return TreeEditResult(
             state = newState,
             patch = Patch(deltaState),
@@ -115,8 +118,8 @@ public data class TreeState<K, M>(
     /**
      * Move [nodeId] to [newParent] tagged with ([replica], [timestamp]).
      *
-     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch],
-     * and a boolean indicating whether the move was valid.
+     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch], and a
+     * boolean indicating whether the move was valid.
      */
     public fun move(
         replica: ReplicaId,
@@ -133,7 +136,9 @@ public data class TreeState<K, M>(
         if (!tree.contains(nodeId)) {
             return TreeEditResult(this, Patch(empty()), false)
         }
-        if (newParent != MovableTree.ROOT_ID && newParent != TRASH_ID && !tree.contains(newParent)) {
+        if (
+            newParent != MovableTree.ROOT_ID && newParent != TRASH_ID && !tree.contains(newParent)
+        ) {
             return TreeEditResult(this, Patch(empty()), false)
         }
         if (tree.isAncestor(ancestor = nodeId, descendant = newParent)) {
@@ -141,11 +146,12 @@ public data class TreeState<K, M>(
         }
 
         val (newTree, treePatch) = tree.move(replica, timestamp, nodeId, newParent)
-        val deltaState = TreeState<K, M>(
-            tree = treePatch.delta,
-            metadata = LWWMap.empty(),
-            kinds = LWWMap.empty(),
-        )
+        val deltaState =
+            TreeState<K, M>(
+                tree = treePatch.delta,
+                metadata = LWWMap.empty(),
+                kinds = LWWMap.empty(),
+            )
         val newState = copy(tree = newTree)
         return TreeEditResult(
             state = newState,
@@ -157,8 +163,8 @@ public data class TreeState<K, M>(
     /**
      * Update metadata for [nodeId] tagged with ([replica], [timestamp]).
      *
-     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch],
-     * and [Unit].
+     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch], and
+     * [Unit].
      */
     public fun updateMetadata(
         replica: ReplicaId,
@@ -167,11 +173,12 @@ public data class TreeState<K, M>(
         metadata: M,
     ): TreeEditResult<K, M, Unit> {
         val metaPatch = this.metadata.set(replica, timestamp, nodeId, metadata)
-        val deltaState = TreeState<K, M>(
-            tree = MovableTree.empty(),
-            metadata = metaPatch.delta,
-            kinds = LWWMap.empty(),
-        )
+        val deltaState =
+            TreeState<K, M>(
+                tree = MovableTree.empty(),
+                metadata = metaPatch.delta,
+                kinds = LWWMap.empty(),
+            )
         val newState = copy(metadata = this.metadata.piece(metaPatch.delta))
         return TreeEditResult(
             state = newState,
@@ -183,8 +190,8 @@ public data class TreeState<K, M>(
     /**
      * Update kind for [nodeId] tagged with ([replica], [timestamp]).
      *
-     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch],
-     * and [Unit].
+     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch], and
+     * [Unit].
      */
     public fun updateKind(
         replica: ReplicaId,
@@ -193,11 +200,12 @@ public data class TreeState<K, M>(
         kind: K,
     ): TreeEditResult<K, M, Unit> {
         val kindPatch = this.kinds.set(replica, timestamp, nodeId, kind)
-        val deltaState = TreeState<K, M>(
-            tree = MovableTree.empty(),
-            metadata = LWWMap.empty(),
-            kinds = kindPatch.delta,
-        )
+        val deltaState =
+            TreeState<K, M>(
+                tree = MovableTree.empty(),
+                metadata = LWWMap.empty(),
+                kinds = kindPatch.delta,
+            )
         val newState = copy(kinds = this.kinds.piece(kindPatch.delta))
         return TreeEditResult(
             state = newState,
@@ -211,8 +219,8 @@ public data class TreeState<K, M>(
      *
      * This preserves monotonic convergence under [piece] without reviving deleted nodes.
      *
-     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch],
-     * and a boolean indicating whether the deletion succeeded.
+     * Returns a [TreeEditResult] containing the updated state, the minimal delta [Patch], and a
+     * boolean indicating whether the deletion succeeded.
      */
     public fun deleteNode(
         replica: ReplicaId,
@@ -230,11 +238,12 @@ public data class TreeState<K, M>(
         }
 
         val (newTree, treePatch) = tree.move(replica, timestamp, nodeId, TRASH_ID)
-        val deltaState = TreeState<K, M>(
-            tree = treePatch.delta,
-            metadata = LWWMap.empty(),
-            kinds = LWWMap.empty(),
-        )
+        val deltaState =
+            TreeState<K, M>(
+                tree = treePatch.delta,
+                metadata = LWWMap.empty(),
+                kinds = LWWMap.empty(),
+            )
         val newState = copy(tree = newTree)
         return TreeEditResult(
             state = newState,

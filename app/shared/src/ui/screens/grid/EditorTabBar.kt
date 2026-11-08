@@ -36,9 +36,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.SplitVerticalIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
-/**
- * Tab header bar for a leaf editor pane.
- */
+/** Tab header bar for a leaf editor pane. */
 @Composable
 public fun EditorTabBar(
     leaf: PaneNode.Leaf,
@@ -50,17 +48,16 @@ public fun EditorTabBar(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(spacing.titleBarHeightDesktop)
-            .background(colors.surfaceTitleBar),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(spacing.titleBarHeightDesktop)
+                .background(colors.surfaceTitleBar),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Tab items strip
         Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -78,9 +75,7 @@ public fun EditorTabBar(
 
         // Action icons on trailing end: Split Horizontal, Split Vertical, Tear Off
         Row(
-            modifier = Modifier
-                .padding(horizontal = spacing.xs)
-                .fillMaxHeight(),
+            modifier = Modifier.padding(horizontal = spacing.xs).fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -88,10 +83,10 @@ public fun EditorTabBar(
             if (activeTab != null) {
                 // Tear off tab to detached desktop window
                 Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { eventSink(EditorGridScreen.Event.TearOffTab(activeTab.id)) },
+                    modifier =
+                        Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable {
+                            eventSink(EditorGridScreen.Event.TearOffTab(activeTab.id))
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     TearOffIcon(tint = colors.textSecondary, size = 13.dp)
@@ -100,10 +95,12 @@ public fun EditorTabBar(
 
             // Split pane horizontally (side-by-side)
             Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable { eventSink(EditorGridScreen.Event.SplitPane(leaf.id, SplitOrientation.HORIZONTAL)) },
+                modifier =
+                    Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable {
+                        eventSink(
+                            EditorGridScreen.Event.SplitPane(leaf.id, SplitOrientation.HORIZONTAL),
+                        )
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 SplitHorizontalIcon(tint = colors.textSecondary, size = 13.dp)
@@ -111,10 +108,12 @@ public fun EditorTabBar(
 
             // Split pane vertically (stacked)
             Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable { eventSink(EditorGridScreen.Event.SplitPane(leaf.id, SplitOrientation.VERTICAL)) },
+                modifier =
+                    Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable {
+                        eventSink(
+                            EditorGridScreen.Event.SplitPane(leaf.id, SplitOrientation.VERTICAL),
+                        )
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 SplitVerticalIcon(tint = colors.textSecondary, size = 13.dp)
@@ -139,28 +138,31 @@ public fun EditorTabItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    val background = when {
-        isActive -> colors.surface
-        isHovered -> colors.surfaceElevated
-        else -> colors.surfaceTitleBar
-    }
+    val background =
+        when {
+            isActive -> colors.surface
+            isHovered -> colors.surfaceElevated
+            else -> colors.surfaceTitleBar
+        }
 
     Row(
-        modifier = modifier
-            .fillMaxHeight()
-            .background(background)
-            .hoverable(interactionSource)
-            .clickable { onSelect() }
-            .padding(start = spacing.sm, end = spacing.xs),
+        modifier =
+            modifier
+                .fillMaxHeight()
+                .background(background)
+                .hoverable(interactionSource)
+                .clickable { onSelect() }
+                .padding(start = spacing.sm, end = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Tab Title Text
         Text(
             text = tab.title,
-            style = typography.bodySmall.copy(
-                fontStyle = if (tab.isPreview) FontStyle.Italic else FontStyle.Normal,
-                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-            ),
+            style =
+                typography.bodySmall.copy(
+                    fontStyle = if (tab.isPreview) FontStyle.Italic else FontStyle.Normal,
+                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                ),
             color = if (isActive) colors.textPrimary else colors.textSecondary,
             maxLines = 1,
             modifier = Modifier.padding(end = spacing.xs),
@@ -169,10 +171,8 @@ public fun EditorTabItem(
         // Pin Indicator
         if (tab.isPinned) {
             Box(
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .clickable { onUnpin() },
+                modifier =
+                    Modifier.size(16.dp).clip(RoundedCornerShape(2.dp)).clickable { onUnpin() },
                 contentAlignment = Alignment.Center,
             ) {
                 PinIcon(tint = colors.accentPrimary, size = 11.dp)
@@ -183,10 +183,8 @@ public fun EditorTabItem(
         // Close Button (visible when hovered or active)
         if (isHovered || isActive) {
             Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .clickable { onClose() },
+                modifier =
+                    Modifier.size(18.dp).clip(RoundedCornerShape(3.dp)).clickable { onClose() },
                 contentAlignment = Alignment.Center,
             ) {
                 CloseIcon(tint = colors.textSecondary, size = 10.dp)

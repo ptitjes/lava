@@ -19,9 +19,7 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
-/**
- * Custom [KSerializer] for [UndoableFugue].
- */
+/** Custom [KSerializer] for [UndoableFugue]. */
 public class UndoableFugueSerializer<V : Any>(
     valueSerializer: KSerializer<V>,
 ) : KSerializer<UndoableFugue<V>> {
@@ -78,8 +76,8 @@ public class UndoableFugueSerializer<V : Any>(
  * [FugueOp.Remove] operations for uncompacted elements. Active visibility is determined by
  * filtering out elements marked deleted in [deletions].
  *
- * Local insertions take an `entityIndex: Int` in `0..baseSequence.size` (resolved in $O(\log N)$
- * by the Rope), and deletions/undeletions operate strictly by [FugueId].
+ * Local insertions take an `entityIndex: Int` in `0..baseSequence.size` (resolved in $O(\log N)$ by
+ * the Rope), and deletions/undeletions operate strictly by [FugueId].
  */
 @Serializable(with = UndoableFugueSerializer::class)
 public class UndoableFugue<V : Any>(
@@ -88,7 +86,8 @@ public class UndoableFugue<V : Any>(
 ) : Quilted<UndoableFugue<V>> {
 
     /** Total number of entities in [baseSequence] (including uncompacted tombstones). */
-    public val entityCount: Int get() = baseSequence.size
+    public val entityCount: Int
+        get() = baseSequence.size
 
     /** Number of visible (non-deleted) elements in the sequence. */
     public val size: Int
@@ -126,9 +125,7 @@ public class UndoableFugue<V : Any>(
     /** Return all element IDs currently in deleted state. */
     public fun allDeletedIds(): Set<FugueId> = deletions.allDeleted()
 
-    /**
-     * Return all `baseSequence` insert operations in canonical Fugue sequence order.
-     */
+    /** Return all `baseSequence` insert operations in canonical Fugue sequence order. */
     public fun orderedBaseOps(): List<FugueOp.Insert<V>> {
         if (baseSequence.size == 0) return emptyList()
         val orderedIds = BTreeBaseTextRope.extractOrderedBaseIds(baseSequence)
@@ -141,17 +138,13 @@ public class UndoableFugue<V : Any>(
         return orderedIds.mapNotNull { opsById[it] }
     }
 
-    /**
-     * Return all visible (non-deleted) insert operations in sequence order.
-     */
+    /** Return all visible (non-deleted) insert operations in sequence order. */
     public fun visibleOps(): List<FugueOp.Insert<V>> {
         if (baseSequence.size == 0) return emptyList()
         return orderedBaseOps().filter { !deletions.isDeleted(it.id) }
     }
 
-    /**
-     * Retrieve the [FugueId] of the entity at `baseSequence` [entityIndex].
-     */
+    /** Retrieve the [FugueId] of the entity at `baseSequence` [entityIndex]. */
     public fun entityIdAt(entityIndex: Int): FugueId? {
         if (entityIndex < 0 || entityIndex >= baseSequence.size) return null
         return baseSequence.removeAt(entityIndex)?.second?.id
@@ -180,71 +173,68 @@ public class UndoableFugue<V : Any>(
         }
 
         val (newBase, insertOp) = baseSequence.insertAt(replicaId, entityIndex, value)
-        val newState = UndoableFugue(
-            baseSequence = newBase,
-            deletions = deletions,
-        )
+        val newState =
+            UndoableFugue(
+                baseSequence = newBase,
+                deletions = deletions,
+            )
         return newState to insertOp
     }
 
-    /**
-     * Mark an element ID as deleted by [replicaId] at [lamport].
-     */
+    /** Mark an element ID as deleted by [replicaId] at [lamport]. */
     public fun delete(
         replicaId: ReplicaId,
         lamport: Long,
         id: FugueId,
     ): Pair<UndoableFugue<V>, Patch<ReversibleDeletions<FugueId>>> {
         val (newDeletions, patch) = deletions.delete(replicaId, lamport, id)
-        val newState = UndoableFugue(
-            baseSequence = baseSequence,
-            deletions = newDeletions,
-        )
+        val newState =
+            UndoableFugue(
+                baseSequence = baseSequence,
+                deletions = newDeletions,
+            )
         return newState to patch
     }
 
-    /**
-     * Clear deletion intent for an element ID by [replicaId] at [lamport].
-     */
+    /** Clear deletion intent for an element ID by [replicaId] at [lamport]. */
     public fun undelete(
         replicaId: ReplicaId,
         lamport: Long,
         id: FugueId,
     ): Pair<UndoableFugue<V>, Patch<ReversibleDeletions<FugueId>>> {
         val (newDeletions, patch) = deletions.undelete(replicaId, lamport, id)
-        val newState = UndoableFugue(
-            baseSequence = baseSequence,
-            deletions = newDeletions,
-        )
+        val newState =
+            UndoableFugue(
+                baseSequence = baseSequence,
+                deletions = newDeletions,
+            )
         return newState to patch
     }
 
-    /**
-     * Apply a discrete remote [FugueOp] mutation operation.
-     */
+    /** Apply a discrete remote [FugueOp] mutation operation. */
     public fun apply(op: FugueOp<V>): Pair<UndoableFugue<V>, Boolean> {
         val newBase = baseSequence.apply(op)
         if (newBase === baseSequence) return this to false
-        val newState = UndoableFugue(
-            baseSequence = newBase,
-            deletions = deletions,
-        )
+        val newState =
+            UndoableFugue(
+                baseSequence = newBase,
+                deletions = deletions,
+            )
         return newState to true
     }
 
     public fun piece(other: Fugue<V>): Pair<UndoableFugue<V>, Boolean> {
         val newBase = baseSequence.piece(other)
         if (newBase === baseSequence) return this to false
-        val newState = UndoableFugue(
-            baseSequence = newBase,
-            deletions = deletions,
-        )
+        val newState =
+            UndoableFugue(
+                baseSequence = newBase,
+                deletions = deletions,
+            )
         return newState to true
     }
 
-    /**
-     * Compact the underlying [Fugue] sequence when operations are causally stable.
-     */
+    /** Compact the underlying [Fugue] sequence when operations are causally stable. */
     public fun compact(
         stableCut: VersionVector,
         frontierMax: VersionVector,
@@ -255,19 +245,27 @@ public class UndoableFugue<V : Any>(
         var compactedAny = false
 
         while (true) {
-            val baseIdsBefore = currentBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
+            val baseIdsBefore =
+                currentBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
             val validDeleted = currentDeletions.allDeleted().filter { it in baseIdsBefore }
-            val sequenceWithTombstones = if (validDeleted.isEmpty()) {
-                currentBase
-            } else {
-                validDeleted.fold(currentBase) { f, id -> f.apply(FugueOp.Remove(id)) }
-            }
+            val sequenceWithTombstones =
+                if (validDeleted.isEmpty()) {
+                    currentBase
+                } else {
+                    validDeleted.fold(currentBase) { f, id -> f.apply(FugueOp.Remove(id)) }
+                }
 
-            val result = sequenceWithTombstones.compact(stableCut, frontierMax, delivered)
-                ?: currentBase.compact(stableCut, frontierMax, delivered)
-                ?: break
+            val result =
+                sequenceWithTombstones.compact(stableCut, frontierMax, delivered)
+                    ?: currentBase.compact(stableCut, frontierMax, delivered)
+                    ?: break
             val (compactedSeq, compactOp) = result
-            val afterIds = compactedSeq.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
+            val afterIds =
+                compactedSeq
+                    .operations()
+                    .filterIsInstance<FugueOp.Insert<V>>()
+                    .map { it.id }
+                    .toSet()
             val compactedIds = (baseIdsBefore - afterIds) + compactOp.positions.keys
             if (compactedIds.isEmpty() && compactedSeq === sequenceWithTombstones) break
 
@@ -278,36 +276,39 @@ public class UndoableFugue<V : Any>(
 
         if (!compactedAny) return this to null
 
-        val baseIds = currentBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
+        val baseIds =
+            currentBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
         val missingFromBase = currentDeletions.allDeleted().filter { it !in baseIds }.toSet()
         if (missingFromBase.isNotEmpty()) {
             currentDeletions = currentDeletions.purge(missingFromBase)
         }
 
-        val newState = UndoableFugue(
-            baseSequence = currentBase,
-            deletions = currentDeletions,
-        )
-        val delta = UndoableFugue<V>(
-            baseSequence = currentBase,
-            deletions = ReversibleDeletions.empty(),
-        )
+        val newState =
+            UndoableFugue(
+                baseSequence = currentBase,
+                deletions = currentDeletions,
+            )
+        val delta =
+            UndoableFugue<V>(
+                baseSequence = currentBase,
+                deletions = ReversibleDeletions.empty(),
+            )
         return newState to Patch(delta)
     }
 
-    /**
-     * Merge another [UndoableFugue] state using join-semilattice composition.
-     */
+    /** Merge another [UndoableFugue] state using join-semilattice composition. */
     override fun piece(other: UndoableFugue<V>): UndoableFugue<V> {
         val mergedBase = baseSequence.piece(other.baseSequence)
         val mergedDeletions = deletions.piece(other.deletions)
-        val baseIds = mergedBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
+        val baseIds =
+            mergedBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
         val missingIds = mergedDeletions.allDeleted().filter { it !in baseIds }.toSet()
-        val finalDeletions = if (missingIds.isNotEmpty()) {
-            mergedDeletions.purge(missingIds)
-        } else {
-            mergedDeletions
-        }
+        val finalDeletions =
+            if (missingIds.isNotEmpty()) {
+                mergedDeletions.purge(missingIds)
+            } else {
+                mergedDeletions
+            }
         return UndoableFugue(
             baseSequence = mergedBase,
             deletions = finalDeletions,

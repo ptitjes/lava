@@ -76,18 +76,20 @@ public class EditorGridPresenter(
     override fun present(): EditorGridScreen.State {
         val scope = rememberStableCoroutineScope()
 
-        val initialTab = remember(screen.initialRootId, screen.initialDocId) {
-            if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
-                val initialTitle = treeStore.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
-                EditorTab(
-                    id = "tab-init",
-                    rootId = screen.initialRootId,
-                    docId = screen.initialDocId,
-                    title = initialTitle,
-                    isPreview = false,
-                )
-            } else null
-        }
+        val initialTab =
+            remember(screen.initialRootId, screen.initialDocId) {
+                if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
+                    val initialTitle =
+                        treeStore.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
+                    EditorTab(
+                        id = "tab-init",
+                        rootId = screen.initialRootId,
+                        docId = screen.initialDocId,
+                        title = initialTitle,
+                        isPreview = false,
+                    )
+                } else null
+            }
 
         val stateHolder = retain {
             EditorGridStateHolder(
@@ -99,18 +101,25 @@ public class EditorGridPresenter(
             )
         }
 
-        val extraRootIds = remember(stateHolder.rootPane, stateHolder.detachedWindows, screen.initialRootId) {
-            (stateHolder.rootPane.allTabs().map { it.rootId } +
-                stateHolder.detachedWindows.flatMap { w -> w.rootPane.allTabs().map { it.rootId } } +
-                listOfNotNull(screen.initialRootId))
-                .filter { it.isNotBlank() }
-                .toSet()
-        }
+        val extraRootIds =
+            remember(stateHolder.rootPane, stateHolder.detachedWindows, screen.initialRootId) {
+                (stateHolder.rootPane.allTabs().map { it.rootId } +
+                        stateHolder.detachedWindows.flatMap { w ->
+                            w.rootPane.allTabs().map { it.rootId }
+                        } +
+                        listOfNotNull(screen.initialRootId))
+                    .filter { it.isNotBlank() }
+                    .toSet()
+            }
         val treeState = treeProducer(extraRootIds)
 
         HydrateGeometryEffect(stateHolder, initialTab, treeState::resolveTitle)
         SyncScreenSelectionEffect(stateHolder, treeState::resolveTitle)
-        SyncLiveDocumentTitlesEffect(stateHolder, treeState.treeNodesByRoot, treeState::resolveTitle)
+        SyncLiveDocumentTitlesEffect(
+            stateHolder,
+            treeState.treeNodesByRoot,
+            treeState::resolveTitle,
+        )
         ListenTreeEventsEffect(stateHolder)
         DisposeSessionHandlesEffect(stateHolder)
 
@@ -123,11 +132,16 @@ public class EditorGridPresenter(
             eventSink = { event ->
                 when (event) {
                     is OpenTab -> {
-                        val resolvedTitle = if (event.title == event.docId || event.title.isBlank()) {
-                            treeState.resolveTitle(event.rootId, event.docId, event.title.ifBlank { event.docId })
-                        } else {
-                            event.title
-                        }
+                        val resolvedTitle =
+                            if (event.title == event.docId || event.title.isBlank()) {
+                                treeState.resolveTitle(
+                                    event.rootId,
+                                    event.docId,
+                                    event.title.ifBlank { event.docId },
+                                )
+                            } else {
+                                event.title
+                            }
                         stateHolder.openTab(
                             rootId = event.rootId,
                             docId = event.docId,
@@ -144,7 +158,7 @@ public class EditorGridPresenter(
                                 DocumentEditorScreen(
                                     rootId = nextActiveTab.rootId,
                                     docId = nextActiveTab.docId,
-                                )
+                                ),
                             )
                         }
                     }
@@ -155,7 +169,7 @@ public class EditorGridPresenter(
                                 DocumentEditorScreen(
                                     rootId = nextActiveTab.rootId,
                                     docId = nextActiveTab.docId,
-                                )
+                                ),
                             )
                         }
                     }
@@ -166,7 +180,7 @@ public class EditorGridPresenter(
                                 DocumentEditorScreen(
                                     rootId = nextActiveTab.rootId,
                                     docId = nextActiveTab.docId,
-                                )
+                                ),
                             )
                         }
                     }
@@ -175,14 +189,20 @@ public class EditorGridPresenter(
                     is SplitPane -> stateHolder.splitPane(event.leafId, event.orientation)
                     is SetSplitRatio -> stateHolder.setSplitRatio(event.splitId, event.ratio)
                     is StartTabDrag -> stateHolder.startTabDrag(event.tab)
-                    is UpdateTabDrag -> stateHolder.updateTabDrag(event.targetLeafId, event.quadrant)
+                    is UpdateTabDrag ->
+                        stateHolder.updateTabDrag(event.targetLeafId, event.quadrant)
                     is EndTabDrag -> stateHolder.endTabDrag(event.targetLeafId, event.quadrant)
                     is TearOffTab -> stateHolder.tearOffTab(event.tabId, event.bounds)
                     is CloseDetachedWindow -> stateHolder.closeDetachedWindow(event.windowId)
-                    is DockDetachedWindow -> stateHolder.dockDetachedWindow(event.windowId, event.targetLeafId, event.quadrant)
+                    is DockDetachedWindow ->
+                        stateHolder.dockDetachedWindow(
+                            event.windowId,
+                            event.targetLeafId,
+                            event.quadrant,
+                        )
                     is RestoreGeometry -> stateHolder.restoreGeometry(event.geometry)
                 }
-            }
+            },
         )
     }
 
@@ -220,8 +240,13 @@ public class EditorGridPresenter(
             val targetRootId = screen.initialRootId
             val targetDocId = screen.initialDocId
             val nextScreenDoc = targetRootId to targetDocId
-            if (nextScreenDoc == stateHolder.lastSeenScreenProps && nextScreenDoc == stateHolder.lastAppliedScreenDoc) return@LaunchedEffect
-            if (!stateHolder.isLoaded && nextScreenDoc == stateHolder.lastSeenScreenProps) return@LaunchedEffect
+            if (
+                nextScreenDoc == stateHolder.lastSeenScreenProps &&
+                    nextScreenDoc == stateHolder.lastAppliedScreenDoc
+            )
+                return@LaunchedEffect
+            if (!stateHolder.isLoaded && nextScreenDoc == stateHolder.lastSeenScreenProps)
+                return@LaunchedEffect
             stateHolder.updateLastSeenScreenProps(nextScreenDoc)
             if (nextScreenDoc == stateHolder.lastAppliedScreenDoc) return@LaunchedEffect
             stateHolder.updateLastAppliedScreenDoc(nextScreenDoc)

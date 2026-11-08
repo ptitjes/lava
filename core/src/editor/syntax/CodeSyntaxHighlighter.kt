@@ -5,17 +5,14 @@ import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
 
-/**
- * Pure Kotlin Multiplatform tokenizer contract for a single syntax language family.
- */
+/** Pure Kotlin Multiplatform tokenizer contract for a single syntax language family. */
 public interface SyntaxTokenizer {
     public val descriptor: SyntaxLanguageDescriptor
+
     public fun tokenize(text: String): List<SyntaxTokenRange>
 }
 
-/**
- * Stage 1 [BlockStyleProvider] applying [CodeSyntaxHighlighter] per line block in a [TextRope].
- */
+/** Stage 1 [BlockStyleProvider] applying [CodeSyntaxHighlighter] per line block in a [TextRope]. */
 public class SyntaxHighlightingTextStyleProvider(
     public val languageTag: String,
 ) : BlockStyleProvider<TextRope, BlockRange> {
@@ -23,13 +20,14 @@ public class SyntaxHighlightingTextStyleProvider(
         if (block.charRange.isEmpty()) return BlockStyledRuns.EMPTY
         val text = rope.text(block.charRange)
         val tokens = CodeSyntaxHighlighter.tokenize(text, languageTag)
-        return if (tokens.isEmpty()) BlockStyledRuns.EMPTY else BlockStyledRuns(syntaxTokens = tokens)
+        return if (tokens.isEmpty()) BlockStyledRuns.EMPTY
+        else BlockStyledRuns(syntaxTokens = tokens)
     }
 }
 
 /**
- * Headless pure-Kotlin Multiplatform syntax highlighter registry supporting 10 built-in
- * language families and their canonical aliases:
+ * Headless pure-Kotlin Multiplatform syntax highlighter registry supporting 10 built-in language
+ * families and their canonical aliases:
  * 1. `kotlin` (`kt`, `kts`)
  * 2. `json` (`jsonld`, `json-ld`, `jsonl`)
  * 3. `turtle` (`ttl`, `trig`, `nt`, `nquads`, `sparql`, `rq`)
@@ -43,68 +41,176 @@ public class SyntaxHighlightingTextStyleProvider(
  */
 public object CodeSyntaxHighlighter {
 
-    private val tokenizers: List<SyntaxTokenizer> = listOf(
-        CStyleLanguageTokenizer(
-            descriptor = SyntaxLanguageDescriptor(
-                id = "kotlin",
-                displayName = "Kotlin",
-                aliases = setOf("kt", "kts"),
+    private val tokenizers: List<SyntaxTokenizer> =
+        listOf(
+            CStyleLanguageTokenizer(
+                descriptor =
+                    SyntaxLanguageDescriptor(
+                        id = "kotlin",
+                        displayName = "Kotlin",
+                        aliases = setOf("kt", "kts"),
+                    ),
+                keywords =
+                    setOf(
+                        "package",
+                        "import",
+                        "class",
+                        "interface",
+                        "object",
+                        "fun",
+                        "val",
+                        "var",
+                        "if",
+                        "else",
+                        "when",
+                        "for",
+                        "while",
+                        "do",
+                        "return",
+                        "break",
+                        "continue",
+                        "public",
+                        "private",
+                        "protected",
+                        "internal",
+                        "open",
+                        "abstract",
+                        "sealed",
+                        "data",
+                        "value",
+                        "enum",
+                        "companion",
+                        "override",
+                        "suspend",
+                        "inline",
+                        "reified",
+                        "in",
+                        "out",
+                        "is",
+                        "as",
+                        "by",
+                        "where",
+                        "init",
+                        "constructor",
+                        "typealias",
+                        "try",
+                        "catch",
+                        "finally",
+                        "throw",
+                    ),
+                booleansAndNulls = setOf("true", "false", "null"),
+                supportsHashComments = false,
+                supportsAnnotations = true,
             ),
-            keywords = setOf(
-                "package", "import", "class", "interface", "object", "fun", "val", "var",
-                "if", "else", "when", "for", "while", "do", "return", "break", "continue",
-                "public", "private", "protected", "internal", "open", "abstract", "sealed",
-                "data", "value", "enum", "companion", "override", "suspend", "inline", "reified",
-                "in", "out", "is", "as", "by", "where", "init", "constructor", "typealias", "try", "catch", "finally", "throw",
+            JsonTokenizer,
+            TurtleSparqlTokenizer,
+            MarkdownMdldTokenizer,
+            SqlTokenizer,
+            BashTokenizer,
+            YamlTomlTokenizer,
+            HtmlXmlTokenizer,
+            CStyleLanguageTokenizer(
+                descriptor =
+                    SyntaxLanguageDescriptor(
+                        id = "javascript",
+                        displayName = "JavaScript / TypeScript",
+                        aliases = setOf("js", "ts", "jsx", "tsx", "typescript"),
+                    ),
+                keywords =
+                    setOf(
+                        "import",
+                        "export",
+                        "from",
+                        "const",
+                        "let",
+                        "var",
+                        "function",
+                        "class",
+                        "interface",
+                        "type",
+                        "enum",
+                        "if",
+                        "else",
+                        "switch",
+                        "case",
+                        "default",
+                        "for",
+                        "while",
+                        "do",
+                        "return",
+                        "break",
+                        "continue",
+                        "async",
+                        "await",
+                        "new",
+                        "typeof",
+                        "instanceof",
+                        "in",
+                        "of",
+                        "try",
+                        "catch",
+                        "finally",
+                        "throw",
+                        "public",
+                        "private",
+                        "protected",
+                        "readonly",
+                        "extends",
+                        "implements",
+                    ),
+                booleansAndNulls = setOf("true", "false", "null", "undefined"),
+                supportsHashComments = false,
+                supportsAnnotations = true,
             ),
-            booleansAndNulls = setOf("true", "false", "null"),
-            supportsHashComments = false,
-            supportsAnnotations = true,
-        ),
-        JsonTokenizer,
-        TurtleSparqlTokenizer,
-        MarkdownMdldTokenizer,
-        SqlTokenizer,
-        BashTokenizer,
-        YamlTomlTokenizer,
-        HtmlXmlTokenizer,
-        CStyleLanguageTokenizer(
-            descriptor = SyntaxLanguageDescriptor(
-                id = "javascript",
-                displayName = "JavaScript / TypeScript",
-                aliases = setOf("js", "ts", "jsx", "tsx", "typescript"),
+            CStyleLanguageTokenizer(
+                descriptor =
+                    SyntaxLanguageDescriptor(
+                        id = "python",
+                        displayName = "Python",
+                        aliases = setOf("py"),
+                    ),
+                keywords =
+                    setOf(
+                        "def",
+                        "class",
+                        "if",
+                        "elif",
+                        "else",
+                        "for",
+                        "while",
+                        "return",
+                        "yield",
+                        "import",
+                        "from",
+                        "as",
+                        "pass",
+                        "break",
+                        "continue",
+                        "try",
+                        "except",
+                        "finally",
+                        "raise",
+                        "with",
+                        "lambda",
+                        "and",
+                        "or",
+                        "not",
+                        "in",
+                        "is",
+                        "async",
+                        "await",
+                        "global",
+                        "nonlocal",
+                        "del",
+                        "assert",
+                    ),
+                booleansAndNulls = setOf("True", "False", "None"),
+                supportsHashComments = true,
+                supportsAnnotations = true,
             ),
-            keywords = setOf(
-                "import", "export", "from", "const", "let", "var", "function", "class",
-                "interface", "type", "enum", "if", "else", "switch", "case", "default",
-                "for", "while", "do", "return", "break", "continue", "async", "await",
-                "new", "typeof", "instanceof", "in", "of", "try", "catch", "finally", "throw",
-                "public", "private", "protected", "readonly", "extends", "implements",
-            ),
-            booleansAndNulls = setOf("true", "false", "null", "undefined"),
-            supportsHashComments = false,
-            supportsAnnotations = true,
-        ),
-        CStyleLanguageTokenizer(
-            descriptor = SyntaxLanguageDescriptor(
-                id = "python",
-                displayName = "Python",
-                aliases = setOf("py"),
-            ),
-            keywords = setOf(
-                "def", "class", "if", "elif", "else", "for", "while", "return", "yield",
-                "import", "from", "as", "pass", "break", "continue", "try", "except",
-                "finally", "raise", "with", "lambda", "and", "or", "not", "in", "is",
-                "async", "await", "global", "nonlocal", "del", "assert",
-            ),
-            booleansAndNulls = setOf("True", "False", "None"),
-            supportsHashComments = true,
-            supportsAnnotations = true,
-        ),
-    )
+        )
 
-    public val supportedLanguages: List<SyntaxLanguageDescriptor> =
-        tokenizers.map { it.descriptor }
+    public val supportedLanguages: List<SyntaxLanguageDescriptor> = tokenizers.map { it.descriptor }
 
     private val tokenizerByTag: Map<String, SyntaxTokenizer> = buildMap {
         for (t in tokenizers) {
@@ -166,8 +272,9 @@ public object CodeSyntaxHighlighter {
                     continue
                 }
                 // 2. Line comments // ... or # ...
-                if ((!supportsHashComments && ch == '/' && i + 1 < len && text[i + 1] == '/') ||
-                    (supportsHashComments && ch == '#')
+                if (
+                    (!supportsHashComments && ch == '/' && i + 1 < len && text[i + 1] == '/') ||
+                        (supportsHashComments && ch == '#')
                 ) {
                     val nl = text.indexOf('\n', i)
                     val close = if (nl >= 0) nl else len
@@ -192,9 +299,17 @@ public object CodeSyntaxHighlighter {
                     continue
                 }
                 // 5. Annotations / decorators @Identifier
-                if (supportsAnnotations && ch == '@' && i + 1 < len && (text[i + 1].isLetter() || text[i + 1] == '_')) {
+                if (
+                    supportsAnnotations &&
+                        ch == '@' &&
+                        i + 1 < len &&
+                        (text[i + 1].isLetter() || text[i + 1] == '_')
+                ) {
                     var end = i + 1
-                    while (end < len && (text[end].isLetterOrDigit() || text[end] == '_' || text[end] == '.')) end++
+                    while (
+                        end < len &&
+                            (text[end].isLetterOrDigit() || text[end] == '_' || text[end] == '.')
+                    ) end++
                     tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.AnnotationOrDirective))
                     i = end
                     continue
@@ -202,7 +317,10 @@ public object CodeSyntaxHighlighter {
                 // 6. Numbers
                 if (ch.isDigit()) {
                     var end = i + 1
-                    while (end < len && (text[end].isLetterOrDigit() || text[end] == '.' || text[end] == '_')) end++
+                    while (
+                        end < len &&
+                            (text[end].isLetterOrDigit() || text[end] == '.' || text[end] == '_')
+                    ) end++
                     tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.NumberLiteral))
                     i = end
                     continue
@@ -212,13 +330,14 @@ public object CodeSyntaxHighlighter {
                     var end = i + 1
                     while (end < len && (text[end].isLetterOrDigit() || text[end] == '_')) end++
                     val word = text.substring(i, end)
-                    val category = when {
-                        word in booleansAndNulls -> SyntaxTokenCategory.BooleanOrNull
-                        word in keywords -> SyntaxTokenCategory.Keyword
-                        word[0].isUpperCase() -> SyntaxTokenCategory.TypeIdentifier
-                        end < len && text[end] == '(' -> SyntaxTokenCategory.FunctionCall
-                        else -> null
-                    }
+                    val category =
+                        when {
+                            word in booleansAndNulls -> SyntaxTokenCategory.BooleanOrNull
+                            word in keywords -> SyntaxTokenCategory.Keyword
+                            word[0].isUpperCase() -> SyntaxTokenCategory.TypeIdentifier
+                            end < len && text[end] == '(' -> SyntaxTokenCategory.FunctionCall
+                            else -> null
+                        }
                     if (category != null) {
                         tokens.add(SyntaxTokenRange(i..<end, category))
                     }
@@ -238,11 +357,12 @@ public object CodeSyntaxHighlighter {
     }
 
     private object JsonTokenizer : SyntaxTokenizer {
-        override val descriptor = SyntaxLanguageDescriptor(
-            id = "json",
-            displayName = "JSON / JSON-LD",
-            aliases = setOf("jsonld", "json-ld", "jsonl"),
-        )
+        override val descriptor =
+            SyntaxLanguageDescriptor(
+                id = "json",
+                displayName = "JSON / JSON-LD",
+                aliases = setOf("jsonld", "json-ld", "jsonl"),
+            )
 
         override fun tokenize(text: String): List<SyntaxTokenRange> {
             val tokens = ArrayList<SyntaxTokenRange>()
@@ -256,11 +376,13 @@ public object CodeSyntaxHighlighter {
                     while (lookAhead < len && text[lookAhead].isWhitespace()) lookAhead++
                     val isKey = lookAhead < len && text[lookAhead] == ':'
                     val content = text.substring(i + 1, (close - 1).coerceAtLeast(i + 1))
-                    val category = when {
-                        isKey && content.startsWith("@") -> SyntaxTokenCategory.AnnotationOrDirective
-                        isKey -> SyntaxTokenCategory.PropertyOrPredicate
-                        else -> SyntaxTokenCategory.StringLiteral
-                    }
+                    val category =
+                        when {
+                            isKey && content.startsWith("@") ->
+                                SyntaxTokenCategory.AnnotationOrDirective
+                            isKey -> SyntaxTokenCategory.PropertyOrPredicate
+                            else -> SyntaxTokenCategory.StringLiteral
+                        }
                     tokens.add(SyntaxTokenRange(i..<close, category))
                     i = close
                     continue
@@ -294,17 +416,40 @@ public object CodeSyntaxHighlighter {
     }
 
     private object TurtleSparqlTokenizer : SyntaxTokenizer {
-        override val descriptor = SyntaxLanguageDescriptor(
-            id = "turtle",
-            displayName = "Turtle / SPARQL",
-            aliases = setOf("ttl", "trig", "nt", "nquads", "sparql", "rq"),
-        )
+        override val descriptor =
+            SyntaxLanguageDescriptor(
+                id = "turtle",
+                displayName = "Turtle / SPARQL",
+                aliases = setOf("ttl", "trig", "nt", "nquads", "sparql", "rq"),
+            )
 
-        private val sparqlKeywords = setOf(
-            "SELECT", "WHERE", "PREFIX", "BASE", "FILTER", "OPTIONAL", "UNION", "GRAPH",
-            "ORDER", "BY", "LIMIT", "OFFSET", "DISTINCT", "CONSTRUCT", "ASK", "DESCRIBE",
-            "INSERT", "DELETE", "DATA", "BIND", "AS", "VALUES", "GROUP", "HAVING",
-        )
+        private val sparqlKeywords =
+            setOf(
+                "SELECT",
+                "WHERE",
+                "PREFIX",
+                "BASE",
+                "FILTER",
+                "OPTIONAL",
+                "UNION",
+                "GRAPH",
+                "ORDER",
+                "BY",
+                "LIMIT",
+                "OFFSET",
+                "DISTINCT",
+                "CONSTRUCT",
+                "ASK",
+                "DESCRIBE",
+                "INSERT",
+                "DELETE",
+                "DATA",
+                "BIND",
+                "AS",
+                "VALUES",
+                "GROUP",
+                "HAVING",
+            )
 
         override fun tokenize(text: String): List<SyntaxTokenRange> {
             val tokens = ArrayList<SyntaxTokenRange>()
@@ -338,7 +483,9 @@ public object CodeSyntaxHighlighter {
                     if (i < len && text[i] == '@') {
                         var end = i + 1
                         while (end < len && (text[end].isLetterOrDigit() || text[end] == '-')) end++
-                        tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.AnnotationOrDirective))
+                        tokens.add(
+                            SyntaxTokenRange(i..<end, SyntaxTokenCategory.AnnotationOrDirective),
+                        )
                         i = end
                     } else if (text.startsWith("^^", i)) {
                         tokens.add(SyntaxTokenRange(i..<(i + 2), SyntaxTokenCategory.Operator))
@@ -355,7 +502,11 @@ public object CodeSyntaxHighlighter {
                     continue
                 }
                 // 5. ?var or $var in SPARQL
-                if ((ch == '?' || ch == '$') && i + 1 < len && (text[i + 1].isLetterOrDigit() || text[i + 1] == '_')) {
+                if (
+                    (ch == '?' || ch == '$') &&
+                        i + 1 < len &&
+                        (text[i + 1].isLetterOrDigit() || text[i + 1] == '_')
+                ) {
                     var end = i + 1
                     while (end < len && (text[end].isLetterOrDigit() || text[end] == '_')) end++
                     tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.PropertyOrPredicate))
@@ -367,15 +518,20 @@ public object CodeSyntaxHighlighter {
                     var end = i + 1
                     while (end < len && (text[end].isLetterOrDigit() || text[end] in "_-.:")) {
                         // Don't consume trailing sentence dot `.`
-                        if (text[end] == '.' && (end + 1 >= len || text[end + 1].isWhitespace())) break
+                        if (text[end] == '.' && (end + 1 >= len || text[end + 1].isWhitespace()))
+                            break
                         end++
                     }
                     val word = text.substring(i, end)
                     when {
-                        word.contains(':') -> tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.IriOrCurie))
-                        word == "a" -> tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.Keyword))
-                        word == "true" || word == "false" -> tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.BooleanOrNull))
-                        word.uppercase() in sparqlKeywords -> tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.Keyword))
+                        word.contains(':') ->
+                            tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.IriOrCurie))
+                        word == "a" ->
+                            tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.Keyword))
+                        word == "true" || word == "false" ->
+                            tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.BooleanOrNull))
+                        word.uppercase() in sparqlKeywords ->
+                            tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.Keyword))
                     }
                     i = end
                     continue
@@ -383,7 +539,8 @@ public object CodeSyntaxHighlighter {
                 if (ch.isDigit()) {
                     var end = i + 1
                     while (end < len && (text[end].isDigit() || text[end] == '.')) {
-                        if (text[end] == '.' && (end + 1 >= len || text[end + 1].isWhitespace())) break
+                        if (text[end] == '.' && (end + 1 >= len || text[end + 1].isWhitespace()))
+                            break
                         end++
                     }
                     tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.NumberLiteral))
@@ -397,11 +554,12 @@ public object CodeSyntaxHighlighter {
     }
 
     private object MarkdownMdldTokenizer : SyntaxTokenizer {
-        override val descriptor = SyntaxLanguageDescriptor(
-            id = "markdown",
-            displayName = "Markdown / MD-LD",
-            aliases = setOf("md", "mdld", "markdown-ld"),
-        )
+        override val descriptor =
+            SyntaxLanguageDescriptor(
+                id = "markdown",
+                displayName = "Markdown / MD-LD",
+                aliases = setOf("md", "mdld", "markdown-ld"),
+            )
 
         override fun tokenize(text: String): List<SyntaxTokenRange> {
             val tokens = ArrayList<SyntaxTokenRange>()
@@ -419,7 +577,9 @@ public object CodeSyntaxHighlighter {
                 if (text[i] == '{') {
                     val close = text.indexOf('}', i + 1)
                     if (close > i) {
-                        tokens.add(SyntaxTokenRange(i..close, SyntaxTokenCategory.AnnotationOrDirective))
+                        tokens.add(
+                            SyntaxTokenRange(i..close, SyntaxTokenCategory.AnnotationOrDirective),
+                        )
                         i = close + 1
                         continue
                     }
@@ -447,18 +607,54 @@ public object CodeSyntaxHighlighter {
     }
 
     private object SqlTokenizer : SyntaxTokenizer {
-        override val descriptor = SyntaxLanguageDescriptor(
-            id = "sql",
-            displayName = "SQL",
-            aliases = setOf("sqlite", "postgresql"),
-        )
+        override val descriptor =
+            SyntaxLanguageDescriptor(
+                id = "sql",
+                displayName = "SQL",
+                aliases = setOf("sqlite", "postgresql"),
+            )
 
-        private val keywords = setOf(
-            "SELECT", "FROM", "WHERE", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE",
-            "CREATE", "TABLE", "INDEX", "VIEW", "DROP", "ALTER", "JOIN", "INNER", "LEFT",
-            "RIGHT", "OUTER", "ON", "AS", "AND", "OR", "NOT", "IN", "IS", "ORDER", "BY",
-            "GROUP", "HAVING", "LIMIT", "OFFSET", "UNION", "ALL", "DISTINCT", "PRIMARY", "KEY",
-        )
+        private val keywords =
+            setOf(
+                "SELECT",
+                "FROM",
+                "WHERE",
+                "INSERT",
+                "INTO",
+                "VALUES",
+                "UPDATE",
+                "SET",
+                "DELETE",
+                "CREATE",
+                "TABLE",
+                "INDEX",
+                "VIEW",
+                "DROP",
+                "ALTER",
+                "JOIN",
+                "INNER",
+                "LEFT",
+                "RIGHT",
+                "OUTER",
+                "ON",
+                "AS",
+                "AND",
+                "OR",
+                "NOT",
+                "IN",
+                "IS",
+                "ORDER",
+                "BY",
+                "GROUP",
+                "HAVING",
+                "LIMIT",
+                "OFFSET",
+                "UNION",
+                "ALL",
+                "DISTINCT",
+                "PRIMARY",
+                "KEY",
+            )
 
         override fun tokenize(text: String): List<SyntaxTokenRange> {
             val tokens = ArrayList<SyntaxTokenRange>()
@@ -491,8 +687,12 @@ public object CodeSyntaxHighlighter {
                     while (end < len && (text[end].isLetterOrDigit() || text[end] == '_')) end++
                     val word = text.substring(i, end).uppercase()
                     when (word) {
-                        "TRUE", "FALSE", "NULL" -> tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.BooleanOrNull))
-                        in keywords -> tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.Keyword))
+                        "TRUE",
+                        "FALSE",
+                        "NULL" ->
+                            tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.BooleanOrNull))
+                        in keywords ->
+                            tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.Keyword))
                     }
                     i = end
                     continue
@@ -504,16 +704,36 @@ public object CodeSyntaxHighlighter {
     }
 
     private object BashTokenizer : SyntaxTokenizer {
-        override val descriptor = SyntaxLanguageDescriptor(
-            id = "bash",
-            displayName = "Bash / Shell",
-            aliases = setOf("sh", "zsh", "shell", "console"),
-        )
+        override val descriptor =
+            SyntaxLanguageDescriptor(
+                id = "bash",
+                displayName = "Bash / Shell",
+                aliases = setOf("sh", "zsh", "shell", "console"),
+            )
 
-        private val keywords = setOf(
-            "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "case", "esac",
-            "function", "return", "exit", "export", "local", "echo", "cd", "set",
-        )
+        private val keywords =
+            setOf(
+                "if",
+                "then",
+                "else",
+                "elif",
+                "fi",
+                "for",
+                "in",
+                "do",
+                "done",
+                "while",
+                "case",
+                "esac",
+                "function",
+                "return",
+                "exit",
+                "export",
+                "local",
+                "echo",
+                "cd",
+                "set",
+            )
 
         override fun tokenize(text: String): List<SyntaxTokenRange> {
             val tokens = ArrayList<SyntaxTokenRange>()
@@ -524,11 +744,12 @@ public object CodeSyntaxHighlighter {
                 if (ch == '#') {
                     val nl = text.indexOf('\n', i)
                     val close = if (nl >= 0) nl else len
-                    val cat = if (i == 0 && text.startsWith("#!")) {
-                        SyntaxTokenCategory.AnnotationOrDirective
-                    } else {
-                        SyntaxTokenCategory.Comment
-                    }
+                    val cat =
+                        if (i == 0 && text.startsWith("#!")) {
+                            SyntaxTokenCategory.AnnotationOrDirective
+                        } else {
+                            SyntaxTokenCategory.Comment
+                        }
                     tokens.add(SyntaxTokenRange(i..<close, cat))
                     i = close
                     continue
@@ -539,7 +760,11 @@ public object CodeSyntaxHighlighter {
                     i = close
                     continue
                 }
-                if (ch == '$' && i + 1 < len && (text[i + 1].isLetterOrDigit() || text[i + 1] in "{_")) {
+                if (
+                    ch == '$' &&
+                        i + 1 < len &&
+                        (text[i + 1].isLetterOrDigit() || text[i + 1] in "{_")
+                ) {
                     var end = i + 1
                     while (end < len && (text[end].isLetterOrDigit() || text[end] in "{}_")) end++
                     tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.PropertyOrPredicate))
@@ -570,11 +795,12 @@ public object CodeSyntaxHighlighter {
     }
 
     private object YamlTomlTokenizer : SyntaxTokenizer {
-        override val descriptor = SyntaxLanguageDescriptor(
-            id = "yaml",
-            displayName = "YAML / TOML",
-            aliases = setOf("yml", "toml"),
-        )
+        override val descriptor =
+            SyntaxLanguageDescriptor(
+                id = "yaml",
+                displayName = "YAML / TOML",
+                aliases = setOf("yml", "toml"),
+            )
 
         override fun tokenize(text: String): List<SyntaxTokenRange> {
             val tokens = ArrayList<SyntaxTokenRange>()
@@ -600,7 +826,9 @@ public object CodeSyntaxHighlighter {
                     while (end < len && (text[end].isLetterOrDigit() || text[end] in "_-")) end++
                     val word = text.substring(i, end)
                     if (end < len && (text[end] == ':' || text[end] == '=')) {
-                        tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.PropertyOrPredicate))
+                        tokens.add(
+                            SyntaxTokenRange(i..<end, SyntaxTokenCategory.PropertyOrPredicate),
+                        )
                     } else if (word in setOf("true", "false", "null", "yes", "no")) {
                         tokens.add(SyntaxTokenRange(i..<end, SyntaxTokenCategory.BooleanOrNull))
                     }
@@ -621,11 +849,12 @@ public object CodeSyntaxHighlighter {
     }
 
     private object HtmlXmlTokenizer : SyntaxTokenizer {
-        override val descriptor = SyntaxLanguageDescriptor(
-            id = "html",
-            displayName = "HTML / XML",
-            aliases = setOf("xml", "svg", "xhtml"),
-        )
+        override val descriptor =
+            SyntaxLanguageDescriptor(
+                id = "html",
+                displayName = "HTML / XML",
+                aliases = setOf("xml", "svg", "xhtml"),
+            )
 
         override fun tokenize(text: String): List<SyntaxTokenRange> {
             val tokens = ArrayList<SyntaxTokenRange>()
@@ -645,25 +874,44 @@ public object CodeSyntaxHighlighter {
                         var cursor = i + 1
                         if (cursor < closeIdx && text[cursor] == '/') cursor++
                         val tagStart = cursor
-                        while (cursor < closeIdx && (text[cursor].isLetterOrDigit() || text[cursor] in ":_-")) cursor++
+                        while (
+                            cursor < closeIdx &&
+                                (text[cursor].isLetterOrDigit() || text[cursor] in ":_-")
+                        ) cursor++
                         if (cursor > tagStart) {
                             tokens.add(SyntaxTokenRange(i..<cursor, SyntaxTokenCategory.Keyword))
                         }
                         while (cursor < closeIdx) {
                             val c = text[cursor]
                             if (c == '"' || c == '\'') {
-                                val strClose = scanQuotedLiteral(text, cursor, c).coerceAtMost(closeIdx)
-                                tokens.add(SyntaxTokenRange(cursor..<strClose, SyntaxTokenCategory.StringLiteral))
+                                val strClose =
+                                    scanQuotedLiteral(text, cursor, c).coerceAtMost(closeIdx)
+                                tokens.add(
+                                    SyntaxTokenRange(
+                                        cursor..<strClose,
+                                        SyntaxTokenCategory.StringLiteral,
+                                    ),
+                                )
                                 cursor = strClose
                             } else if (c.isLetter()) {
                                 val attrStart = cursor
-                                while (cursor < closeIdx && (text[cursor].isLetterOrDigit() || text[cursor] in ":_-")) cursor++
-                                tokens.add(SyntaxTokenRange(attrStart..<cursor, SyntaxTokenCategory.PropertyOrPredicate))
+                                while (
+                                    cursor < closeIdx &&
+                                        (text[cursor].isLetterOrDigit() || text[cursor] in ":_-")
+                                ) cursor++
+                                tokens.add(
+                                    SyntaxTokenRange(
+                                        attrStart..<cursor,
+                                        SyntaxTokenCategory.PropertyOrPredicate,
+                                    ),
+                                )
                             } else {
                                 cursor++
                             }
                         }
-                        tokens.add(SyntaxTokenRange(closeIdx..closeIdx, SyntaxTokenCategory.Keyword))
+                        tokens.add(
+                            SyntaxTokenRange(closeIdx..closeIdx, SyntaxTokenCategory.Keyword),
+                        )
                         i = closeIdx + 1
                         continue
                     }

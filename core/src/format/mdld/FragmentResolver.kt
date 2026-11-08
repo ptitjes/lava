@@ -25,9 +25,7 @@ public data class FragmentResolution(
     val label: String,
 )
 
-/**
- * Type of fragment resolution match.
- */
+/** Type of fragment resolution match. */
 @Serializable
 public enum class FragmentType {
     /** Matched against a Linked Data entity IRI or anchor. */
@@ -42,12 +40,12 @@ public enum class FragmentType {
  * Resolves fragment identifiers within a document deterministically.
  *
  * Fragment URLs (`<docId>#<fragment>`) resolve in strict priority order:
- * 1. **Linked Data entity IRIs/anchors**: If the fragment matches an entity IRI
- *    or span ID from an MD-LD annotation, resolve to that entity's position.
- * 2. **CommonMark heading slugs**: If the fragment matches a heading slug
- *    (e.g., `#introduction`), resolve to the heading's position.
- * 3. **CRDT span identifiers**: If the fragment matches a CRDT span anchor ID,
- *    resolve to that span's position.
+ * 1. **Linked Data entity IRIs/anchors**: If the fragment matches an entity IRI or span ID from an
+ *    MD-LD annotation, resolve to that entity's position.
+ * 2. **CommonMark heading slugs**: If the fragment matches a heading slug (e.g., `#introduction`),
+ *    resolve to the heading's position.
+ * 3. **CRDT span identifiers**: If the fragment matches a CRDT span anchor ID, resolve to that
+ *    span's position.
  *
  * This ensures deep links navigate directly to the intended context.
  */
@@ -76,10 +74,13 @@ public object FragmentResolver {
         }
 
         // 2. Check heading slugs via MarkdownToc
-        val tocEntry = rope.tocWith { it.markdown }.firstOrNull {
-            it.slug.equals(clean, ignoreCase = true) ||
-                it.title.equals(clean, ignoreCase = true)
-        }
+        val tocEntry =
+            rope
+                .tocWith { it.markdown }
+                .firstOrNull {
+                    it.slug.equals(clean, ignoreCase = true) ||
+                        it.title.equals(clean, ignoreCase = true)
+                }
         if (tocEntry != null) {
             return FragmentResolution(
                 type = FragmentType.HEADING_SLUG,
@@ -89,7 +90,8 @@ public object FragmentResolver {
             )
         }
 
-        // 2b. Check CommonMark ATX headings in text lines if blocks were not partitioned into Heading kinds
+        // 2b. Check CommonMark ATX headings in text lines if blocks were not partitioned into
+        // Heading kinds
         val lines = rope.text().split('\n')
         var charOffset = 0
         val slugCounts = mutableMapOf<String, Int>()
@@ -101,7 +103,11 @@ public object FragmentResolver {
                 val count = slugCounts[baseSlug] ?: 0
                 slugCounts[baseSlug] = count + 1
                 val disambiguatedSlug = if (count == 0) baseSlug else "$baseSlug-$count"
-                if (disambiguatedSlug.equals(clean, ignoreCase = true) || baseSlug.equals(clean, ignoreCase = true) || headingText.equals(clean, ignoreCase = true)) {
+                if (
+                    disambiguatedSlug.equals(clean, ignoreCase = true) ||
+                        baseSlug.equals(clean, ignoreCase = true) ||
+                        headingText.equals(clean, ignoreCase = true)
+                ) {
                     return FragmentResolution(
                         type = FragmentType.HEADING_SLUG,
                         spanId = null,
@@ -128,7 +134,8 @@ public object FragmentResolver {
     }
 
     /**
-     * Resolve a heading fragment identifier directly against a Stage 2 [RichTextRope]`<BlockAttributes, *>`.
+     * Resolve a heading fragment identifier directly against a Stage 2
+     * [RichTextRope]`<BlockAttributes, *>`.
      */
     public fun resolveHeading(
         rope: RichTextRope<BlockAttributes, *>,
@@ -136,10 +143,11 @@ public object FragmentResolver {
     ): FragmentResolution? {
         val clean = fragment.removePrefix("#").trim()
         if (clean.isEmpty()) return null
-        val tocEntry = rope.toc().firstOrNull {
-            it.slug.equals(clean, ignoreCase = true) ||
-                it.title.equals(clean, ignoreCase = true)
-        } ?: return null
+        val tocEntry =
+            rope.toc().firstOrNull {
+                it.slug.equals(clean, ignoreCase = true) ||
+                    it.title.equals(clean, ignoreCase = true)
+            } ?: return null
         return FragmentResolution(
             type = FragmentType.HEADING_SLUG,
             spanId = null,
@@ -176,9 +184,8 @@ public object FragmentResolver {
     /**
      * Resolve against Linked Data entity IRIs.
      *
-     * Checks if the fragment matches the IRI of any entity annotation.
-     * Also supports matching against the full IRI path (last path segment),
-     * or `#=IRI` / `#=entity-id` formats.
+     * Checks if the fragment matches the IRI of any entity annotation. Also supports matching
+     * against the full IRI path (last path segment), or `#=IRI` / `#=entity-id` formats.
      */
     private fun resolveByEntityIRI(
         richText: RichText<*, MDLDPayload>,
@@ -201,9 +208,11 @@ public object FragmentResolver {
                     )
                 }
 
-                // Match against last path segment of IRI (e.g., "Concept" from "http://example.org/Concept")
+                // Match against last path segment of IRI (e.g., "Concept" from
+                // "http://example.org/Concept")
                 val lastSegment = payload.iri.substringAfterLast('/')
-                val lastHash = if ('#' in lastSegment) lastSegment.substringAfterLast('#') else lastSegment
+                val lastHash =
+                    if ('#' in lastSegment) lastSegment.substringAfterLast('#') else lastSegment
                 if (lastHash == fragment || lastHash == normalized) {
                     return FragmentResolution(
                         type = FragmentType.ENTITY_IRI,
@@ -215,7 +224,10 @@ public object FragmentResolver {
             }
 
             // Match against label
-            if (payload.label.isNotEmpty() && (slugify(payload.label) == fragment || slugify(payload.label) == normalized)) {
+            if (
+                payload.label.isNotEmpty() &&
+                    (slugify(payload.label) == fragment || slugify(payload.label) == normalized)
+            ) {
                 return FragmentResolution(
                     type = FragmentType.ENTITY_IRI,
                     spanId = span.spanId.value,
@@ -230,9 +242,9 @@ public object FragmentResolver {
     /**
      * Resolve against CommonMark heading slugs with duplicate disambiguation.
      *
-     * Scans the text content for heading patterns (`# Heading`, `## Heading`, etc.)
-     * and matches the slugified heading text against the fragment. Duplicate heading
-     * titles are disambiguated deterministically with numerical suffixes (`-1`, `-2`, etc.).
+     * Scans the text content for heading patterns (`# Heading`, `## Heading`, etc.) and matches the
+     * slugified heading text against the fragment. Duplicate heading titles are disambiguated
+     * deterministically with numerical suffixes (`-1`, `-2`, etc.).
      */
     private fun resolveByHeadingSlug(
         richText: RichText<*, MDLDPayload>,
@@ -271,8 +283,8 @@ public object FragmentResolver {
     /**
      * Resolve against CRDT span identifiers or Fugue sequence anchors.
      *
-     * Checks if the fragment matches any span ID in the document's anchor sequence
-     * or sequence anchor format (`#a:peerId-seq` / `a:peerId-seq`).
+     * Checks if the fragment matches any span ID in the document's anchor sequence or sequence
+     * anchor format (`#a:peerId-seq` / `a:peerId-seq`).
      */
     private fun resolveBySpanId(
         richText: RichText<*, MDLDPayload>,
@@ -281,7 +293,11 @@ public object FragmentResolver {
         val normalized = fragment.removePrefix("a:").removePrefix("span:")
 
         for (span in richText.currentRope.spans) {
-            if (span.spanId.value == fragment || span.spanId.value == normalized || span.spanId.value == "a:$fragment") {
+            if (
+                span.spanId.value == fragment ||
+                    span.spanId.value == normalized ||
+                    span.spanId.value == "a:$fragment"
+            ) {
                 val payload = span.payload
                 return FragmentResolution(
                     type = FragmentType.SPAN_ID,
@@ -297,13 +313,10 @@ public object FragmentResolver {
     /**
      * Convert a heading text or label to a URL-friendly slug.
      *
-     * Lowercases the text, replaces non-alphanumeric characters with hyphens,
-     * and collapses consecutive hyphens.
+     * Lowercases the text, replaces non-alphanumeric characters with hyphens, and collapses
+     * consecutive hyphens.
      */
     private fun slugify(text: String): String {
-        return text
-            .lowercase()
-            .replace(Regex("[^a-z0-9]+"), "-")
-            .trim('-')
+        return text.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
     }
 }

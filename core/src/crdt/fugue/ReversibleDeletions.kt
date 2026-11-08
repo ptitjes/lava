@@ -17,7 +17,8 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
 /**
- * Record representing a deletion or undeletion operation authored by a replica at a Lamport timestamp.
+ * Record representing a deletion or undeletion operation authored by a replica at a Lamport
+ * timestamp.
  */
 @Serializable
 public data class DeletionRecord(
@@ -25,9 +26,7 @@ public data class DeletionRecord(
     public val lamport: Long,
 )
 
-/**
- * Composite key identifying a deletion record for a specific operation and replica.
- */
+/** Composite key identifying a deletion record for a specific operation and replica. */
 @Serializable
 public data class DeletionKey(
     public val opId: FugueId,
@@ -39,9 +38,7 @@ public data class DeletionKey(
     }
 }
 
-/**
- * Custom serializer for [ReversibleDeletions].
- */
+/** Custom serializer for [ReversibleDeletions]. */
 public class ReversibleDeletionsSerializer<Id : Comparable<Id>>(
     private val idSerializer: KSerializer<Id>,
 ) : KSerializer<ReversibleDeletions<Id>> {
@@ -84,23 +81,26 @@ public class ReversibleDeletionsSerializer<Id : Comparable<Id>>(
 /**
  * Pure CRDT tracking per-element, per-replica deletion registers.
  *
- * Implements Kuilt's native [Quilted] semilattice interface.
- * Maintains derived lookup indices allowing O(1) [isDeleted] and [deletingPeers] queries.
+ * Implements Kuilt's native [Quilted] semilattice interface. Maintains derived lookup indices
+ * allowing O(1) [isDeleted] and [deletingPeers] queries.
  *
- * An element is considered deleted if and only if at least one replica has an active deletion.
- * It is restored to visible status only when all deleting replicas have undeleted it.
+ * An element is considered deleted if and only if at least one replica has an active deletion. It
+ * is restored to visible status only when all deleting replicas have undeleted it.
  *
  * @param records raw map mapping element IDs to their per-replica deletion records
  */
 @Serializable(with = ReversibleDeletionsSerializer::class)
-public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
+public class ReversibleDeletions<Id : Comparable<Id>>
+private constructor(
     public val records: Map<Id, Map<ReplicaId, DeletionRecord>>,
     private val activeDeleted: Set<Id>,
     private val deletingPeersMap: Map<Id, Set<ReplicaId>>,
     public val maxLamport: Long,
 ) : Quilted<ReversibleDeletions<Id>> {
 
-    public constructor(records: Map<Id, Map<ReplicaId, DeletionRecord>> = emptyMap()) : this(
+    public constructor(
+        records: Map<Id, Map<ReplicaId, DeletionRecord>> = emptyMap(),
+    ) : this(
         records = records,
         activeDeleted = computeActiveDeleted(records),
         deletingPeersMap = computeDeletingPeersMap(records),
@@ -108,22 +108,19 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
     )
 
     public fun isEmpty(): Boolean = records.isEmpty()
-    public fun isNotEmpty(): Boolean = records.isNotEmpty()
-    public val size: Int get() = records.size
 
-    /**
-     * Check whether an element is currently deleted in O(1) time.
-     */
+    public fun isNotEmpty(): Boolean = records.isNotEmpty()
+
+    public val size: Int
+        get() = records.size
+
+    /** Check whether an element is currently deleted in O(1) time. */
     public fun isDeleted(id: Id): Boolean = id in activeDeleted
 
-    /**
-     * Retrieve the set of peers who have an active deletion for [id] in O(1) time.
-     */
+    /** Retrieve the set of peers who have an active deletion for [id] in O(1) time. */
     public fun deletingPeers(id: Id): Set<ReplicaId> = deletingPeersMap[id] ?: emptySet()
 
-    /**
-     * Retrieve all element IDs currently in deleted state.
-     */
+    /** Retrieve all element IDs currently in deleted state. */
     public fun allDeleted(): Set<Id> = activeDeleted
 
     /**
@@ -170,23 +167,20 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
         return newState to Patch(delta)
     }
 
-    /**
-     * Purge deletion records for all element IDs in [ids] (used during compaction).
-     */
+    /** Purge deletion records for all element IDs in [ids] (used during compaction). */
     public fun purge(ids: Set<Id>): ReversibleDeletions<Id> {
         if (ids.isEmpty() || records.isEmpty()) return this
         val newRecords = records.filterKeys { it !in ids }
         return if (newRecords.size == records.size) this else ReversibleDeletions(newRecords)
     }
 
-    /**
-     * Merge another [ReversibleDeletions] state using semilattice LWW composition.
-     */
+    /** Merge another [ReversibleDeletions] state using semilattice LWW composition. */
     override fun piece(other: ReversibleDeletions<Id>): ReversibleDeletions<Id> {
         if (records.isEmpty()) return other
         if (other.records.isEmpty()) return this
 
-        val merged = HashMap<Id, MutableMap<ReplicaId, DeletionRecord>>(records.size + other.records.size)
+        val merged =
+            HashMap<Id, MutableMap<ReplicaId, DeletionRecord>>(records.size + other.records.size)
         for ((id, peerMap) in records) {
             merged[id] = HashMap(peerMap)
         }
@@ -218,7 +212,8 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
 
     override fun hashCode(): Int = records.hashCode()
 
-    override fun toString(): String = "ReversibleDeletions(activeDeleted=$activeDeleted, records=$records)"
+    override fun toString(): String =
+        "ReversibleDeletions(activeDeleted=$activeDeleted, records=$records)"
 
     public companion object {
         public fun <Id : Comparable<Id>> empty(): ReversibleDeletions<Id> = ReversibleDeletions()
@@ -227,8 +222,7 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
             id: Id,
             replicaId: ReplicaId,
             record: DeletionRecord,
-        ): ReversibleDeletions<Id> =
-            ReversibleDeletions(mapOf(id to mapOf(replicaId to record)))
+        ): ReversibleDeletions<Id> = ReversibleDeletions(mapOf(id to mapOf(replicaId to record)))
 
         public fun <Id : Comparable<Id>> of(
             id: Id,
@@ -242,11 +236,12 @@ public class ReversibleDeletions<Id : Comparable<Id>> private constructor(
             return when {
                 a.lamport > b.lamport -> a
                 b.lamport > a.lamport -> b
-                else -> if (a.deleted || b.deleted) {
-                    if (a.deleted) a else b
-                } else {
-                    a
-                }
+                else ->
+                    if (a.deleted || b.deleted) {
+                        if (a.deleted) a else b
+                    } else {
+                        a
+                    }
             }
         }
 

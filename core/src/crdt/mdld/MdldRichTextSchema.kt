@@ -2,12 +2,10 @@ package io.github.ptitjes.lava.core.crdt.mdld
 
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.LWWRegister
-import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.RichTextEditor
 import io.github.ptitjes.lava.core.crdt.RichTextRope
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
 import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
 import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.block.BlockListKind
@@ -17,7 +15,6 @@ import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.markdown.blocksInRange
 import io.github.ptitjes.lava.core.crdt.markdown.isRangeFullyCoveredBySpans
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
@@ -28,9 +25,7 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
-/**
- * Block-level MD-LD prefix declaration (`[prefix] <namespaceIri>`).
- */
+/** Block-level MD-LD prefix declaration (`[prefix] <namespaceIri>`). */
 @Serializable
 public data class MdldPrefixDeclaration(
     public val prefix: String,
@@ -38,8 +33,8 @@ public data class MdldPrefixDeclaration(
 )
 
 /**
- * Stage 3 MD-LD block attribute CRDT composing Stage 2's [MdBlock] with independent
- * [LWWRegister]s for block-level [MDLDPayload] (`ldRegister`) and [MdldPrefixDeclaration] (`prefixRegister`).
+ * Stage 3 MD-LD block attribute CRDT composing Stage 2's [MdBlock] with independent [LWWRegister]s
+ * for block-level [MDLDPayload] (`ldRegister`) and [MdldPrefixDeclaration] (`prefixRegister`).
  */
 @Serializable
 public data class MdldBlock(
@@ -47,55 +42,68 @@ public data class MdldBlock(
     public val ldRegister: LWWRegister<MDLDPayload?> = LWWRegister(null),
     public val prefixRegister: LWWRegister<MdldPrefixDeclaration?> = LWWRegister(null),
 ) : Quilted<MdldBlock> {
-    public val kind: BlockKind get() = markdown.kind
-    public val wrappers: List<BlockWrapper> get() = markdown.wrappers
-    public val ld: MDLDPayload? get() = ldRegister.value
-    public val prefixDeclaration: MdldPrefixDeclaration? get() = prefixRegister.value
+    public val kind: BlockKind
+        get() = markdown.kind
+
+    public val wrappers: List<BlockWrapper>
+        get() = markdown.wrappers
+
+    public val ld: MDLDPayload?
+        get() = ldRegister.value
+
+    public val prefixDeclaration: MdldPrefixDeclaration?
+        get() = prefixRegister.value
+
     public val lamport: Long
         get() = maxOf(markdown.lamport, ldRegister.lamport, prefixRegister.lamport)
 
-    public fun withMarkdown(newMarkdown: MdBlock): MdldBlock =
-        copy(markdown = newMarkdown)
+    public fun withMarkdown(newMarkdown: MdBlock): MdldBlock = copy(markdown = newMarkdown)
 
     public fun withKind(
         newKind: BlockKind,
         lamport: Long = this.lamport + 1L,
         replicaId: ReplicaId = markdown.kindRegister.replicaId,
-    ): MdldBlock = copy(
-        markdown = markdown.withKind(newKind, lamport, replicaId),
-    )
+    ): MdldBlock =
+        copy(
+            markdown = markdown.withKind(newKind, lamport, replicaId),
+        )
 
     public fun withWrappers(
         newWrappers: List<BlockWrapper>,
         lamport: Long = this.lamport + 1L,
         replicaId: ReplicaId = markdown.wrappersRegister.replicaId,
-    ): MdldBlock = copy(
-        markdown = markdown.withWrappers(newWrappers, lamport, replicaId),
-    )
+    ): MdldBlock =
+        copy(
+            markdown = markdown.withWrappers(newWrappers, lamport, replicaId),
+        )
 
     public fun withLd(
         newLd: MDLDPayload?,
         lamport: Long = this.lamport + 1L,
         replicaId: ReplicaId = ldRegister.replicaId,
-    ): MdldBlock = copy(
-        ldRegister = LWWRegister(newLd, lamport, replicaId),
-    )
+    ): MdldBlock =
+        copy(
+            ldRegister = LWWRegister(newLd, lamport, replicaId),
+        )
 
     public fun withPrefix(
         newPrefix: MdldPrefixDeclaration?,
         lamport: Long = this.lamport + 1L,
         replicaId: ReplicaId = prefixRegister.replicaId,
-    ): MdldBlock = copy(
-        prefixRegister = LWWRegister(newPrefix, lamport, replicaId),
-    )
+    ): MdldBlock =
+        copy(
+            prefixRegister = LWWRegister(newPrefix, lamport, replicaId),
+        )
 
-    override fun piece(other: MdldBlock): MdldBlock = MdldBlock(
-        markdown = markdown.piece(other.markdown),
-        ldRegister = ldRegister.piece(other.ldRegister),
-        prefixRegister = prefixRegister.piece(other.prefixRegister),
-    )
+    override fun piece(other: MdldBlock): MdldBlock =
+        MdldBlock(
+            markdown = markdown.piece(other.markdown),
+            ldRegister = ldRegister.piece(other.ldRegister),
+            prefixRegister = prefixRegister.piece(other.prefixRegister),
+        )
 
     override fun causalDots(): Set<Dot> = emptySet()
+
     override fun causalFloor(): VersionVector = VersionVector()
 
     public companion object {
@@ -104,13 +112,14 @@ public data class MdldBlock(
 }
 
 /**
- * Stage 3 MD-LD inline span CRDT representing either a Stage 2 [Formatting] mark
- * or a Stage 3 [Semantic] Linked Data annotation with [ExpandBehavior.None].
+ * Stage 3 MD-LD inline span CRDT representing either a Stage 2 [Formatting] mark or a Stage 3
+ * [Semantic] Linked Data annotation with [ExpandBehavior.None].
  */
 @Serializable
 public sealed interface MdldSpan : Quilted<MdldSpan> {
     public val expandBehavior: ExpandBehavior
-    public val defaultExpandBehavior: ExpandBehavior get() = expandBehavior
+    public val defaultExpandBehavior: ExpandBehavior
+        get() = expandBehavior
 
     @Serializable
     public data class Formatting(
@@ -122,16 +131,20 @@ public sealed interface MdldSpan : Quilted<MdldSpan> {
             replicaId: ReplicaId = ReplicaId(""),
         ) : this(MdSpan(style, lamport, replicaId))
 
-        public val style: MdSpanStyle get() = mdSpan.style
+        public val style: MdSpanStyle
+            get() = mdSpan.style
+
         override val expandBehavior: ExpandBehavior
             get() = mdSpan.style.defaultExpandBehavior
 
-        override fun piece(other: MdldSpan): MdldSpan = when (other) {
-            is Formatting -> Formatting(mdSpan.piece(other.mdSpan))
-            is Semantic -> other
-        }
+        override fun piece(other: MdldSpan): MdldSpan =
+            when (other) {
+                is Formatting -> Formatting(mdSpan.piece(other.mdSpan))
+                is Semantic -> other
+            }
 
         override fun causalDots(): Set<Dot> = emptySet()
+
         override fun causalFloor(): VersionVector = VersionVector()
     }
 
@@ -145,37 +158,45 @@ public sealed interface MdldSpan : Quilted<MdldSpan> {
             replicaId: ReplicaId = ReplicaId(""),
         ) : this(LWWRegister(payload, lamport, replicaId))
 
-        public val payload: MDLDPayload get() = payloadRegister.value
+        public val payload: MDLDPayload
+            get() = payloadRegister.value
+
         override val expandBehavior: ExpandBehavior
             get() = ExpandBehavior.None
 
-        override fun piece(other: MdldSpan): MdldSpan = when (other) {
-            is Semantic -> {
-                if (payloadRegister.lamport == other.payloadRegister.lamport &&
-                    payloadRegister.replicaId == other.payloadRegister.replicaId
-                ) {
-                    Semantic(
-                        LWWRegister(
-                            payload.piece(other.payload),
-                            payloadRegister.lamport,
-                            payloadRegister.replicaId,
-                        ),
-                    )
-                } else {
-                    Semantic(payloadRegister.piece(other.payloadRegister))
+        override fun piece(other: MdldSpan): MdldSpan =
+            when (other) {
+                is Semantic -> {
+                    if (
+                        payloadRegister.lamport == other.payloadRegister.lamport &&
+                            payloadRegister.replicaId == other.payloadRegister.replicaId
+                    ) {
+                        Semantic(
+                            LWWRegister(
+                                payload.piece(other.payload),
+                                payloadRegister.lamport,
+                                payloadRegister.replicaId,
+                            ),
+                        )
+                    } else {
+                        Semantic(payloadRegister.piece(other.payloadRegister))
+                    }
                 }
+                is Formatting -> this
             }
-            is Formatting -> this
-        }
 
         override fun causalDots(): Set<Dot> = emptySet()
+
         override fun causalFloor(): VersionVector = VersionVector()
     }
 }
 
 public typealias MdldRichTextCrdt = RichTextCrdt<MdldBlock, MdldSpan>
+
 public typealias MdldRichTextRope = RichTextRope<MdldBlock, MdldSpan>
+
 public typealias MdldRichTextEditor = RichTextEditor<MdldBlock, MdldSpan>
+
 public typealias MdldRichText = RichText<MdldBlock, MdldSpan>
 
 public fun mdldRichText(
@@ -183,25 +204,27 @@ public fun mdldRichText(
     initialState: MdldRichTextCrdt = RichTextCrdt.empty(),
     initialLamportClock: Long = 0L,
     clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
-): MdldRichText = RichText(
-    replicaId = replicaId,
-    initialState = initialState,
-    defaultBlockAttributes = MdldBlock.DEFAULT,
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-)
+): MdldRichText =
+    RichText(
+        replicaId = replicaId,
+        initialState = initialState,
+        defaultBlockAttributes = MdldBlock.DEFAULT,
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    )
 
 public fun mdldRichText(
     replicaId: String,
     initialState: MdldRichTextCrdt = RichTextCrdt.empty(),
     initialLamportClock: Long = 0L,
     clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
-): MdldRichText = mdldRichText(
-    replicaId = ReplicaId(replicaId),
-    initialState = initialState,
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-)
+): MdldRichText =
+    mdldRichText(
+        replicaId = ReplicaId(replicaId),
+        initialState = initialState,
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    )
 
 // =========================================================================
 // Coalesced Stage 3 MD-LD Mutation Helpers on MdldRichTextEditor
@@ -234,8 +257,7 @@ public fun MdldRichTextEditor.updateSemanticSpan(
     )
 }
 
-public fun MdldRichTextEditor.removeSemanticSpan(spanId: SpanId): Boolean =
-    removeSpan(spanId)
+public fun MdldRichTextEditor.removeSemanticSpan(spanId: SpanId): Boolean = removeSpan(spanId)
 
 public fun MdldRichTextEditor.setBlockLd(
     blockId: BlockId,
@@ -265,8 +287,8 @@ public fun MdldRichTextEditor.toggleMdldStyle(
     val rangeEndExclusive = range.last + 1
     val queryStart = (range.first - 1).coerceAtLeast(0)
     val queryEnd = rangeEndExclusive.coerceAtMost(length)
-    val candidates = spansIn(queryStart..<queryEnd)
-        .filter { s ->
+    val candidates =
+        spansIn(queryStart..<queryEnd).filter { s ->
             val fmt = s.payload as? MdldSpan.Formatting
             fmt != null && fmt.style.isSameCategory(style)
         }
@@ -308,9 +330,10 @@ public fun MdldRichTextEditor.setMdldLink(
     spanId: SpanId = SpanId.random(),
 ): SpanId {
     val rangeEndExclusive = if (range.isEmpty()) range.first else range.last + 1
-    val existingLinks = spansIn(range).filter {
-        (it.payload as? MdldSpan.Formatting)?.style is MdSpanStyle.Link
-    }
+    val existingLinks =
+        spansIn(range).filter {
+            (it.payload as? MdldSpan.Formatting)?.style is MdSpanStyle.Link
+        }
     for (s in existingLinks) {
         removeSpan(s.spanId)
         if (s.start < range.first) {
@@ -353,13 +376,14 @@ public fun MdldRichTextEditor.rebindTrailingMdldWrappersAfter(
     val allBlocks = blocks
     if (startIdx >= allBlocks.size) return
     val pairs = allBlocks.map { it.id to it.attributes.markdown }
-    val rebindings = WrapperProjection.rebindTrailingContiguousWrappers(
-        blocks = pairs,
-        startBlockIndex = startIdx,
-        depth = depth,
-        oldWrapperId = oldWrapperId,
-        newWrapperId = newWrapperId,
-    )
+    val rebindings =
+        WrapperProjection.rebindTrailingContiguousWrappers(
+            blocks = pairs,
+            startBlockIndex = startIdx,
+            depth = depth,
+            oldWrapperId = oldWrapperId,
+            newWrapperId = newWrapperId,
+        )
     for ((trailingId, updatedMdAttrs) in rebindings) {
         val existing = blockById(trailingId)?.attributes ?: continue
         updateBlock(trailingId, existing.withMarkdown(updatedMdAttrs))
@@ -374,11 +398,12 @@ public fun MdldRichTextEditor.setMdldBlockKind(blockId: BlockId, kind: BlockKind
 public fun MdldRichTextEditor.toggleMdldHeading(blockId: BlockId, level: Int): Boolean {
     val block = blockById(blockId) ?: return false
     val currentKind = block.attributes.kind
-    val targetKind = if (currentKind is BlockKind.Heading && currentKind.level == level) {
-        BlockKind.Paragraph
-    } else {
-        BlockKind.Heading(level)
-    }
+    val targetKind =
+        if (currentKind is BlockKind.Heading && currentKind.level == level) {
+            BlockKind.Paragraph
+        } else {
+            BlockKind.Heading(level)
+        }
     return updateBlock(blockId, block.attributes.withKind(targetKind))
 }
 
@@ -395,9 +420,13 @@ public fun MdldRichTextEditor.toggleMdldQuoteWrapper(blockId: BlockId): Boolean 
     } else {
         val depth = wrappers.size
         val prevBlock = if (block.blockIndex > 0) blockByIndex(block.blockIndex - 1) else null
-        val prevQuote = prevBlock?.attributes?.wrappers?.getOrNull(depth) as? BlockWrapper.Blockquote
+        val prevQuote =
+            prevBlock?.attributes?.wrappers?.getOrNull(depth) as? BlockWrapper.Blockquote
         val quoteId = prevQuote?.id ?: WrapperId.random()
-        updateBlock(blockId, block.attributes.withWrappers(wrappers + BlockWrapper.Blockquote(quoteId)))
+        updateBlock(
+            blockId,
+            block.attributes.withWrappers(wrappers + BlockWrapper.Blockquote(quoteId)),
+        )
     }
 }
 
@@ -456,21 +485,23 @@ public fun MdldRichTextEditor.toggleMdldListItem(
             ok
         }
         last is BlockWrapper.ListItem -> {
-            val updatedItem = BlockWrapper.ListItem(
-                id = last.id,
-                kind = kind,
-                checked = if (kind == BlockListKind.Task) (checked ?: false) else null,
-                ordinal = if (kind == BlockListKind.Ordered) ordinal else null,
-            )
+            val updatedItem =
+                BlockWrapper.ListItem(
+                    id = last.id,
+                    kind = kind,
+                    checked = if (kind == BlockListKind.Task) (checked ?: false) else null,
+                    ordinal = if (kind == BlockListKind.Ordered) ordinal else null,
+                )
             updateBlock(blockId, block.attributes.withWrappers(wrappers.dropLast(1) + updatedItem))
         }
         else -> {
-            val listItem = BlockWrapper.ListItem(
-                id = WrapperId.random(),
-                kind = kind,
-                checked = if (kind == BlockListKind.Task) (checked ?: false) else null,
-                ordinal = if (kind == BlockListKind.Ordered) ordinal else null,
-            )
+            val listItem =
+                BlockWrapper.ListItem(
+                    id = WrapperId.random(),
+                    kind = kind,
+                    checked = if (kind == BlockListKind.Task) (checked ?: false) else null,
+                    ordinal = if (kind == BlockListKind.Ordered) ordinal else null,
+                )
             updateBlock(blockId, block.attributes.withWrappers(wrappers + listItem))
         }
     }
@@ -487,12 +518,13 @@ public fun MdldRichTextEditor.indentMdldBlock(blockId: BlockId): Boolean {
     if (depth >= prevWrappers.size) return false
     val parentWrapper = prevWrappers[depth] as? BlockWrapper.ListItem ?: return false
 
-    val nestedWrapper = BlockWrapper.ListItem(
-        id = WrapperId.random(),
-        kind = currentList.kind,
-        checked = currentList.checked,
-        ordinal = null,
-    )
+    val nestedWrapper =
+        BlockWrapper.ListItem(
+            id = WrapperId.random(),
+            kind = currentList.kind,
+            checked = currentList.checked,
+            ordinal = null,
+        )
     val newWrappers = wrappers.dropLast(1) + parentWrapper + nestedWrapper
     val oldId = currentList.id
     val ok = updateBlock(blockId, block.attributes.withWrappers(newWrappers))
@@ -514,7 +546,9 @@ public fun MdldRichTextEditor.outdentMdldBlock(blockId: BlockId): Boolean {
 public fun MdldRichTextEditor.toggleMdldTaskChecked(blockId: BlockId): Boolean {
     val block = blockById(blockId) ?: return false
     val wrappers = block.attributes.wrappers
-    val taskDepth = wrappers.indexOfLast { it is BlockWrapper.ListItem && it.kind == BlockListKind.Task }
+    val taskDepth = wrappers.indexOfLast {
+        it is BlockWrapper.ListItem && it.kind == BlockListKind.Task
+    }
     if (taskDepth < 0) return false
     val taskWrapper = wrappers[taskDepth] as BlockWrapper.ListItem
     val newChecked = !(taskWrapper.checked ?: false)

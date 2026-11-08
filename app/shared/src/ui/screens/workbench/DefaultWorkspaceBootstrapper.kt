@@ -8,8 +8,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
- * Bootstraps the default workspace root and welcome document if the workspace is uninitialized,
- * or resolves the initial active root and document coordinates when none are set.
+ * Bootstraps the default workspace root and welcome document if the workspace is uninitialized, or
+ * resolves the initial active root and document coordinates when none are set.
  */
 @Inject
 public class DefaultWorkspaceBootstrapper(
@@ -22,8 +22,8 @@ public class DefaultWorkspaceBootstrapper(
     )
 
     /**
-     * Checks whether the workspace needs initial root or document initialization and returns
-     * the target coordinates to navigate to, or `null` if active coordinates are already valid.
+     * Checks whether the workspace needs initial root or document initialization and returns the
+     * target coordinates to navigate to, or `null` if active coordinates are already valid.
      */
     public suspend fun bootstrapIfNeeded(
         activeRootId: String?,
@@ -44,7 +44,8 @@ public class DefaultWorkspaceBootstrapper(
                 documentStore.insertText(
                     docId = welcomeDocId,
                     offset = 0,
-                    text = "# Welcome to Lava\n\nLava is a local-first, peer-to-peer collaborative workspace.",
+                    text =
+                        "# Welcome to Lava\n\nLava is a local-first, peer-to-peer collaborative workspace.",
                     rootId = defaultRootId,
                 )
             }

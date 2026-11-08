@@ -54,23 +54,30 @@ public class ReplicatedTree<K, M>(
             }
         }
 
-    private val _patches = MutableSharedFlow<Patch<TreeState<K, M>>>(
-        replay = 0,
-        extraBufferCapacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val _patches =
+        MutableSharedFlow<Patch<TreeState<K, M>>>(
+            replay = 0,
+            extraBufferCapacity = 64,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     public val patches: SharedFlow<Patch<TreeState<K, M>>> = _patches.asSharedFlow()
 
-    private val _mutations = MutableSharedFlow<TreeState<K, M>>(
-        replay = 0,
-        extraBufferCapacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val _mutations =
+        MutableSharedFlow<TreeState<K, M>>(
+            replay = 0,
+            extraBufferCapacity = 64,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     public val mutations: SharedFlow<TreeState<K, M>> = _mutations.asSharedFlow()
 
-    public val tree: MovableTree<K> get() = state.tree
-    public val metadataMap: LWWMap<String, M> get() = state.metadata
-    public val kindsMap: LWWMap<String, K> get() = state.kinds
+    public val tree: MovableTree<K>
+        get() = state.tree
+
+    public val metadataMap: LWWMap<String, M>
+        get() = state.metadata
+
+    public val kindsMap: LWWMap<String, K>
+        get() = state.kinds
 
     public var lamportClock: Long = initialLamportClock
         private set
@@ -143,9 +150,7 @@ public class ReplicatedTree<K, M>(
 
     public fun allNodes(): Set<String> = state.allNodes()
 
-    /**
-     * Merge remote delta patch into this instance using semilattice composition.
-     */
+    /** Merge remote delta patch into this instance using semilattice composition. */
     public fun applyPatch(patch: Patch<TreeState<K, M>>): Boolean {
         return piece(patch.delta)
     }
@@ -178,14 +183,12 @@ public class ReplicatedTree<K, M>(
         return changed
     }
 
-    /**
-     * Return the kinds map for backwards compatibility.
-     */
+    /** Return the kinds map for backwards compatibility. */
     public fun getKinds(): Map<String, K> = state.kinds.entries
 
     /**
-     * Compact the underlying [MovableTree] move log when operations are causally stable
-     * across active peers.
+     * Compact the underlying [MovableTree] move log when operations are causally stable across
+     * active peers.
      *
      * Purges superseded move operations from operational memory.
      *
@@ -214,13 +217,21 @@ public class ReplicatedTree<K, M>(
         val treeJson = json.encodeToString(MovableTree.serializer(kindSerializer), state.tree)
         store.writeAtomically(StoreKey("$keyPrefix/tree.crdt"), treeJson.encodeToByteArray())
 
-        val metaJson = json.encodeToString(LWWMap.serializer(String.serializer(), metadataSerializer), state.metadata)
+        val metaJson =
+            json.encodeToString(
+                LWWMap.serializer(String.serializer(), metadataSerializer),
+                state.metadata,
+            )
         store.writeAtomically(StoreKey("$keyPrefix/node-meta.crdt"), metaJson.encodeToByteArray())
 
-        val kindsJson = json.encodeToString(LWWMap.serializer(String.serializer(), kindSerializer), state.kinds)
+        val kindsJson =
+            json.encodeToString(LWWMap.serializer(String.serializer(), kindSerializer), state.kinds)
         store.writeAtomically(StoreKey("$keyPrefix/kinds.json"), kindsJson.encodeToByteArray())
 
-        store.writeAtomically(StoreKey("$keyPrefix/clock.meta"), lamportClock.toString().encodeToByteArray())
+        store.writeAtomically(
+            StoreKey("$keyPrefix/clock.meta"),
+            lamportClock.toString().encodeToByteArray(),
+        )
     }
 
     public companion object {
@@ -241,17 +252,29 @@ public class ReplicatedTree<K, M>(
             val kindsBytes = store.read(StoreKey("$keyPrefix/kinds.json"))
             val clockBytes = store.read(StoreKey("$keyPrefix/clock.meta"))
 
-            val loadedTree = json.decodeFromString(MovableTree.serializer(kindSerializer), treeBytes.decodeToString())
-            val loadedMeta = json.decodeFromString(LWWMap.serializer(String.serializer(), metadataSerializer), metaBytes.decodeToString())
-            val loadedKinds = if (kindsBytes != null) {
-                try {
-                    json.decodeFromString(LWWMap.serializer(String.serializer(), kindSerializer), kindsBytes.decodeToString())
-                } catch (_: Exception) {
+            val loadedTree =
+                json.decodeFromString(
+                    MovableTree.serializer(kindSerializer),
+                    treeBytes.decodeToString(),
+                )
+            val loadedMeta =
+                json.decodeFromString(
+                    LWWMap.serializer(String.serializer(), metadataSerializer),
+                    metaBytes.decodeToString(),
+                )
+            val loadedKinds =
+                if (kindsBytes != null) {
+                    try {
+                        json.decodeFromString(
+                            LWWMap.serializer(String.serializer(), kindSerializer),
+                            kindsBytes.decodeToString(),
+                        )
+                    } catch (_: Exception) {
+                        LWWMap.empty()
+                    }
+                } else {
                     LWWMap.empty()
                 }
-            } else {
-                LWWMap.empty()
-            }
             val loadedClock = clockBytes?.decodeToString()?.toLongOrNull() ?: 0L
 
             return ReplicatedTree(

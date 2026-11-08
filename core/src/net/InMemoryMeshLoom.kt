@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.net
 
+import kotlin.random.Random
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -22,7 +23,6 @@ import us.tractat.kuilt.core.SeamState
 import us.tractat.kuilt.core.Swatch
 import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.core.TransportRole
-import kotlin.random.Random
 
 /**
  * Symmetric in-memory mesh [Loom] for virtual multi-peer testing and local mesh simulations.
@@ -36,17 +36,19 @@ public class InMemoryMeshLoom(
     private val policy: DeliveryPolicy = DeliveryPolicy.Reliable,
 ) : Loom {
 
-    override fun capability(): TransportCapability = TransportCapability(
-        roles = setOf(TransportRole.Discovery, TransportRole.Data),
-        availability = FabricAvailability.Available,
-    )
+    override fun capability(): TransportCapability =
+        TransportCapability(
+            roles = setOf(TransportRole.Discovery, TransportRole.Data),
+            availability = FabricAvailability.Available,
+        )
 
     override suspend fun weave(rendezvous: Rendezvous): Seam {
         currentCoroutineContext().ensureActive()
-        val (sessionName, roomKey) = when (rendezvous) {
-            is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
-            is Rendezvous.Existing -> rendezvous.tag.sessionName to rendezvous.tag.roomKey
-        }
+        val (sessionName, roomKey) =
+            when (rendezvous) {
+                is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
+                is Rendezvous.Existing -> rendezvous.tag.sessionName to rendezvous.tag.roomKey
+            }
         val hubKey = HubKey(sessionName, roomKey)
         val hub = globalMutex.withLock {
             hubs.getOrPut(hubKey) { VirtualMeshHub(hubKey) }
@@ -60,17 +62,18 @@ public class InMemoryMeshLoom(
         val mutex = Mutex()
         val seams = mutableMapOf<PeerId, InMemoryMeshSeam>()
 
-        suspend fun register(selfId: PeerId, policy: DeliveryPolicy): InMemoryMeshSeam = mutex.withLock {
-            val existing = seams[selfId]
-            if (existing != null && !existing.closed) {
-                existing.closed = true
-                existing.channel.close()
+        suspend fun register(selfId: PeerId, policy: DeliveryPolicy): InMemoryMeshSeam =
+            mutex.withLock {
+                val existing = seams[selfId]
+                if (existing != null && !existing.closed) {
+                    existing.closed = true
+                    existing.channel.close()
+                }
+                val newSeam = InMemoryMeshSeam(selfId, this, policy)
+                seams[selfId] = newSeam
+                updatePeerSets()
+                newSeam
             }
-            val newSeam = InMemoryMeshSeam(selfId, this, policy)
-            seams[selfId] = newSeam
-            updatePeerSets()
-            newSeam
-        }
 
         suspend fun unregister(seam: InMemoryMeshSeam) = mutex.withLock {
             if (seams[seam.selfId] === seam) {
@@ -126,11 +129,12 @@ public class InMemoryMeshLoom(
 
         fun deliver(sender: PeerId, payload: ByteArray) {
             if (closed) return
-            val swatch = Swatch(
-                sender = sender,
-                payload = payload,
-                sequence = ++seq,
-            )
+            val swatch =
+                Swatch(
+                    sender = sender,
+                    payload = payload,
+                    sequence = ++seq,
+                )
             channel.trySend(swatch)
         }
 

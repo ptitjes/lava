@@ -9,9 +9,7 @@ import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import kotlinx.serialization.Serializable
 
-/**
- * Flat Table of Contents entry extracted from a [BlockKind.Heading] block in a [RichTextRope].
- */
+/** Flat Table of Contents entry extracted from a [BlockKind.Heading] block in a [RichTextRope]. */
 @Serializable
 public data class TocEntry(
     public val blockId: BlockId,
@@ -19,44 +17,38 @@ public data class TocEntry(
     public val level: Int,
     public val title: String,
     public val slug: String,
-    @Serializable(with = IntRangeAsPairSerializer::class)
-    public val charRange: IntRange,
-    @Serializable(with = IntRangeAsPairSerializer::class)
-    public val lineRange: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val charRange: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val lineRange: IntRange,
 )
 
-/**
- * Hierarchical Table of Contents tree node nested by heading [TocEntry.level] (`1..6`).
- */
+/** Hierarchical Table of Contents tree node nested by heading [TocEntry.level] (`1..6`). */
 @Serializable
 public data class TocNode(
     public val entry: TocEntry,
     public val children: List<TocNode> = emptyList(),
 )
 
-/**
- * Convert a heading title or label into a CommonMark-compatible URL slug.
- */
+/** Convert a heading title or label into a CommonMark-compatible URL slug. */
 public fun slugifyHeadingTitle(title: String): String =
-    title
-        .lowercase()
-        .replace(Regex("[^a-z0-9]+"), "-")
-        .trim('-')
+    title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
 /**
  * Extract the flat ordered list of [TocEntry] headings from any [RichTextRope] whose block
  * attributes carry or project [BlockAttributes].
  */
-public fun <B> RichTextRope<B, *>.tocWith(extractBlockAttributes: (B) -> BlockAttributes): List<TocEntry> {
+public fun <B> RichTextRope<B, *>.tocWith(
+    extractBlockAttributes: (B) -> BlockAttributes,
+): List<TocEntry> {
     val result = ArrayList<TocEntry>()
     val slugCounts = HashMap<String, Int>()
     for (block in blocks) {
         val raw = block.attributes
-        val attrs: BlockAttributes = when (raw) {
-            is BlockAttributes -> raw
-            is MdldBlock -> raw.markdown
-            else -> extractBlockAttributes(raw)
-        }
+        val attrs: BlockAttributes =
+            when (raw) {
+                is BlockAttributes -> raw
+                is MdldBlock -> raw.markdown
+                else -> extractBlockAttributes(raw)
+            }
         val kind = attrs.kind
         if (kind is BlockKind.Heading) {
             val title = text(block.charRange).trim()
@@ -83,11 +75,11 @@ public fun <B> RichTextRope<B, *>.tocWith(extractBlockAttributes: (B) -> BlockAt
 /**
  * Extract the flat ordered list of [TocEntry] headings from a [RichTextRope]`<BlockAttributes, *>`.
  */
-public fun RichTextRope<BlockAttributes, *>.toc(): List<TocEntry> =
-    tocWith { it }
+public fun RichTextRope<BlockAttributes, *>.toc(): List<TocEntry> = tocWith { it }
 
 /**
- * Fold a flat list of [TocEntry] items into a hierarchical [TocNode] forest nested by heading level (`1..6`).
+ * Fold a flat list of [TocEntry] items into a hierarchical [TocNode] forest nested by heading level
+ * (`1..6`).
  */
 public fun buildTocTree(entries: List<TocEntry>): List<TocNode> {
     if (entries.isEmpty()) return emptyList()
@@ -116,14 +108,12 @@ public fun buildTocTree(entries: List<TocEntry>): List<TocNode> {
     return roots.map { it.toImmutable() }
 }
 
-/**
- * Extract the hierarchical [TocNode] forest from a [RichTextRope]`<BlockAttributes, *>`.
- */
-public fun RichTextRope<BlockAttributes, *>.tocTree(): List<TocNode> =
-    buildTocTree(toc())
+/** Extract the hierarchical [TocNode] forest from a [RichTextRope]`<BlockAttributes, *>`. */
+public fun RichTextRope<BlockAttributes, *>.tocTree(): List<TocNode> = buildTocTree(toc())
 
 /**
- * Resolve the active [TocEntry] covering visible character [index] (or `null` if [index] precedes the first heading).
+ * Resolve the active [TocEntry] covering visible character [index] (or `null` if [index] precedes
+ * the first heading).
  */
 public fun resolveActiveTocEntry(entries: List<TocEntry>, index: Int, ropeLength: Int): TocEntry? {
     if (entries.isEmpty()) return null

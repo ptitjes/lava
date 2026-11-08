@@ -76,16 +76,18 @@ public object JvmAppGraphs {
 
     public fun create(
         args: Array<String> = emptyArray(),
-        dataDir: String = ProfileDirectoryResolver.resolve(
-            args = args,
-            userHome = System.getProperty("user.home"),
-        ),
+        dataDir: String =
+            ProfileDirectoryResolver.resolve(
+                args = args,
+                userHome = System.getProperty("user.home"),
+            ),
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): JvmAppGraph {
         val dirPath = Path(dataDir)
         val storePath = Path(dirPath, "store")
-        val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
+        val store =
+            FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
         val dbPath = Path(dirPath, "projection.db")
 
         val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
@@ -97,13 +99,14 @@ public object JvmAppGraphs {
         val activeLoom = loom ?: createdDefaultLoom!!
 
         val factory = createGraphFactory<JvmAppGraph.Factory>()
-        val graph = factory.create(
-            store = store,
-            projectionDriver = driver,
-            peerId = peerId,
-            loom = activeLoom,
-            dispatcher = dispatcher,
-        )
+        val graph =
+            factory.create(
+                store = store,
+                projectionDriver = driver,
+                peerId = peerId,
+                loom = activeLoom,
+                dispatcher = dispatcher,
+            )
 
         // Eagerly initialize sync coordinator to connect reactive flows
         graph.syncCoordinator
@@ -124,13 +127,14 @@ public object JvmAppGraphs {
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ): JvmAppGraph {
         val factory = createGraphFactory<JvmAppGraph.Factory>()
-        val graph = factory.create(
-            store = store,
-            projectionDriver = driver,
-            peerId = peerId,
-            loom = loom,
-            dispatcher = dispatcher,
-        )
+        val graph =
+            factory.create(
+                store = store,
+                projectionDriver = driver,
+                peerId = peerId,
+                loom = loom,
+                dispatcher = dispatcher,
+            )
         graph.syncCoordinator
         graph.projectionPipeline.scope.launch {
             graph.projectionPipeline.catchUp()

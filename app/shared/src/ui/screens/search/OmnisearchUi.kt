@@ -58,11 +58,12 @@ public fun buildHighlightedAnnotatedString(
     text: String,
     highlightColor: Color,
 ): AnnotatedString {
-    val (openTag, closeTag) = when {
-        text.contains("[HIGHLIGHT]") -> "[HIGHLIGHT]" to "[/HIGHLIGHT]"
-        text.contains("<mark>") -> "<mark>" to "</mark>"
-        else -> null to null
-    }
+    val (openTag, closeTag) =
+        when {
+            text.contains("[HIGHLIGHT]") -> "[HIGHLIGHT]" to "[/HIGHLIGHT]"
+            text.contains("<mark>") -> "<mark>" to "</mark>"
+            else -> null to null
+        }
     if (openTag == null || closeTag == null) {
         return AnnotatedString(text)
     }
@@ -113,73 +114,75 @@ public fun OmnisearchUi(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { state.eventSink(OmnisearchScreen.Event.Dismiss) },
-            )
-            .padding(top = 80.dp),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
-            modifier = Modifier
-                .width(600.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceElevated)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { /* Intercept click to avoid dismissing modal */ },
+                    onClick = { state.eventSink(OmnisearchScreen.Event.Dismiss) },
                 )
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown) {
-                        when (event.key) {
-                            Key.DirectionDown -> {
-                                state.eventSink(OmnisearchScreen.Event.MoveSelection(1))
-                                true
+                .padding(top = 80.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier =
+                Modifier.width(600.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { /* Intercept click to avoid dismissing modal */ },
+                    )
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                            when (event.key) {
+                                Key.DirectionDown -> {
+                                    state.eventSink(OmnisearchScreen.Event.MoveSelection(1))
+                                    true
+                                }
+                                Key.DirectionUp -> {
+                                    state.eventSink(OmnisearchScreen.Event.MoveSelection(-1))
+                                    true
+                                }
+                                Key.Enter -> {
+                                    state.eventSink(OmnisearchScreen.Event.ExecuteSelected)
+                                    true
+                                }
+                                Key.Escape -> {
+                                    state.eventSink(OmnisearchScreen.Event.Dismiss)
+                                    true
+                                }
+                                else -> false
                             }
-                            Key.DirectionUp -> {
-                                state.eventSink(OmnisearchScreen.Event.MoveSelection(-1))
-                                true
-                            }
-                            Key.Enter -> {
-                                state.eventSink(OmnisearchScreen.Event.ExecuteSelected)
-                                true
-                            }
-                            Key.Escape -> {
-                                state.eventSink(OmnisearchScreen.Event.Dismiss)
-                                true
-                            }
-                            else -> false
+                        } else {
+                            false
                         }
-                    } else {
-                        false
                     }
-                }
-                .padding(spacing.md),
+                    .padding(spacing.md),
         ) {
             // Search Input Header
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainer)
-                    .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                        .padding(horizontal = spacing.md, vertical = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (state.mode is OmnisearchMode.CommandPalette) {
                     Text(
                         text = ">",
-                        style = typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = colors.accentPrimary,
-                            fontFamily = FontFamily.Monospace,
-                        ),
+                        style =
+                            typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accentPrimary,
+                                fontFamily = FontFamily.Monospace,
+                            ),
                         modifier = Modifier.padding(end = spacing.xs),
                     )
                 } else {
@@ -193,9 +196,7 @@ public fun OmnisearchUi(
                 BasicTextField(
                     value = state.query,
                     onValueChange = { state.eventSink(OmnisearchScreen.Event.UpdateQuery(it)) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester),
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
                     textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.accentPrimary),
                     singleLine = true,
@@ -214,11 +215,11 @@ public fun OmnisearchUi(
 
                 if (state.query.isNotEmpty()) {
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { state.eventSink(OmnisearchScreen.Event.ClearQuery) }
-                            .semantics { contentDescription = "Clear search query" }
-                            .padding(4.dp),
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(4.dp))
+                                .clickable { state.eventSink(OmnisearchScreen.Event.ClearQuery) }
+                                .semantics { contentDescription = "Clear search query" }
+                                .padding(4.dp),
                     ) {
                         CloseIcon(tint = colors.textSecondary, size = 14.dp)
                     }
@@ -232,9 +233,7 @@ public fun OmnisearchUi(
                 is OmnisearchMode.CommandPalette -> {
                     if (mode.commands.isEmpty()) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = spacing.xl),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -245,17 +244,20 @@ public fun OmnisearchUi(
                     } else {
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 360.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            itemsIndexed(mode.commands, key = { _, item -> item.id }) { index, item ->
+                            itemsIndexed(mode.commands, key = { _, item -> item.id }) { index, item
+                                ->
                                 val isSelected = index == state.selectedIndex
                                 CommandItemRow(
                                     item = item,
                                     isSelected = isSelected,
-                                    onClick = { state.eventSink(OmnisearchScreen.Event.ExecuteCommand(item.id)) },
+                                    onClick = {
+                                        state.eventSink(
+                                            OmnisearchScreen.Event.ExecuteCommand(item.id),
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -264,9 +266,7 @@ public fun OmnisearchUi(
                 is OmnisearchMode.DocumentSearch -> {
                     if (mode.results.isEmpty() && state.query.isNotEmpty()) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = spacing.xl),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -276,9 +276,7 @@ public fun OmnisearchUi(
                         }
                     } else if (mode.results.isEmpty() && state.query.isEmpty()) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = spacing.xl),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xl),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -289,17 +287,25 @@ public fun OmnisearchUi(
                     } else {
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 360.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            itemsIndexed(mode.results, key = { _, item -> "${item.rootId}/${item.docId}" }) { index, item ->
+                            itemsIndexed(
+                                mode.results,
+                                key = { _, item -> "${item.rootId}/${item.docId}" },
+                            ) { index, item ->
                                 val isSelected = index == state.selectedIndex
                                 SearchResultItemRow(
                                     item = item,
                                     isSelected = isSelected,
-                                    onClick = { state.eventSink(OmnisearchScreen.Event.SelectResult(item.docId, item.rootId)) },
+                                    onClick = {
+                                        state.eventSink(
+                                            OmnisearchScreen.Event.SelectResult(
+                                                item.docId,
+                                                item.rootId,
+                                            ),
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -310,40 +316,46 @@ public fun OmnisearchUi(
             // Footer Tips
             Spacer(modifier = Modifier.height(spacing.sm))
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        width = 1.dp,
-                        color = colors.borderDefault,
-                        shape = RoundedCornerShape(6.dp),
-                    )
-                    .background(colors.surfaceContainer)
-                    .padding(horizontal = spacing.md, vertical = 6.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .border(
+                            width = 1.dp,
+                            color = colors.borderDefault,
+                            shape = RoundedCornerShape(6.dp),
+                        )
+                        .background(colors.surfaceContainer)
+                        .padding(horizontal = spacing.md, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
                     Text(
                         text = "↑↓ Navigate",
-                        style = typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
+                        style =
+                            typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
                     )
                     Text(
                         text = "↵ Open",
-                        style = typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
+                        style =
+                            typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
                     )
                     Text(
                         text = "esc Dismiss",
-                        style = typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
+                        style =
+                            typography.bodySmall.copy(fontSize = 11.sp, color = colors.textMuted),
                     )
                 }
 
                 Text(
-                    text = if (state.mode is OmnisearchMode.CommandPalette) "Commands" else "Documents",
-                    style = typography.bodySmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.accentPrimary,
-                    ),
+                    text =
+                        if (state.mode is OmnisearchMode.CommandPalette) "Commands"
+                        else "Documents",
+                    style =
+                        typography.bodySmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.accentPrimary,
+                        ),
                 )
             }
         }
@@ -361,17 +373,17 @@ private fun SearchResultItemRow(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
-            .border(
-                1.dp,
-                if (isSelected) colors.accentPrimary else Color.Transparent,
-                RoundedCornerShape(6.dp),
-            )
-            .clickable { onClick() }
-            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
+                .border(
+                    1.dp,
+                    if (isSelected) colors.accentPrimary else Color.Transparent,
+                    RoundedCornerShape(6.dp),
+                )
+                .clickable { onClick() }
+                .padding(horizontal = spacing.md, vertical = spacing.sm),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -381,10 +393,11 @@ private fun SearchResultItemRow(
             ) {
                 Text(
                     text = buildHighlightedAnnotatedString(item.title, colors.highlightBackground),
-                    style = typography.bodyMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isSelected) colors.accentPrimary else colors.textPrimary,
-                    ),
+                    style =
+                        typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSelected) colors.accentPrimary else colors.textPrimary,
+                        ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -393,18 +406,19 @@ private fun SearchResultItemRow(
                 Spacer(modifier = Modifier.width(spacing.sm))
 
                 Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surfaceContainer)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(4.dp))
+                            .background(colors.surfaceContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = item.path,
-                        style = typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = colors.textSecondary,
-                        ),
+                        style =
+                            typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = colors.textSecondary,
+                            ),
                     )
                 }
             }
@@ -412,7 +426,8 @@ private fun SearchResultItemRow(
             if (item.snippet.isNotBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = buildHighlightedAnnotatedString(item.snippet, colors.highlightBackground),
+                    text =
+                        buildHighlightedAnnotatedString(item.snippet, colors.highlightBackground),
                     style = typography.bodySmall.copy(color = colors.textSecondary),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -433,17 +448,17 @@ private fun CommandItemRow(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
-            .border(
-                1.dp,
-                if (isSelected) colors.accentPrimary else Color.Transparent,
-                RoundedCornerShape(6.dp),
-            )
-            .clickable { onClick() }
-            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
+                .border(
+                    1.dp,
+                    if (isSelected) colors.accentPrimary else Color.Transparent,
+                    RoundedCornerShape(6.dp),
+                )
+                .clickable { onClick() }
+                .padding(horizontal = spacing.md, vertical = spacing.sm),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -455,18 +470,19 @@ private fun CommandItemRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surfaceContainer)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(4.dp))
+                            .background(colors.surfaceContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = item.category,
-                        style = typography.bodySmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.accentPrimary,
-                        ),
+                        style =
+                            typography.bodySmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentPrimary,
+                            ),
                     )
                 }
 
@@ -474,10 +490,11 @@ private fun CommandItemRow(
 
                 Text(
                     text = item.title,
-                    style = typography.bodyMedium.copy(
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) colors.accentPrimary else colors.textPrimary,
-                    ),
+                    style =
+                        typography.bodyMedium.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) colors.accentPrimary else colors.textPrimary,
+                        ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -486,18 +503,19 @@ private fun CommandItemRow(
             item.shortcut?.let { shortcut ->
                 Spacer(modifier = Modifier.width(spacing.sm))
                 Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surfaceContainer)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(4.dp))
+                            .background(colors.surfaceContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = shortcut,
-                        style = typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = colors.textSecondary,
-                        ),
+                        style =
+                            typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = colors.textSecondary,
+                            ),
                     )
                 }
             }

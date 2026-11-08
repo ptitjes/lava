@@ -16,9 +16,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
-/**
- * A compact badge/pill indicating status or mode with customizable colors and typography.
- */
+/** A compact badge/pill indicating status or mode with customizable colors and typography. */
 @Composable
 public fun StatusBadge(
     text: String,
@@ -33,10 +31,11 @@ public fun StatusBadge(
     verticalPadding: Dp = 3.dp,
 ) {
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(backgroundColor)
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(backgroundColor)
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
     ) {
         Text(
             text = text,

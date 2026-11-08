@@ -7,7 +7,6 @@ import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
 import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
@@ -17,9 +16,9 @@ import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
 /**
  * Stage 2 [BlockStyleProvider] for [MdRichTextRope] (`RichTextRope<MdBlock, MdSpan>`).
  *
- * Maps `MdSpan` formatting marks (`Bold`, `Italic`, `Underline`, `Strikethrough`, `InlineCode`, `Link`)
- * to [InlineStyleRun]s, runs [CodeSyntaxHighlighter] on `BlockKind.CodeBlock(language)`, and computes
- * [WrapperProjection] and ordered list item numbers.
+ * Maps `MdSpan` formatting marks (`Bold`, `Italic`, `Underline`, `Strikethrough`, `InlineCode`,
+ * `Link`) to [InlineStyleRun]s, runs [CodeSyntaxHighlighter] on `BlockKind.CodeBlock(language)`,
+ * and computes [WrapperProjection] and ordered list item numbers.
  */
 public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlockRange<MdBlock>> {
 
@@ -37,30 +36,32 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlo
         val blockLen = blockText.length
 
         val kind = block.attributes.kind
-        val syntaxTokens = if (kind is BlockKind.CodeBlock && blockLen > 0) {
-            CodeSyntaxHighlighter.tokenize(blockText, kind.language)
-        } else {
-            emptyList()
-        }
+        val syntaxTokens =
+            if (kind is BlockKind.CodeBlock && blockLen > 0) {
+                CodeSyntaxHighlighter.tokenize(blockText, kind.language)
+            } else {
+                emptyList()
+            }
 
-        val inlineRuns = if (block.charRange.isEmpty()) {
-            emptyList()
-        } else {
-            rope.spansIn(block.charRange).mapNotNull { span ->
-                val localStart = (span.start - blockStart).coerceIn(0, blockLen)
-                val localEndExclusive = (span.end - blockStart).coerceIn(localStart, blockLen)
-                if (localStart >= localEndExclusive) {
-                    null
-                } else {
-                    mapMdSpanToInlineRun(
-                        spanId = span.spanId,
-                        style = span.payload.style,
-                        localRange = localStart..<localEndExclusive,
-                        docRange = span.start..<span.end,
-                    )
+        val inlineRuns =
+            if (block.charRange.isEmpty()) {
+                emptyList()
+            } else {
+                rope.spansIn(block.charRange).mapNotNull { span ->
+                    val localStart = (span.start - blockStart).coerceIn(0, blockLen)
+                    val localEndExclusive = (span.end - blockStart).coerceIn(localStart, blockLen)
+                    if (localStart >= localEndExclusive) {
+                        null
+                    } else {
+                        mapMdSpanToInlineRun(
+                            spanId = span.spanId,
+                            style = span.payload.style,
+                            localRange = localStart..<localEndExclusive,
+                            docRange = span.start..<span.end,
+                        )
+                    }
                 }
             }
-        }
 
         return BlockStyledRuns(
             blockKind = kind,
@@ -76,20 +77,52 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlo
         style: MdSpanStyle,
         localRange: IntRange,
         docRange: IntRange,
-    ): InlineStyleRun = when (style) {
-        MdSpanStyle.Bold -> InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, bold = true)
-        MdSpanStyle.Italic -> InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, italic = true)
-        MdSpanStyle.Underline -> InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, underline = true)
-        MdSpanStyle.Strikethrough -> InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, strikethrough = true)
-        MdSpanStyle.InlineCode -> InlineStyleRun(localRange = localRange, docRange = docRange, spanId = spanId, inlineCode = true)
-        is MdSpanStyle.Link -> InlineStyleRun(
-            localRange = localRange,
-            docRange = docRange,
-            spanId = spanId,
-            linkUrl = style.url,
-            linkTitle = style.title,
-        )
-    }
+    ): InlineStyleRun =
+        when (style) {
+            MdSpanStyle.Bold ->
+                InlineStyleRun(
+                    localRange = localRange,
+                    docRange = docRange,
+                    spanId = spanId,
+                    bold = true,
+                )
+            MdSpanStyle.Italic ->
+                InlineStyleRun(
+                    localRange = localRange,
+                    docRange = docRange,
+                    spanId = spanId,
+                    italic = true,
+                )
+            MdSpanStyle.Underline ->
+                InlineStyleRun(
+                    localRange = localRange,
+                    docRange = docRange,
+                    spanId = spanId,
+                    underline = true,
+                )
+            MdSpanStyle.Strikethrough ->
+                InlineStyleRun(
+                    localRange = localRange,
+                    docRange = docRange,
+                    spanId = spanId,
+                    strikethrough = true,
+                )
+            MdSpanStyle.InlineCode ->
+                InlineStyleRun(
+                    localRange = localRange,
+                    docRange = docRange,
+                    spanId = spanId,
+                    inlineCode = true,
+                )
+            is MdSpanStyle.Link ->
+                InlineStyleRun(
+                    localRange = localRange,
+                    docRange = docRange,
+                    spanId = spanId,
+                    linkUrl = style.url,
+                    linkTitle = style.title,
+                )
+        }
 
     internal fun computeOrderedItemNumber(
         projections: List<io.github.ptitjes.lava.core.crdt.block.BlockWrapperProjection>,
@@ -132,8 +165,9 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlo
 /**
  * Stage 3 [BlockStyleProvider] for [MdldRichTextRope] (`RichTextRope<MdldBlock, MdldSpan>`).
  *
- * Extends [MarkdownStyleProvider] with zero-offset [SemanticPillDecoration]s for `MdldSpan.Semantic`
- * spans, block-level `MDLDPayload` badges, and `[prefix] <IRI>` declaration metadata.
+ * Extends [MarkdownStyleProvider] with zero-offset [SemanticPillDecoration]s for
+ * `MdldSpan.Semantic` spans, block-level `MDLDPayload` badges, and `[prefix] <IRI>` declaration
+ * metadata.
  */
 public object MdldStyleProvider : BlockStyleProvider<MdldRichTextRope, RichBlockRange<MdldBlock>> {
 
@@ -144,18 +178,20 @@ public object MdldStyleProvider : BlockStyleProvider<MdldRichTextRope, RichBlock
         val allBlocks = rope.blocks
         val projections = WrapperProjection.project(allBlocks.map { it.attributes.markdown })
         val proj = projections.getOrNull(block.blockIndex)
-        val orderedNumber = MarkdownStyleProvider.computeOrderedItemNumber(projections, block.blockIndex)
+        val orderedNumber =
+            MarkdownStyleProvider.computeOrderedItemNumber(projections, block.blockIndex)
 
         val blockStart = block.charRange.first
         val blockText = rope.text(block.charRange)
         val blockLen = blockText.length
 
         val kind = block.attributes.kind
-        val syntaxTokens = if (kind is BlockKind.CodeBlock && blockLen > 0) {
-            CodeSyntaxHighlighter.tokenize(blockText, kind.language)
-        } else {
-            emptyList()
-        }
+        val syntaxTokens =
+            if (kind is BlockKind.CodeBlock && blockLen > 0) {
+                CodeSyntaxHighlighter.tokenize(blockText, kind.language)
+            } else {
+                emptyList()
+            }
 
         val inlineRuns = ArrayList<InlineStyleRun>()
         val semanticPills = ArrayList<SemanticPillDecoration>()

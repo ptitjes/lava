@@ -5,6 +5,7 @@ import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -24,14 +25,14 @@ import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Room
-import kotlin.time.Clock
 
 /**
- * A cursor position in a document, represented as a Unicode caret index
- * and an optional [CaretAnchor] for drift-free $O(\log N)$ resolution against a [TextRope].
+ * A cursor position in a document, represented as a Unicode caret index and an optional
+ * [CaretAnchor] for drift-free $O(\log N)$ resolution against a [TextRope].
  *
  * @param index the zero-based Unicode caret position
- * @param anchor optional [CaretAnchor] pinning the caret to a logical [us.tractat.kuilt.crdt.FugueId]
+ * @param anchor optional [CaretAnchor] pinning the caret to a logical
+ *   [us.tractat.kuilt.crdt.FugueId]
  */
 @Serializable
 public data class CursorPosition(
@@ -43,8 +44,8 @@ public data class CursorPosition(
 }
 
 /**
- * A text selection range in a document, represented as Unicode caret indices
- * and optional [CaretAnchor]s for drift-free $O(\log N)$ resolution against a [TextRope].
+ * A text selection range in a document, represented as Unicode caret indices and optional
+ * [CaretAnchor]s for drift-free $O(\log N)$ resolution against a [TextRope].
  *
  * @param start the zero-based start index (inclusive)
  * @param end the zero-based end index (exclusive)
@@ -68,9 +69,9 @@ public data class SelectionRange(
 /**
  * Volatile presence state for a single peer in a document collaboration session.
  *
- * This data is ephemeral — it is never persisted to [DurableStore] or projected
- * to SQLite.  It streams exclusively over the Presence Channel
- * (`"lava:doc:<docId>:presence"`) and is lost when a peer disconnects.
+ * This data is ephemeral — it is never persisted to [DurableStore] or projected to SQLite. It
+ * streams exclusively over the Presence Channel (`"lava:doc:<docId>:presence"`) and is lost when a
+ * peer disconnects.
  *
  * @param peerId the unique identifier of the collaborating peer
  * @param cursor the current cursor (caret) position
@@ -88,18 +89,18 @@ public data class PeerPresence(
 /**
  * Ephemeral presence channel for a single document.
  *
- * Streams volatile collaborator awareness (cursor positions, selection ranges)
- * over a dedicated [Room] sub-channel backed by Kuilt's [EphemeralMap] and
- * [EphemeralMapTracker]. Presence data is **never** written to durable storage —
- * it exists only in volatile memory and is lost when peers disconnect.
+ * Streams volatile collaborator awareness (cursor positions, selection ranges) over a dedicated
+ * [Room] sub-channel backed by Kuilt's [EphemeralMap] and [EphemeralMapTracker]. Presence data is
+ * **never** written to durable storage — it exists only in volatile memory and is lost when peers
+ * disconnect.
  *
  * The channel key follows the namespace convention `"lava:doc:<docId>:presence"`.
  *
  * Presence heartbeats adapt to user activity:
- * - **Active mode** (100ms interval): During active editing, presence updates
- *   stream at high frequency for smooth cursor rendering.
- * - **Idle mode** (15s interval): After a period of inactivity, the heartbeat
- *   interval ramps down to conserve battery life on mobile devices.
+ * - **Active mode** (100ms interval): During active editing, presence updates stream at high
+ *   frequency for smooth cursor rendering.
+ * - **Idle mode** (15s interval): After a period of inactivity, the heartbeat interval ramps down
+ *   to conserve battery life on mobile devices.
  *
  * @param docId the document identifier for this presence channel
  * @param localPeerId the local peer's identifier
@@ -127,10 +128,11 @@ public class PresenceChannel(
 
     private val channelSeam: Seam = room.channel(channelId)
 
-    private val tracker: EphemeralMapTracker<PeerPresence> = EphemeralMapTracker(
-        ttlMs = ttlMs,
-        clock = clock,
-    )
+    private val tracker: EphemeralMapTracker<PeerPresence> =
+        EphemeralMapTracker(
+            ttlMs = ttlMs,
+            clock = clock,
+        )
     private var localClock: Long = 0L
 
     /** The current presence state of all peers, including self. */
@@ -160,12 +162,14 @@ public class PresenceChannel(
                     val prevKeys = presenceState.value.keys
                     tracker.received(update)
                     updatePresenceState()
-                    val hasNewRemotePeer = presenceState.value.keys.any { it != localPeerId && it !in prevKeys }
+                    val hasNewRemotePeer =
+                        presenceState.value.keys.any { it != localPeerId && it !in prevKeys }
                     if (hasNewRemotePeer) {
                         val localPresence = tracker.live()[localReplica]
                         if (localPresence != null) {
                             broadcastPresence(
-                                EphemeralMap.empty<PeerPresence>().put(localReplica, localPresence, localClock)
+                                EphemeralMap.empty<PeerPresence>()
+                                    .put(localReplica, localPresence, localClock),
                             )
                         }
                     }
@@ -181,7 +185,8 @@ public class PresenceChannel(
                 val localPresence = tracker.live()[localReplica]
                 if (localPresence != null) {
                     broadcastPresence(
-                        EphemeralMap.empty<PeerPresence>().put(localReplica, localPresence, localClock)
+                        EphemeralMap.empty<PeerPresence>()
+                            .put(localReplica, localPresence, localClock),
                     )
                 }
             }
@@ -197,8 +202,7 @@ public class PresenceChannel(
     }
 
     /**
-     * Set the local peer's cursor position.
-     * This triggers an immediate presence broadcast.
+     * Set the local peer's cursor position. This triggers an immediate presence broadcast.
      *
      * @param index the zero-based Unicode caret position
      */
@@ -206,18 +210,19 @@ public class PresenceChannel(
         markActive()
         localClock++
         val current = tracker.live()[localReplica]
-        val updated = if (current != null) {
-            current.copy(
-                cursor = CursorPosition(index, anchor),
-                updatedAt = Clock.System.now().epochSeconds,
-            )
-        } else {
-            PeerPresence(
-                peerId = localPeerId,
-                cursor = CursorPosition(index, anchor),
-                updatedAt = Clock.System.now().epochSeconds,
-            )
-        }
+        val updated =
+            if (current != null) {
+                current.copy(
+                    cursor = CursorPosition(index, anchor),
+                    updatedAt = Clock.System.now().epochSeconds,
+                )
+            } else {
+                PeerPresence(
+                    peerId = localPeerId,
+                    cursor = CursorPosition(index, anchor),
+                    updatedAt = Clock.System.now().epochSeconds,
+                )
+            }
         val update = EphemeralMap.empty<PeerPresence>().put(localReplica, updated, localClock)
         tracker.received(update)
         updatePresenceState()
@@ -241,36 +246,36 @@ public class PresenceChannel(
         markActive()
         localClock++
         val current = tracker.live()[localReplica]
-        val updated = if (current != null) {
-            current.copy(
-                selection = SelectionRange(start, end, startAnchor, endAnchor),
-                updatedAt = Clock.System.now().epochSeconds,
-            )
-        } else {
-            PeerPresence(
-                peerId = localPeerId,
-                cursor = CursorPosition(start, startAnchor),
-                selection = SelectionRange(start, end, startAnchor, endAnchor),
-                updatedAt = Clock.System.now().epochSeconds,
-            )
-        }
+        val updated =
+            if (current != null) {
+                current.copy(
+                    selection = SelectionRange(start, end, startAnchor, endAnchor),
+                    updatedAt = Clock.System.now().epochSeconds,
+                )
+            } else {
+                PeerPresence(
+                    peerId = localPeerId,
+                    cursor = CursorPosition(start, startAnchor),
+                    selection = SelectionRange(start, end, startAnchor, endAnchor),
+                    updatedAt = Clock.System.now().epochSeconds,
+                )
+            }
         val update = EphemeralMap.empty<PeerPresence>().put(localReplica, updated, localClock)
         tracker.received(update)
         updatePresenceState()
         broadcastPresence(update)
     }
 
-    /**
-     * Clear the local peer's text selection.
-     */
+    /** Clear the local peer's text selection. */
     public fun clearSelection() {
         val current = tracker.live()[localReplica]
         if (current != null && current.selection != null) {
             localClock++
-            val updated = current.copy(
-                selection = null,
-                updatedAt = Clock.System.now().epochSeconds,
-            )
+            val updated =
+                current.copy(
+                    selection = null,
+                    updatedAt = Clock.System.now().epochSeconds,
+                )
             val update = EphemeralMap.empty<PeerPresence>().put(localReplica, updated, localClock)
             tracker.received(update)
             updatePresenceState()
@@ -288,23 +293,19 @@ public class PresenceChannel(
         return tracker.live()[ReplicaId(peerId)]
     }
 
-    /**
-     * Get the presence states of all remote peers (excluding self).
-     */
+    /** Get the presence states of all remote peers (excluding self). */
     public fun getRemotePeers(): Map<String, PeerPresence> {
         return tracker.live().filterKeys { it != localReplica }.mapKeys { it.key.value }
     }
 
-    /**
-     * Get the list of all peer IDs currently present in this channel.
-     */
+    /** Get the list of all peer IDs currently present in this channel. */
     public fun getPeerIds(): List<String> {
         return tracker.live().keys.map { it.value }
     }
 
     /**
-     * Remove the local peer's presence from the channel.
-     * Called when the peer disconnects or closes the document.
+     * Remove the local peer's presence from the channel. Called when the peer disconnects or closes
+     * the document.
      */
     public fun removeLocalPresence() {
         localClock++
@@ -315,25 +316,21 @@ public class PresenceChannel(
     }
 
     /**
-     * Mark the channel as active, resetting the heartbeat interval to the
-     * active (high-frequency) rate.
+     * Mark the channel as active, resetting the heartbeat interval to the active (high-frequency)
+     * rate.
      */
     public fun markActive() {
         heartbeatIntervalMs = ACTIVE_HEARTBEAT_MS
     }
 
-    /**
-     * Close the presence channel and stop the heartbeat loop.
-     */
+    /** Close the presence channel and stop the heartbeat loop. */
     public fun close() {
         isActive = false
         removeLocalPresence()
         channelJob.cancel()
     }
 
-    /**
-     * Broadcast a presence update to all connected peers.
-     */
+    /** Broadcast a presence update to all connected peers. */
     private fun broadcastPresence(update: EphemeralMap<PeerPresence>) {
         val payload = Cbor.encodeToByteArray(serializer, update)
         channelScope.launch {
@@ -352,7 +349,8 @@ public class PresenceChannel(
             if (current != null) {
                 localClock++
                 val refreshed = current.copy(updatedAt = Clock.System.now().epochSeconds)
-                val update = EphemeralMap.empty<PeerPresence>().put(localReplica, refreshed, localClock)
+                val update =
+                    EphemeralMap.empty<PeerPresence>().put(localReplica, refreshed, localClock)
                 tracker.received(update)
                 broadcastPresence(update)
             }

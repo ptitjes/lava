@@ -1,10 +1,8 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,29 +74,32 @@ public fun DocumentEditorView(
         BasicTextField(
             value = titleText,
             onValueChange = { titleText = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = spacing.md)
-                .testTag("document_title_input")
-                .onKeyEvent { keyEvent ->
-                    if (keyEvent.type == KeyEventType.KeyDown && (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)) {
-                        val trimmed = titleText.trim()
-                        if (trimmed.isNotBlank() && trimmed != state.title) {
-                            state.eventSink(RenameDocument(trimmed))
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
-                .onFocusChanged { focusState ->
-                    if (!focusState.isFocused) {
-                        val trimmed = titleText.trim()
-                        if (trimmed.isNotBlank() && trimmed != state.title) {
-                            state.eventSink(RenameDocument(trimmed))
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(bottom = spacing.md)
+                    .testTag("document_title_input")
+                    .onKeyEvent { keyEvent ->
+                        if (
+                            keyEvent.type == KeyEventType.KeyDown &&
+                                (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                        ) {
+                            val trimmed = titleText.trim()
+                            if (trimmed.isNotBlank() && trimmed != state.title) {
+                                state.eventSink(RenameDocument(trimmed))
+                            }
+                            true
+                        } else {
+                            false
                         }
                     }
-                },
+                    .onFocusChanged { focusState ->
+                        if (!focusState.isFocused) {
+                            val trimmed = titleText.trim()
+                            if (trimmed.isNotBlank() && trimmed != state.title) {
+                                state.eventSink(RenameDocument(trimmed))
+                            }
+                        }
+                    },
             textStyle = typography.titleLarge.copy(color = colors.textPrimary),
             cursorBrush = SolidColor(colors.accentPrimary),
             singleLine = true,
@@ -124,29 +125,34 @@ public fun DocumentEditorView(
 
     val presenceViewportOverlay: @Composable BoxScope.() -> Unit = {
         val rope = state.stageController.baseController.rope.value
-        if (state.presenceDensity == PresenceDensity.FullAwareness && state.remoteCarets.isNotEmpty()) {
-            val caretPositions = remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
-                val map = HashMap<String, Offset>()
-                for (c in state.remoteCarets) {
-                    val idx = c.resolveOffset(rope)
-                    val offset = layoutRegistry.cursorOffsetInViewport(rope, idx)
-                    if (offset != null) {
-                        map[c.peerId] = offset
+        if (
+            state.presenceDensity == PresenceDensity.FullAwareness &&
+                state.remoteCarets.isNotEmpty()
+        ) {
+            val caretPositions =
+                remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
+                    val map = HashMap<String, Offset>()
+                    for (c in state.remoteCarets) {
+                        val idx = c.resolveOffset(rope)
+                        val offset = layoutRegistry.cursorOffsetInViewport(rope, idx)
+                        if (offset != null) {
+                            map[c.peerId] = offset
+                        }
                     }
+                    map
                 }
-                map
-            }
-            val selectionBounds = remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
-                val map = HashMap<String, List<Pair<Offset, Size>>>()
-                for (c in state.remoteCarets) {
-                    val s = c.resolveSelectionStart(rope)
-                    val e = c.resolveSelectionEnd(rope)
-                    if (s != null && e != null && s != e) {
-                        map[c.peerId] = layoutRegistry.selectionRectsInViewport(rope, s, e)
+            val selectionBounds =
+                remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
+                    val map = HashMap<String, List<Pair<Offset, Size>>>()
+                    for (c in state.remoteCarets) {
+                        val s = c.resolveSelectionStart(rope)
+                        val e = c.resolveSelectionEnd(rope)
+                        if (s != null && e != null && s != e) {
+                            map[c.peerId] = layoutRegistry.selectionRectsInViewport(rope, s, e)
+                        }
                     }
+                    map
                 }
-                map
-            }
             PresenceOverlay(
                 carets = state.remoteCarets,
                 caretPositions = caretPositions,
@@ -158,12 +164,14 @@ public fun DocumentEditorView(
         if (state.scrollbarMarkers.isNotEmpty()) {
             ScrollbarAwarenessTrack(
                 markers = state.scrollbarMarkers,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 2.dp),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp),
                 onMarkerClick = { peerOrBlock ->
-                    val peer = state.collaborators.firstOrNull { it.activeBlockId == peerOrBlock || it.peerId == peerOrBlock }?.peerId
-                        ?: peerOrBlock
+                    val peer =
+                        state.collaborators
+                            .firstOrNull {
+                                it.activeBlockId == peerOrBlock || it.peerId == peerOrBlock
+                            }
+                            ?.peerId ?: peerOrBlock
                     state.eventSink(JumpToCollaborator(peer))
                 },
             )
@@ -212,8 +220,6 @@ public fun GutterPresenceDot(
     val isDark = LavaTheme.colors.isDark
     val color = CollaboratorThemeColors.colorForSlot(colorSlot, isDark)
     Box(
-        modifier = modifier
-            .size(6.dp)
-            .background(color, CircleShape),
+        modifier = modifier.size(6.dp).background(color, CircleShape),
     )
 }

@@ -1,8 +1,6 @@
 package io.github.ptitjes.lava.core.navigation
 
-/**
- * Parsed representation of a Lava URI.
- */
+/** Parsed representation of a Lava URI. */
 public sealed interface ParsedLavaUrl {
     public val fragment: String?
 
@@ -20,12 +18,14 @@ public sealed interface ParsedLavaUrl {
 }
 
 /**
- * Utility functions for building and parsing permanent Canonical URLs and human-readable Path Aliases.
+ * Utility functions for building and parsing permanent Canonical URLs and human-readable Path
+ * Aliases.
  */
 public object DocumentUrlHelper {
 
     /**
-     * Builds an immutable Canonical URL of the form `lava:doc:<docId>` or `lava:doc:<docId>#<fragment>`.
+     * Builds an immutable Canonical URL of the form `lava:doc:<docId>` or
+     * `lava:doc:<docId>#<fragment>`.
      */
     public fun buildCanonicalUrl(docId: String, fragment: String? = null): String {
         val cleanDocId = docId.removePrefix("lava:doc:").removePrefix("lava:")
@@ -38,7 +38,8 @@ public object DocumentUrlHelper {
     }
 
     /**
-     * Builds a human-readable Path Alias of the form `lava:<userId>/<rootName>/<path>` or `lava:<rootName>/<path>`.
+     * Builds a human-readable Path Alias of the form `lava:<userId>/<rootName>/<path>` or
+     * `lava:<rootName>/<path>`.
      */
     public fun buildPathAlias(
         rootName: String,
@@ -47,11 +48,12 @@ public object DocumentUrlHelper {
         userId: String? = null,
     ): String {
         val path = pathSegments.joinToString("/")
-        val base = if (userId != null) {
-            "lava:$userId/$rootName/$path"
-        } else {
-            "lava:$rootName/$path"
-        }
+        val base =
+            if (userId != null) {
+                "lava:$userId/$rootName/$path"
+            } else {
+                "lava:$rootName/$path"
+            }
         val cleanFragment = fragment?.removePrefix("#")
         return if (cleanFragment.isNullOrEmpty()) {
             base
@@ -60,9 +62,7 @@ public object DocumentUrlHelper {
         }
     }
 
-    /**
-     * Parses a raw Lava URI into either a Canonical URL or Path Alias.
-     */
+    /** Parses a raw Lava URI into either a Canonical URL or Path Alias. */
     public fun parseUrl(url: String): ParsedLavaUrl? {
         val raw = url.trim()
         val stripped = raw.removePrefix("lava:")
@@ -79,24 +79,40 @@ public object DocumentUrlHelper {
         val segments = pathPart.split('/').filter { it.isNotEmpty() }
         if (segments.isEmpty()) return null
 
-        // Format could be <userId>/<rootName>/<path...> (>= 3 parts) or <rootName>/<path...> (>= 2 parts)
-        val isFirstSegmentUser = segments.size >= 3 && (
-            segments[0].startsWith("@") ||
-            segments[0].startsWith("user") ||
-            segments[0].contains("-") ||
-            segments[0].length >= 32
-        )
+        // Format could be <userId>/<rootName>/<path...> (>= 3 parts) or <rootName>/<path...> (>= 2
+        // parts)
+        val isFirstSegmentUser =
+            segments.size >= 3 &&
+                (segments[0].startsWith("@") ||
+                    segments[0].startsWith("user") ||
+                    segments[0].contains("-") ||
+                    segments[0].length >= 32)
         return if (isFirstSegmentUser) {
             val userId = segments[0]
             val rootName = segments[1]
             val path = segments.drop(2)
-            ParsedLavaUrl.PathAlias(userId = userId, rootName = rootName, pathSegments = path, fragment = fragment)
+            ParsedLavaUrl.PathAlias(
+                userId = userId,
+                rootName = rootName,
+                pathSegments = path,
+                fragment = fragment,
+            )
         } else if (segments.size >= 2) {
             val rootName = segments[0]
             val path = segments.drop(1)
-            ParsedLavaUrl.PathAlias(userId = null, rootName = rootName, pathSegments = path, fragment = fragment)
+            ParsedLavaUrl.PathAlias(
+                userId = null,
+                rootName = rootName,
+                pathSegments = path,
+                fragment = fragment,
+            )
         } else {
-            ParsedLavaUrl.PathAlias(userId = null, rootName = segments[0], pathSegments = emptyList(), fragment = fragment)
+            ParsedLavaUrl.PathAlias(
+                userId = null,
+                rootName = segments[0],
+                pathSegments = emptyList(),
+                fragment = fragment,
+            )
         }
     }
 }

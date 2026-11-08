@@ -30,17 +30,29 @@ public data class DevicePairingScreen(
 
     public sealed interface Event : CircuitUiEvent {
         public data class UpdateCurrentDeviceName(val name: String) : Event
+
         public data class SetMode(val mode: Mode) : Event
+
         public data class SelectTab(val tab: Tab) : Event
+
         public data class StartHostEnrollment(val ttlSeconds: Long = 180) : Event
+
         public data class ScanQrPayload(val uri: String) : Event
+
         public data class UpdateSasInput(val code: String) : Event
+
         public data class SetDeviceNameInput(val name: String) : Event
+
         public data class ConfirmAuthorization(val deviceName: String = "") : Event
+
         public data class RevokeDevice(val deviceId: String) : Event
+
         public data object ToggleTorch : Event
+
         public data class TickTimer(val remainingSeconds: Int) : Event
+
         public data object CancelPairing : Event
+
         public data object RefreshPairingPayload : Event
     }
 
@@ -48,26 +60,61 @@ public data class DevicePairingScreen(
         public val currentDeviceName: String
         public val localUser: UserIdentityState?
         public val mode: Mode
-        public val isPairingSuccessful: Boolean get() = false
-        public val errorMessage: String? get() = null
+        public val isPairingSuccessful: Boolean
+            get() = false
+
+        public val errorMessage: String?
+            get() = null
+
         public val eventSink: (Event) -> Unit
 
-        public val pairingPayload: PairingPayloadState? get() = null
-        public val remainingSeconds: Int get() = 0
-        public val totalTtlSeconds: Int get() = 0
-        public val countdownProgress: Float get() = 0f
-        public val isExpired: Boolean get() = false
-        public val sasCode: String get() = ""
-        public val scannedPayload: PairingPayloadState? get() = null
-        public val targetDeviceFingerprint: String? get() = null
-        public val targetDeviceName: String? get() = null
-        public val deviceNameInput: String get() = ""
-        public val sasInput: String get() = ""
-        public val isSasValid: Boolean get() = false
-        public val isTorchEnabled: Boolean get() = false
-        public val isAuthorizing: Boolean get() = false
-        public val enrolledDevices: List<EnrolledDeviceState> get() = emptyList()
-        public val selectedTab: Tab get() = Tab.QR_CODE
+        public val pairingPayload: PairingPayloadState?
+            get() = null
+
+        public val remainingSeconds: Int
+            get() = 0
+
+        public val totalTtlSeconds: Int
+            get() = 0
+
+        public val countdownProgress: Float
+            get() = 0f
+
+        public val isExpired: Boolean
+            get() = false
+
+        public val sasCode: String
+            get() = ""
+
+        public val scannedPayload: PairingPayloadState?
+            get() = null
+
+        public val targetDeviceFingerprint: String?
+            get() = null
+
+        public val targetDeviceName: String?
+            get() = null
+
+        public val deviceNameInput: String
+            get() = ""
+
+        public val sasInput: String
+            get() = ""
+
+        public val isSasValid: Boolean
+            get() = false
+
+        public val isTorchEnabled: Boolean
+            get() = false
+
+        public val isAuthorizing: Boolean
+            get() = false
+
+        public val enrolledDevices: List<EnrolledDeviceState>
+            get() = emptyList()
+
+        public val selectedTab: Tab
+            get() = Tab.QR_CODE
 
         public data class HostEnroll(
             override val currentDeviceName: String = "Lava Device",
@@ -84,7 +131,8 @@ public data class DevicePairingScreen(
             override val errorMessage: String? = null,
             override val eventSink: (Event) -> Unit,
         ) : State {
-            override val mode: Mode get() = Mode.HOST_ENROLL
+            override val mode: Mode
+                get() = Mode.HOST_ENROLL
         }
 
         public data class ScannerAuthorize(
@@ -103,7 +151,8 @@ public data class DevicePairingScreen(
             override val errorMessage: String? = null,
             override val eventSink: (Event) -> Unit,
         ) : State {
-            override val mode: Mode get() = Mode.SCANNER_AUTHORIZE
+            override val mode: Mode
+                get() = Mode.SCANNER_AUTHORIZE
         }
 
         public data class DeviceManagement(
@@ -114,7 +163,8 @@ public data class DevicePairingScreen(
             override val errorMessage: String? = null,
             override val eventSink: (Event) -> Unit,
         ) : State {
-            override val mode: Mode get() = Mode.DEVICE_MANAGEMENT
+            override val mode: Mode
+                get() = Mode.DEVICE_MANAGEMENT
         }
 
         public companion object {
@@ -122,7 +172,8 @@ public data class DevicePairingScreen(
                 currentDeviceName: String = "Lava Device",
                 localUser: UserIdentityState? = null,
                 mode: Mode = Mode.HOST_ENROLL,
-                selectedTab: Tab = if (mode == Mode.SCANNER_AUTHORIZE) Tab.CAMERA_SCANNER else Tab.QR_CODE,
+                selectedTab: Tab =
+                    if (mode == Mode.SCANNER_AUTHORIZE) Tab.CAMERA_SCANNER else Tab.QR_CODE,
                 pairingPayload: PairingPayloadState? = null,
                 remainingSeconds: Int = 180,
                 totalTtlSeconds: Int = 180,
@@ -141,47 +192,51 @@ public data class DevicePairingScreen(
                 enrolledDevices: List<EnrolledDeviceState> = emptyList(),
                 errorMessage: String? = null,
                 eventSink: (Event) -> Unit = {},
-            ): State = when (mode) {
-                Mode.HOST_ENROLL -> HostEnroll(
-                    currentDeviceName = currentDeviceName,
-                    localUser = localUser,
-                    selectedTab = selectedTab,
-                    pairingPayload = pairingPayload,
-                    remainingSeconds = remainingSeconds,
-                    totalTtlSeconds = totalTtlSeconds,
-                    countdownProgress = countdownProgress,
-                    isExpired = isExpired,
-                    sasCode = sasCode,
-                    targetDeviceFingerprint = targetDeviceFingerprint,
-                    isPairingSuccessful = isPairingSuccessful,
-                    errorMessage = errorMessage,
-                    eventSink = eventSink,
-                )
-                Mode.SCANNER_AUTHORIZE -> ScannerAuthorize(
-                    currentDeviceName = currentDeviceName,
-                    localUser = localUser,
-                    selectedTab = selectedTab,
-                    scannedPayload = scannedPayload,
-                    targetDeviceFingerprint = targetDeviceFingerprint,
-                    targetDeviceName = targetDeviceName,
-                    deviceNameInput = deviceNameInput,
-                    sasInput = sasInput,
-                    isSasValid = isSasValid,
-                    isTorchEnabled = isTorchEnabled,
-                    isAuthorizing = isAuthorizing,
-                    isPairingSuccessful = isPairingSuccessful,
-                    errorMessage = errorMessage,
-                    eventSink = eventSink,
-                )
-                Mode.DEVICE_MANAGEMENT -> DeviceManagement(
-                    currentDeviceName = currentDeviceName,
-                    localUser = localUser,
-                    enrolledDevices = enrolledDevices,
-                    isPairingSuccessful = isPairingSuccessful,
-                    errorMessage = errorMessage,
-                    eventSink = eventSink,
-                )
-            }
+            ): State =
+                when (mode) {
+                    Mode.HOST_ENROLL ->
+                        HostEnroll(
+                            currentDeviceName = currentDeviceName,
+                            localUser = localUser,
+                            selectedTab = selectedTab,
+                            pairingPayload = pairingPayload,
+                            remainingSeconds = remainingSeconds,
+                            totalTtlSeconds = totalTtlSeconds,
+                            countdownProgress = countdownProgress,
+                            isExpired = isExpired,
+                            sasCode = sasCode,
+                            targetDeviceFingerprint = targetDeviceFingerprint,
+                            isPairingSuccessful = isPairingSuccessful,
+                            errorMessage = errorMessage,
+                            eventSink = eventSink,
+                        )
+                    Mode.SCANNER_AUTHORIZE ->
+                        ScannerAuthorize(
+                            currentDeviceName = currentDeviceName,
+                            localUser = localUser,
+                            selectedTab = selectedTab,
+                            scannedPayload = scannedPayload,
+                            targetDeviceFingerprint = targetDeviceFingerprint,
+                            targetDeviceName = targetDeviceName,
+                            deviceNameInput = deviceNameInput,
+                            sasInput = sasInput,
+                            isSasValid = isSasValid,
+                            isTorchEnabled = isTorchEnabled,
+                            isAuthorizing = isAuthorizing,
+                            isPairingSuccessful = isPairingSuccessful,
+                            errorMessage = errorMessage,
+                            eventSink = eventSink,
+                        )
+                    Mode.DEVICE_MANAGEMENT ->
+                        DeviceManagement(
+                            currentDeviceName = currentDeviceName,
+                            localUser = localUser,
+                            enrolledDevices = enrolledDevices,
+                            isPairingSuccessful = isPairingSuccessful,
+                            errorMessage = errorMessage,
+                            eventSink = eventSink,
+                        )
+                }
         }
     }
 }

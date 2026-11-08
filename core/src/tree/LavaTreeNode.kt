@@ -4,8 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 public sealed interface LavaNodeKind {
-    @Serializable
-    public data object Folder : LavaNodeKind
+    @Serializable public data object Folder : LavaNodeKind
 
     @Serializable
     public data class DocRef(

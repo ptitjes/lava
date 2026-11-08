@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.net
 
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import java.util.*
 import us.tractat.kuilt.core.FabricAvailability
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
@@ -10,11 +11,11 @@ import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.core.TransportRole
 import us.tractat.kuilt.nw.nwHost
 import us.tractat.kuilt.nw.nwJoin
-import java.util.*
 
 /**
  * JVM [Loom] adapter over Apple's Network.framework (`kuilt-nw`) using JNA and `libkuilt.dylib`.
- * Reports [FabricAvailability.Available] exclusively on macOS-arm64 hosts where the native library is present.
+ * Reports [FabricAvailability.Available] exclusively on macOS-arm64 hosts where the native library
+ * is present.
  */
 public class NwPlatformLoom(
     public val selfPeerId: PeerId = PeerId("nw-${UUID.randomUUID()}"),
@@ -22,7 +23,9 @@ public class NwPlatformLoom(
 ) : Loom {
     override suspend fun weave(rendezvous: Rendezvous): Seam {
         if (!isAvailable()) {
-            error("kuilt-nw's JVM bridge is macOS-only (Apple Network.framework over a native dylib); it loads only on a macOS-arm64 host.")
+            error(
+                "kuilt-nw's JVM bridge is macOS-only (Apple Network.framework over a native dylib); it loads only on a macOS-arm64 host.",
+            )
         }
         return when (rendezvous) {
             is Rendezvous.New -> nwHost(rendezvous.pattern, serviceType)
@@ -34,11 +37,14 @@ public class NwPlatformLoom(
         val available = isAvailable()
         return TransportCapability(
             roles = setOf(TransportRole.Discovery, TransportRole.Data, TransportRole.WifiDirect),
-            availability = if (available) {
-                FabricAvailability.Available
-            } else {
-                FabricAvailability.Unavailable("kuilt-nw's JVM bridge is macOS-only (Apple Network.framework over a native dylib); it loads only on a macOS-arm64 host.")
-            },
+            availability =
+                if (available) {
+                    FabricAvailability.Available
+                } else {
+                    FabricAvailability.Unavailable(
+                        "kuilt-nw's JVM bridge is macOS-only (Apple Network.framework over a native dylib); it loads only on a macOS-arm64 host.",
+                    )
+                },
         )
     }
 
@@ -49,7 +55,8 @@ public class NwPlatformLoom(
             return try {
                 val nativeClass = Class.forName("com.sun.jna.Native")
                 val libraryClass = Class.forName("com.sun.jna.Library")
-                val loadMethod = nativeClass.getMethod("load", String::class.java, Class::class.java)
+                val loadMethod =
+                    nativeClass.getMethod("load", String::class.java, Class::class.java)
                 val lib = loadMethod.invoke(null, "kuilt", libraryClass)
                 lib != null
             } catch (_: Throwable) {

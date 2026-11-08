@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.core.crdt.rope
 
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.Position
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.crdt.fugue.UndoableFugue
@@ -11,8 +10,8 @@ import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
 
 /**
- * Individual entity stored in a [BTreeTextRope], representing one element of `UndoableFugue<Char>.baseSequence`
- * (including zero-weight tombstones).
+ * Individual entity stored in a [BTreeTextRope], representing one element of
+ * `UndoableFugue<Char>.baseSequence` (including zero-weight tombstones).
  */
 internal data class TextEntity(
     override val id: FugueId,
@@ -32,7 +31,8 @@ internal data class TextEntity(
  * - [entityCount]: total number of `baseSequence` entities (including tombstones)
  * - [charCount]: total number of visible (non-deleted) characters
  * - [newlineCount]: total number of visible (non-deleted) `\n` characters
- * - [blockCount]: total number of visible block-splitting `\n` characters (equals [newlineCount] in plain text)
+ * - [blockCount]: total number of visible block-splitting `\n` characters (equals [newlineCount] in
+ *   plain text)
  */
 internal data class TextMetric(
     override val entityCount: Int,
@@ -48,12 +48,13 @@ internal data class TextMetric(
 internal object TextMetricMonoid : Monoid<TextMetric> {
     override val zero: TextMetric = TextMetric.ZERO
 
-    override fun combine(a: TextMetric, b: TextMetric): TextMetric = TextMetric(
-        entityCount = a.entityCount + b.entityCount,
-        charCount = a.charCount + b.charCount,
-        newlineCount = a.newlineCount + b.newlineCount,
-        blockCount = a.blockCount + b.blockCount,
-    )
+    override fun combine(a: TextMetric, b: TextMetric): TextMetric =
+        TextMetric(
+            entityCount = a.entityCount + b.entityCount,
+            charCount = a.charCount + b.charCount,
+            newlineCount = a.newlineCount + b.newlineCount,
+            blockCount = a.blockCount + b.blockCount,
+        )
 }
 
 internal object TextEntityMeasurer : Measurer<TextEntity, TextMetric> {
@@ -77,39 +78,43 @@ internal object TextEntityMeasurer : Measurer<TextEntity, TextMetric> {
 }
 
 /**
- * Immutable [TextRope] backed by a persistent [MetricBTree] over
- * [UndoableFugue] character entities (including zero-weight tombstones).
+ * Immutable [TextRope] backed by a persistent [MetricBTree] over [UndoableFugue] character entities
+ * (including zero-weight tombstones).
  */
-internal class BTreeTextRope internal constructor(
+internal class BTreeTextRope
+internal constructor(
     tree: MetricBTree<TextEntity, TextMetric>,
     entityIndexById: Map<FugueId, Int>,
     compactPositions: Map<FugueId, FugueId> = emptyMap(),
-) : BTreeBaseTextRope<TextEntity, TextMetric, BlockRange>(tree, entityIndexById, compactPositions), TextRope {
+) :
+    BTreeBaseTextRope<TextEntity, TextMetric, BlockRange>(tree, entityIndexById, compactPositions),
+    TextRope {
 
     override fun createBlockRange(
         id: BlockId,
         blockIndex: Int,
         charRange: IntRange,
         lineRange: IntRange,
-    ): BlockRange = BlockRange(
-        id = id,
-        blockIndex = blockIndex,
-        charRange = charRange,
-        lineRange = lineRange,
-    )
+    ): BlockRange =
+        BlockRange(
+            id = id,
+            blockIndex = blockIndex,
+            charRange = charRange,
+            lineRange = lineRange,
+        )
 
-    override fun blockSplitterEntityIndexOf(blockId: BlockId): Int =
-        entityIndexOf(blockId.id)
+    override fun blockSplitterEntityIndexOf(blockId: BlockId): Int = entityIndexOf(blockId.id)
 
     override fun prefixMetricAfterBlockNewline(
         splitterEntityIndex: Int,
         prefixBeforeSplitter: TextMetric,
-    ): TextMetric = TextMetric(
-        entityCount = prefixBeforeSplitter.entityCount + 1,
-        charCount = prefixBeforeSplitter.charCount + 1,
-        newlineCount = prefixBeforeSplitter.newlineCount + 1,
-        blockCount = prefixBeforeSplitter.blockCount + 1,
-    )
+    ): TextMetric =
+        TextMetric(
+            entityCount = prefixBeforeSplitter.entityCount + 1,
+            charCount = prefixBeforeSplitter.charCount + 1,
+            newlineCount = prefixBeforeSplitter.newlineCount + 1,
+            blockCount = prefixBeforeSplitter.blockCount + 1,
+        )
 
     /**
      * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new character at
@@ -122,18 +127,14 @@ internal class BTreeTextRope internal constructor(
         return rawEntityIndexAfterPrecedingChar(index)
     }
 
-    /**
-     * Insert a single [entity] at [entityIndex] in $O(\log N)$ time.
-     */
+    /** Insert a single [entity] at [entityIndex] in $O(\log N)$ time. */
     fun insertEntity(entityIndex: Int, entity: TextEntity): BTreeTextRope {
         val newTree = tree.insert(entityIndex, entity)
         val newIndexMap = shiftEntityIndexMapOnInsert(entityIndex, entity.id)
         return BTreeTextRope(newTree, newIndexMap, compactPositions)
     }
 
-    /**
-     * Insert a batch of [entities] starting at [entityIndex] in $O(\log N + K)$ time.
-     */
+    /** Insert a batch of [entities] starting at [entityIndex] in $O(\log N + K)$ time. */
     fun insertEntities(entityIndex: Int, entities: List<TextEntity>): BTreeTextRope {
         if (entities.isEmpty()) return this
         if (entities.size == 1) return insertEntity(entityIndex, entities[0])
@@ -153,9 +154,7 @@ internal class BTreeTextRope internal constructor(
         return BTreeTextRope(newTree, updated, compactPositions)
     }
 
-    /**
-     * Update the deletion status of the entity at [entityIndex] in $O(\log N)$ time.
-     */
+    /** Update the deletion status of the entity at [entityIndex] in $O(\log N)$ time. */
     fun setEntityDeletedAt(entityIndex: Int, deleted: Boolean): BTreeTextRope {
         val existing = tree[entityIndex]
         if (existing.deleted == deleted) return this
@@ -163,9 +162,7 @@ internal class BTreeTextRope internal constructor(
         return BTreeTextRope(newTree, entityIndexById, compactPositions)
     }
 
-    /**
-     * Update the deletion status of the entity with [id] in $O(\log N)$ time.
-     */
+    /** Update the deletion status of the entity with [id] in $O(\log N)$ time. */
     fun setEntityDeleted(id: FugueId, deleted: Boolean): BTreeTextRope {
         val entityIndex = entityIndexOf(id)
         if (entityIndex < 0) return this
@@ -173,16 +170,15 @@ internal class BTreeTextRope internal constructor(
     }
 
     companion object {
-        private val EMPTY: BTreeTextRope = BTreeTextRope(
-            tree = MetricBTree.empty(TextMetricMonoid, TextEntityMeasurer),
-            entityIndexById = emptyMap(),
-        )
+        private val EMPTY: BTreeTextRope =
+            BTreeTextRope(
+                tree = MetricBTree.empty(TextMetricMonoid, TextEntityMeasurer),
+                entityIndexById = emptyMap(),
+            )
 
         fun empty(): BTreeTextRope = EMPTY
 
-        /**
-         * Reconstruct a [BTreeTextRope] in $O(N)$ bottom-up from an [UndoableFugue]`<Char>`.
-         */
+        /** Reconstruct a [BTreeTextRope] in $O(N)$ bottom-up from an [UndoableFugue]`<Char>`. */
         fun fromFugue(
             fugue: UndoableFugue<Char>,
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
@@ -225,7 +221,8 @@ internal class BTreeTextRope internal constructor(
                 indexMap[id] = entities.size
                 entities.add(TextEntity(id = id, char = ch, deleted = isDel))
             }
-            val btree = MetricBTree.fromList(entities, TextMetricMonoid, TextEntityMeasurer, minDegree)
+            val btree =
+                MetricBTree.fromList(entities, TextMetricMonoid, TextEntityMeasurer, minDegree)
             return BTreeTextRope(btree, indexMap, compactPos)
         }
     }

@@ -17,9 +17,9 @@ import us.tractat.kuilt.quilter.Quilter
 /**
  * Background garbage collection coordinator for any [DocumentCrdt] replicated over [Quilter].
  *
- * Observes causal cut frontiers and local delivery vectors from [Quilter], and reactively
- * triggers [DocumentCrdt.compact], emitting minimal delta [Patch]es containing compaction
- * operations to causally prune tombstones and attributes without corrupting uncompacted undoable deletions.
+ * Observes causal cut frontiers and local delivery vectors from [Quilter], and reactively triggers
+ * [DocumentCrdt.compact], emitting minimal delta [Patch]es containing compaction operations to
+ * causally prune tombstones and attributes without corrupting uncompacted undoable deletions.
  */
 public class DocumentGcCoordinator<S : DocumentCrdt<S>>(
     private val state: StateFlow<S>,
@@ -51,7 +51,12 @@ public class DocumentGcCoordinator<S : DocumentCrdt<S>>(
     init {
         combine(state, cutFrontier, delivered, ::Triple)
             .onEach { (currentState, currentCut, currentDelivered) ->
-                val (_, patch) = currentState.compact(currentCut.stableCut, currentCut.frontierMax, currentDelivered)
+                val (_, patch) =
+                    currentState.compact(
+                        currentCut.stableCut,
+                        currentCut.frontierMax,
+                        currentDelivered,
+                    )
                 if (patch != null && gcJob.isActive) {
                     applyCompaction(patch)
                 }

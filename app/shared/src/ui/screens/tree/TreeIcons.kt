@@ -53,25 +53,35 @@ public fun TreeFolderOpenIcon(
         val h = this.size.height
         val stroke = 1.2.dp.toPx()
 
-        val folderPath = Path().apply {
-            moveTo(w * 0.15f, h * 0.25f)
-            lineTo(w * 0.45f, h * 0.25f)
-            lineTo(w * 0.55f, h * 0.38f)
-            lineTo(w * 0.85f, h * 0.38f)
-            lineTo(w * 0.85f, h * 0.78f)
-            lineTo(w * 0.15f, h * 0.78f)
-            close()
-        }
-        drawPath(folderPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val folderPath =
+            Path().apply {
+                moveTo(w * 0.15f, h * 0.25f)
+                lineTo(w * 0.45f, h * 0.25f)
+                lineTo(w * 0.55f, h * 0.38f)
+                lineTo(w * 0.85f, h * 0.38f)
+                lineTo(w * 0.85f, h * 0.78f)
+                lineTo(w * 0.15f, h * 0.78f)
+                close()
+            }
+        drawPath(
+            folderPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
-        val flapPath = Path().apply {
-            moveTo(w * 0.12f, h * 0.78f)
-            lineTo(w * 0.25f, h * 0.48f)
-            lineTo(w * 0.90f, h * 0.48f)
-            lineTo(w * 0.78f, h * 0.78f)
-            close()
-        }
-        drawPath(flapPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val flapPath =
+            Path().apply {
+                moveTo(w * 0.12f, h * 0.78f)
+                lineTo(w * 0.25f, h * 0.48f)
+                lineTo(w * 0.90f, h * 0.48f)
+                lineTo(w * 0.78f, h * 0.78f)
+                close()
+            }
+        drawPath(
+            flapPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -86,16 +96,21 @@ public fun TreeFolderClosedIcon(
         val h = this.size.height
         val stroke = 1.2.dp.toPx()
 
-        val folderPath = Path().apply {
-            moveTo(w * 0.15f, h * 0.25f)
-            lineTo(w * 0.45f, h * 0.25f)
-            lineTo(w * 0.55f, h * 0.38f)
-            lineTo(w * 0.85f, h * 0.38f)
-            lineTo(w * 0.85f, h * 0.78f)
-            lineTo(w * 0.15f, h * 0.78f)
-            close()
-        }
-        drawPath(folderPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val folderPath =
+            Path().apply {
+                moveTo(w * 0.15f, h * 0.25f)
+                lineTo(w * 0.45f, h * 0.25f)
+                lineTo(w * 0.55f, h * 0.38f)
+                lineTo(w * 0.85f, h * 0.38f)
+                lineTo(w * 0.85f, h * 0.78f)
+                lineTo(w * 0.15f, h * 0.78f)
+                close()
+            }
+        drawPath(
+            folderPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -110,23 +125,33 @@ public fun TreeDocumentIcon(
         val h = this.size.height
         val stroke = 1.2.dp.toPx()
 
-        val docPath = Path().apply {
-            moveTo(w * 0.22f, h * 0.15f)
-            lineTo(w * 0.58f, h * 0.15f)
-            lineTo(w * 0.78f, h * 0.35f)
-            lineTo(w * 0.78f, h * 0.85f)
-            lineTo(w * 0.22f, h * 0.85f)
-            close()
-        }
-        drawPath(docPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val docPath =
+            Path().apply {
+                moveTo(w * 0.22f, h * 0.15f)
+                lineTo(w * 0.58f, h * 0.15f)
+                lineTo(w * 0.78f, h * 0.35f)
+                lineTo(w * 0.78f, h * 0.85f)
+                lineTo(w * 0.22f, h * 0.85f)
+                close()
+            }
+        drawPath(
+            docPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
         // Fold corner
-        val foldPath = Path().apply {
-            moveTo(w * 0.58f, h * 0.15f)
-            lineTo(w * 0.58f, h * 0.35f)
-            lineTo(w * 0.78f, h * 0.35f)
-        }
-        drawPath(foldPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val foldPath =
+            Path().apply {
+                moveTo(w * 0.58f, h * 0.15f)
+                lineTo(w * 0.58f, h * 0.35f)
+                lineTo(w * 0.78f, h * 0.35f)
+            }
+        drawPath(
+            foldPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
         // Document text lines
         drawLine(
@@ -155,29 +180,44 @@ public fun TreeDocumentAliasIcon(
         val h = this.size.height
         val stroke = 1.2.dp.toPx()
 
-        val docPath = Path().apply {
-            moveTo(w * 0.22f, h * 0.15f)
-            lineTo(w * 0.58f, h * 0.15f)
-            lineTo(w * 0.78f, h * 0.35f)
-            lineTo(w * 0.78f, h * 0.85f)
-            lineTo(w * 0.22f, h * 0.85f)
-            close()
-        }
-        drawPath(docPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val docPath =
+            Path().apply {
+                moveTo(w * 0.22f, h * 0.15f)
+                lineTo(w * 0.58f, h * 0.15f)
+                lineTo(w * 0.78f, h * 0.35f)
+                lineTo(w * 0.78f, h * 0.85f)
+                lineTo(w * 0.22f, h * 0.85f)
+                close()
+            }
+        drawPath(
+            docPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
         // Alias curved arrow in bottom left
-        val arrowPath = Path().apply {
-            moveTo(w * 0.35f, h * 0.72f)
-            cubicTo(w * 0.35f, h * 0.55f, w * 0.45f, h * 0.50f, w * 0.62f, h * 0.50f)
-        }
-        drawPath(arrowPath, color = tint, style = Stroke(width = stroke * 1.1f, cap = StrokeCap.Round))
+        val arrowPath =
+            Path().apply {
+                moveTo(w * 0.35f, h * 0.72f)
+                cubicTo(w * 0.35f, h * 0.55f, w * 0.45f, h * 0.50f, w * 0.62f, h * 0.50f)
+            }
+        drawPath(
+            arrowPath,
+            color = tint,
+            style = Stroke(width = stroke * 1.1f, cap = StrokeCap.Round),
+        )
 
-        val arrowHead = Path().apply {
-            moveTo(w * 0.52f, h * 0.42f)
-            lineTo(w * 0.64f, h * 0.50f)
-            lineTo(w * 0.52f, h * 0.58f)
-        }
-        drawPath(arrowHead, color = tint, style = Stroke(width = stroke * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val arrowHead =
+            Path().apply {
+                moveTo(w * 0.52f, h * 0.42f)
+                lineTo(w * 0.64f, h * 0.50f)
+                lineTo(w * 0.52f, h * 0.58f)
+            }
+        drawPath(
+            arrowHead,
+            color = tint,
+            style = Stroke(width = stroke * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -193,22 +233,32 @@ public fun TreeBrokenAliasWarningIcon(
         val stroke = 1.2.dp.toPx()
 
         // Broken document shape with split jagged line
-        val docPath = Path().apply {
-            moveTo(w * 0.22f, h * 0.15f)
-            lineTo(w * 0.58f, h * 0.15f)
-            lineTo(w * 0.78f, h * 0.35f)
-            lineTo(w * 0.78f, h * 0.85f)
-            lineTo(w * 0.22f, h * 0.85f)
-            close()
-        }
-        drawPath(docPath, color = tint.copy(alpha = 0.5f), style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val docPath =
+            Path().apply {
+                moveTo(w * 0.22f, h * 0.15f)
+                lineTo(w * 0.58f, h * 0.15f)
+                lineTo(w * 0.78f, h * 0.35f)
+                lineTo(w * 0.78f, h * 0.85f)
+                lineTo(w * 0.22f, h * 0.85f)
+                close()
+            }
+        drawPath(
+            docPath,
+            color = tint.copy(alpha = 0.5f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
         // Exclamation mark / broken lightning bolt
-        val warningPath = Path().apply {
-            moveTo(w * 0.50f, h * 0.32f)
-            lineTo(w * 0.50f, h * 0.58f)
-        }
-        drawPath(warningPath, color = tint, style = Stroke(width = stroke * 1.3f, cap = StrokeCap.Round))
+        val warningPath =
+            Path().apply {
+                moveTo(w * 0.50f, h * 0.32f)
+                lineTo(w * 0.50f, h * 0.58f)
+            }
+        drawPath(
+            warningPath,
+            color = tint,
+            style = Stroke(width = stroke * 1.3f, cap = StrokeCap.Round),
+        )
 
         drawCircle(
             color = tint,
@@ -230,17 +280,20 @@ public fun TreePinIcon(
         val h = this.size.height
         val stroke = 1.1.dp.toPx()
 
-        val pinHead = Path().apply {
-            moveTo(w * 0.30f, h * 0.20f)
-            lineTo(w * 0.70f, h * 0.20f)
-            lineTo(w * 0.60f, h * 0.55f)
-            lineTo(w * 0.40f, h * 0.55f)
-            close()
-        }
+        val pinHead =
+            Path().apply {
+                moveTo(w * 0.30f, h * 0.20f)
+                lineTo(w * 0.70f, h * 0.20f)
+                lineTo(w * 0.60f, h * 0.55f)
+                lineTo(w * 0.40f, h * 0.55f)
+                close()
+            }
         drawPath(
             pinHead,
             color = tint,
-            style = if (isSolid) androidx.compose.ui.graphics.drawscope.Fill else Stroke(width = stroke, cap = StrokeCap.Round),
+            style =
+                if (isSolid) androidx.compose.ui.graphics.drawscope.Fill
+                else Stroke(width = stroke, cap = StrokeCap.Round),
         )
 
         // Pin needle
@@ -274,15 +327,20 @@ public fun TreeNewDocumentIcon(
         val h = this.size.height
         val stroke = 1.2.dp.toPx()
 
-        val docPath = Path().apply {
-            moveTo(w * 0.18f, h * 0.12f)
-            lineTo(w * 0.52f, h * 0.12f)
-            lineTo(w * 0.72f, h * 0.32f)
-            lineTo(w * 0.72f, h * 0.88f)
-            lineTo(w * 0.18f, h * 0.88f)
-            close()
-        }
-        drawPath(docPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val docPath =
+            Path().apply {
+                moveTo(w * 0.18f, h * 0.12f)
+                lineTo(w * 0.52f, h * 0.12f)
+                lineTo(w * 0.72f, h * 0.32f)
+                lineTo(w * 0.72f, h * 0.88f)
+                lineTo(w * 0.18f, h * 0.88f)
+                close()
+            }
+        drawPath(
+            docPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
         // Plus icon
         val plusCenter = Offset(w * 0.72f, h * 0.72f)
@@ -315,16 +373,21 @@ public fun TreeNewFolderIcon(
         val h = this.size.height
         val stroke = 1.2.dp.toPx()
 
-        val folderPath = Path().apply {
-            moveTo(w * 0.12f, h * 0.22f)
-            lineTo(w * 0.40f, h * 0.22f)
-            lineTo(w * 0.50f, h * 0.34f)
-            lineTo(w * 0.82f, h * 0.34f)
-            lineTo(w * 0.82f, h * 0.82f)
-            lineTo(w * 0.12f, h * 0.82f)
-            close()
-        }
-        drawPath(folderPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val folderPath =
+            Path().apply {
+                moveTo(w * 0.12f, h * 0.22f)
+                lineTo(w * 0.40f, h * 0.22f)
+                lineTo(w * 0.50f, h * 0.34f)
+                lineTo(w * 0.82f, h * 0.34f)
+                lineTo(w * 0.82f, h * 0.82f)
+                lineTo(w * 0.12f, h * 0.82f)
+                close()
+            }
+        drawPath(
+            folderPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
         // Plus mark
         val plusCenter = Offset(w * 0.47f, h * 0.58f)
@@ -398,12 +461,17 @@ public fun ChevronRightIcon(
         val w = this.size.width
         val h = this.size.height
         val stroke = 1.5.dp.toPx()
-        val path = Path().apply {
-            moveTo(w * 0.35f, h * 0.25f)
-            lineTo(w * 0.65f, h * 0.50f)
-            lineTo(w * 0.35f, h * 0.75f)
-        }
-        drawPath(path, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val path =
+            Path().apply {
+                moveTo(w * 0.35f, h * 0.25f)
+                lineTo(w * 0.65f, h * 0.50f)
+                lineTo(w * 0.35f, h * 0.75f)
+            }
+        drawPath(
+            path,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -417,11 +485,16 @@ public fun ChevronDownIcon(
         val w = this.size.width
         val h = this.size.height
         val stroke = 1.5.dp.toPx()
-        val path = Path().apply {
-            moveTo(w * 0.25f, h * 0.35f)
-            lineTo(w * 0.50f, h * 0.65f)
-            lineTo(w * 0.75f, h * 0.35f)
-        }
-        drawPath(path, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val path =
+            Path().apply {
+                moveTo(w * 0.25f, h * 0.35f)
+                lineTo(w * 0.50f, h * 0.65f)
+                lineTo(w * 0.75f, h * 0.35f)
+            }
+        drawPath(
+            path,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }

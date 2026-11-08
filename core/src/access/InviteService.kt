@@ -34,6 +34,7 @@ public interface InviteService {
     public fun parseRootInviteUri(uriOrText: String): RootInvite?
 
     public fun formatPairingPayload(payload: PairingPayload): String
+
     public fun parsePairingPayload(uriOrText: String): PairingPayload?
 }
 
@@ -51,18 +52,22 @@ public class LavaInviteService : InviteService {
     ): String {
         val encodedName = rootName.replace(" ", "%20")
         val base = "lava:root?id=$rootId&name=$encodedName&key=$roomKey"
-        val withAddr = if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}" else base
-        return if (!hostPeerId.isNullOrBlank()) "$withAddr&peer=${hostPeerId.replace(" ", "%20")}" else withAddr
+        val withAddr =
+            if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}"
+            else base
+        return if (!hostPeerId.isNullOrBlank()) "$withAddr&peer=${hostPeerId.replace(" ", "%20")}"
+        else withAddr
     }
 
     override fun parseRootInviteUri(uriOrText: String): RootInvite? {
         val trimmed = uriOrText.trim()
         if (!trimmed.startsWith("lava:root?")) return null
         val query = trimmed.substringAfter("lava:root?")
-        val params = query.split("&").associate { param ->
-            val parts = param.split("=", limit = 2)
-            if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
-        }
+        val params =
+            query.split("&").associate { param ->
+                val parts = param.split("=", limit = 2)
+                if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
+            }
         val id = params["id"]?.takeIf { it.isNotBlank() } ?: return null
         val name = params["name"]?.replace("%20", " ")?.takeIf { it.isNotBlank() } ?: id
         val key = params["key"] ?: ""
@@ -85,10 +90,11 @@ public class LavaInviteService : InviteService {
         val trimmed = uriOrText.trim()
         if (!trimmed.startsWith("lava:pair?")) return null
         val query = trimmed.substringAfter("lava:pair?")
-        val params = query.split("&").associate { param ->
-            val parts = param.split("=", limit = 2)
-            if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
-        }
+        val params =
+            query.split("&").associate { param ->
+                val parts = param.split("=", limit = 2)
+                if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
+            }
         val token = params["token"] ?: return null
         val key = params["key"] ?: return null
         val exp = params["exp"]?.toLongOrNull() ?: 0L

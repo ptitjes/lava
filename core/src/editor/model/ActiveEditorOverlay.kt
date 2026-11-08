@@ -12,9 +12,7 @@ import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractionTarget
 import kotlinx.serialization.Serializable
 
-/**
- * Local uncommitted IME composition state buffered in the editor controller.
- */
+/** Local uncommitted IME composition state buffered in the editor controller. */
 @Serializable
 public data class RopeImeCompositionState(
     public val blockId: BlockId,
@@ -25,9 +23,7 @@ public data class RopeImeCompositionState(
     public val compositionSelection: IntRange = composingText.length..composingText.length,
 )
 
-/**
- * Block-local IME composition overlay included in `BlockLayoutKey`.
- */
+/** Block-local IME composition overlay included in `BlockLayoutKey`. */
 @Serializable
 public data class BlockImeOverlay(
     public val offsetInBlock: Int,
@@ -36,25 +32,19 @@ public data class BlockImeOverlay(
     public val compositionSelection: IntRange = composingText.length..composingText.length,
 )
 
-/**
- * Action executed when a slash command item is chosen in Stage 2 or Stage 3.
- */
+/** Action executed when a slash command item is chosen in Stage 2 or Stage 3. */
 @Serializable
 public sealed interface EditorSlashAction {
-    @Serializable
-    public data class SetKind(public val kind: BlockKind) : EditorSlashAction
+    @Serializable public data class SetKind(public val kind: BlockKind) : EditorSlashAction
 
-    @Serializable
-    public data class ToggleList(public val kind: BlockListKind) : EditorSlashAction
+    @Serializable public data class ToggleList(public val kind: BlockListKind) : EditorSlashAction
 
-    @Serializable
-    public data object ToggleQuote : EditorSlashAction
+    @Serializable public data object ToggleQuote : EditorSlashAction
 
     @Serializable
     public data class WrapCallout(public val kind: BlockCalloutKind) : EditorSlashAction
 
-    @Serializable
-    public data object InsertHorizontalRule : EditorSlashAction
+    @Serializable public data object InsertHorizontalRule : EditorSlashAction
 
     @Serializable
     public data class InsertSemanticRole(
@@ -62,13 +52,10 @@ public sealed interface EditorSlashAction {
         public val defaultText: String = "",
     ) : EditorSlashAction
 
-    @Serializable
-    public data object InsertPrefixDeclaration : EditorSlashAction
+    @Serializable public data object InsertPrefixDeclaration : EditorSlashAction
 }
 
-/**
- * Entry in the `/` slash command palette.
- */
+/** Entry in the `/` slash command palette. */
 @Serializable
 public data class EditorSlashCommandItem(
     public val id: String,
@@ -80,9 +67,7 @@ public data class EditorSlashCommandItem(
     public val action: EditorSlashAction,
 )
 
-/**
- * State of the `/` slash command palette popup.
- */
+/** State of the `/` slash command palette popup. */
 @Serializable
 public data class SlashCommandState(
     public val blockId: BlockId,
@@ -95,34 +80,30 @@ public data class SlashCommandState(
         get() = items.getOrNull(selectedIndex)
 }
 
-/**
- * State of the inline link editor / viewer popover.
- */
+/** State of the inline link editor / viewer popover. */
 @Serializable
 public data class LinkPopoverState(
-    @Serializable(with = IntRangeAsPairSerializer::class)
-    public val range: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val range: IntRange,
     public val spanId: SpanId? = null,
     public val carrierText: String = "",
     public val url: String = "",
     public val title: String = "",
 )
 
-/**
- * Kind of MD-LD completion popup trigger.
- */
+/** Kind of MD-LD completion popup trigger. */
 @Serializable
 public enum class MdldCompletionKind {
     /** Triggered by `@` in prose — inserts `[label] {+iri}` or `[label] {=iri}`. */
     EntityMention,
 
-    /** Triggered inside `{...}` — completes `=IRI`, `+IRI`, `.Class`, `p`, `?p`, `!p`, `^^datatype`, `@lang`. */
+    /**
+     * Triggered inside `{...}` — completes `=IRI`, `+IRI`, `.Class`, `p`, `?p`, `!p`, `^^datatype`,
+     * `@lang`.
+     */
     AttributeToken,
 }
 
-/**
- * Source tier of an MD-LD completion candidate.
- */
+/** Source tier of an MD-LD completion candidate. */
 @Serializable
 public enum class MdldCompletionSource {
     ActiveDocument,
@@ -130,9 +111,7 @@ public enum class MdldCompletionSource {
     OntologyVocabulary,
 }
 
-/**
- * Single candidate in the MD-LD autocomplete popup.
- */
+/** Single candidate in the MD-LD autocomplete popup. */
 @Serializable
 public data class MdldCompletionCandidate(
     public val iriOrCurie: String,
@@ -144,9 +123,7 @@ public data class MdldCompletionCandidate(
     public val tokenToInsert: String = iriOrCurie,
 )
 
-/**
- * State of the `@` / `{` MD-LD autocomplete popup.
- */
+/** State of the `@` / `{` MD-LD autocomplete popup. */
 @Serializable
 public data class MdldCompletionState(
     public val kind: MdldCompletionKind,
@@ -162,8 +139,8 @@ public data class MdldCompletionState(
 }
 
 /**
- * State of the anchored `QuadInspectorPopover` for inspecting or editing an `MdldSpan.Semantic` pill
- * or `MdldBlock.ld` badge.
+ * State of the anchored `QuadInspectorPopover` for inspecting or editing an `MdldSpan.Semantic`
+ * pill or `MdldBlock.ld` badge.
  */
 @Serializable
 public data class MdldQuadInspectorState(
@@ -176,25 +153,22 @@ public data class MdldQuadInspectorState(
     public val readOnly: Boolean = false,
 ) {
     public val extractionTarget: QuadExtractionTarget
-        get() = if (targetSpanId != null) {
-            QuadExtractionTarget.SpanTarget(targetSpanId)
-        } else {
-            QuadExtractionTarget.BlockTarget(targetBlockId)
-        }
+        get() =
+            if (targetSpanId != null) {
+                QuadExtractionTarget.SpanTarget(targetSpanId)
+            } else {
+                QuadExtractionTarget.BlockTarget(targetBlockId)
+            }
 }
 
-/**
- * Mutually exclusive active floating overlay in the document editor.
- */
+/** Mutually exclusive active floating overlay in the document editor. */
 @Serializable
 public sealed interface ActiveEditorOverlay {
-    @Serializable
-    public data object None : ActiveEditorOverlay
+    @Serializable public data object None : ActiveEditorOverlay
 
     @Serializable
     public data class InlineActionBar(
-        @Serializable(with = IntRangeAsPairSerializer::class)
-        public val selectionRange: IntRange,
+        @Serializable(with = IntRangeAsPairSerializer::class) public val selectionRange: IntRange,
     ) : ActiveEditorOverlay
 
     @Serializable

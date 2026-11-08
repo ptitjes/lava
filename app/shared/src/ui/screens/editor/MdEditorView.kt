@@ -71,7 +71,8 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.delay
 
 /**
- * Stage 2 Rich Text Markdown Editor composable (`lava:type:markdown`) backed by [MdEditorController].
+ * Stage 2 Rich Text Markdown Editor composable (`lava:type:markdown`) backed by
+ * [MdEditorController].
  */
 @Composable
 public fun MdEditorView(
@@ -87,8 +88,7 @@ public fun MdEditorView(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
+    @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
 
     val rope by controller.rope.collectAsState()
@@ -110,7 +110,8 @@ public fun MdEditorView(
         val req = revealRequest ?: return@LaunchedEffect
         val targetBlock = rope.blockById(req.blockId) ?: return@LaunchedEffect
         pulsedBlockId = req.blockId
-        val itemIdx = if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
+        val itemIdx =
+            if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
         listState.animateScrollToItem(itemIdx)
         pulseAlpha.snapTo(0f)
         pulseAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
@@ -120,25 +121,25 @@ public fun MdEditorView(
         controller.clearRevealRequest()
     }
 
-    val activeSpansAtCaret = remember(rope, selection) {
-        if (selection.isCollapsed) {
-            rope.spansAt(selection.focus.index.coerceIn(0, rope.length))
-        } else {
-            rope.spansIn(selection.range)
+    val activeSpansAtCaret =
+        remember(rope, selection) {
+            if (selection.isCollapsed) {
+                rope.spansAt(selection.focus.index.coerceIn(0, rope.length))
+            } else {
+                rope.spansIn(selection.range)
+            }
         }
-    }
-    val activeStyles = remember(activeSpansAtCaret) {
-        activeSpansAtCaret.map { it.payload.style }
-    }
-    val activeBlock = remember(rope, selection.focus.index) {
-        rope.blockAt(selection.focus.index.coerceIn(0, rope.length))
-    }
+    val activeStyles =
+        remember(activeSpansAtCaret) {
+            activeSpansAtCaret.map { it.payload.style }
+        }
+    val activeBlock =
+        remember(rope, selection.focus.index) {
+            rope.blockAt(selection.focus.index.coerceIn(0, rope.length))
+        }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface)
-            .testTag("md_editor_view"),
+        modifier = modifier.fillMaxSize().background(colors.surface).testTag("md_editor_view"),
     ) {
         if (showTopToolbar) {
             EditorActionToolbar(
@@ -236,7 +237,9 @@ public fun MdEditorView(
                         label = "Callout",
                         tooltip = "Callout Note",
                         testTag = "toolbar_callout",
-                        onClick = { controller.wrapInCallout(BlockCalloutKind.Note, toggleIfSame = true) },
+                        onClick = {
+                            controller.wrapInCallout(BlockCalloutKind.Note, toggleIfSame = true)
+                        },
                     )
                     EditorToolbarButton(
                         label = "Code",
@@ -257,53 +260,53 @@ public fun MdEditorView(
         }
 
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .focusRequester(focusRequester)
-                .focusable()
-                .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
-                .onPreviewKeyEvent { event ->
-                    handleMdHardwareKeyEvent(
-                        event = event,
+            modifier =
+                Modifier.weight(1f)
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .focusable()
+                    .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
+                    .onPreviewKeyEvent { event ->
+                        handleMdHardwareKeyEvent(
+                            event = event,
+                            controller = controller,
+                            onCopyToClipboard = { clipboardManager.setText(AnnotatedString(it)) },
+                            onReadFromClipboard = { clipboardManager.getText()?.text },
+                        )
+                    }
+                    .editorPointerSelectionInput(
                         controller = controller,
-                        onCopyToClipboard = { clipboardManager.setText(AnnotatedString(it)) },
-                        onReadFromClipboard = { clipboardManager.getText()?.text },
+                        layoutRegistry = layoutRegistry,
+                        listState = listState,
+                        onRequestFocus = {
+                            try {
+                                focusRequester.requestFocus()
+                            } catch (_: Exception) {}
+                        },
+                        onCustomClick = { hit, isModPressed ->
+                            // Check if click hits a Link span
+                            val linksAtHit =
+                                rope.spansAt(hit.documentIndex).mapNotNull {
+                                    (it.payload.style as? MdSpanStyle.Link)?.url
+                                }
+                            val hitUrl = linksAtHit.firstOrNull()
+                            if (hitUrl != null && (mode == EditorMode.View || isModPressed)) {
+                                onNavigateToUrl?.invoke(hitUrl)
+                                true
+                            } else {
+                                false
+                            }
+                        },
                     )
-                }
-                .editorPointerSelectionInput(
-                    controller = controller,
-                    layoutRegistry = layoutRegistry,
-                    listState = listState,
-                    onRequestFocus = {
-                        try {
-                            focusRequester.requestFocus()
-                        } catch (_: Exception) {
-                        }
-                    },
-                    onCustomClick = { hit, isModPressed ->
-                        // Check if click hits a Link span
-                        val linksAtHit = rope.spansAt(hit.documentIndex)
-                            .mapNotNull { (it.payload.style as? MdSpanStyle.Link)?.url }
-                        val hitUrl = linksAtHit.firstOrNull()
-                        if (hitUrl != null && (mode == EditorMode.View || isModPressed)) {
-                            onNavigateToUrl?.invoke(hitUrl)
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                )
-                .onGloballyPositioned { coords ->
-                    layoutRegistry.viewportCoordinates = coords
-                }
-                .testTag("md_editor_viewport"),
+                    .onGloballyPositioned { coords ->
+                        layoutRegistry.viewportCoordinates = coords
+                    }
+                    .testTag("md_editor_viewport"),
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = spacing.xl, vertical = spacing.lg),
+                modifier =
+                    Modifier.fillMaxSize().padding(horizontal = spacing.xl, vertical = spacing.lg),
             ) {
                 if (headerContent != null) {
                     item(key = "editor-header") {
@@ -316,18 +319,20 @@ public fun MdEditorView(
                     key = { block: RichBlockRange<MdBlock> -> block.id },
                 ) { block ->
                     val blockText = rope.text(block.charRange)
-                    val styledRuns = remember(rope, block) {
-                        controller.styleProvider.provideStyledRuns(rope, block)
-                    }
-                    val blockIme = if (imeComposition?.blockId == block.id) {
-                        BlockImeOverlay(
-                            offsetInBlock = imeComposition!!.offsetInBlock,
-                            composingText = imeComposition!!.composingText,
-                            compositionSelection = imeComposition!!.compositionSelection,
-                        )
-                    } else {
-                        null
-                    }
+                    val styledRuns =
+                        remember(rope, block) {
+                            controller.styleProvider.provideStyledRuns(rope, block)
+                        }
+                    val blockIme =
+                        if (imeComposition?.blockId == block.id) {
+                            BlockImeOverlay(
+                                offsetInBlock = imeComposition!!.offsetInBlock,
+                                composingText = imeComposition!!.composingText,
+                                compositionSelection = imeComposition!!.compositionSelection,
+                            )
+                        } else {
+                            null
+                        }
                     val isPulsed = pulsedBlockId == block.id && pulseAlpha.value > 0.01f
 
                     RichBlockRow(
@@ -343,7 +348,8 @@ public fun MdEditorView(
                         layoutRegistry = layoutRegistry,
                         onToggleTaskChecked = { controller.toggleTaskChecked(it) },
                         onOpenCodeLanguagePicker = { bId ->
-                            val lang = (block.attributes.kind as? BlockKind.CodeBlock)?.language.orEmpty()
+                            val lang =
+                                (block.attributes.kind as? BlockKind.CodeBlock)?.language.orEmpty()
                             controller.openOverlay(
                                 ActiveEditorOverlay.CodeLanguagePicker(
                                     blockId = bId,
@@ -372,9 +378,13 @@ public fun MdEditorView(
             val vpBounds = layoutRegistry.viewportBoundsInWindow
             when (val overlay = activeOverlay) {
                 is ActiveEditorOverlay.InlineActionBar -> {
-                    val selBounds = remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
-                        layoutRegistry.selectionAnchorBoundsInWindow(rope, overlay.selectionRange)
-                    }
+                    val selBounds =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                            layoutRegistry.selectionAnchorBoundsInWindow(
+                                rope,
+                                overlay.selectionRange,
+                            )
+                        }
                     EditorInlineActionBar(
                         mode = mode,
                         selection = selection,
@@ -382,10 +392,14 @@ public fun MdEditorView(
                         selectionBoundsInWindow = selBounds,
                         viewportBoundsInWindow = vpBounds,
                         onCut = {
-                            controller.cutSelectionMarkdown()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                            controller.cutSelectionMarkdown()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
+                            }
                         },
                         onCopy = {
-                            controller.copySelectionMarkdown()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                            controller.copySelectionMarkdown()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
+                            }
                         },
                         onPaste = {
                             clipboardManager.getText()?.text?.let { controller.pasteMarkdown(it) }
@@ -451,9 +465,10 @@ public fun MdEditorView(
                 }
 
                 is ActiveEditorOverlay.SlashCommandMenu -> {
-                    val anchorRect = remember(layoutRegistry.layoutRevision, rope, overlay.state.triggerIndex) {
-                        layoutRegistry.cursorRectInWindow(rope, overlay.state.triggerIndex)
-                    }
+                    val anchorRect =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.state.triggerIndex) {
+                            layoutRegistry.cursorRectInWindow(rope, overlay.state.triggerIndex)
+                        }
                     if (vpBounds == null || anchorRect != null) {
                         SlashCommandPopup(
                             state = overlay.state,
@@ -466,16 +481,24 @@ public fun MdEditorView(
                 }
 
                 is ActiveEditorOverlay.LinkPopover -> {
-                    val anchorRect = remember(layoutRegistry.layoutRevision, rope, overlay.state.range) {
-                        layoutRegistry.selectionAnchorBoundsInWindow(rope, overlay.state.range)?.bottomLineRect
-                            ?: layoutRegistry.cursorRectInWindow(rope, overlay.state.range.first)
-                    }
+                    val anchorRect =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.state.range) {
+                            layoutRegistry
+                                .selectionAnchorBoundsInWindow(rope, overlay.state.range)
+                                ?.bottomLineRect
+                                ?: layoutRegistry.cursorRectInWindow(
+                                    rope,
+                                    overlay.state.range.first,
+                                )
+                        }
                     if (vpBounds == null || anchorRect != null) {
                         LinkEditorPopover(
                             state = overlay.state,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
-                            onApply = { url, title, carrier -> controller.applyLinkPopover(url, title, carrier) },
+                            onApply = { url, title, carrier ->
+                                controller.applyLinkPopover(url, title, carrier)
+                            },
                             onRemove = { controller.removeActiveLink() },
                             onOpenUrl = onNavigateToUrl,
                             onDismiss = { controller.dismissOverlay() },
@@ -484,9 +507,13 @@ public fun MdEditorView(
                 }
 
                 is ActiveEditorOverlay.CodeLanguagePicker -> {
-                    val anchorRect = remember(layoutRegistry.layoutRevision, overlay.blockId) {
-                        layoutRegistry.badgeBoundsInWindow(overlay.blockId, BlockBadgeKind.CodeLanguage)
-                    }
+                    val anchorRect =
+                        remember(layoutRegistry.layoutRevision, overlay.blockId) {
+                            layoutRegistry.badgeBoundsInWindow(
+                                overlay.blockId,
+                                BlockBadgeKind.CodeLanguage,
+                            )
+                        }
                     if (vpBounds == null || anchorRect != null) {
                         CodeLanguagePickerPopover(
                             blockId = overlay.blockId,
@@ -494,7 +521,9 @@ public fun MdEditorView(
                             initialQuery = overlay.query,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
-                            onSelectLanguage = { lang -> controller.setCodeBlockLanguage(overlay.blockId, lang) },
+                            onSelectLanguage = { lang ->
+                                controller.setCodeBlockLanguage(overlay.blockId, lang)
+                            },
                             onDismiss = { controller.dismissOverlay() },
                         )
                     }
@@ -529,7 +558,9 @@ private fun handleMdHardwareKeyEvent(
                 controller.moveSlashSelection(-1)
                 return true
             }
-            Key.Enter, Key.NumPadEnter, Key.Tab -> {
+            Key.Enter,
+            Key.NumPadEnter,
+            Key.Tab -> {
                 return controller.executeSelectedSlashCommand()
             }
             else -> {}

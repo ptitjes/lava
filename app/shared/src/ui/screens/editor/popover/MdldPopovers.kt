@@ -60,8 +60,8 @@ import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorToolbarButton
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
- * Caret-anchored `@` EntityMention and `{` AttributeToken autocomplete popup positioned
- * via [EditorOverlayPositionProvider] (`OverlayPreferredPlacement.BelowStart`).
+ * Caret-anchored `@` EntityMention and `{` AttributeToken autocomplete popup positioned via
+ * [EditorOverlayPositionProvider] (`OverlayPreferredPlacement.BelowStart`).
  */
 @Composable
 public fun MdldCompletionPopup(
@@ -77,27 +77,31 @@ public fun MdldCompletionPopup(
     val spacing = LavaTheme.spacing
     val density = LocalDensity.current
 
-    val headerTitle = when (state.kind) {
-        MdldCompletionKind.EntityMention -> "Mention Entity (@${state.query})"
-        MdldCompletionKind.AttributeToken -> "Linked Data Attribute ({${state.tokenPrefix}${state.query})"
-    }
+    val headerTitle =
+        when (state.kind) {
+            MdldCompletionKind.EntityMention -> "Mention Entity (@${state.query})"
+            MdldCompletionKind.AttributeToken ->
+                "Linked Data Attribute ({${state.tokenPrefix}${state.query})"
+        }
 
     val content: @Composable () -> Unit = {
         Column(
-            modifier = modifier
-                .width(300.dp)
-                .heightIn(max = 260.dp)
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceElevated)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                .padding(vertical = spacing.xs)
-                .verticalScroll(rememberScrollState())
-                .testTag("mdld_completion_popup"),
+            modifier =
+                modifier
+                    .width(300.dp)
+                    .heightIn(max = 260.dp)
+                    .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                    .padding(vertical = spacing.xs)
+                    .verticalScroll(rememberScrollState())
+                    .testTag("mdld_completion_popup"),
         ) {
             Text(
                 text = headerTitle,
-                style = typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                style =
+                    typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                 color = colors.textMuted,
                 modifier = Modifier.padding(horizontal = spacing.md, vertical = 2.dp),
             )
@@ -112,32 +116,55 @@ public fun MdldCompletionPopup(
             } else {
                 for ((idx, cand) in state.candidates.withIndex()) {
                     val isSelected = idx == state.selectedIndex
-                    val (badgeBg, badgeBorder, badgeFg) = when (cand.role) {
-                        SemanticRole.Subject -> Triple(colors.pillSubjectBackground, colors.pillSubjectBorder, colors.pillSubjectForeground)
-                        SemanticRole.Predicate -> Triple(colors.pillPredicateBackground, colors.pillPredicateBorder, colors.pillPredicateForeground)
-                        SemanticRole.ClassAnnotation -> Triple(colors.pillClassBackground, colors.pillClassBorder, colors.pillClassForeground)
-                    }
+                    val (badgeBg, badgeBorder, badgeFg) =
+                        when (cand.role) {
+                            SemanticRole.Subject ->
+                                Triple(
+                                    colors.pillSubjectBackground,
+                                    colors.pillSubjectBorder,
+                                    colors.pillSubjectForeground,
+                                )
+                            SemanticRole.Predicate ->
+                                Triple(
+                                    colors.pillPredicateBackground,
+                                    colors.pillPredicateBorder,
+                                    colors.pillPredicateForeground,
+                                )
+                            SemanticRole.ClassAnnotation ->
+                                Triple(
+                                    colors.pillClassBackground,
+                                    colors.pillClassBorder,
+                                    colors.pillClassForeground,
+                                )
+                        }
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
-                            .clickable { onSelectCandidate(cand) }
-                            .padding(horizontal = spacing.md, vertical = spacing.xs)
-                            .testTag("mdld_candidate_${cand.iriOrCurie}"),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .background(
+                                    if (isSelected) colors.accentSelected
+                                    else colors.surfaceElevated,
+                                )
+                                .clickable { onSelectCandidate(cand) }
+                                .padding(horizontal = spacing.md, vertical = spacing.xs)
+                                .testTag("mdld_candidate_${cand.iriOrCurie}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
                         Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(badgeBg)
-                                .border(1.dp, badgeBorder, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier =
+                                Modifier.clip(RoundedCornerShape(4.dp))
+                                    .background(badgeBg)
+                                    .border(1.dp, badgeBorder, RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = cand.tokenToInsert,
-                                style = typography.codeMono.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                style =
+                                    typography.codeMono.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
                                 color = badgeFg,
                             )
                         }
@@ -165,13 +192,14 @@ public fun MdldCompletionPopup(
     if (anchorRectInWindow != null && viewportBoundsInWindow != null) {
         val gapPx = with(density) { 4.dp.roundToPx() }
         val marginPx = with(density) { 8.dp.roundToPx() }
-        val provider = EditorOverlayPositionProvider(
-            anchorRectInWindow = anchorRectInWindow.toIntRect(),
-            viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
-            preferredPlacement = OverlayPreferredPlacement.BelowStart,
-            verticalGapPx = gapPx,
-            horizontalMarginPx = marginPx,
-        )
+        val provider =
+            EditorOverlayPositionProvider(
+                anchorRectInWindow = anchorRectInWindow.toIntRect(),
+                viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
+                preferredPlacement = OverlayPreferredPlacement.BelowStart,
+                verticalGapPx = gapPx,
+                horizontalMarginPx = marginPx,
+            )
         Popup(
             popupPositionProvider = provider,
             onDismissRequest = onDismiss,
@@ -186,13 +214,14 @@ public fun MdldCompletionPopup(
 
 /**
  * Anchored `QuadInspectorPopover` for inspecting or editing an `MdldSpan.Semantic` pill or
- * `MdldBlock.ld` badge via [EditorOverlayPositionProvider] (`OverlayPreferredPlacement.BelowCenter`).
+ * `MdldBlock.ld` badge via [EditorOverlayPositionProvider]
+ * (`OverlayPreferredPlacement.BelowCenter`).
  *
  * - In `EditorMode.Edit` (`state.readOnly == false`): allows editing the IRI/CURIE, subject kind
- *   (`=IRI` vs `+IRI`), classes (`.Class`), directional predicates (`p`, `?p`, `!p`), label, and comment,
- *   showing a live `QuadExtractor` preview of emitted RDF quads.
- * - In `EditorMode.View` (`state.readOnly == true`): displays a read-only semantic summary card with
- *   expanded IRIs, emitted quads, and a **Navigate to Entity** button.
+ *   (`=IRI` vs `+IRI`), classes (`.Class`), directional predicates (`p`, `?p`, `!p`), label, and
+ *   comment, showing a live `QuadExtractor` preview of emitted RDF quads.
+ * - In `EditorMode.View` (`state.readOnly == true`): displays a read-only semantic summary card
+ *   with expanded IRIs, emitted quads, and a **Navigate to Entity** button.
  */
 @Composable
 public fun QuadInspectorPopover(
@@ -212,125 +241,147 @@ public fun QuadInspectorPopover(
     val density = LocalDensity.current
 
     var iri by remember(state) { mutableStateOf(state.payload.iri) }
-    var isSoftObject by remember(state) {
-        mutableStateOf(state.payload.subjectKind == SubjectDeclarationKind.SoftObject)
-    }
-    var classesInput by remember(state) {
-        mutableStateOf(state.payload.typeSpecs.joinToString(", ") { it.classIri })
-    }
-    var predicatesInput by remember(state) {
-        mutableStateOf(
-            state.payload.predicates.joinToString(", ") { p ->
-                val dirPrefix = when (p.direction) {
-                    PredicateDirection.SubjectToLiteral -> ""
-                    PredicateDirection.SubjectToObject -> "?"
-                    PredicateDirection.ObjectToSubject -> "!"
-                }
-                "$dirPrefix${p.predicate}"
-            },
-        )
-    }
+    var isSoftObject by
+        remember(state) {
+            mutableStateOf(state.payload.subjectKind == SubjectDeclarationKind.SoftObject)
+        }
+    var classesInput by
+        remember(state) {
+            mutableStateOf(state.payload.typeSpecs.joinToString(", ") { it.classIri })
+        }
+    var predicatesInput by
+        remember(state) {
+            mutableStateOf(
+                state.payload.predicates.joinToString(", ") { p ->
+                    val dirPrefix =
+                        when (p.direction) {
+                            PredicateDirection.SubjectToLiteral -> ""
+                            PredicateDirection.SubjectToObject -> "?"
+                            PredicateDirection.ObjectToSubject -> "!"
+                        }
+                    "$dirPrefix${p.predicate}"
+                },
+            )
+        }
     var labelInput by remember(state) { mutableStateOf(state.payload.label) }
 
-    val draftPayload = remember(iri, isSoftObject, classesInput, predicatesInput, labelInput, state.payload) {
-        val parsedClasses = classesInput.split(',')
-            .map { it.trim().removePrefix(".") }
-            .filter { it.isNotEmpty() }
-            .map { MDLDClassSpec(it) }
-            .toSet()
+    val draftPayload =
+        remember(iri, isSoftObject, classesInput, predicatesInput, labelInput, state.payload) {
+            val parsedClasses =
+                classesInput
+                    .split(',')
+                    .map { it.trim().removePrefix(".") }
+                    .filter { it.isNotEmpty() }
+                    .map { MDLDClassSpec(it) }
+                    .toSet()
 
-        val parsedPreds = predicatesInput.split(',')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { raw ->
-                when {
-                    raw.startsWith("?") -> MDLDPredicateSpec(raw.substring(1).trim(), PredicateDirection.SubjectToObject)
-                    raw.startsWith("!") -> MDLDPredicateSpec(raw.substring(1).trim(), PredicateDirection.ObjectToSubject)
-                    else -> MDLDPredicateSpec(raw, PredicateDirection.SubjectToLiteral)
-                }
-            }
+            val parsedPreds =
+                predicatesInput
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { raw ->
+                        when {
+                            raw.startsWith("?") ->
+                                MDLDPredicateSpec(
+                                    raw.substring(1).trim(),
+                                    PredicateDirection.SubjectToObject,
+                                )
+                            raw.startsWith("!") ->
+                                MDLDPredicateSpec(
+                                    raw.substring(1).trim(),
+                                    PredicateDirection.ObjectToSubject,
+                                )
+                            else -> MDLDPredicateSpec(raw, PredicateDirection.SubjectToLiteral)
+                        }
+                    }
 
-        state.payload.copy(
-            iri = iri.trim(),
-            subjectKind = when {
-                iri.isBlank() -> null
-                isSoftObject -> SubjectDeclarationKind.SoftObject
-                else -> SubjectDeclarationKind.PersistentSubject
-            },
-            typeSpecs = parsedClasses,
-            predicates = parsedPreds,
-            label = labelInput.trim(),
-        )
-    }
-
-    val liveQuads: List<Quad> = remember(draftPayload, rope, state) {
-        if (state.readOnly) {
-            state.previewQuads
-        } else {
-            val prefixes = QuadExtractor.collectActivePrefixes(rope)
-            val base = "lava:doc:${state.docId}"
-            val subj = if (draftPayload.iri.isNotEmpty()) {
-                QuadExtractor.expandCurieOrIri(draftPayload.iri, prefixes, base)
-            } else {
-                base
-            }
-            val list = mutableListOf<Quad>()
-            for (c in draftPayload.typeSpecs) {
-                list.add(
-                    Quad(
-                        subject = subj,
-                        predicate = QuadExtractor.RDF_TYPE,
-                        obj = QuadExtractor.expandCurieOrIri(c.classIri, prefixes, base),
-                        graph = state.docId,
-                    ),
-                )
-            }
-            for (p in draftPayload.predicates) {
-                val expP = QuadExtractor.expandCurieOrIri(p.predicate, prefixes, base)
-                list.add(
-                    Quad(
-                        subject = subj,
-                        predicate = expP,
-                        obj = state.carrierText.ifEmpty { subj },
-                        graph = state.docId,
-                    ),
-                )
-            }
-            list
+            state.payload.copy(
+                iri = iri.trim(),
+                subjectKind =
+                    when {
+                        iri.isBlank() -> null
+                        isSoftObject -> SubjectDeclarationKind.SoftObject
+                        else -> SubjectDeclarationKind.PersistentSubject
+                    },
+                typeSpecs = parsedClasses,
+                predicates = parsedPreds,
+                label = labelInput.trim(),
+            )
         }
-    }
+
+    val liveQuads: List<Quad> =
+        remember(draftPayload, rope, state) {
+            if (state.readOnly) {
+                state.previewQuads
+            } else {
+                val prefixes = QuadExtractor.collectActivePrefixes(rope)
+                val base = "lava:doc:${state.docId}"
+                val subj =
+                    if (draftPayload.iri.isNotEmpty()) {
+                        QuadExtractor.expandCurieOrIri(draftPayload.iri, prefixes, base)
+                    } else {
+                        base
+                    }
+                val list = mutableListOf<Quad>()
+                for (c in draftPayload.typeSpecs) {
+                    list.add(
+                        Quad(
+                            subject = subj,
+                            predicate = QuadExtractor.RDF_TYPE,
+                            obj = QuadExtractor.expandCurieOrIri(c.classIri, prefixes, base),
+                            graph = state.docId,
+                        ),
+                    )
+                }
+                for (p in draftPayload.predicates) {
+                    val expP = QuadExtractor.expandCurieOrIri(p.predicate, prefixes, base)
+                    list.add(
+                        Quad(
+                            subject = subj,
+                            predicate = expP,
+                            obj = state.carrierText.ifEmpty { subj },
+                            graph = state.docId,
+                        ),
+                    )
+                }
+                list
+            }
+        }
 
     val content: @Composable () -> Unit = {
         Column(
-            modifier = modifier
-                .width(340.dp)
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceElevated)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                .padding(spacing.md)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown) {
-                        when (event.key) {
-                            Key.Escape -> {
-                                onDismiss()
-                                true
-                            }
-                            Key.Enter, Key.NumPadEnter -> {
-                                if (!state.readOnly) {
-                                    onApply(draftPayload)
+            modifier =
+                modifier
+                    .width(340.dp)
+                    .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                    .padding(spacing.md)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                            when (event.key) {
+                                Key.Escape -> {
+                                    onDismiss()
                                     true
-                                } else {
-                                    false
                                 }
+                                Key.Enter,
+                                Key.NumPadEnter -> {
+                                    if (!state.readOnly) {
+                                        onApply(draftPayload)
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                                else -> false
                             }
-                            else -> false
+                        } else {
+                            false
                         }
-                    } else {
-                        false
                     }
-                }
-                .testTag("quad_inspector_popover"),
+                    .testTag("quad_inspector_popover"),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             Row(
@@ -339,7 +390,8 @@ public fun QuadInspectorPopover(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (state.readOnly) "Semantic Annotation" else "Edit Semantic Annotation",
+                    text =
+                        if (state.readOnly) "Semantic Annotation" else "Edit Semantic Annotation",
                     style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary,
                 )
@@ -373,7 +425,11 @@ public fun QuadInspectorPopover(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Entity IRI / CURIE", style = typography.labelSmall, color = colors.textSecondary)
+                        Text(
+                            "Entity IRI / CURIE",
+                            style = typography.labelSmall,
+                            color = colors.textSecondary,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             EditorToolbarButton(
                                 label = "=Subject",
@@ -397,69 +453,81 @@ public fun QuadInspectorPopover(
                         singleLine = true,
                         textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surface)
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                            .testTag("inspector_iri_input"),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                                .testTag("inspector_iri_input"),
                     )
                 }
 
                 // Editable Classes
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Classes (.Class, comma-separated)", style = typography.labelSmall, color = colors.textSecondary)
+                    Text(
+                        "Classes (.Class, comma-separated)",
+                        style = typography.labelSmall,
+                        color = colors.textSecondary,
+                    )
                     BasicTextField(
                         value = classesInput,
                         onValueChange = { classesInput = it },
                         singleLine = true,
                         textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surface)
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                            .testTag("inspector_classes_input"),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                                .testTag("inspector_classes_input"),
                     )
                 }
 
                 // Editable Predicates
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Predicates (p, ?p, !p)", style = typography.labelSmall, color = colors.textSecondary)
+                    Text(
+                        "Predicates (p, ?p, !p)",
+                        style = typography.labelSmall,
+                        color = colors.textSecondary,
+                    )
                     BasicTextField(
                         value = predicatesInput,
                         onValueChange = { predicatesInput = it },
                         singleLine = true,
                         textStyle = typography.codeMono.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surface)
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                            .testTag("inspector_predicates_input"),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                                .testTag("inspector_predicates_input"),
                     )
                 }
             }
 
             // Live Emitted Quads Preview
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                    .padding(spacing.xs)
-                    .testTag("inspector_quads_preview"),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                        .padding(spacing.xs)
+                        .testTag("inspector_quads_preview"),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = "Emitted Quads (${liveQuads.size})",
-                    style = typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                    style =
+                        typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
                     color = colors.textMuted,
                 )
                 if (liveQuads.isEmpty()) {
@@ -471,7 +539,8 @@ public fun QuadInspectorPopover(
                 } else {
                     for (q in liveQuads.take(4)) {
                         Text(
-                            text = "${q.subject.substringAfterLast('/').substringAfterLast('#')} → ${q.predicate.substringAfterLast('/').substringAfterLast('#')} → ${q.obj.take(24)}",
+                            text =
+                                "${q.subject.substringAfterLast('/').substringAfterLast('#')} → ${q.predicate.substringAfterLast('/').substringAfterLast('#')} → ${q.obj.take(24)}",
                             style = typography.codeMono.copy(fontSize = 10.sp),
                             color = colors.textSecondary,
                         )
@@ -524,13 +593,14 @@ public fun QuadInspectorPopover(
     if (anchorRectInWindow != null && viewportBoundsInWindow != null) {
         val gapPx = with(density) { 4.dp.roundToPx() }
         val marginPx = with(density) { 8.dp.roundToPx() }
-        val provider = EditorOverlayPositionProvider(
-            anchorRectInWindow = anchorRectInWindow.toIntRect(),
-            viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
-            preferredPlacement = OverlayPreferredPlacement.BelowCenter,
-            verticalGapPx = gapPx,
-            horizontalMarginPx = marginPx,
-        )
+        val provider =
+            EditorOverlayPositionProvider(
+                anchorRectInWindow = anchorRectInWindow.toIntRect(),
+                viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
+                preferredPlacement = OverlayPreferredPlacement.BelowCenter,
+                verticalGapPx = gapPx,
+                horizontalMarginPx = marginPx,
+            )
         Popup(
             popupPositionProvider = provider,
             onDismissRequest = onDismiss,

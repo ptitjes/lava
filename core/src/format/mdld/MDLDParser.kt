@@ -11,9 +11,7 @@ import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.VersionVector
 
-/**
- * Subject declaration kind in an MD-LD `{...}` attribute block.
- */
+/** Subject declaration kind in an MD-LD `{...}` attribute block. */
 @Serializable
 public enum class SubjectDeclarationKind {
     /** `{=IRI}` or `{=#fragment}` — sets the persistent subject for subsequent statements. */
@@ -23,9 +21,7 @@ public enum class SubjectDeclarationKind {
     SoftObject,
 }
 
-/**
- * Direction of a predicate assertion in an MD-LD `{...}` attribute block.
- */
+/** Direction of a predicate assertion in an MD-LD `{...}` attribute block. */
 @Serializable
 public enum class PredicateDirection {
     /** `p` (S -> L): Subject to Literal value extracted from the attached value carrier. */
@@ -38,9 +34,7 @@ public enum class PredicateDirection {
     ObjectToSubject,
 }
 
-/**
- * Statement polarity (`+` assert vs `-` retract).
- */
+/** Statement polarity (`+` assert vs `-` retract). */
 @Serializable
 public enum class StatementPolarity {
     /** `+` (default): Asserts the quad into the knowledge graph. */
@@ -50,9 +44,7 @@ public enum class StatementPolarity {
     Retract,
 }
 
-/**
- * Directional predicate specification in an MD-LD annotation.
- */
+/** Directional predicate specification in an MD-LD annotation. */
 @Serializable
 public data class MDLDPredicateSpec(
     public val predicate: String,
@@ -62,7 +54,8 @@ public data class MDLDPredicateSpec(
     public val lang: String = "",
     public val polarity: StatementPolarity = StatementPolarity.Assert,
 ) : Comparable<MDLDPredicateSpec> {
-    public val `object`: String get() = explicitObject
+    public val `object`: String
+        get() = explicitObject
 
     override fun compareTo(other: MDLDPredicateSpec): Int =
         compareValuesBy(
@@ -77,9 +70,7 @@ public data class MDLDPredicateSpec(
         )
 }
 
-/**
- * Ontology class specification in an MD-LD annotation (`.Class` or `-.Class`).
- */
+/** Ontology class specification in an MD-LD annotation (`.Class` or `-.Class`). */
 @Serializable
 public data class MDLDClassSpec(
     public val classIri: String,
@@ -89,9 +80,7 @@ public data class MDLDClassSpec(
         compareValuesBy(this, other, { it.classIri }, { it.polarity })
 }
 
-/**
- * Legacy predicate-object pair in an MD-LD annotation, retained for backwards compatibility.
- */
+/** Legacy predicate-object pair in an MD-LD annotation, retained for backwards compatibility. */
 @Serializable
 public data class MDLDPredicate(
     val predicate: String,
@@ -132,13 +121,16 @@ public data class MDLDPayload(
     ) : this(
         iri = iri,
         subjectKind = if (iri.isNotEmpty()) SubjectDeclarationKind.PersistentSubject else null,
-        predicates = predicates.map { p ->
-            MDLDPredicateSpec(
-                predicate = p.predicate,
-                direction = if (p.`object`.isNotEmpty()) PredicateDirection.SubjectToObject else PredicateDirection.SubjectToLiteral,
-                explicitObject = p.`object`,
-            )
-        },
+        predicates =
+            predicates.map { p ->
+                MDLDPredicateSpec(
+                    predicate = p.predicate,
+                    direction =
+                        if (p.`object`.isNotEmpty()) PredicateDirection.SubjectToObject
+                        else PredicateDirection.SubjectToLiteral,
+                    explicitObject = p.`object`,
+                )
+            },
         typeSpecs = classes.map { MDLDClassSpec(it) }.toSet(),
         label = label,
         comment = comment,
@@ -146,29 +138,30 @@ public data class MDLDPayload(
 
     /** Asserted ontology class IRIs (`polarity == StatementPolarity.Assert`). */
     public val classes: Set<String>
-        get() = typeSpecs
-            .filter { it.polarity == StatementPolarity.Assert }
-            .map { it.classIri }
-            .toSet()
+        get() =
+            typeSpecs.filter { it.polarity == StatementPolarity.Assert }.map { it.classIri }.toSet()
 
     /** Primary [SemanticRole] derived deterministically for UI styling and badge rendering. */
     public val semanticRole: SemanticRole
-        get() = when {
-            subjectKind == SubjectDeclarationKind.PersistentSubject -> SemanticRole.Subject
-            subjectKind == SubjectDeclarationKind.SoftObject || predicates.isNotEmpty() -> SemanticRole.Predicate
-            typeSpecs.isNotEmpty() -> SemanticRole.ClassAnnotation
-            iri.isNotEmpty() -> SemanticRole.Subject
-            else -> SemanticRole.Predicate
-        }
+        get() =
+            when {
+                subjectKind == SubjectDeclarationKind.PersistentSubject -> SemanticRole.Subject
+                subjectKind == SubjectDeclarationKind.SoftObject || predicates.isNotEmpty() ->
+                    SemanticRole.Predicate
+                typeSpecs.isNotEmpty() -> SemanticRole.ClassAnnotation
+                iri.isNotEmpty() -> SemanticRole.Subject
+                else -> SemanticRole.Predicate
+            }
 
     override fun piece(other: MDLDPayload): MDLDPayload {
         val mergedIri = mergeStrings(iri, other.iri)
-        val mergedSubjectKind = when {
-            subjectKind == null -> other.subjectKind
-            other.subjectKind == null -> subjectKind
-            subjectKind == other.subjectKind -> subjectKind
-            else -> minOf(subjectKind, other.subjectKind)
-        }
+        val mergedSubjectKind =
+            when {
+                subjectKind == null -> other.subjectKind
+                other.subjectKind == null -> subjectKind
+                subjectKind == other.subjectKind -> subjectKind
+                else -> minOf(subjectKind, other.subjectKind)
+            }
 
         val mergedPredicates = mergePolarizedPredicates(predicates, other.predicates)
         val mergedTypeSpecs = mergePolarizedClasses(typeSpecs, other.typeSpecs)
@@ -190,10 +183,11 @@ public data class MDLDPayload(
         b: List<MDLDPredicateSpec>,
     ): List<MDLDPredicateSpec> {
         val combined = (a + b).distinct()
-        val retractedKeys = combined
-            .filter { it.polarity == StatementPolarity.Retract }
-            .map { Triple(it.predicate, it.direction, it.explicitObject) }
-            .toSet()
+        val retractedKeys =
+            combined
+                .filter { it.polarity == StatementPolarity.Retract }
+                .map { Triple(it.predicate, it.direction, it.explicitObject) }
+                .toSet()
         return combined
             .filter {
                 it.polarity == StatementPolarity.Retract ||
@@ -207,24 +201,24 @@ public data class MDLDPayload(
         b: Set<MDLDClassSpec>,
     ): Set<MDLDClassSpec> {
         val combined = a + b
-        val retractedClasses = combined
-            .filter { it.polarity == StatementPolarity.Retract }
-            .map { it.classIri }
-            .toSet()
+        val retractedClasses =
+            combined.filter { it.polarity == StatementPolarity.Retract }.map { it.classIri }.toSet()
         return combined
             .filter { it.polarity == StatementPolarity.Retract || it.classIri !in retractedClasses }
             .sorted()
             .toSet()
     }
 
-    private fun mergeStrings(a: String, b: String): String = when {
-        a.isEmpty() -> b
-        b.isEmpty() -> a
-        a == b -> a
-        else -> minOf(a, b)
-    }
+    private fun mergeStrings(a: String, b: String): String =
+        when {
+            a.isEmpty() -> b
+            b.isEmpty() -> a
+            a == b -> a
+            else -> minOf(a, b)
+        }
 
     override fun causalDots(): Set<Dot> = emptySet()
+
     override fun causalFloor(): VersionVector = VersionVector()
 
     @Deprecated("Use piece(other) instead", ReplaceWith("piece(other)"))
@@ -236,18 +230,19 @@ public data class MDLDPayload(
  *
  * MD-LD syntax patterns:
  * - `{=IRI}` — entity definition with IRI subject (e.g., `{=http://example.org/Concept}`)
- * - `{+IRI ?pred}` — entity with predicate (e.g., `{+http://example.org/Concept ?http://schema.org/name}`)
+ * - `{+IRI ?pred}` — entity with predicate (e.g., `{+http://example.org/Concept
+ *   ?http://schema.org/name}`)
  * - `{.Class}` — type class annotation (e.g., `{.schema:Person}`)
  *
- * The parser translates these patterns into [RichTextItem.Text] character sequences
- * and paired [RichTextItem.Anchor] tokens with [MDLDPayload] payloads.
+ * The parser translates these patterns into [RichTextItem.Text] character sequences and paired
+ * [RichTextItem.Anchor] tokens with [MDLDPayload] payloads.
  *
  * Example:
  * ```
  * Hello {=http://example.org/World}world{/}!
  * ```
- * Produces: "Hello " + anchor("world") + "!"
- * with the anchor carrying the IRI payload.
+ *
+ * Produces: "Hello " + anchor("world") + "!" with the anchor carrying the IRI payload.
  */
 public class MDLDParser {
 
@@ -275,7 +270,8 @@ public class MDLDParser {
                         }
                         val payload = buildPayload(token)
                         val endIdx = length
-                        val range = if (startIdx == endIdx) startIdx..<startIdx else startIdx..<endIdx
+                        val range =
+                            if (startIdx == endIdx) startIdx..<startIdx else startIdx..<endIdx
                         addSpan(
                             range = range,
                             attributes = payload,
@@ -310,21 +306,23 @@ public class MDLDParser {
     }
 
     private enum class EntityType {
-        IRI,       // {=IRI}
+        IRI, // {=IRI}
         Predicate, // {+IRI ?pred}
-        Class,     // {.Class}
-        Label,     // {:label}
-        Comment,   // {#comment}
+        Class, // {.Class}
+        Label, // {:label}
+        Comment, // {#comment}
     }
 
     private sealed interface Token {
         data class Text(val text: String) : Token
+
         data class EntityStart(
             val text: String,
             val spanId: String,
             val type: EntityType,
             val value: String,
         ) : Token
+
         data object NewLine : Token
     }
 
@@ -356,18 +354,21 @@ public class MDLDParser {
                             // {?pred} pattern — predicate annotation with text carrier inside
                             val pred = content.substring(1).trim()
                             val closeTag = input.indexOf("{/}", end + 1)
-                            val textCarrier = if (closeTag > end + 1) {
-                                input.substring(end + 1, closeTag)
-                            } else {
-                                ""
-                            }
+                            val textCarrier =
+                                if (closeTag > end + 1) {
+                                    input.substring(end + 1, closeTag)
+                                } else {
+                                    ""
+                                }
                             spanCounter++
-                            tokens.add(Token.EntityStart(
-                                text = textCarrier,
-                                spanId = "mdld-span-$spanCounter",
-                                type = EntityType.Predicate,
-                                value = pred,
-                            ))
+                            tokens.add(
+                                Token.EntityStart(
+                                    text = textCarrier,
+                                    spanId = "mdld-span-$spanCounter",
+                                    type = EntityType.Predicate,
+                                    value = pred,
+                                ),
+                            )
                             if (closeTag >= 0) {
                                 i = closeTag + 3
                                 continue
@@ -377,18 +378,21 @@ public class MDLDParser {
                             // {=IRI} pattern — entity definition
                             val iri = content.substring(1).trim()
                             val closeTag = input.indexOf("{/}", end + 1)
-                            val textCarrier = if (closeTag > end + 1) {
-                                input.substring(end + 1, closeTag)
-                            } else {
-                                iri
-                            }
+                            val textCarrier =
+                                if (closeTag > end + 1) {
+                                    input.substring(end + 1, closeTag)
+                                } else {
+                                    iri
+                                }
                             spanCounter++
-                            tokens.add(Token.EntityStart(
-                                text = textCarrier,
-                                spanId = "mdld-span-$spanCounter",
-                                type = EntityType.IRI,
-                                value = iri,
-                            ))
+                            tokens.add(
+                                Token.EntityStart(
+                                    text = textCarrier,
+                                    spanId = "mdld-span-$spanCounter",
+                                    type = EntityType.IRI,
+                                    value = iri,
+                                ),
+                            )
                             if (closeTag >= 0) {
                                 i = closeTag + 3
                                 continue
@@ -400,18 +404,21 @@ public class MDLDParser {
                             val iri = parts.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: ""
                             val pred = parts.drop(1).joinToString(" ").trim()
                             val closeTag = input.indexOf("{/}", end + 1)
-                            val textCarrier = if (closeTag > end + 1) {
-                                input.substring(end + 1, closeTag)
-                            } else {
-                                iri
-                            }
+                            val textCarrier =
+                                if (closeTag > end + 1) {
+                                    input.substring(end + 1, closeTag)
+                                } else {
+                                    iri
+                                }
                             spanCounter++
-                            tokens.add(Token.EntityStart(
-                                text = textCarrier,
-                                spanId = "mdld-span-$spanCounter",
-                                type = EntityType.Predicate,
-                                value = pred,
-                            ))
+                            tokens.add(
+                                Token.EntityStart(
+                                    text = textCarrier,
+                                    spanId = "mdld-span-$spanCounter",
+                                    type = EntityType.Predicate,
+                                    value = pred,
+                                ),
+                            )
                             if (closeTag >= 0) {
                                 i = closeTag + 3
                                 continue
@@ -421,18 +428,21 @@ public class MDLDParser {
                             // {.Class} pattern — type class
                             val className = content.substring(1).trim()
                             val closeTag = input.indexOf("{/}", end + 1)
-                            val textCarrier = if (closeTag > end + 1) {
-                                input.substring(end + 1, closeTag)
-                            } else {
-                                className
-                            }
+                            val textCarrier =
+                                if (closeTag > end + 1) {
+                                    input.substring(end + 1, closeTag)
+                                } else {
+                                    className
+                                }
                             spanCounter++
-                            tokens.add(Token.EntityStart(
-                                text = textCarrier,
-                                spanId = "mdld-span-$spanCounter",
-                                type = EntityType.Class,
-                                value = className,
-                            ))
+                            tokens.add(
+                                Token.EntityStart(
+                                    text = textCarrier,
+                                    spanId = "mdld-span-$spanCounter",
+                                    type = EntityType.Class,
+                                    value = className,
+                                ),
+                            )
                             if (closeTag >= 0) {
                                 i = closeTag + 3
                                 continue
@@ -442,23 +452,27 @@ public class MDLDParser {
                             // {:label} pattern — label
                             val label = content.substring(1).trim()
                             spanCounter++
-                            tokens.add(Token.EntityStart(
-                                text = label,
-                                spanId = "mdld-span-$spanCounter",
-                                type = EntityType.Label,
-                                value = label,
-                            ))
+                            tokens.add(
+                                Token.EntityStart(
+                                    text = label,
+                                    spanId = "mdld-span-$spanCounter",
+                                    type = EntityType.Label,
+                                    value = label,
+                                ),
+                            )
                         }
                         content.startsWith("#") -> {
                             // {#comment} pattern — comment
                             val comment = content.substring(1).trim()
                             spanCounter++
-                            tokens.add(Token.EntityStart(
-                                text = comment,
-                                spanId = "mdld-span-$spanCounter",
-                                type = EntityType.Comment,
-                                value = comment,
-                            ))
+                            tokens.add(
+                                Token.EntityStart(
+                                    text = comment,
+                                    spanId = "mdld-span-$spanCounter",
+                                    type = EntityType.Comment,
+                                    value = comment,
+                                ),
+                            )
                         }
                         else -> {
                             // Unknown pattern, treat as plain text

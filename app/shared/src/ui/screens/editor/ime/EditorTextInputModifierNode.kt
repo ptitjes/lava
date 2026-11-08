@@ -24,9 +24,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Single outer editor-level [PlatformTextInputModifierNode] that bridges OS/platform IME
- * [EditCommand] streams (`SetComposingTextCommand`, `CommitTextCommand`, `FinishComposingTextCommand`,
- * `DeleteSurroundingTextCommand`, etc.) directly to [BaseEditorController] without mounting
- * per-block `BasicTextField` instances.
+ * [EditCommand] streams (`SetComposingTextCommand`, `CommitTextCommand`,
+ * `FinishComposingTextCommand`, `DeleteSurroundingTextCommand`, etc.) directly to
+ * [BaseEditorController] without mounting per-block `BasicTextField` instances.
  */
 public class EditorTextInputModifierNode(
     public var controller: BaseEditorController<*, *, *, *>,
@@ -79,7 +79,8 @@ public class EditorTextInputModifierNode(
                             awaitCancellation()
                         }
                     } catch (_: Throwable) {
-                        // Headless test environments without a platform text input service ignore session start
+                        // Headless test environments without a platform text input service ignore
+                        // session start
                     }
                 }
             }
@@ -93,9 +94,7 @@ public class EditorTextInputModifierNode(
         inputSessionJob = null
     }
 
-    /**
-     * Apply a batch of platform IME [EditCommand]s to [controller].
-     */
+    /** Apply a batch of platform IME [EditCommand]s to [controller]. */
     public fun applyEditCommands(commands: List<EditCommand>) {
         if (!enabled || controller.mode.value != EditorMode.Edit) return
         for (cmd in commands) {
@@ -163,9 +162,7 @@ private data class EditorTextInputElement(
     }
 }
 
-/**
- * Attach the single outer [EditorTextInputModifierNode] to the editor viewport container.
- */
+/** Attach the single outer [EditorTextInputModifierNode] to the editor viewport container. */
 public fun Modifier.editorTextInput(
     controller: BaseEditorController<*, *, *, *>,
     enabled: Boolean = true,

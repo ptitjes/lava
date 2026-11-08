@@ -16,17 +16,18 @@ import kotlinx.coroutines.isActive
 /**
  * Conflates an upstream flow into a frame-paced stream with a fixed minimum interval.
  *
- * For high-frequency volatile streams (like 60fps presence and cursor updates),
- * this ensures emissions occur at most once per [frameDurationMs] (default 16ms,
- * matching ~60fps vsync), eliminating UI recomposition thrashing while always
- * delivering the freshest conflated state on each frame tick.
+ * For high-frequency volatile streams (like 60fps presence and cursor updates), this ensures
+ * emissions occur at most once per [frameDurationMs] (default 16ms, matching ~60fps vsync),
+ * eliminating UI recomposition thrashing while always delivering the freshest conflated state on
+ * each frame tick.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 public fun <T> Flow<T>.framePaced(frameDurationMs: Long = 16L): Flow<T> = flow {
     coroutineScope {
-        val channel = produce(capacity = Channel.CONFLATED) {
-            collect { send(it) }
-        }
+        val channel =
+            produce(capacity = Channel.CONFLATED) {
+                collect { send(it) }
+            }
         while (isActive) {
             val result = channel.receiveCatching()
             if (result.isClosed) break
@@ -40,15 +41,13 @@ public fun <T> Flow<T>.framePaced(frameDurationMs: Long = 16L): Flow<T> = flow {
 }
 
 /**
- * Debounces query inputs before executing downstream transformations,
- * preventing disk write-lock contention on SQLite during rapid typing bursts.
+ * Debounces query inputs before executing downstream transformations, preventing disk write-lock
+ * contention on SQLite during rapid typing bursts.
  */
 @OptIn(FlowPreview::class)
 public fun <T, R> Flow<T>.debounceQuery(
     debounceMs: Long = 150L,
     transform: suspend (T) -> R,
 ): Flow<R> {
-    return this.debounce(debounceMs)
-        .distinctUntilChanged()
-        .map { transform(it) }
+    return this.debounce(debounceMs).distinctUntilChanged().map { transform(it) }
 }

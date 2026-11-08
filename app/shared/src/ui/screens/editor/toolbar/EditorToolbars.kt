@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,6 +26,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -44,11 +44,10 @@ import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.SelectionOverlayBounds
 import io.github.ptitjes.lava.ui.screens.editor.layout.toIntRect
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import androidx.compose.ui.geometry.Rect
 
 /**
- * Extensible top action toolbar shared across Stage 1 (`TextEditorView`), Stage 2 (`RichTextEditorView`),
- * and Stage 3 (`MdldEditorView`).
+ * Extensible top action toolbar shared across Stage 1 (`TextEditorView`), Stage 2
+ * (`RichTextEditorView`), and Stage 3 (`MdldEditorView`).
  */
 @Composable
 public fun EditorActionToolbar(
@@ -66,12 +65,13 @@ public fun EditorActionToolbar(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(colors.surfaceContainer)
-            .border(width = 0.5.dp, color = colors.borderSubtle)
-            .padding(horizontal = spacing.md, vertical = spacing.xs)
-            .testTag("editor_action_toolbar"),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(colors.surfaceContainer)
+                .border(width = 0.5.dp, color = colors.borderSubtle)
+                .padding(horizontal = spacing.md, vertical = spacing.xs)
+                .testTag("editor_action_toolbar"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -100,11 +100,11 @@ public fun EditorActionToolbar(
 
         // Edit / View Mode Toggle
         Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                .padding(2.dp),
+            modifier =
+                Modifier.clip(RoundedCornerShape(4.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                    .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -150,13 +150,14 @@ public fun EditorInlineActionBar(
 
     val content: @Composable () -> Unit = {
         Box(
-            modifier = modifier
-                .shadow(elevation = 6.dp, shape = RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceElevated)
-                .border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
-                .padding(horizontal = spacing.xs, vertical = spacing.xs)
-                .testTag("editor_inline_action_bar"),
+            modifier =
+                modifier
+                    .shadow(elevation = 6.dp, shape = RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(8.dp))
+                    .padding(horizontal = spacing.xs, vertical = spacing.xs)
+                    .testTag("editor_inline_action_bar"),
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -219,14 +220,15 @@ public fun EditorInlineActionBar(
     if (selectionBoundsInWindow != null && viewportBoundsInWindow != null) {
         val verticalGapPx = with(density) { spacing.sm.roundToPx() }
         val horizontalMarginPx = with(density) { spacing.sm.roundToPx() }
-        val provider = EditorOverlayPositionProvider(
-            anchorRectInWindow = selectionBoundsInWindow.topLineRect.toIntRect(),
-            viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
-            preferredPlacement = OverlayPreferredPlacement.AboveCenter,
-            verticalGapPx = verticalGapPx,
-            horizontalMarginPx = horizontalMarginPx,
-            fallbackBottomAnchorY = selectionBoundsInWindow.bottomLineRect.bottom.toInt(),
-        )
+        val provider =
+            EditorOverlayPositionProvider(
+                anchorRectInWindow = selectionBoundsInWindow.topLineRect.toIntRect(),
+                viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
+                preferredPlacement = OverlayPreferredPlacement.AboveCenter,
+                verticalGapPx = verticalGapPx,
+                horizontalMarginPx = horizontalMarginPx,
+                fallbackBottomAnchorY = selectionBoundsInWindow.bottomLineRect.bottom.toInt(),
+            )
         Popup(
             popupPositionProvider = provider,
             properties = PopupProperties(focusable = false),
@@ -242,10 +244,7 @@ public fun EditorInlineActionBar(
 public fun EditorToolbarDivider(modifier: Modifier = Modifier) {
     val colors = LavaTheme.colors
     Box(
-        modifier = modifier
-            .width(1.dp)
-            .height(18.dp)
-            .background(colors.borderSubtle),
+        modifier = modifier.width(1.dp).height(18.dp).background(colors.borderSubtle),
     )
 }
 
@@ -268,33 +267,38 @@ public fun EditorToolbarButton(
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
 
-    val buttonContent = @Composable {
-        val tagMod = if (testTag != null) modifier.testTag(testTag) else modifier
+    val buttonContent =
+        @Composable {
+            val tagMod = if (testTag != null) modifier.testTag(testTag) else modifier
 
-        Box(
-            modifier = tagMod
-                .height(26.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (isActive) colors.accentSelected else colors.surfaceContainer)
-                .alpha(if (enabled) 1f else 0.45f)
-                .clickable(enabled = enabled, onClick = onClick)
-                .padding(horizontal = spacing.sm)
-                .focusProperties { canFocus = false },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = typography.labelMedium.copy(
-                    fontWeight = fontWeight ?: FontWeight.Medium,
-                    fontStyle = fontStyle,
-                    fontFamily = fontFamily,
-                    textDecoration = textDecoration,
-                    fontSize = 12.sp,
-                ),
-                color = if (isActive) colors.accentPrimary else colors.textPrimary,
-            )
+            Box(
+                modifier =
+                    tagMod
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (isActive) colors.accentSelected else colors.surfaceContainer,
+                        )
+                        .alpha(if (enabled) 1f else 0.45f)
+                        .clickable(enabled = enabled, onClick = onClick)
+                        .padding(horizontal = spacing.sm)
+                        .focusProperties { canFocus = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style =
+                        typography.labelMedium.copy(
+                            fontWeight = fontWeight ?: FontWeight.Medium,
+                            fontStyle = fontStyle,
+                            fontFamily = fontFamily,
+                            textDecoration = textDecoration,
+                            fontSize = 12.sp,
+                        ),
+                    color = if (isActive) colors.accentPrimary else colors.textPrimary,
+                )
+            }
         }
-    }
 
     if (!tooltip.isNullOrBlank()) {
         @Suppress("DEPRECATION")
@@ -305,9 +309,9 @@ public fun EditorToolbarButton(
                     shape = RoundedCornerShape(4.dp),
                     containerColor = colors.surfaceElevated,
                     contentColor = colors.textPrimary,
-                    modifier = Modifier
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                        .testTag("toolbar_button_tooltip"),
+                    modifier =
+                        Modifier.border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                            .testTag("toolbar_button_tooltip"),
                 ) {
                     Text(
                         text = tooltip,

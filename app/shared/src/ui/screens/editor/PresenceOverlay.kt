@@ -47,8 +47,8 @@ import kotlin.math.roundToInt
 import kotlin.time.Clock
 
 /**
- * Isolated Compose overlay canvas rendering remote collaborator carets, selection highlights,
- * and auto-collapsing name badges with spring motion interpolation.
+ * Isolated Compose overlay canvas rendering remote collaborator carets, selection highlights, and
+ * auto-collapsing name badges with spring motion interpolation.
  *
  * This overlay renders above virtualized text blocks without invalidating text layout measurements.
  */
@@ -68,7 +68,8 @@ public fun PresenceOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             for (caret in carets) {
                 val color = CollaboratorThemeColors.colorForSlot(caret.colorIndex, isDark)
-                val lifecycle = PresenceLifecycleCalculator.computeState(caret.lastActiveTimestamp, currentTime)
+                val lifecycle =
+                    PresenceLifecycleCalculator.computeState(caret.lastActiveTimestamp, currentTime)
                 if (lifecycle == PresenceLifecycleState.Disconnected) continue
 
                 val selectionAlpha = if (isDark) 0.24f else 0.18f
@@ -115,16 +116,23 @@ private fun RemoteCaretItem(
     val animatedPos = remember { Animatable(targetPosition, Offset.VectorConverter) }
 
     LaunchedEffect(targetPosition) {
-        val dist = kotlin.math.hypot((targetPosition.x - animatedPos.value.x).toDouble(), (targetPosition.y - animatedPos.value.y).toDouble()).toFloat()
+        val dist =
+            kotlin.math
+                .hypot(
+                    (targetPosition.x - animatedPos.value.x).toDouble(),
+                    (targetPosition.y - animatedPos.value.y).toDouble(),
+                )
+                .toFloat()
         if (dist > PresenceCaretMotion.JUMP_CROSS_FADE_THRESHOLD_DP) {
             animatedPos.snapTo(targetPosition)
         } else {
             animatedPos.animateTo(
                 targetValue = targetPosition,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec =
+                    spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
             )
         }
     }
@@ -144,17 +152,20 @@ private fun RemoteCaretItem(
         }
     }
 
-    val badgeExpansion by animateFloatAsState(
-        targetValue = if (isBadgeExpanded || isHovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-    )
+    val badgeExpansion by
+        animateFloatAsState(
+            targetValue = if (isBadgeExpanded || isHovered) 1f else 0f,
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        )
 
     val currentOffset = animatedPos.value
 
     Box(
-        modifier = Modifier
-            .offset { IntOffset(currentOffset.x.roundToInt(), currentOffset.y.roundToInt()) }
-            .alpha(lifecycle.opacity),
+        modifier =
+            Modifier.offset {
+                    IntOffset(currentOffset.x.roundToInt(), currentOffset.y.roundToInt())
+                }
+                .alpha(lifecycle.opacity),
     ) {
         // Caret Vertical Line
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -163,12 +174,12 @@ private fun RemoteCaretItem(
 
         // Name Tag Badge / Pip
         Box(
-            modifier = Modifier
-                .offset(x = 2.dp, y = (-18).dp)
-                .hoverable(interactionSource)
-                .clip(RoundedCornerShape(3.dp))
-                .background(color)
-                .padding(horizontal = (4 * badgeExpansion).dp, vertical = 1.dp),
+            modifier =
+                Modifier.offset(x = 2.dp, y = (-18).dp)
+                    .hoverable(interactionSource)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(color)
+                    .padding(horizontal = (4 * badgeExpansion).dp, vertical = 1.dp),
         ) {
             if (badgeExpansion > 0.1f) {
                 Text(
@@ -196,11 +207,12 @@ private fun DrawScope.drawCaretFlag(
     )
 
     // Little top notch triangle/pip
-    val path = Path().apply {
-        moveTo(-2.dp.toPx(), 0f)
-        lineTo(4.dp.toPx(), 0f)
-        lineTo(0f, 4.dp.toPx())
-        close()
-    }
+    val path =
+        Path().apply {
+            moveTo(-2.dp.toPx(), 0f)
+            lineTo(4.dp.toPx(), 0f)
+            lineTo(0f, 4.dp.toPx())
+            close()
+        }
     drawPath(path, color)
 }

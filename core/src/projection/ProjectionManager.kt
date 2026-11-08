@@ -14,9 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
-/**
- * Metadata about a document collected from tree projections.
- */
+/** Metadata about a document collected from tree projections. */
 public data class ProjectedDocMeta(
     public val rootId: String,
     public val title: String,
@@ -24,13 +22,13 @@ public data class ProjectedDocMeta(
 )
 
 /**
- * Manages the derived SQLite projection tier, orchestrating projection rebuilding,
- * self-healing, and synchronization from authoritative CRDT snapshots in [DurableStore].
+ * Manages the derived SQLite projection tier, orchestrating projection rebuilding, self-healing,
+ * and synchronization from authoritative CRDT snapshots in [DurableStore].
  *
  * Implements disposable index recovery: if the SQLite database is corrupted, lost, or deleted,
  * [rebuildAll] drops or clears all projection tables and completely repopulates relational tables,
- * full-text search indices, graph quads, and watermarks from authoritative CRDT snapshots
- * with 100% data fidelity.
+ * full-text search indices, graph quads, and watermarks from authoritative CRDT snapshots with 100%
+ * data fidelity.
  */
 public class ProjectionManager(
     public val store: DurableStore,
@@ -44,8 +42,8 @@ public class ProjectionManager(
     private val serializer = MDLDSerializer()
 
     /**
-     * Drop or clear existing SQLite tables and replay all authoritative CRDT states
-     * through their registered projection sinks.
+     * Drop or clear existing SQLite tables and replay all authoritative CRDT states through their
+     * registered projection sinks.
      *
      * Repopulates:
      * - `tree_nodes`
@@ -67,15 +65,22 @@ public class ProjectionManager(
 
         for (manifest in rootManifests) {
             val rootId = manifest.rootId
-            val tree = ReplicatedTree.load(
-                store = store,
-                keyPrefix = "roots/$rootId",
-                replicaId = peerId,
-                kindSerializer = LavaNodeKind.serializer(),
-                metadataSerializer = LavaNodeMetadata.serializer(),
-            ) ?: continue
+            val tree =
+                ReplicatedTree.load(
+                    store = store,
+                    keyPrefix = "roots/$rootId",
+                    replicaId = peerId,
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                ) ?: continue
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
+            val treeProj =
+                TreeProjection(
+                    driver = driver,
+                    rootId = rootId,
+                    userId = userId,
+                    sqliteDispatcher = sqliteDispatcher,
+                )
             treeProj.rebuildFromTree(tree)
 
             collectDocMetaFromTree(rootId, tree, docMetaMap)
@@ -122,7 +127,13 @@ public class ProjectionManager(
             }
 
             // 1. Documents table upsert
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
+            val treeProj =
+                TreeProjection(
+                    driver = driver,
+                    rootId = rootId,
+                    userId = userId,
+                    sqliteDispatcher = sqliteDispatcher,
+                )
             treeProj.upsertDocument(
                 docId = docId,
                 docTypeId = docTypeId,
@@ -171,8 +182,8 @@ public class ProjectionManager(
     }
 
     /**
-     * Incrementally catch up derived SQLite tables from authoritative CRDT snapshots
-     * in [store], projecting any unprojected or updated roots, trees, and documents.
+     * Incrementally catch up derived SQLite tables from authoritative CRDT snapshots in [store],
+     * projecting any unprojected or updated roots, trees, and documents.
      */
     public suspend fun catchUp() {
         TreeProjection.createTables(driver, sqliteDispatcher)
@@ -182,15 +193,22 @@ public class ProjectionManager(
 
         for (manifest in rootManifests) {
             val rootId = manifest.rootId
-            val tree = ReplicatedTree.load(
-                store = store,
-                keyPrefix = "roots/$rootId",
-                replicaId = peerId,
-                kindSerializer = LavaNodeKind.serializer(),
-                metadataSerializer = LavaNodeMetadata.serializer(),
-            ) ?: continue
+            val tree =
+                ReplicatedTree.load(
+                    store = store,
+                    keyPrefix = "roots/$rootId",
+                    replicaId = peerId,
+                    kindSerializer = LavaNodeKind.serializer(),
+                    metadataSerializer = LavaNodeMetadata.serializer(),
+                ) ?: continue
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
+            val treeProj =
+                TreeProjection(
+                    driver = driver,
+                    rootId = rootId,
+                    userId = userId,
+                    sqliteDispatcher = sqliteDispatcher,
+                )
             treeProj.rebuildFromTree(tree)
             collectDocMetaFromTree(rootId, tree, docMetaMap)
         }
@@ -206,7 +224,13 @@ public class ProjectionManager(
             val title = meta?.title ?: docId
             val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
 
-            val treeProj = TreeProjection(driver = driver, rootId = rootId, userId = userId, sqliteDispatcher = sqliteDispatcher)
+            val treeProj =
+                TreeProjection(
+                    driver = driver,
+                    rootId = rootId,
+                    userId = userId,
+                    sqliteDispatcher = sqliteDispatcher,
+                )
             if (treeProj.isAlreadyProjected(docId, doc.lamportClock)) {
                 continue
             }
@@ -271,16 +295,19 @@ public class ProjectionManager(
         quadStore.close()
     }
 
-    /**
-     * Clear all rows from projection tables.
-     */
-    public suspend fun clearAllTables(): Unit = withContext(sqliteDispatcher) {
-        driver.execute(identifier = 0, sql = "DELETE FROM tree_nodes", parameters = 0)
-        driver.execute(identifier = 0, sql = "DELETE FROM documents", parameters = 0)
-        driver.execute(identifier = 0, sql = "DELETE FROM projection_watermarks", parameters = 0)
-        driver.execute(identifier = 0, sql = "DELETE FROM fts_documents", parameters = 0)
-        driver.execute(identifier = 0, sql = "DELETE FROM ld_quads", parameters = 0)
-    }
+    /** Clear all rows from projection tables. */
+    public suspend fun clearAllTables(): Unit =
+        withContext(sqliteDispatcher) {
+            driver.execute(identifier = 0, sql = "DELETE FROM tree_nodes", parameters = 0)
+            driver.execute(identifier = 0, sql = "DELETE FROM documents", parameters = 0)
+            driver.execute(
+                identifier = 0,
+                sql = "DELETE FROM projection_watermarks",
+                parameters = 0,
+            )
+            driver.execute(identifier = 0, sql = "DELETE FROM fts_documents", parameters = 0)
+            driver.execute(identifier = 0, sql = "DELETE FROM ld_quads", parameters = 0)
+        }
 
     private suspend fun listRoots(): List<RootManifest> {
         val keys = store.list("roots/")
@@ -289,7 +316,8 @@ public class ProjectionManager(
             if (key.path.endsWith("/manifest.json")) {
                 val bytes = store.read(key) ?: continue
                 try {
-                    val manifest = json.decodeFromString(RootManifest.serializer(), bytes.decodeToString())
+                    val manifest =
+                        json.decodeFromString(RootManifest.serializer(), bytes.decodeToString())
                     manifests.add(manifest)
                 } catch (_: Exception) {}
             }
@@ -316,19 +344,21 @@ public class ProjectionManager(
             val meta = tree.getMetadata(nodeId) ?: continue
             when (kind) {
                 is LavaNodeKind.DocRef -> {
-                    result[kind.docId] = ProjectedDocMeta(
-                        rootId = rootId,
-                        title = meta.name,
-                        docTypeId = kind.docTypeId,
-                    )
-                }
-                is LavaNodeKind.DocAlias -> {
-                    if (!result.containsKey(kind.docId)) {
-                        result[kind.docId] = ProjectedDocMeta(
+                    result[kind.docId] =
+                        ProjectedDocMeta(
                             rootId = rootId,
                             title = meta.name,
                             docTypeId = kind.docTypeId,
                         )
+                }
+                is LavaNodeKind.DocAlias -> {
+                    if (!result.containsKey(kind.docId)) {
+                        result[kind.docId] =
+                            ProjectedDocMeta(
+                                rootId = rootId,
+                                title = meta.name,
+                                docTypeId = kind.docTypeId,
+                            )
                     }
                 }
                 is LavaNodeKind.Folder -> {}

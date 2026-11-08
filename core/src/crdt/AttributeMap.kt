@@ -34,15 +34,25 @@ public class AttributeMap<K, V : Quilted<V>>(
     }
 
     override fun causalDots(): Set<Dot> = emptySet()
+
     override fun causalFloor(): VersionVector = VersionVector()
 
     public operator fun get(key: K): V? = entries[key]
+
     public fun containsKey(key: K): Boolean = entries.containsKey(key)
+
     public fun isEmpty(): Boolean = entries.isEmpty()
+
     public fun isNotEmpty(): Boolean = entries.isNotEmpty()
-    public val size: Int get() = entries.size
-    public val keys: Set<K> get() = entries.keys
-    public val values: Collection<V> get() = entries.values
+
+    public val size: Int
+        get() = entries.size
+
+    public val keys: Set<K>
+        get() = entries.keys
+
+    public val values: Collection<V>
+        get() = entries.values
 
     /**
      * Insert or update [key] with [value], merging with any existing entry via [Quilted.piece].
@@ -58,7 +68,8 @@ public class AttributeMap<K, V : Quilted<V>>(
     }
 
     /**
-     * Overwrite [key] with [value] directly without merging with the prior value (used for local undo/redo restoration).
+     * Overwrite [key] with [value] directly without merging with the prior value (used for local
+     * undo/redo restoration).
      */
     public fun set(key: K, value: V): Pair<AttributeMap<K, V>, AttributeMap<K, V>> {
         val newEntries = entries + (key to value)
@@ -73,9 +84,7 @@ public class AttributeMap<K, V : Quilted<V>>(
         return AttributeMap(newEntries) to empty()
     }
 
-    /**
-     * Remove all entries whose keys are in [keysToRemove] (used during causal GC compaction).
-     */
+    /** Remove all entries whose keys are in [keysToRemove] (used during causal GC compaction). */
     public fun removeAll(keysToRemove: Collection<K>): AttributeMap<K, V> {
         if (keysToRemove.isEmpty() || entries.isEmpty()) return this
         val keySet = keysToRemove as? Set<K> ?: keysToRemove.toSet()
@@ -119,12 +128,14 @@ public class AttributeMapSerializer<K, V : Quilted<V>>(
 }
 
 /**
- * Trivial unit-like [Quilted] block attribute type for span-only rich-text consumers
- * (such as MD-LD tests or inline-only sequences that do not track rich block formatting).
+ * Trivial unit-like [Quilted] block attribute type for span-only rich-text consumers (such as MD-LD
+ * tests or inline-only sequences that do not track rich block formatting).
  */
 @Serializable
 public data object NoBlock : Quilted<NoBlock> {
     override fun piece(other: NoBlock): NoBlock = NoBlock
+
     override fun causalDots(): Set<Dot> = emptySet()
+
     override fun causalFloor(): VersionVector = VersionVector()
 }

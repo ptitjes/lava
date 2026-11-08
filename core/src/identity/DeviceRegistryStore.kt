@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.StoreKey
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,11 +28,8 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.ReplicaId
-import kotlin.time.Clock
 
-/**
- * Representation of an enrolled physical device in the [DeviceRegistryStore].
- */
+/** Representation of an enrolled physical device in the [DeviceRegistryStore]. */
 @Serializable
 public data class EnrolledDevice(
     val deviceId: String,
@@ -72,7 +70,10 @@ public interface DeviceRegistryStore : AutoCloseable {
     /** Enroll or upsert an [EnrolledDevice]. */
     public suspend fun enrollDevice(device: EnrolledDevice): EnrolledDevice
 
-    /** Revoke an enrolled device by its deviceId. Returns false if the device is not found or is the current device. */
+    /**
+     * Revoke an enrolled device by its deviceId. Returns false if the device is not found or is the
+     * current device.
+     */
     public suspend fun revokeDevice(deviceId: String): Boolean
 
     /** Update the display name of a device. */
@@ -115,7 +116,8 @@ public class LavaDeviceRegistryStore(
     override val devices: StateFlow<LWWMap<String, EnrolledDevice>> = _devices.asStateFlow()
 
     private val _enrolledDevices = MutableStateFlow<List<EnrolledDeviceState>>(emptyList())
-    override val enrolledDevices: StateFlow<List<EnrolledDeviceState>> = _enrolledDevices.asStateFlow()
+    override val enrolledDevices: StateFlow<List<EnrolledDeviceState>> =
+        _enrolledDevices.asStateFlow()
 
     private var devicesLoaded = false
     private var cachedLocalDeviceId: String? = null
@@ -129,7 +131,9 @@ public class LavaDeviceRegistryStore(
     }
 
     private suspend fun resolveLocalDeviceId(): String {
-        cachedLocalDeviceId?.let { return it }
+        cachedLocalDeviceId?.let {
+            return it
+        }
         val keyPair = identityStore.getLocalDeviceKeyPair()
         val id = keyPair.signingPublicKeyBytes.toHexString().take(16)
         cachedLocalDeviceId = id
@@ -151,26 +155,30 @@ public class LavaDeviceRegistryStore(
             if (bytes != null) {
                 val text = bytes.decodeToString()
                 try {
-                    map = json.decodeFromString(
-                        LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
-                        text,
-                    )
-                } catch (_: Exception) {
-                    try {
-                        val legacyList = json.decodeFromString(
-                            ListSerializer(EnrolledDeviceState.serializer()),
+                    map =
+                        json.decodeFromString(
+                            LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
                             text,
                         )
-                        for (item in legacyList) {
-                            val dev = EnrolledDevice(
-                                deviceId = item.deviceId,
-                                deviceName = item.deviceName,
-                                deviceSigningPublicKeyHex = item.deviceSigningPublicKeyHex,
-                                deviceEncryptionPublicKeyHex = item.deviceEncryptionPublicKeyHex,
-                                enrolledAt = item.enrolledAt,
-                                isRevoked = item.isRevoked,
-                                signatureHex = item.signatureHex,
+                } catch (_: Exception) {
+                    try {
+                        val legacyList =
+                            json.decodeFromString(
+                                ListSerializer(EnrolledDeviceState.serializer()),
+                                text,
                             )
+                        for (item in legacyList) {
+                            val dev =
+                                EnrolledDevice(
+                                    deviceId = item.deviceId,
+                                    deviceName = item.deviceName,
+                                    deviceSigningPublicKeyHex = item.deviceSigningPublicKeyHex,
+                                    deviceEncryptionPublicKeyHex =
+                                        item.deviceEncryptionPublicKeyHex,
+                                    enrolledAt = item.enrolledAt,
+                                    isRevoked = item.isRevoked,
+                                    signatureHex = item.signatureHex,
+                                )
                             val ts = if (item.enrolledAt > 0) item.enrolledAt else 1L
                             lamportClock = maxOf(lamportClock, ts)
                             val patch = map.set(ReplicaId(item.deviceId), ts, item.deviceId, dev)
@@ -184,16 +192,19 @@ public class LavaDeviceRegistryStore(
 
             if (map.entries.isEmpty() || !map.entries.containsKey(localDeviceId)) {
                 val keyPair = identityStore.getLocalDeviceKeyPair()
-                val initialDevice = EnrolledDevice(
-                    deviceId = localDeviceId,
-                    deviceName = "Primary Workstation",
-                    deviceSigningPublicKeyHex = keyPair.signingPublicKeyBytes.toHexString(),
-                    deviceEncryptionPublicKeyHex = keyPair.encryptionPublicKeyBytes.toHexString(),
-                    enrolledAt = Clock.System.now().toEpochMilliseconds(),
-                    isRevoked = false,
-                )
+                val initialDevice =
+                    EnrolledDevice(
+                        deviceId = localDeviceId,
+                        deviceName = "Primary Workstation",
+                        deviceSigningPublicKeyHex = keyPair.signingPublicKeyBytes.toHexString(),
+                        deviceEncryptionPublicKeyHex =
+                            keyPair.encryptionPublicKeyBytes.toHexString(),
+                        enrolledAt = Clock.System.now().toEpochMilliseconds(),
+                        isRevoked = false,
+                    )
                 lamportClock++
-                val patch = map.set(ReplicaId(localDeviceId), lamportClock, localDeviceId, initialDevice)
+                val patch =
+                    map.set(ReplicaId(localDeviceId), lamportClock, localDeviceId, initialDevice)
                 map = map.piece(patch.delta)
                 saveDevicesInternal(map)
             }
@@ -205,27 +216,36 @@ public class LavaDeviceRegistryStore(
         }
     }
 
-    private fun updateEnrolledDevicesState(localDeviceId: String, map: LWWMap<String, EnrolledDevice>) {
-        val list = map.entries.values.map { dev ->
-            EnrolledDeviceState(
-                deviceId = dev.deviceId,
-                deviceName = dev.deviceName,
-                deviceSigningPublicKeyHex = dev.deviceSigningPublicKeyHex,
-                deviceEncryptionPublicKeyHex = dev.deviceEncryptionPublicKeyHex,
-                enrolledAt = dev.enrolledAt,
-                isRevoked = dev.isRevoked,
-                isCurrentDevice = dev.deviceId == localDeviceId,
-                signatureHex = dev.signatureHex,
-            )
-        }.sortedByDescending { it.isCurrentDevice }
+    private fun updateEnrolledDevicesState(
+        localDeviceId: String,
+        map: LWWMap<String, EnrolledDevice>,
+    ) {
+        val list =
+            map.entries.values
+                .map { dev ->
+                    EnrolledDeviceState(
+                        deviceId = dev.deviceId,
+                        deviceName = dev.deviceName,
+                        deviceSigningPublicKeyHex = dev.deviceSigningPublicKeyHex,
+                        deviceEncryptionPublicKeyHex = dev.deviceEncryptionPublicKeyHex,
+                        enrolledAt = dev.enrolledAt,
+                        isRevoked = dev.isRevoked,
+                        isCurrentDevice = dev.deviceId == localDeviceId,
+                        signatureHex = dev.signatureHex,
+                    )
+                }
+                .sortedByDescending { it.isCurrentDevice }
         _enrolledDevices.value = list
     }
 
     private suspend fun saveDevicesInternal(map: LWWMap<String, EnrolledDevice>) {
-        val bytes = json.encodeToString(
-            LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
-            map,
-        ).encodeToByteArray()
+        val bytes =
+            json
+                .encodeToString(
+                    LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
+                    map,
+                )
+                .encodeToByteArray()
         store.writeAtomically(StoreKey("identity/devices.json"), bytes)
     }
 
@@ -236,15 +256,16 @@ public class LavaDeviceRegistryStore(
         signatureHex: String?,
     ): EnrolledDevice {
         val deviceId = signingPubKeyHex.take(16)
-        val device = EnrolledDevice(
-            deviceId = deviceId,
-            deviceName = deviceName.ifBlank { "Secondary Device" },
-            deviceSigningPublicKeyHex = signingPubKeyHex,
-            deviceEncryptionPublicKeyHex = encryptionPubKeyHex,
-            enrolledAt = Clock.System.now().toEpochMilliseconds(),
-            isRevoked = false,
-            signatureHex = signatureHex,
-        )
+        val device =
+            EnrolledDevice(
+                deviceId = deviceId,
+                deviceName = deviceName.ifBlank { "Secondary Device" },
+                deviceSigningPublicKeyHex = signingPubKeyHex,
+                deviceEncryptionPublicKeyHex = encryptionPubKeyHex,
+                enrolledAt = Clock.System.now().toEpochMilliseconds(),
+                isRevoked = false,
+                signatureHex = signatureHex,
+            )
         return enrollDevice(device)
     }
 
@@ -253,7 +274,8 @@ public class LavaDeviceRegistryStore(
             ensureDevicesLoaded()
             val localDeviceId = resolveLocalDeviceId()
             lamportClock++
-            val patch = _devices.value.set(ReplicaId(localDeviceId), lamportClock, device.deviceId, device)
+            val patch =
+                _devices.value.set(ReplicaId(localDeviceId), lamportClock, device.deviceId, device)
             val updated = _devices.value.piece(patch.delta)
             _devices.value = updated
             updateEnrolledDevicesState(localDeviceId, updated)
@@ -271,7 +293,8 @@ public class LavaDeviceRegistryStore(
             val current = _devices.value.get(deviceId) ?: return@withContext false
             val revoked = current.copy(isRevoked = true)
             lamportClock++
-            val patch = _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, revoked)
+            val patch =
+                _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, revoked)
             val updated = _devices.value.piece(patch.delta)
             _devices.value = updated
             updateEnrolledDevicesState(localDeviceId, updated)
@@ -288,7 +311,8 @@ public class LavaDeviceRegistryStore(
             val cleanName = name.trim().ifBlank { "Lava Device" }
             val renamed = current.copy(deviceName = cleanName)
             lamportClock++
-            val patch = _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, renamed)
+            val patch =
+                _devices.value.set(ReplicaId(localDeviceId), lamportClock, deviceId, renamed)
             val updated = _devices.value.piece(patch.delta)
             _devices.value = updated
             updateEnrolledDevicesState(localDeviceId, updated)
@@ -298,7 +322,10 @@ public class LavaDeviceRegistryStore(
 
     override suspend fun getCurrentDeviceName(): String {
         ensureDevicesLoaded()
-        return _enrolledDevices.value.firstOrNull { it.isCurrentDevice }?.deviceName?.ifBlank { "Lava Device" } ?: "Lava Device"
+        return _enrolledDevices.value
+            .firstOrNull { it.isCurrentDevice }
+            ?.deviceName
+            ?.ifBlank { "Lava Device" } ?: "Lava Device"
     }
 
     override suspend fun updateCurrentDeviceName(name: String) {

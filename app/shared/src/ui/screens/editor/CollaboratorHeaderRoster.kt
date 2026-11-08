@@ -45,8 +45,8 @@ import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
- * Avatar cluster hosting active collaborators with connection halos, ping metrics,
- * single-click jump, double-click follow, and overflow popover roster.
+ * Avatar cluster hosting active collaborators with connection halos, ping metrics, single-click
+ * jump, double-click follow, and overflow popover roster.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -65,11 +65,15 @@ public fun CollaboratorHeaderRoster(
 
     Box(modifier = modifier) {
         Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(spacing.lg))
-                .background(colors.surfaceContainer.copy(alpha = 0.95f))
-                .border(1.dp, colors.borderSubtle.copy(alpha = 0.5f), RoundedCornerShape(spacing.lg))
-                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            modifier =
+                Modifier.clip(RoundedCornerShape(spacing.lg))
+                    .background(colors.surfaceContainer.copy(alpha = 0.95f))
+                    .border(
+                        1.dp,
+                        colors.borderSubtle.copy(alpha = 0.5f),
+                        RoundedCornerShape(spacing.lg),
+                    )
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
@@ -83,14 +87,14 @@ public fun CollaboratorHeaderRoster(
 
             if (overflowCount > 0) {
                 Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceElevated)
-                        .border(1.dp, colors.borderDefault, CircleShape)
-                        .combinedClickable(
-                            onClick = { eventSink(ToggleRosterPopover) },
-                        ),
+                    modifier =
+                        Modifier.size(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.borderDefault, CircleShape)
+                            .combinedClickable(
+                                onClick = { eventSink(ToggleRosterPopover) },
+                            ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -110,17 +114,13 @@ public fun CollaboratorHeaderRoster(
                 onJump = { peerId -> eventSink(JumpToCollaborator(peerId)) },
                 onFollow = { peerId -> eventSink(FollowCollaborator(peerId)) },
                 onStopFollow = { eventSink(StopFollowingCollaborator) },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(y = 36.dp),
+                modifier = Modifier.align(Alignment.TopEnd).offset(y = 36.dp),
             )
         }
     }
 }
 
-/**
- * Individual collaborator avatar chip with halo and follow indicator.
- */
+/** Individual collaborator avatar chip with halo and follow indicator. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 public fun CollaboratorAvatarChip(
@@ -134,22 +134,24 @@ public fun CollaboratorAvatarChip(
     val color = CollaboratorThemeColors.colorForSlot(collaborator.colorSlot, isDark)
     val initials = collaborator.displayName.take(2).uppercase().ifEmpty { "P" }
 
-    val haloBorder = if (collaborator.isFollowed) {
-        BorderStroke(2.dp, color)
-    } else {
-        BorderStroke(1.dp, color.copy(alpha = 0.6f))
-    }
+    val haloBorder =
+        if (collaborator.isFollowed) {
+            BorderStroke(2.dp, color)
+        } else {
+            BorderStroke(1.dp, color.copy(alpha = 0.6f))
+        }
 
     Box(
-        modifier = modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .border(haloBorder, CircleShape)
-            .background(color.copy(alpha = 0.25f))
-            .combinedClickable(
-                onClick = onJump,
-                onDoubleClick = onFollow,
-            ),
+        modifier =
+            modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .border(haloBorder, CircleShape)
+                .background(color.copy(alpha = 0.25f))
+                .combinedClickable(
+                    onClick = onJump,
+                    onDoubleClick = onFollow,
+                ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -159,27 +161,26 @@ public fun CollaboratorAvatarChip(
         )
 
         // Ping dot / connection indicator
-        val pingDotColor = when (collaborator.lifecycleState) {
-            PresenceLifecycleState.Active -> Color(0xFF4CAF50)
-            PresenceLifecycleState.Idle -> Color(0xFFFFC107)
-            PresenceLifecycleState.Away -> Color(0xFFFF9800)
-            PresenceLifecycleState.Disconnected -> Color(0xFF9E9E9E)
-        }
+        val pingDotColor =
+            when (collaborator.lifecycleState) {
+                PresenceLifecycleState.Active -> Color(0xFF4CAF50)
+                PresenceLifecycleState.Idle -> Color(0xFFFFC107)
+                PresenceLifecycleState.Away -> Color(0xFFFF9800)
+                PresenceLifecycleState.Disconnected -> Color(0xFF9E9E9E)
+            }
 
         Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(pingDotColor)
-                .border(0.5.dp, Color.Black, CircleShape),
+            modifier =
+                Modifier.align(Alignment.BottomEnd)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(pingDotColor)
+                    .border(0.5.dp, Color.Black, CircleShape),
         )
     }
 }
 
-/**
- * Expanded collaborator list popover with detailed metrics and follow controls.
- */
+/** Expanded collaborator list popover with detailed metrics and follow controls. */
 @Composable
 public fun CollaboratorRosterPopover(
     collaborators: List<CollaboratorRosterItem>,
@@ -194,10 +195,11 @@ public fun CollaboratorRosterPopover(
     val spacing = LavaTheme.spacing
 
     Surface(
-        modifier = modifier
-            .widthIn(min = 280.dp, max = 340.dp)
-            .clip(RoundedCornerShape(spacing.md))
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(spacing.md)),
+        modifier =
+            modifier
+                .widthIn(min = 280.dp, max = 340.dp)
+                .clip(RoundedCornerShape(spacing.md))
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(spacing.md)),
         color = colors.surfaceElevated,
         shadowElevation = 8.dp,
     ) {
@@ -254,20 +256,23 @@ private fun CollaboratorRosterRow(
     val slotColor = CollaboratorThemeColors.colorForSlot(collaborator.colorSlot, isDark)
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(spacing.xs))
-            .background(if (collaborator.isFollowed) slotColor.copy(alpha = 0.1f) else Color.Transparent)
-            .padding(vertical = spacing.xs, horizontal = spacing.xs),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(spacing.xs))
+                .background(
+                    if (collaborator.isFollowed) slotColor.copy(alpha = 0.1f)
+                    else Color.Transparent,
+                )
+                .padding(vertical = spacing.xs, horizontal = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Avatar circle
         Box(
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(slotColor.copy(alpha = 0.3f))
-                .border(1.dp, slotColor, CircleShape),
+            modifier =
+                Modifier.size(24.dp)
+                    .clip(CircleShape)
+                    .background(slotColor.copy(alpha = 0.3f))
+                    .border(1.dp, slotColor, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -305,7 +310,11 @@ private fun CollaboratorRosterRow(
         OutlinedButton(
             onClick = onJump,
             modifier = Modifier.height(26.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            contentPadding =
+                androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 8.dp,
+                    vertical = 2.dp,
+                ),
         ) {
             Text("Jump", style = typography.labelSmall.copy(fontSize = 10.sp))
         }
@@ -315,12 +324,19 @@ private fun CollaboratorRosterRow(
         OutlinedButton(
             onClick = onFollow,
             modifier = Modifier.height(26.dp),
-            colors = if (collaborator.isFollowed) {
-                ButtonDefaults.outlinedButtonColors(containerColor = slotColor.copy(alpha = 0.2f))
-            } else {
-                ButtonDefaults.outlinedButtonColors()
-            },
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            colors =
+                if (collaborator.isFollowed) {
+                    ButtonDefaults.outlinedButtonColors(
+                        containerColor = slotColor.copy(alpha = 0.2f),
+                    )
+                } else {
+                    ButtonDefaults.outlinedButtonColors()
+                },
+            contentPadding =
+                androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 8.dp,
+                    vertical = 2.dp,
+                ),
         ) {
             Text(
                 text = if (collaborator.isFollowed) "Following" else "Follow",
@@ -331,9 +347,7 @@ private fun CollaboratorRosterRow(
     }
 }
 
-/**
- * Visual awareness track rendering collaborator positions as color pips on the scrollbar.
- */
+/** Visual awareness track rendering collaborator positions as color pips on the scrollbar. */
 @Composable
 public fun ScrollbarAwarenessTrack(
     markers: List<ScrollbarMarker>,
@@ -344,10 +358,11 @@ public fun ScrollbarAwarenessTrack(
     val colors = LavaTheme.colors
 
     BoxWithConstraints(
-        modifier = modifier
-            .width(8.dp)
-            .fillMaxHeight()
-            .background(colors.surfaceContainer.copy(alpha = 0.3f)),
+        modifier =
+            modifier
+                .width(8.dp)
+                .fillMaxHeight()
+                .background(colors.surfaceContainer.copy(alpha = 0.3f)),
     ) {
         val totalHeight = maxHeight
 
@@ -357,26 +372,24 @@ public fun ScrollbarAwarenessTrack(
 
             val blockId = marker.blockId
             Box(
-                modifier = Modifier
-                    .offset(y = pipOffset)
-                    .size(width = 8.dp, height = 3.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(color)
-                    .combinedClickable(
-                        onClick = {
-                            if (blockId != null) {
-                                onMarkerClick?.invoke(blockId)
-                            }
-                        },
-                    ),
+                modifier =
+                    Modifier.offset(y = pipOffset)
+                        .size(width = 8.dp, height = 3.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(color)
+                        .combinedClickable(
+                            onClick = {
+                                if (blockId != null) {
+                                    onMarkerClick?.invoke(blockId)
+                                }
+                            },
+                        ),
             )
         }
     }
 }
 
-/**
- * Presence density toolbar controls for toggling collaborator visual levels.
- */
+/** Presence density toolbar controls for toggling collaborator visual levels. */
 @Composable
 public fun PresenceDensityToolbar(
     currentDensity: PresenceDensity,
@@ -390,11 +403,12 @@ public fun PresenceDensityToolbar(
     val typography = LavaTheme.typography
 
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(spacing.md))
-            .background(colors.surfaceElevated)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(spacing.md))
-            .padding(horizontal = spacing.xs, vertical = spacing.xs),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(spacing.md))
+                .background(colors.surfaceElevated)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(spacing.md))
+                .padding(horizontal = spacing.xs, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -415,10 +429,7 @@ public fun PresenceDensityToolbar(
         )
 
         Box(
-            modifier = Modifier
-                .height(14.dp)
-                .width(1.dp)
-                .background(colors.borderSubtle),
+            modifier = Modifier.height(14.dp).width(1.dp).background(colors.borderSubtle),
         )
 
         DensityButton(
@@ -440,11 +451,11 @@ private fun DensityButton(
     val spacing = LavaTheme.spacing
 
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isActive) colors.accentSelected else Color.Transparent)
-            .combinedClickable(onClick = onClick)
-            .padding(horizontal = spacing.sm, vertical = 2.dp),
+        modifier =
+            Modifier.clip(RoundedCornerShape(4.dp))
+                .background(if (isActive) colors.accentSelected else Color.Transparent)
+                .combinedClickable(onClick = onClick)
+                .padding(horizontal = spacing.sm, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

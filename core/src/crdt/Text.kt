@@ -8,9 +8,7 @@ import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 
-/**
- * Type of local edit operation performed in a [Text] editing session.
- */
+/** Type of local edit operation performed in a [Text] editing session. */
 internal enum class TextEditType {
     INSERT,
     DELETE,
@@ -23,32 +21,37 @@ internal data class TextUndoEntry(
     override val index: Int,
     override val timestamp: Long,
 ) : UndoOperation<TextEditType> {
-    override val kind: TextEditType get() = editType
-    override val text: String get() = char.toString()
+    override val kind: TextEditType
+        get() = editType
+
+    override val text: String
+        get() = char.toString()
 }
 
 /**
  * Stateful editing session for plain-text documents backed by [TextCrdt] and a persistent
  * [TextRope], extending [Document].
  *
- * Manages peer identity, local undo/redo history via [UndoManager] with 750ms
- * keystroke coalescing, punctuation boundary breaks, and atomic transaction batching via [edit].
+ * Manages peer identity, local undo/redo history via [UndoManager] with 750ms keystroke coalescing,
+ * punctuation boundary breaks, and atomic transaction batching via [edit].
  *
- * Exposes visible character coordinates (`0..length`), 0-based [Position] `(line, column)`,
- * and line-based [BlockRange]s via [currentRope], while encapsulating [FugueId] in [TextCrdt].
+ * Exposes visible character coordinates (`0..length`), 0-based [Position] `(line, column)`, and
+ * line-based [BlockRange]s via [currentRope], while encapsulating [FugueId] in [TextCrdt].
  */
 public class Text(
     replicaId: ReplicaId,
     initialState: TextCrdt = TextCrdt.empty(),
     initialLamportClock: Long = 0L,
     clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
-) : Document<TextCrdt, TextRope, TextEditor>(
-    replicaId = replicaId,
-    initialState = initialState,
-    initialRope = BTreeTextRope.fromFugue(initialState.fugue),
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-), TextRope {
+) :
+    Document<TextCrdt, TextRope, TextEditor>(
+        replicaId = replicaId,
+        initialState = initialState,
+        initialRope = BTreeTextRope.fromFugue(initialState.fugue),
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    ),
+    TextRope {
 
     public constructor(
         replicaId: String,
@@ -56,18 +59,22 @@ public class Text(
         initialLamportClock: Long = 0L,
     ) : this(ReplicaId(replicaId), initialState, initialLamportClock)
 
-    public val baseSequence: Fugue<Char> get() = currentState.baseSequence
-    public val deletions: ReversibleDeletions<FugueId> get() = currentState.deletions
+    public val baseSequence: Fugue<Char>
+        get() = currentState.baseSequence
+
+    public val deletions: ReversibleDeletions<FugueId>
+        get() = currentState.deletions
 
     override val undoManager: UndoManager<TextUndoEntry, TextEditType> = UndoManager()
 
     private val currentBTreeRope: BTreeTextRope
         get() = currentRope as BTreeTextRope
 
-    override fun rebuildRope(newState: TextCrdt): TextRope =
-        BTreeTextRope.fromFugue(newState.fugue)
+    override fun rebuildRope(newState: TextCrdt): TextRope = BTreeTextRope.fromFugue(newState.fugue)
 
-    override fun createTransaction(forceAtomicGroup: Boolean): BaseEditorTransaction<TextCrdt, *, *, *> =
+    override fun createTransaction(
+        forceAtomicGroup: Boolean,
+    ): BaseEditorTransaction<TextCrdt, *, *, *> =
         TextEditorTransaction(
             initialState = currentState,
             initialRope = currentBTreeRope,
@@ -78,13 +85,15 @@ public class Text(
         initialState: TextCrdt,
         initialRope: BTreeTextRope,
         forceAtomicGroup: Boolean,
-    ) : BaseEditorTransaction<TextCrdt, BTreeTextRope, TextUndoEntry, TextEditType>(
-        document = this@Text,
-        undoManager = undoManager,
-        workingState = initialState,
-        workingRope = initialRope,
-        forceAtomicGroup = forceAtomicGroup,
-    ), TextEditor {
+    ) :
+        BaseEditorTransaction<TextCrdt, BTreeTextRope, TextUndoEntry, TextEditType>(
+            document = this@Text,
+            undoManager = undoManager,
+            workingState = initialState,
+            workingRope = initialRope,
+            forceAtomicGroup = forceAtomicGroup,
+        ),
+        TextEditor {
         var accumulatedDeltaBase: Fugue<Char> = Fugue.empty()
         var accumulatedDeltaDeletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty()
 
@@ -99,10 +108,11 @@ public class Text(
                 val ch = text[0]
                 val res = workingState.insertChar(replicaId, startEntityIdx, ch)
                 workingState = res.state
-                workingRope = workingRope.insertEntity(
-                    startEntityIdx,
-                    TextEntity(id = res.value, char = ch, deleted = false),
-                )
+                workingRope =
+                    workingRope.insertEntity(
+                        startEntityIdx,
+                        TextEntity(id = res.value, char = ch, deleted = false),
+                    )
                 accumulatedDeltaBase = accumulatedDeltaBase.piece(res.patch.delta.baseSequence)
                 recordedEntries.add(
                     TextUndoEntry(
@@ -143,7 +153,9 @@ public class Text(
         override fun delete(range: IntRange) {
             editorMethodCallCount++
             if (range.isEmpty()) {
-                require(range.first in 0..length) { "Range $range out of bounds for length $length" }
+                require(range.first in 0..length) {
+                    "Range $range out of bounds for length $length"
+                }
                 return
             }
             val start = range.first
@@ -153,7 +165,8 @@ public class Text(
             }
             val count = endExclusive - start
             val ts = clock()
-            // Delete from right to left so character index of remaining items stays `start + offset`
+            // Delete from right to left so character index of remaining items stays `start +
+            // offset`
             for (offset in (count - 1) downTo 0) {
                 val charIdx = start + offset
                 val entityIdx = workingRope.charIndexToEntityIndex(charIdx)
@@ -161,7 +174,8 @@ public class Text(
                 val res = workingState.deleteById(replicaId, entity.id)
                 workingState = res.state
                 workingRope = workingRope.setEntityDeletedAt(entityIdx, true)
-                accumulatedDeltaDeletions = accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
+                accumulatedDeltaDeletions =
+                    accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
                 recordedEntries.add(
                     TextUndoEntry(
                         editType = TextEditType.DELETE,
@@ -182,18 +196,20 @@ public class Text(
             replaceRange(range, text, ::delete, ::insert)
         }
 
-        override fun buildPatch(): Patch<TextCrdt> = Patch(
-            TextCrdt(
-                baseSequence = accumulatedDeltaBase,
-                deletions = accumulatedDeltaDeletions,
-            ),
-        )
+        override fun buildPatch(): Patch<TextCrdt> =
+            Patch(
+                TextCrdt(
+                    baseSequence = accumulatedDeltaBase,
+                    deletions = accumulatedDeltaDeletions,
+                ),
+            )
     }
 
     /**
      * Undo the most recent local edit group.
      *
-     * Inverts only the local peer's deletion marks and updates state and rope in $O(\log N)$ per operation.
+     * Inverts only the local peer's deletion marks and updates state and rope in $O(\log N)$ per
+     * operation.
      *
      * @return true if an undo group was processed, false otherwise
      */
@@ -204,26 +220,29 @@ public class Text(
         var modified = false
 
         val success = undoManager.undo { entry ->
-            val result = when (entry.editType) {
-                TextEditType.INSERT -> workingState.deleteById(replicaId, entry.fugueId)
-                TextEditType.DELETE -> workingState.undeleteById(replicaId, entry.fugueId)
-            }
+            val result =
+                when (entry.editType) {
+                    TextEditType.INSERT -> workingState.deleteById(replicaId, entry.fugueId)
+                    TextEditType.DELETE -> workingState.undeleteById(replicaId, entry.fugueId)
+                }
             workingState = result.state
-            workingRope = workingRope.setEntityDeleted(
-                entry.fugueId,
-                workingState.isDeleted(entry.fugueId),
-            )
+            workingRope =
+                workingRope.setEntityDeleted(
+                    entry.fugueId,
+                    workingState.isDeleted(entry.fugueId),
+                )
             accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
             modified = true
         }
 
         if (success && modified) {
-            val accumulatedPatch = Patch(
-                TextCrdt(
-                    baseSequence = Fugue.empty(),
-                    deletions = accumulatedDeletions,
-                ),
-            )
+            val accumulatedPatch =
+                Patch(
+                    TextCrdt(
+                        baseSequence = Fugue.empty(),
+                        deletions = accumulatedDeletions,
+                    ),
+                )
             updateLocalState(workingState, workingRope, accumulatedPatch)
         }
 
@@ -233,7 +252,8 @@ public class Text(
     /**
      * Redo the most recently undone local edit group.
      *
-     * Reapplies only the local peer's deletion marks and updates state and rope in $O(\log N)$ per operation.
+     * Reapplies only the local peer's deletion marks and updates state and rope in $O(\log N)$ per
+     * operation.
      *
      * @return true if a redo group was processed, false otherwise
      */
@@ -244,26 +264,29 @@ public class Text(
         var modified = false
 
         val success = undoManager.redo { entry ->
-            val result = when (entry.editType) {
-                TextEditType.INSERT -> workingState.undeleteById(replicaId, entry.fugueId)
-                TextEditType.DELETE -> workingState.deleteById(replicaId, entry.fugueId)
-            }
+            val result =
+                when (entry.editType) {
+                    TextEditType.INSERT -> workingState.undeleteById(replicaId, entry.fugueId)
+                    TextEditType.DELETE -> workingState.deleteById(replicaId, entry.fugueId)
+                }
             workingState = result.state
-            workingRope = workingRope.setEntityDeleted(
-                entry.fugueId,
-                workingState.isDeleted(entry.fugueId),
-            )
+            workingRope =
+                workingRope.setEntityDeleted(
+                    entry.fugueId,
+                    workingState.isDeleted(entry.fugueId),
+                )
             accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
             modified = true
         }
 
         if (success && modified) {
-            val accumulatedPatch = Patch(
-                TextCrdt(
-                    baseSequence = Fugue.empty(),
-                    deletions = accumulatedDeletions,
-                ),
-            )
+            val accumulatedPatch =
+                Patch(
+                    TextCrdt(
+                        baseSequence = Fugue.empty(),
+                        deletions = accumulatedDeletions,
+                    ),
+                )
             updateLocalState(workingState, workingRope, accumulatedPatch)
         }
 

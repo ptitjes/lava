@@ -10,8 +10,8 @@ import kotlin.concurrent.atomics.update
  * Generic incremental layout cache keyed by [BlockId] and layout key [K].
  *
  * Guarantees $O(1)$ layout reuse for untouched blocks when editing any single block in a
- * virtualized document. Thread-safe for concurrent reads, writes, and evictions across
- * UI and background threads.
+ * virtualized document. Thread-safe for concurrent reads, writes, and evictions across UI and
+ * background threads.
  */
 @OptIn(ExperimentalAtomicApi::class)
 public class IncrementalLayoutCache<K : Any, V : Any> {
@@ -26,14 +26,19 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
     private val _missCount = AtomicLong(0L)
     private val _invalidationCount = AtomicLong(0L)
 
-    public val hitCount: Long get() = _hitCount.load()
-    public val missCount: Long get() = _missCount.load()
-    public val invalidationCount: Long get() = _invalidationCount.load()
-    public val size: Int get() = entriesRef.load().size
+    public val hitCount: Long
+        get() = _hitCount.load()
 
-    /**
-     * Retrieve the cached value for [blockId] matching [key], or compute and store it on miss.
-     */
+    public val missCount: Long
+        get() = _missCount.load()
+
+    public val invalidationCount: Long
+        get() = _invalidationCount.load()
+
+    public val size: Int
+        get() = entriesRef.load().size
+
+    /** Retrieve the cached value for [blockId] matching [key], or compute and store it on miss. */
     public fun getOrPut(blockId: BlockId, key: K, compute: (K) -> V): V {
         val current = entriesRef.load()
         val existing = current[blockId]
@@ -50,9 +55,7 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
         return computed
     }
 
-    /**
-     * Retrieve the cached value for [blockId] matching [key], or `null` on miss.
-     */
+    /** Retrieve the cached value for [blockId] matching [key], or `null` on miss. */
     public fun get(blockId: BlockId, key: K): V? {
         val existing = entriesRef.load()[blockId]
         return if (existing != null && existing.key == key) {
@@ -64,9 +67,7 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
         }
     }
 
-    /**
-     * Store [value] for [blockId] and [key].
-     */
+    /** Store [value] for [blockId] and [key]. */
     public fun put(blockId: BlockId, key: K, value: V) {
         val newEntry = CachedEntry(key, value)
         entriesRef.update { prev ->
@@ -74,9 +75,7 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
         }
     }
 
-    /**
-     * Explicitly invalidate the cached entry for [blockId].
-     */
+    /** Explicitly invalidate the cached entry for [blockId]. */
     public fun invalidate(blockId: BlockId): Boolean {
         var removed = false
         entriesRef.update { prev ->
@@ -94,7 +93,8 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
     }
 
     /**
-     * Retain only entries whose [BlockId] is in [activeBlockIds], returning the set of evicted [BlockId]s.
+     * Retain only entries whose [BlockId] is in [activeBlockIds], returning the set of evicted
+     * [BlockId]s.
      */
     public fun retainAll(activeBlockIds: Set<BlockId>): Set<BlockId> {
         var evicted: Set<BlockId> = emptySet()
@@ -118,9 +118,7 @@ public class IncrementalLayoutCache<K : Any, V : Any> {
         return evicted
     }
 
-    /**
-     * Clear all cached entries and reset counters.
-     */
+    /** Clear all cached entries and reset counters. */
     public fun clear() {
         entriesRef.store(emptyMap())
         _hitCount.store(0L)

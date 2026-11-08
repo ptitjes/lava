@@ -2,9 +2,7 @@ package io.github.ptitjes.lava.core.editor.layout
 
 import io.github.ptitjes.lava.core.editor.model.EditorBlock
 
-/**
- * Cached layout calculation for a single block composable.
- */
+/** Cached layout calculation for a single block composable. */
 public data class BlockLayoutEntry(
     val blockId: String,
     val revision: Long,
@@ -17,9 +15,9 @@ public data class BlockLayoutEntry(
 /**
  * Incremental layout cache for virtualized document blocks.
  *
- * Preserves 60fps rendering by guaranteeing that local keystrokes or remote updates
- * invalidate strictly the affected block's text layout measurements while all unchanged
- * blocks retain their cached layout results in O(1) time.
+ * Preserves 60fps rendering by guaranteeing that local keystrokes or remote updates invalidate
+ * strictly the affected block's text layout measurements while all unchanged blocks retain their
+ * cached layout results in O(1) time.
  */
 public class IncrementalTextLayoutCache {
 
@@ -28,14 +26,21 @@ public class IncrementalTextLayoutCache {
     private var _missCount: Long = 0L
     private var _invalidationCount: Long = 0L
 
-    public val hitCount: Long get() = _hitCount
-    public val missCount: Long get() = _missCount
-    public val invalidationCount: Long get() = _invalidationCount
-    public val size: Int get() = cache.size
+    public val hitCount: Long
+        get() = _hitCount
+
+    public val missCount: Long
+        get() = _missCount
+
+    public val invalidationCount: Long
+        get() = _invalidationCount
+
+    public val size: Int
+        get() = cache.size
 
     /**
-     * Retrieve the cached layout entry for [blockId] matching [revision].
-     * Returns null if missing or stale.
+     * Retrieve the cached layout entry for [blockId] matching [revision]. Returns null if missing
+     * or stale.
      */
     public fun get(blockId: String, revision: Long): BlockLayoutEntry? {
         val entry = cache[blockId]
@@ -48,16 +53,12 @@ public class IncrementalTextLayoutCache {
         }
     }
 
-    /**
-     * Store a measured layout result for a block.
-     */
+    /** Store a measured layout result for a block. */
     public fun put(entry: BlockLayoutEntry) {
         cache[entry.blockId] = entry
     }
 
-    /**
-     * Explicitly invalidate the cached layout for a specific block.
-     */
+    /** Explicitly invalidate the cached layout for a specific block. */
     public fun invalidate(blockId: String): Boolean {
         val removed = cache.remove(blockId) != null
         if (removed) _invalidationCount++
@@ -65,8 +66,8 @@ public class IncrementalTextLayoutCache {
     }
 
     /**
-     * Compare previous and updated block collections and invalidate only
-     * blocks whose text, spans, or revision have changed.
+     * Compare previous and updated block collections and invalidate only blocks whose text, spans,
+     * or revision have changed.
      *
      * @return Set of invalidated block IDs.
      */
@@ -90,7 +91,12 @@ public class IncrementalTextLayoutCache {
         // Invalidate modified blocks
         for ((newId, newBlock) in newMap) {
             val oldBlock = oldMap[newId]
-            if (oldBlock == null || oldBlock.revision != newBlock.revision || oldBlock.text != newBlock.text || oldBlock.spans != newBlock.spans) {
+            if (
+                oldBlock == null ||
+                    oldBlock.revision != newBlock.revision ||
+                    oldBlock.text != newBlock.text ||
+                    oldBlock.spans != newBlock.spans
+            ) {
                 val cached = cache[newId]
                 if (cached != null && cached.revision != newBlock.revision) {
                     cache.remove(newId)
@@ -103,9 +109,7 @@ public class IncrementalTextLayoutCache {
         return invalidated
     }
 
-    /**
-     * Clear all cached layout entries.
-     */
+    /** Clear all cached layout entries. */
     public fun clear() {
         cache.clear()
         _hitCount = 0L

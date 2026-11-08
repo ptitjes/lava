@@ -15,12 +15,11 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
 /**
- * Common CRDT state contract for documents managed by [Document], [DocumentReplicator], and [DocumentGcCoordinator].
+ * Common CRDT state contract for documents managed by [Document], [DocumentReplicator], and
+ * [DocumentGcCoordinator].
  */
 public interface DocumentCrdt<S : DocumentCrdt<S>> : Quilted<S> {
-    /**
-     * Maximum Lamport clock observed across all operations in this CRDT state.
-     */
+    /** Maximum Lamport clock observed across all operations in this CRDT state. */
     public fun maxLamport(): Long
 
     /**
@@ -34,8 +33,8 @@ public interface DocumentCrdt<S : DocumentCrdt<S>> : Quilted<S> {
 }
 
 /**
- * Base reactive document abstraction managing an underlying [DocumentCrdt] state [S],
- * an immutable [TextRope] snapshot [R], and a transactional editing receiver [E].
+ * Base reactive document abstraction managing an underlying [DocumentCrdt] state [S], an immutable
+ * [TextRope] snapshot [R], and a transactional editing receiver [E].
  *
  * Provides reactive observable flows:
  * - [state]: continuously updates with the latest document CRDT state [S]
@@ -43,8 +42,8 @@ public interface DocumentCrdt<S : DocumentCrdt<S>> : Quilted<S> {
  * - [patches]: emits minimal delta [Patch] for local mutations and undo/redo
  * - [mutations]: emits the new state [S] whenever modified by local edits or remote merges
  *
- * Exposes transactional editing via [edit] and single-peer undo/redo operations, while encapsulating
- * internal CRDT identifiers.
+ * Exposes transactional editing via [edit] and single-peer undo/redo operations, while
+ * encapsulating internal CRDT identifiers.
  */
 public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     public val replicaId: ReplicaId,
@@ -66,18 +65,20 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     public open val currentRope: R
         get() = _ropeFlow.value
 
-    private val _patches: MutableSharedFlow<Patch<S>> = MutableSharedFlow(
-        replay = 0,
-        extraBufferCapacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val _patches: MutableSharedFlow<Patch<S>> =
+        MutableSharedFlow(
+            replay = 0,
+            extraBufferCapacity = 64,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     public open val patches: SharedFlow<Patch<S>> = _patches.asSharedFlow()
 
-    private val _mutations: MutableSharedFlow<S> = MutableSharedFlow(
-        replay = 0,
-        extraBufferCapacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val _mutations: MutableSharedFlow<S> =
+        MutableSharedFlow(
+            replay = 0,
+            extraBufferCapacity = 64,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
     public open val mutations: SharedFlow<S> = _mutations.asSharedFlow()
 
     public var lamportClock: Long = maxOf(initialLamportClock, initialState.maxLamport())
@@ -88,33 +89,56 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     private var activeTransaction: BaseEditorTransaction<S, *, *, *>? = null
 
     public open fun text(): String = currentRope.text()
+
     override fun text(range: IntRange): String = currentRope.text(range)
-    override val length: Int get() = currentRope.length
-    override val lineCount: Int get() = currentRope.lineCount
-    override val blockCount: Int get() = currentRope.blockCount
+
+    override val length: Int
+        get() = currentRope.length
+
+    override val lineCount: Int
+        get() = currentRope.lineCount
+
+    override val blockCount: Int
+        get() = currentRope.blockCount
 
     public fun isEmpty(): Boolean = currentRope.length == 0
+
     public fun isNotEmpty(): Boolean = currentRope.length > 0
+
     override operator fun get(index: Int): Char = currentRope[index]
+
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
         currentRope.subSequence(startIndex, endIndex)
 
     override fun indexToPosition(index: Int): Position = currentRope.indexToPosition(index)
+
     override fun positionToIndex(position: Position): Int = currentRope.positionToIndex(position)
+
     override fun lineRange(line: Int): IntRange = currentRope.lineRange(line)
-    override val blocks: List<BlockRange> get() = currentRope.blocks
+
+    override val blocks: List<BlockRange>
+        get() = currentRope.blocks
+
     override fun blockByIndex(blockIndex: Int): BlockRange = currentRope.blockByIndex(blockIndex)
+
     override fun blockAt(index: Int): BlockRange = currentRope.blockAt(index)
+
     override fun blockAt(position: Position): BlockRange = currentRope.blockAt(position)
+
     override fun blockById(blockId: BlockId): BlockRange? = currentRope.blockById(blockId)
+
     override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
         currentRope.caretAnchorAt(index, bias)
+
     override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
         currentRope.resolveCaretAnchor(anchor)
+
     override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? =
         currentRope.resolveCaretAnchorOrNull(anchor)
 
-    internal abstract fun createTransaction(forceAtomicGroup: Boolean): BaseEditorTransaction<S, *, *, *>
+    internal abstract fun createTransaction(
+        forceAtomicGroup: Boolean,
+    ): BaseEditorTransaction<S, *, *, *>
 
     @Suppress("UNCHECKED_CAST")
     public open fun <T> edit(coalesce: Boolean = true, block: E.() -> T): T {
@@ -138,11 +162,15 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     }
 
     internal fun undoStackDepth(): Int = undoManager.undoStackDepth()
+
     internal fun redoStackDepth(): Int = undoManager.redoStackDepth()
 
     public open fun canUndo(): Boolean = undoManager.canUndo()
+
     public open fun canRedo(): Boolean = undoManager.canRedo()
+
     public abstract fun undo(): Boolean
+
     public abstract fun redo(): Boolean
 
     public open fun flushActiveGroup() {
@@ -155,14 +183,12 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
         flushActiveGroup()
     }
 
-    /**
-     * Rebuild the rope snapshot from a newly merged or compacted CRDT state [newState].
-     */
+    /** Rebuild the rope snapshot from a newly merged or compacted CRDT state [newState]. */
     protected abstract fun rebuildRope(newState: S): @UnsafeVariance R
 
     /**
-     * Merge a remote state into this document.
-     * Rebuilds [rope], emits the merged state to [mutations], and updates [state] if changed.
+     * Merge a remote state into this document. Rebuilds [rope], emits the merged state to
+     * [mutations], and updates [state] if changed.
      *
      * @return true if the local state changed as a result of the merge
      */
@@ -181,8 +207,8 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     }
 
     /**
-     * Apply a remote delta patch to this document.
-     * Rebuilds [rope], emits the merged state to [mutations], and updates [state] if changed.
+     * Apply a remote delta patch to this document. Rebuilds [rope], emits the merged state to
+     * [mutations], and updates [state] if changed.
      *
      * @return true if the local state changed as a result of applying the patch
      */
@@ -191,7 +217,8 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     }
 
     /**
-     * Compact the underlying CRDT state when causally stable, rebuilding [rope] in $O(N)$ bottom-up.
+     * Compact the underlying CRDT state when causally stable, rebuilding [rope] in $O(N)$
+     * bottom-up.
      */
     public open fun compact(
         stableCut: VersionVector,
@@ -209,7 +236,8 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     }
 
     /**
-     * Helper to record a local mutation: updates state, rope, and lamportClock, emits patch, and emits to mutations.
+     * Helper to record a local mutation: updates state, rope, and lamportClock, emits patch, and
+     * emits to mutations.
      */
     protected fun updateLocalState(newState: S, newRope: @UnsafeVariance R, patch: Patch<S>) {
         lamportClock = maxOf(lamportClock, newState.maxLamport())
@@ -219,9 +247,7 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
         _mutations.tryEmit(newState)
     }
 
-    /**
-     * Helper to record a local mutation while rebuilding the rope from [newState].
-     */
+    /** Helper to record a local mutation while rebuilding the rope from [newState]. */
     protected fun updateLocalState(newState: S, patch: Patch<S>) {
         updateLocalState(newState, rebuildRope(newState), patch)
     }
@@ -232,15 +258,13 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     }
 }
 
-/**
- * Shared transactional editing receiver implementation for [Text] and [RichText].
- */
+/** Shared transactional editing receiver implementation for [Text] and [RichText]. */
 internal abstract class BaseEditorTransaction<
-        S : DocumentCrdt<S>,
-        B : BTreeBaseTextRope<*, *, *>,
-        U : UndoOperation<K>,
-        K,
-        >(
+    S : DocumentCrdt<S>,
+    B : BTreeBaseTextRope<*, *, *>,
+    U : UndoOperation<K>,
+    K,
+>(
     private val document: Document<S, *, *>,
     private val undoManager: UndoManager<U, K>,
     var workingState: S,
@@ -250,31 +274,53 @@ internal abstract class BaseEditorTransaction<
     val recordedEntries: ArrayList<U> = ArrayList()
     var editorMethodCallCount: Int = 0
 
-    override val length: Int get() = workingRope.length
+    override val length: Int
+        get() = workingRope.length
 
-    override val lineCount: Int get() = workingRope.lineCount
-    override val blockCount: Int get() = workingRope.blockCount
+    override val lineCount: Int
+        get() = workingRope.lineCount
+
+    override val blockCount: Int
+        get() = workingRope.blockCount
+
     override fun text(range: IntRange): String = workingRope.text(range)
+
     override fun indexToPosition(index: Int): Position = workingRope.indexToPosition(index)
+
     override fun positionToIndex(position: Position): Int = workingRope.positionToIndex(position)
+
     override fun lineRange(line: Int): IntRange = workingRope.lineRange(line)
-    override val blocks: List<BlockRange> get() = workingRope.blocks
+
+    override val blocks: List<BlockRange>
+        get() = workingRope.blocks
+
     override fun blockByIndex(blockIndex: Int): BlockRange = workingRope.blockByIndex(blockIndex)
+
     override fun blockAt(index: Int): BlockRange = workingRope.blockAt(index)
+
     override fun blockAt(position: Position): BlockRange = workingRope.blockAt(position)
+
     override fun blockById(blockId: BlockId): BlockRange? = workingRope.blockById(blockId)
+
     override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
         workingRope.caretAnchorAt(index, bias)
+
     override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
         workingRope.resolveCaretAnchor(anchor)
+
     override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? =
         workingRope.resolveCaretAnchorOrNull(anchor)
 
     override fun get(index: Int): Char = workingRope[index]
+
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
         workingRope.subSequence(startIndex, endIndex)
 
-    protected fun deleteAtPosition(position: Position, count: Int, deleteRange: (IntRange) -> Unit) {
+    protected fun deleteAtPosition(
+        position: Position,
+        count: Int,
+        deleteRange: (IntRange) -> Unit,
+    ) {
         require(count >= 0) { "Delete count must be non-negative, got $count" }
         val start = workingRope.positionToIndex(position)
         if (count == 0) {
@@ -313,9 +359,9 @@ internal abstract class BaseEditorTransaction<
         document.commitTransactionRope(workingState, workingRope, buildPatch())
         val shouldGroupAtomically =
             forceAtomicGroup ||
-                    editorMethodCallCount > 1 ||
-                    recordedEntries.size > 1 ||
-                    shouldForceAtomicGroupForEntries()
+                editorMethodCallCount > 1 ||
+                recordedEntries.size > 1 ||
+                shouldForceAtomicGroupForEntries()
         if (shouldGroupAtomically) {
             undoManager.transact {
                 for (entry in recordedEntries) {

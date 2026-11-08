@@ -11,19 +11,13 @@ import androidx.compose.runtime.ReadOnlyComposable
 
 public object LavaTheme {
     public val colors: LavaColors
-        @Composable
-        @ReadOnlyComposable
-        get() = LocalLavaColors.current
+        @Composable @ReadOnlyComposable get() = LocalLavaColors.current
 
     public val typography: LavaTypography
-        @Composable
-        @ReadOnlyComposable
-        get() = LocalLavaTypography.current
+        @Composable @ReadOnlyComposable get() = LocalLavaTypography.current
 
     public val spacing: LavaSpacing
-        @Composable
-        @ReadOnlyComposable
-        get() = LocalLavaSpacing.current
+        @Composable @ReadOnlyComposable get() = LocalLavaSpacing.current
 }
 
 @Composable
@@ -35,27 +29,28 @@ public fun LavaTheme(
 ) {
     val colors = if (isDark) LavaColors.Dark else LavaColors.Light
 
-    val materialColors: ColorScheme = if (isDark) {
-        darkColorScheme(
-            primary = colors.accentPrimary,
-            onPrimary = colors.textOnAccent,
-            surface = colors.surface,
-            onSurface = colors.textPrimary,
-            surfaceContainer = colors.surfaceContainer,
-            outline = colors.borderDefault,
-            error = colors.error,
-        )
-    } else {
-        lightColorScheme(
-            primary = colors.accentPrimary,
-            onPrimary = colors.textOnAccent,
-            surface = colors.surface,
-            onSurface = colors.textPrimary,
-            surfaceContainer = colors.surfaceContainer,
-            outline = colors.borderDefault,
-            error = colors.error,
-        )
-    }
+    val materialColors: ColorScheme =
+        if (isDark) {
+            darkColorScheme(
+                primary = colors.accentPrimary,
+                onPrimary = colors.textOnAccent,
+                surface = colors.surface,
+                onSurface = colors.textPrimary,
+                surfaceContainer = colors.surfaceContainer,
+                outline = colors.borderDefault,
+                error = colors.error,
+            )
+        } else {
+            lightColorScheme(
+                primary = colors.accentPrimary,
+                onPrimary = colors.textOnAccent,
+                surface = colors.surface,
+                onSurface = colors.textPrimary,
+                surfaceContainer = colors.surfaceContainer,
+                outline = colors.borderDefault,
+                error = colors.error,
+            )
+        }
 
     CompositionLocalProvider(
         LocalLavaColors provides colors,

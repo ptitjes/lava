@@ -35,9 +35,7 @@ public fun EditorGridView(
     )
 }
 
-/**
- * Recursive Compose container rendering a Binary Space Partitioning (BSP) editor grid.
- */
+/** Recursive Compose container rendering a Binary Space Partitioning (BSP) editor grid. */
 @Composable
 public fun EditorGridView(
     node: PaneNode,
@@ -69,9 +67,7 @@ public fun EditorGridView(
                     Row(modifier = Modifier.fillMaxSize()) {
                         // First / Left Subtree
                         Box(
-                            modifier = Modifier
-                                .weight(node.ratio)
-                                .fillMaxHeight()
+                            modifier = Modifier.weight(node.ratio).fillMaxHeight(),
                         ) {
                             EditorGridView(
                                 node = node.first,
@@ -90,16 +86,18 @@ public fun EditorGridView(
                                 if (totalWidth > 0f) {
                                     val currentWidth = totalWidth * node.ratio
                                     val newRatio = (currentWidth + delta) / totalWidth
-                                    eventSink(EditorGridScreen.Event.SetSplitRatio(node.id, newRatio))
+                                    eventSink(
+                                        EditorGridScreen.Event.SetSplitRatio(node.id, newRatio),
+                                    )
                                 }
                             },
                         )
 
                         // Second / Right Subtree
                         Box(
-                            modifier = Modifier
-                                .weight((1f - node.ratio).coerceAtLeast(0.01f))
-                                .fillMaxHeight()
+                            modifier =
+                                Modifier.weight((1f - node.ratio).coerceAtLeast(0.01f))
+                                    .fillMaxHeight(),
                         ) {
                             EditorGridView(
                                 node = node.second,
@@ -115,9 +113,7 @@ public fun EditorGridView(
                     Column(modifier = Modifier.fillMaxSize()) {
                         // First / Top Subtree
                         Box(
-                            modifier = Modifier
-                                .weight(node.ratio)
-                                .fillMaxWidth()
+                            modifier = Modifier.weight(node.ratio).fillMaxWidth(),
                         ) {
                             EditorGridView(
                                 node = node.first,
@@ -136,16 +132,18 @@ public fun EditorGridView(
                                 if (totalHeight > 0f) {
                                     val currentHeight = totalHeight * node.ratio
                                     val newRatio = (currentHeight + delta) / totalHeight
-                                    eventSink(EditorGridScreen.Event.SetSplitRatio(node.id, newRatio))
+                                    eventSink(
+                                        EditorGridScreen.Event.SetSplitRatio(node.id, newRatio),
+                                    )
                                 }
                             },
                         )
 
                         // Second / Bottom Subtree
                         Box(
-                            modifier = Modifier
-                                .weight((1f - node.ratio).coerceAtLeast(0.01f))
-                                .fillMaxWidth()
+                            modifier =
+                                Modifier.weight((1f - node.ratio).coerceAtLeast(0.01f))
+                                    .fillMaxWidth(),
                         ) {
                             EditorGridView(
                                 node = node.second,

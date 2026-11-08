@@ -73,54 +73,56 @@ public fun TreeItemRowView(
     val isTarget = dropTarget != null && dropTarget.targetNodeId == row.id
     val isCycleForbidden = isTarget && !dropTarget.isValid
 
-    val backgroundColor = when {
-        isCycleForbidden -> colors.error.copy(alpha = 0.1f)
-        isTarget && dropTarget.position == TreeDropPosition.Into -> colors.accentMuted
-        isSelected -> colors.accentSelected
-        isPreview -> colors.accentMuted
-        isDragged -> colors.surfaceContainer
-        else -> Color.Transparent
-    }
+    val backgroundColor =
+        when {
+            isCycleForbidden -> colors.error.copy(alpha = 0.1f)
+            isTarget && dropTarget.position == TreeDropPosition.Into -> colors.accentMuted
+            isSelected -> colors.accentSelected
+            isPreview -> colors.accentMuted
+            isDragged -> colors.surfaceContainer
+            else -> Color.Transparent
+        }
 
-    val textColor = when {
-        isCycleForbidden -> colors.error
-        isSelected -> colors.accentPrimary
-        row is TreeItemRow.DocAliasRow && row.isBroken -> colors.warning
-        else -> colors.textPrimary
-    }
+    val textColor =
+        when {
+            isCycleForbidden -> colors.error
+            isSelected -> colors.accentPrimary
+            row is TreeItemRow.DocAliasRow && row.isBroken -> colors.warning
+            else -> colors.textPrimary
+        }
 
-    val borderModifier = when {
-        isCycleForbidden -> Modifier.border(1.5.dp, colors.error, RoundedCornerShape(4.dp))
-        isTarget && dropTarget.position == TreeDropPosition.Into -> Modifier.border(1.dp, colors.accentPrimary, RoundedCornerShape(4.dp))
-        else -> Modifier
-    }
+    val borderModifier =
+        when {
+            isCycleForbidden -> Modifier.border(1.5.dp, colors.error, RoundedCornerShape(4.dp))
+            isTarget && dropTarget.position == TreeDropPosition.Into ->
+                Modifier.border(1.dp, colors.accentPrimary, RoundedCornerShape(4.dp))
+            else -> Modifier
+        }
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(28.dp),
+        modifier = modifier.fillMaxWidth().height(28.dp),
     ) {
         // Insertion indicator above
         if (isTarget && dropTarget.isValid && dropTarget.position == TreeDropPosition.Above) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .align(Alignment.TopCenter)
-                    .background(colors.accentPrimary)
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(2.dp)
+                        .align(Alignment.TopCenter)
+                        .background(colors.accentPrimary),
             )
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .then(borderModifier)
-                .clip(RoundedCornerShape(4.dp))
-                .background(backgroundColor)
-                .clickable { onSelect() }
-                .padding(end = spacing.sm)
-                .testTag("tree_row_${row.id}"),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .height(28.dp)
+                    .then(borderModifier)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(backgroundColor)
+                    .clickable { onSelect() }
+                    .padding(end = spacing.sm)
+                    .testTag("tree_row_${row.id}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Visual guidelines indentation block
@@ -135,12 +137,12 @@ public fun TreeItemRowView(
 
             // Chevron expand/collapse toggle for roots & folders
             Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clickable(
-                        enabled = row is TreeItemRow.RootRow || row is TreeItemRow.FolderRow,
-                        onClick = onToggleExpand,
-                    ),
+                modifier =
+                    Modifier.size(20.dp)
+                        .clickable(
+                            enabled = row is TreeItemRow.RootRow || row is TreeItemRow.FolderRow,
+                            onClick = onToggleExpand,
+                        ),
                 contentAlignment = Alignment.Center,
             ) {
                 when (row) {
@@ -165,7 +167,10 @@ public fun TreeItemRowView(
             // Node Type Icon
             when (row) {
                 is TreeItemRow.RootRow -> {
-                    TreeRootIcon(tint = if (row.isShared) colors.accentPrimary else colors.textPrimary, size = 16.dp)
+                    TreeRootIcon(
+                        tint = if (row.isShared) colors.accentPrimary else colors.textPrimary,
+                        size = 16.dp,
+                    )
                 }
                 is TreeItemRow.FolderRow -> {
                     if (row.isExpanded) {
@@ -193,20 +198,24 @@ public fun TreeItemRowView(
             Spacer(modifier = Modifier.width(spacing.xs))
 
             // Node Name / Inline Renaming
-            val name = when (row) {
-                is TreeItemRow.RootRow -> row.name
-                is TreeItemRow.FolderRow -> row.name
-                is TreeItemRow.DocRefRow -> row.name
-                is TreeItemRow.DocAliasRow -> row.name
-            }
+            val name =
+                when (row) {
+                    is TreeItemRow.RootRow -> row.name
+                    is TreeItemRow.FolderRow -> row.name
+                    is TreeItemRow.DocRefRow -> row.name
+                    is TreeItemRow.DocAliasRow -> row.name
+                }
 
             if (isRenaming) {
-                var textFieldValue by remember(renamingInitialText, renamingSelectionStart, renamingSelectionEnd) {
-                    val initial = renamingInitialText ?: name
-                    val start = renamingSelectionStart.coerceIn(0, initial.length)
-                    val end = renamingSelectionEnd.coerceIn(start, initial.length)
-                    mutableStateOf(TextFieldValue(text = initial, selection = TextRange(start, end)))
-                }
+                var textFieldValue by
+                    remember(renamingInitialText, renamingSelectionStart, renamingSelectionEnd) {
+                        val initial = renamingInitialText ?: name
+                        val start = renamingSelectionStart.coerceIn(0, initial.length)
+                        val end = renamingSelectionEnd.coerceIn(start, initial.length)
+                        mutableStateOf(
+                            TextFieldValue(text = initial, selection = TextRange(start, end)),
+                        )
+                    }
                 val renameFocusRequester = remember { FocusRequester() }
                 LaunchedEffect(isRenaming) {
                     if (isRenaming) {
@@ -217,43 +226,47 @@ public fun TreeItemRowView(
                 BasicTextField(
                     value = textFieldValue,
                     onValueChange = { textFieldValue = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(renameFocusRequester)
-                        .background(colors.surfaceContainer, RoundedCornerShape(2.dp))
-                        .border(1.dp, colors.accentPrimary, RoundedCornerShape(2.dp))
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .onKeyEvent { keyEvent ->
-                            if (keyEvent.type == KeyEventType.KeyDown) {
-                                when (keyEvent.key) {
-                                    Key.Enter -> {
-                                        onRenameSubmit(textFieldValue.text)
-                                        true
+                    modifier =
+                        Modifier.weight(1f)
+                            .focusRequester(renameFocusRequester)
+                            .background(colors.surfaceContainer, RoundedCornerShape(2.dp))
+                            .border(1.dp, colors.accentPrimary, RoundedCornerShape(2.dp))
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .onKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown) {
+                                    when (keyEvent.key) {
+                                        Key.Enter -> {
+                                            onRenameSubmit(textFieldValue.text)
+                                            true
+                                        }
+                                        Key.Escape -> {
+                                            onRenameCancel()
+                                            true
+                                        }
+                                        else -> false
                                     }
-                                    Key.Escape -> {
-                                        onRenameCancel()
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            } else false
-                        },
+                                } else false
+                            },
                     textStyle = typography.bodySmall.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.accentPrimary),
                     singleLine = true,
                 )
             } else {
                 val isBrokenAlias = row is TreeItemRow.DocAliasRow && row.isBroken
-                val fontStyle = if (row is TreeItemRow.DocAliasRow) FontStyle.Italic else FontStyle.Normal
+                val fontStyle =
+                    if (row is TreeItemRow.DocAliasRow) FontStyle.Italic else FontStyle.Normal
                 val textDecoration = if (isBrokenAlias) TextDecoration.LineThrough else null
 
                 Text(
                     text = name,
-                    style = typography.bodySmall.copy(
-                        fontWeight = if (row is TreeItemRow.RootRow) FontWeight.SemiBold else FontWeight.Normal,
-                        fontStyle = fontStyle,
-                        textDecoration = textDecoration,
-                    ),
+                    style =
+                        typography.bodySmall.copy(
+                            fontWeight =
+                                if (row is TreeItemRow.RootRow) FontWeight.SemiBold
+                                else FontWeight.Normal,
+                            fontStyle = fontStyle,
+                            textDecoration = textDecoration,
+                        ),
                     color = textColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -268,7 +281,8 @@ public fun TreeItemRowView(
             ) {
                 if (isCycleForbidden) {
                     Text(
-                        text = dropTarget.errorMessage ?: "Cannot move folder into its own subfolder",
+                        text =
+                            dropTarget.errorMessage ?: "Cannot move folder into its own subfolder",
                         style = typography.labelSmall.copy(fontSize = 10.sp),
                         color = colors.error,
                         maxLines = 1,
@@ -283,24 +297,32 @@ public fun TreeItemRowView(
 
                 // Shared Root multi-user role badge
                 if (row is TreeItemRow.RootRow && row.isShared) {
-                    val (roleBg, roleText) = when (row.role) {
-                        AccessRole.Owner -> Color(0xFF6B46C1).copy(alpha = 0.2f) to Color(0xFFB794F4)
-                        AccessRole.Editor -> Color(0xFF2B6CB0).copy(alpha = 0.2f) to Color(0xFF90CDF4)
-                        AccessRole.Viewer -> colors.surfaceContainer to colors.textMuted
-                    }
+                    val (roleBg, roleText) =
+                        when (row.role) {
+                            AccessRole.Owner ->
+                                Color(0xFF6B46C1).copy(alpha = 0.2f) to Color(0xFFB794F4)
+                            AccessRole.Editor ->
+                                Color(0xFF2B6CB0).copy(alpha = 0.2f) to Color(0xFF90CDF4)
+                            AccessRole.Viewer -> colors.surfaceContainer to colors.textMuted
+                        }
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(roleBg)
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(3.dp))
+                                .background(roleBg)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            text = when (row.role) {
-                                AccessRole.Owner -> "Owner"
-                                AccessRole.Editor -> "Editor"
-                                AccessRole.Viewer -> "Viewer"
-                            },
-                            style = typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+                            text =
+                                when (row.role) {
+                                    AccessRole.Owner -> "Owner"
+                                    AccessRole.Editor -> "Editor"
+                                    AccessRole.Viewer -> "Viewer"
+                                },
+                            style =
+                                typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
                             color = roleText,
                         )
                     }
@@ -315,12 +337,12 @@ public fun TreeItemRowView(
 
                 if (row is TreeItemRow.RootRow) {
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable { onShareRoot() }
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                            .testTag("btn_share_root_${row.rootId}"),
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(3.dp))
+                                .background(colors.surfaceContainer)
+                                .clickable { onShareRoot() }
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .testTag("btn_share_root_${row.rootId}"),
                     ) {
                         Text(
                             text = "Share",
@@ -341,23 +363,27 @@ public fun TreeItemRowView(
                 // Broken alias amber warning badge and repair actions
                 if (row is TreeItemRow.DocAliasRow && row.isBroken) {
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.warning.copy(alpha = 0.2f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(3.dp))
+                                .background(colors.warning.copy(alpha = 0.2f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = "broken",
-                            style = typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+                            style =
+                                typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
                             color = colors.warning,
                         )
                     }
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable { onRelinkAlias("") }
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(3.dp))
+                                .background(colors.surfaceContainer)
+                                .clickable { onRelinkAlias("") }
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = "Relink",
@@ -366,11 +392,11 @@ public fun TreeItemRowView(
                         )
                     }
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.surfaceContainer)
-                            .clickable { onRemoveAlias() }
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(3.dp))
+                                .background(colors.surfaceContainer)
+                                .clickable { onRemoveAlias() }
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = "Remove",
@@ -385,11 +411,11 @@ public fun TreeItemRowView(
         // Insertion indicator below
         if (isTarget && dropTarget.isValid && dropTarget.position == TreeDropPosition.Below) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(colors.accentPrimary)
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(2.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(colors.accentPrimary),
             )
         }
     }

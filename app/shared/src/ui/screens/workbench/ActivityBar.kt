@@ -30,11 +30,12 @@ public fun ActivityBar(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(width)
-            .background(colors.surfaceActivityBar)
-            .padding(vertical = spacing.md),
+        modifier =
+            modifier
+                .fillMaxHeight()
+                .width(width)
+                .background(colors.surfaceActivityBar)
+                .padding(vertical = spacing.md),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -44,7 +45,8 @@ public fun ActivityBar(
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             ActivityBarItem(
-                isSelected = state.activeActivity == ActivityItem.EXPLORER && state.isSidebarVisible,
+                isSelected =
+                    state.activeActivity == ActivityItem.EXPLORER && state.isSidebarVisible,
                 onClick = {
                     if (state.activeActivity == ActivityItem.EXPLORER && state.isSidebarVisible) {
                         state.eventSink(WorkbenchScreen.Event.ToggleSidebar)
@@ -83,12 +85,15 @@ public fun ActivityBar(
             }
 
             ActivityBarItem(
-                isSelected = state.activeActivity == ActivityItem.BACKLINKS && state.isSidebarVisible,
+                isSelected =
+                    state.activeActivity == ActivityItem.BACKLINKS && state.isSidebarVisible,
                 onClick = {
                     if (state.activeActivity == ActivityItem.BACKLINKS && state.isSidebarVisible) {
                         state.eventSink(WorkbenchScreen.Event.ToggleSidebar)
                     } else {
-                        state.eventSink(WorkbenchScreen.Event.SelectActivity(ActivityItem.BACKLINKS))
+                        state.eventSink(
+                            WorkbenchScreen.Event.SelectActivity(ActivityItem.BACKLINKS),
+                        )
                     }
                 },
             ) { tint ->
@@ -102,7 +107,8 @@ public fun ActivityBar(
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             ActivityBarItem(
-                isSelected = state.activeActivity == ActivityItem.SETTINGS && state.isSidebarVisible,
+                isSelected =
+                    state.activeActivity == ActivityItem.SETTINGS && state.isSidebarVisible,
                 onClick = {
                     if (state.activeActivity == ActivityItem.SETTINGS && state.isSidebarVisible) {
                         state.eventSink(WorkbenchScreen.Event.ToggleSidebar)
@@ -127,22 +133,23 @@ private fun ActivityBarItem(
     val colors = LavaTheme.colors
 
     Box(
-        modifier = modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (isSelected) colors.surfaceElevated else Color.Transparent)
-            .clickable(onClick = onClick),
+        modifier =
+            modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (isSelected) colors.surfaceElevated else Color.Transparent)
+                .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (isSelected) {
             // Active indicator pill on left edge
             Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(3.dp)
-                    .height(20.dp)
-                    .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
-                    .background(colors.accentPrimary)
+                modifier =
+                    Modifier.align(Alignment.CenterStart)
+                        .width(3.dp)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                        .background(colors.accentPrimary),
             )
         }
         icon(if (isSelected) colors.textPrimary else colors.textSecondary)

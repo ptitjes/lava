@@ -15,8 +15,8 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
- * A header bar for drawer cards displaying an optional icon, title, optional badge,
- * and a close button.
+ * A header bar for drawer cards displaying an optional icon, title, optional badge, and a close
+ * button.
  */
 @Composable
 public fun DrawerCardHeader(
@@ -57,10 +57,11 @@ public fun DrawerCardHeader(
         FilledIconButton(
             onClick = onCloseClick,
             modifier = Modifier.size(32.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = colors.surfaceContainer,
-                contentColor = colors.textSecondary,
-            ),
+            colors =
+                IconButtonDefaults.filledIconButtonColors(
+                    containerColor = colors.surfaceContainer,
+                    contentColor = colors.textSecondary,
+                ),
         ) {
             Text(
                 text = "✕",

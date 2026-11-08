@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,7 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,10 +49,11 @@ import io.github.ptitjes.lava.ui.theme.LavaTypography
 /**
  * Renders a single virtualized rich block (`MdBlock` or `MdldBlock`), wrapping [BlockTextCanvas]
  * with:
- * - Outer `WrapperProjection` chrome (`ListItem` bullets/numbers/checkboxes, continuous `Blockquote`
- *   left accent bars, and `Callout` cards with header banners only on `opensContainerAt(d) == true`)
- * - `BlockKind` typography (`Heading(1..6)`, `Paragraph`, `CodeBlock(language)` with [CodeBlockHeaderBar],
- *   `HorizontalRule` divider)
+ * - Outer `WrapperProjection` chrome (`ListItem` bullets/numbers/checkboxes, continuous
+ *   `Blockquote` left accent bars, and `Callout` cards with header banners only on
+ *   `opensContainerAt(d) == true`)
+ * - `BlockKind` typography (`Heading(1..6)`, `Paragraph`, `CodeBlock(language)` with
+ *   [CodeBlockHeaderBar], `HorizontalRule` divider)
  * - Optional Stage 3 `[prefix] <IRI>` declaration pill or block-level `MDLDPayload` gutter badge.
  */
 @Composable
@@ -93,27 +92,29 @@ public fun RichBlockRow(
     val calloutKind = (activeCalloutStep?.wrapper as? BlockWrapper.Callout)?.kind
     val calloutAccent = calloutKind?.let { calloutAccentColor(it, colors) }
 
-    val pulseModifier = if (isBlockPulsed && highlightPulseAlpha > 0.01f) {
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(spacing.xs))
-            .background(colors.accentPrimary.copy(alpha = 0.12f * highlightPulseAlpha))
-            .border(
-                1.5.dp,
-                colors.accentPrimary.copy(alpha = 0.45f * highlightPulseAlpha),
-                RoundedCornerShape(spacing.xs),
-            )
-    } else {
-        modifier.fillMaxWidth()
-    }
+    val pulseModifier =
+        if (isBlockPulsed && highlightPulseAlpha > 0.01f) {
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(spacing.xs))
+                .background(colors.accentPrimary.copy(alpha = 0.12f * highlightPulseAlpha))
+                .border(
+                    1.5.dp,
+                    colors.accentPrimary.copy(alpha = 0.45f * highlightPulseAlpha),
+                    RoundedCornerShape(spacing.xs),
+                )
+        } else {
+            modifier.fillMaxWidth()
+        }
 
-    val containerBgMod = if (calloutAccent != null) {
-        pulseModifier
-            .background(calloutAccent.copy(alpha = 0.08f))
-            .padding(horizontal = spacing.sm, vertical = 2.dp)
-    } else {
-        pulseModifier.padding(vertical = 2.dp)
-    }
+    val containerBgMod =
+        if (calloutAccent != null) {
+            pulseModifier
+                .background(calloutAccent.copy(alpha = 0.08f))
+                .padding(horizontal = spacing.sm, vertical = 2.dp)
+        } else {
+            pulseModifier.padding(vertical = 2.dp)
+        }
 
     Row(
         modifier = containerBgMod,
@@ -124,21 +125,21 @@ public fun RichBlockRow(
             when (val w = step.wrapper) {
                 is BlockWrapper.Blockquote -> {
                     Box(
-                        modifier = Modifier
-                            .padding(end = spacing.sm)
-                            .width(3.dp)
-                            .fillMaxHeight()
-                            .background(colors.accentPrimary.copy(alpha = 0.65f)),
+                        modifier =
+                            Modifier.padding(end = spacing.sm)
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .background(colors.accentPrimary.copy(alpha = 0.65f)),
                     )
                 }
                 is BlockWrapper.Callout -> {
                     val cColor = calloutAccentColor(w.kind, colors)
                     Box(
-                        modifier = Modifier
-                            .padding(end = spacing.sm)
-                            .width(4.dp)
-                            .fillMaxHeight()
-                            .background(cColor),
+                        modifier =
+                            Modifier.padding(end = spacing.sm)
+                                .width(4.dp)
+                                .fillMaxHeight()
+                                .background(cColor),
                     )
                 }
                 is BlockWrapper.ListItem -> {
@@ -154,7 +155,8 @@ public fun RichBlockRow(
                             onToggleTask = { onToggleTaskChecked(blockId) },
                         )
                     } else {
-                        // Continuation block inside the same ListItem WrapperId: indent without repeating marker!
+                        // Continuation block inside the same ListItem WrapperId: indent without
+                        // repeating marker!
                         Spacer(modifier = Modifier.width(24.dp))
                     }
                 }
@@ -167,10 +169,10 @@ public fun RichBlockRow(
                 val cw = openedCalloutStep.wrapper as BlockWrapper.Callout
                 val cColor = calloutAccentColor(cw.kind, colors)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 2.dp)
-                        .testTag("callout_header_${cw.kind.name.lowercase()}"),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(bottom = 2.dp)
+                            .testTag("callout_header_${cw.kind.name.lowercase()}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
@@ -209,23 +211,23 @@ public fun RichBlockRow(
                 when (val kind = styledRuns.blockKind) {
                     is BlockKind.HorizontalRule -> {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = spacing.md)
-                                .height(1.5.dp)
-                                .background(colors.borderDefault)
-                                .testTag("horizontal_rule_$blockIndex"),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .padding(vertical = spacing.md)
+                                    .height(1.5.dp)
+                                    .background(colors.borderDefault)
+                                    .testTag("horizontal_rule_$blockIndex"),
                         )
                     }
                     is BlockKind.CodeBlock -> {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(colors.surfaceContainer)
-                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(6.dp))
-                                .padding(spacing.sm)
-                                .testTag("code_block_container_$blockIndex"),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(colors.surfaceContainer)
+                                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(6.dp))
+                                    .padding(spacing.sm)
+                                    .testTag("code_block_container_$blockIndex"),
                         ) {
                             CodeBlockHeaderBar(
                                 blockId = blockId,
@@ -254,14 +256,19 @@ public fun RichBlockRow(
                     }
                     else -> {
                         val blockTextStyle = resolveBlockTextStyle(kind, typography)
-                        val placeholder = if (blockIndex == 0 && blockText.isEmpty() && editorMode == EditorMode.Edit) {
-                            when (kind) {
-                                is BlockKind.Heading -> "Heading ${kind.level}"
-                                else -> null
+                        val placeholder =
+                            if (
+                                blockIndex == 0 &&
+                                    blockText.isEmpty() &&
+                                    editorMode == EditorMode.Edit
+                            ) {
+                                when (kind) {
+                                    is BlockKind.Heading -> "Heading ${kind.level}"
+                                    else -> null
+                                }
+                            } else {
+                                null
                             }
-                        } else {
-                            null
-                        }
                         BlockTextCanvas(
                             blockId = blockId,
                             blockIndex = blockIndex,
@@ -299,9 +306,7 @@ private fun ListMarkerGutter(
     when (listWrapper.kind) {
         BlockListKind.Bullet -> {
             Box(
-                modifier = Modifier
-                    .width(24.dp)
-                    .padding(top = 2.dp),
+                modifier = Modifier.width(24.dp).padding(top = 2.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Text(
@@ -313,9 +318,7 @@ private fun ListMarkerGutter(
         }
         BlockListKind.Ordered -> {
             Box(
-                modifier = Modifier
-                    .width(24.dp)
-                    .padding(top = 2.dp),
+                modifier = Modifier.width(24.dp).padding(top = 2.dp),
                 contentAlignment = Alignment.TopEnd,
             ) {
                 Text(
@@ -327,34 +330,38 @@ private fun ListMarkerGutter(
         }
         BlockListKind.Task -> {
             val isChecked = listWrapper.checked == true
-            val clickMod = if (editorMode == EditorMode.Edit) {
-                Modifier.clickable(onClick = onToggleTask)
-            } else {
-                Modifier
-            }
+            val clickMod =
+                if (editorMode == EditorMode.Edit) {
+                    Modifier.clickable(onClick = onToggleTask)
+                } else {
+                    Modifier
+                }
             Box(
-                modifier = Modifier
-                    .width(24.dp)
-                    .padding(top = 3.dp, end = 6.dp),
+                modifier = Modifier.width(24.dp).padding(top = 3.dp, end = 6.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Box(
-                    modifier = clickMod
-                        .size(16.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (isChecked) colors.accentPrimary else colors.surface)
-                        .border(
-                            1.5.dp,
-                            if (isChecked) colors.accentPrimary else colors.borderDefault,
-                            RoundedCornerShape(3.dp),
-                        )
-                        .testTag("task_checkbox_${blockId.id}"),
+                    modifier =
+                        clickMod
+                            .size(16.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(if (isChecked) colors.accentPrimary else colors.surface)
+                            .border(
+                                1.5.dp,
+                                if (isChecked) colors.accentPrimary else colors.borderDefault,
+                                RoundedCornerShape(3.dp),
+                            )
+                            .testTag("task_checkbox_${blockId.id}"),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isChecked) {
                         Text(
                             text = "✓",
-                            style = typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            style =
+                                typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
                             color = colors.surface,
                         )
                     }
@@ -376,11 +383,27 @@ private fun BlockLdGutterBadge(
     val spacing = LavaTheme.spacing
 
     val role = payload.semanticRole
-    val (bg, border, fg) = when (role) {
-        SemanticRole.Subject -> Triple(colors.pillSubjectBackground, colors.pillSubjectBorder, colors.pillSubjectForeground)
-        SemanticRole.Predicate -> Triple(colors.pillPredicateBackground, colors.pillPredicateBorder, colors.pillPredicateForeground)
-        SemanticRole.ClassAnnotation -> Triple(colors.pillClassBackground, colors.pillClassBorder, colors.pillClassForeground)
-    }
+    val (bg, border, fg) =
+        when (role) {
+            SemanticRole.Subject ->
+                Triple(
+                    colors.pillSubjectBackground,
+                    colors.pillSubjectBorder,
+                    colors.pillSubjectForeground,
+                )
+            SemanticRole.Predicate ->
+                Triple(
+                    colors.pillPredicateBackground,
+                    colors.pillPredicateBorder,
+                    colors.pillPredicateForeground,
+                )
+            SemanticRole.ClassAnnotation ->
+                Triple(
+                    colors.pillClassBackground,
+                    colors.pillClassBorder,
+                    colors.pillClassForeground,
+                )
+        }
 
     val summary = buildString {
         if (payload.iri.isNotEmpty()) {
@@ -396,20 +419,21 @@ private fun BlockLdGutterBadge(
             if (isNotEmpty()) append(" ")
             append(pred.predicate)
         }
-    }.ifEmpty { "LD" }
+    }
+        .ifEmpty { "LD" }
 
     Row(
-        modifier = Modifier
-            .padding(bottom = 2.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = spacing.xs, vertical = 1.dp)
-            .onGloballyPositioned { coords ->
-                layoutRegistry.updateSemanticBadgeCoordinates(blockId, coords)
-            }
-            .testTag("block_ld_badge_${blockId.id}"),
+        modifier =
+            Modifier.padding(bottom = 2.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(bg)
+                .border(1.dp, border, RoundedCornerShape(4.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = spacing.xs, vertical = 1.dp)
+                .onGloballyPositioned { coords ->
+                    layoutRegistry.updateSemanticBadgeCoordinates(blockId, coords)
+                }
+                .testTag("block_ld_badge_${blockId.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -431,12 +455,12 @@ private fun PrefixDeclarationCard(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-            .padding(horizontal = spacing.sm, vertical = 3.dp)
-            .testTag("prefix_decl_$prefix"),
+        modifier =
+            Modifier.clip(RoundedCornerShape(4.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                .padding(horizontal = spacing.sm, vertical = 3.dp)
+                .testTag("prefix_decl_$prefix"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -460,14 +484,15 @@ private fun PrefixDeclarationCard(
 
 private fun resolveBlockTextStyle(kind: BlockKind, typography: LavaTypography): TextStyle =
     when (kind) {
-        is BlockKind.Heading -> when (kind.level) {
-            1 -> typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
-            2 -> typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp)
-            3 -> typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp)
-            4 -> typography.bodyLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            5 -> typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-            else -> typography.bodySmall.copy(fontWeight = FontWeight.Bold)
-        }
+        is BlockKind.Heading ->
+            when (kind.level) {
+                1 -> typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
+                2 -> typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp)
+                3 -> typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp)
+                4 -> typography.bodyLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                5 -> typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                else -> typography.bodySmall.copy(fontWeight = FontWeight.Bold)
+            }
         is BlockKind.CodeBlock -> typography.codeMono
         else -> typography.bodyLarge
     }

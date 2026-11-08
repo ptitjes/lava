@@ -44,30 +44,26 @@ public fun SecondaryInspectorPanel(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(state.inspectorWidthDp.dp)
-            .background(colors.surfaceSidebar)
+        modifier =
+            modifier
+                .fillMaxHeight()
+                .width(state.inspectorWidthDp.dp)
+                .background(colors.surfaceSidebar),
     ) {
         // Draggable Splitter Handle on left edge
         DraggableSplitter(
             onDelta = { delta ->
                 val newWidth = state.inspectorWidthDp - delta
                 state.eventSink(WorkbenchScreen.Event.SetInspectorWidth(newWidth))
-            }
+            },
         )
 
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
             // Header with tabs and close button
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .padding(horizontal = spacing.sm),
+                modifier = Modifier.fillMaxWidth().height(36.dp).padding(horizontal = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -79,32 +75,48 @@ public fun SecondaryInspectorPanel(
                     InspectorTabButton(
                         label = "Info",
                         isSelected = state.activeInspectorTab == InspectorTab.METADATA,
-                        onClick = { state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.METADATA)) }
+                        onClick = {
+                            state.eventSink(
+                                WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.METADATA),
+                            )
+                        },
                     )
                     InspectorTabButton(
                         label = "Outline",
                         isSelected = state.activeInspectorTab == InspectorTab.OUTLINE,
-                        onClick = { state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.OUTLINE)) }
+                        onClick = {
+                            state.eventSink(
+                                WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.OUTLINE),
+                            )
+                        },
                     )
                     InspectorTabButton(
                         label = "Peers",
                         isSelected = state.activeInspectorTab == InspectorTab.ROSTER,
-                        onClick = { state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.ROSTER)) }
+                        onClick = {
+                            state.eventSink(
+                                WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.ROSTER),
+                            )
+                        },
                     )
                     InspectorTabButton(
                         label = "Links",
                         isSelected = state.activeInspectorTab == InspectorTab.BACKLINKS,
-                        onClick = { state.eventSink(WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.BACKLINKS)) }
+                        onClick = {
+                            state.eventSink(
+                                WorkbenchScreen.Event.SelectInspectorTab(InspectorTab.BACKLINKS),
+                            )
+                        },
                     )
                 }
 
                 // Close Button
                 Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { state.eventSink(WorkbenchScreen.Event.ToggleInspector) }
-                        .padding(2.dp),
+                    modifier =
+                        Modifier.size(22.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { state.eventSink(WorkbenchScreen.Event.ToggleInspector) }
+                            .padding(2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     CloseIcon(tint = colors.textMuted, size = 12.dp)
@@ -113,9 +125,7 @@ public fun SecondaryInspectorPanel(
 
             // Body
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
                 if (content != null) {
                     content()
@@ -139,11 +149,15 @@ private fun InspectorTabButton(
     val spacing = LavaTheme.spacing
 
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isSelected) colors.surfaceElevated else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(
+                    if (isSelected) colors.surfaceElevated
+                    else androidx.compose.ui.graphics.Color.Transparent,
+                )
+                .clickable(onClick = onClick)
+                .padding(horizontal = spacing.xs, vertical = spacing.xxs),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -165,10 +179,7 @@ private fun DefaultInspectorContent(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(spacing.md),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
         when (state.activeInspectorTab) {
@@ -187,7 +198,7 @@ private fun DefaultInspectorContent(
                 state.cursorPosition?.let { cursor ->
                     InspectorItem(
                         label = "Cursor Offset",
-                        value = "Ln ${cursor.line}, Col ${cursor.column} (${cursor.offset})"
+                        value = "Ln ${cursor.line}, Col ${cursor.column} (${cursor.offset})",
                     )
                 }
             }
@@ -212,7 +223,8 @@ private fun DefaultInspectorContent(
                 }
             }
             InspectorTab.ROSTER -> {
-                val totalCollaborators = maxOf(state.collaboratorCount, state.collaborators.size + 1)
+                val totalCollaborators =
+                    maxOf(state.collaboratorCount, state.collaborators.size + 1)
                 Text(
                     text = "ACTIVE COLLABORATORS ($totalCollaborators)",
                     style = typography.labelSmall,
@@ -258,13 +270,20 @@ public fun BacklinksAndLinkedDataContent(
     ) {
         // Section 1: Incoming References (Backlinks)
         val totalBacklinks = state.incomingBacklinks.sumOf { it.items.size }
-        val isBacklinksExpanded = state.expandedInspectorSections.contains(InspectorSection.INCOMING_BACKLINKS)
+        val isBacklinksExpanded =
+            state.expandedInspectorSections.contains(InspectorSection.INCOMING_BACKLINKS)
 
         InspectorSectionHeader(
             title = "INCOMING BACKLINKS",
             count = totalBacklinks,
             isCollapsed = !isBacklinksExpanded,
-            onToggle = { state.eventSink(WorkbenchScreen.Event.ToggleInspectorSection(InspectorSection.INCOMING_BACKLINKS)) },
+            onToggle = {
+                state.eventSink(
+                    WorkbenchScreen.Event.ToggleInspectorSection(
+                        InspectorSection.INCOMING_BACKLINKS,
+                    ),
+                )
+            },
         )
 
         if (isBacklinksExpanded) {
@@ -286,7 +305,7 @@ public fun BacklinksAndLinkedDataContent(
                                     WorkbenchScreen.Event.SelectDocument(
                                         rootId = state.activeRootId ?: "",
                                         docId = group.sourceDocId,
-                                    )
+                                    ),
                                 )
                             },
                         )
@@ -296,12 +315,19 @@ public fun BacklinksAndLinkedDataContent(
         }
 
         // Section 2: Outgoing References
-        val isOutgoingExpanded = state.expandedInspectorSections.contains(InspectorSection.OUTGOING_REFERENCES)
+        val isOutgoingExpanded =
+            state.expandedInspectorSections.contains(InspectorSection.OUTGOING_REFERENCES)
         InspectorSectionHeader(
             title = "OUTGOING REFERENCES",
             count = state.outgoingReferences.size,
             isCollapsed = !isOutgoingExpanded,
-            onToggle = { state.eventSink(WorkbenchScreen.Event.ToggleInspectorSection(InspectorSection.OUTGOING_REFERENCES)) },
+            onToggle = {
+                state.eventSink(
+                    WorkbenchScreen.Event.ToggleInspectorSection(
+                        InspectorSection.OUTGOING_REFERENCES,
+                    ),
+                )
+            },
         )
 
         if (isOutgoingExpanded) {
@@ -317,15 +343,18 @@ public fun BacklinksAndLinkedDataContent(
                         OutgoingReferenceItemView(
                             ref = ref,
                             onSelect = {
-                                if (ref.kind == OutgoingReferenceKind.DOCUMENT || ref.kind == OutgoingReferenceKind.CANONICAL_URL) {
+                                if (
+                                    ref.kind == OutgoingReferenceKind.DOCUMENT ||
+                                        ref.kind == OutgoingReferenceKind.CANONICAL_URL
+                                ) {
                                     state.eventSink(
                                         WorkbenchScreen.Event.SelectDocument(
                                             rootId = state.activeRootId ?: "",
                                             docId = ref.target.removePrefix("lava:doc:"),
-                                        )
+                                        ),
                                     )
                                 }
-                            }
+                            },
                         )
                     }
                 }
@@ -334,12 +363,19 @@ public fun BacklinksAndLinkedDataContent(
 
         // Section 3: Semantic Assertions (Linked Data Quads)
         val totalQuads = state.semanticAssertions.sumOf { it.assertions.size }
-        val isQuadsExpanded = state.expandedInspectorSections.contains(InspectorSection.SEMANTIC_ASSERTIONS)
+        val isQuadsExpanded =
+            state.expandedInspectorSections.contains(InspectorSection.SEMANTIC_ASSERTIONS)
         InspectorSectionHeader(
             title = "LINKED DATA QUADS",
             count = totalQuads,
             isCollapsed = !isQuadsExpanded,
-            onToggle = { state.eventSink(WorkbenchScreen.Event.ToggleInspectorSection(InspectorSection.SEMANTIC_ASSERTIONS)) },
+            onToggle = {
+                state.eventSink(
+                    WorkbenchScreen.Event.ToggleInspectorSection(
+                        InspectorSection.SEMANTIC_ASSERTIONS,
+                    ),
+                )
+            },
         )
 
         if (isQuadsExpanded) {
@@ -359,12 +395,19 @@ public fun BacklinksAndLinkedDataContent(
         }
 
         // Section 4: Unlinked Mentions
-        val isMentionsExpanded = state.expandedInspectorSections.contains(InspectorSection.UNLINKED_MENTIONS)
+        val isMentionsExpanded =
+            state.expandedInspectorSections.contains(InspectorSection.UNLINKED_MENTIONS)
         InspectorSectionHeader(
             title = "UNLINKED MENTIONS",
             count = state.unlinkedMentions.size,
             isCollapsed = !isMentionsExpanded,
-            onToggle = { state.eventSink(WorkbenchScreen.Event.ToggleInspectorSection(InspectorSection.UNLINKED_MENTIONS)) },
+            onToggle = {
+                state.eventSink(
+                    WorkbenchScreen.Event.ToggleInspectorSection(
+                        InspectorSection.UNLINKED_MENTIONS,
+                    ),
+                )
+            },
         )
 
         if (isMentionsExpanded) {
@@ -400,11 +443,12 @@ private fun InspectorSectionHeader(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(onClick = onToggle)
-            .padding(vertical = spacing.xxs),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onToggle)
+                .padding(vertical = spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -424,10 +468,10 @@ private fun InspectorSectionHeader(
             )
         }
         Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surfaceContainer)
-                .padding(horizontal = spacing.xs, vertical = 2.dp)
+            modifier =
+                Modifier.clip(RoundedCornerShape(10.dp))
+                    .background(colors.surfaceContainer)
+                    .padding(horizontal = spacing.xs, vertical = 2.dp),
         ) {
             Text(
                 text = count.toString(),
@@ -451,18 +495,17 @@ private fun BacklinkGroupView(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(6.dp))
-            .padding(spacing.sm),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(6.dp))
+                .padding(spacing.sm),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onToggle),
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -495,12 +538,12 @@ private fun BacklinkGroupView(
             ) {
                 for (item in group.items) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surfaceElevated)
-                            .clickable(onClick = onSelectDoc)
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceElevated)
+                                .clickable(onClick = onSelectDoc)
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
                     ) {
                         Text(
                             text = item.snippet,
@@ -525,12 +568,13 @@ private fun OutgoingReferenceItemView(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .background(colors.surfaceContainer)
-            .clickable(onClick = onSelect)
-            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(4.dp))
+                .background(colors.surfaceContainer)
+                .clickable(onClick = onSelect)
+                .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -538,17 +582,15 @@ private fun OutgoingReferenceItemView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            val badgeColor = when (ref.kind) {
-                OutgoingReferenceKind.DOCUMENT -> colors.accentPrimary
-                OutgoingReferenceKind.CANONICAL_URL -> colors.accentPrimary
-                OutgoingReferenceKind.ENTITY -> colors.pillSubjectBackground
-                OutgoingReferenceKind.WEB_LINK -> colors.accentMuted
-            }
+            val badgeColor =
+                when (ref.kind) {
+                    OutgoingReferenceKind.DOCUMENT -> colors.accentPrimary
+                    OutgoingReferenceKind.CANONICAL_URL -> colors.accentPrimary
+                    OutgoingReferenceKind.ENTITY -> colors.pillSubjectBackground
+                    OutgoingReferenceKind.WEB_LINK -> colors.accentMuted
+                }
             Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(badgeColor)
+                modifier = Modifier.size(6.dp).clip(CircleShape).background(badgeColor),
             )
             Text(
                 text = ref.label,
@@ -574,12 +616,13 @@ private fun SemanticAssertionGroupView(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(6.dp))
-            .padding(spacing.sm),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(6.dp))
+                .padding(spacing.sm),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
         Row(
@@ -587,11 +630,11 @@ private fun SemanticAssertionGroupView(
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.pillPredicateBackground)
-                    .border(1.dp, colors.pillPredicateBorder, RoundedCornerShape(4.dp))
-                    .padding(horizontal = spacing.xs, vertical = 2.dp)
+                modifier =
+                    Modifier.clip(RoundedCornerShape(4.dp))
+                        .background(colors.pillPredicateBackground)
+                        .border(1.dp, colors.pillPredicateBorder, RoundedCornerShape(4.dp))
+                        .padding(horizontal = spacing.xs, vertical = 2.dp),
             ) {
                 Text(
                     text = group.predicateLabel,
@@ -612,24 +655,29 @@ private fun SemanticAssertionGroupView(
         ) {
             for (assertion in group.assertions) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surfaceElevated)
-                        .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.surfaceElevated)
+                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(if (assertion.isSubject) colors.pillSubjectBackground else colors.surfaceContainer)
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    if (assertion.isSubject) colors.pillSubjectBackground
+                                    else colors.surfaceContainer,
+                                )
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = assertion.subjectLabel ?: assertion.subject,
                             style = typography.labelSmall,
-                            color = if (assertion.isSubject) colors.pillSubjectForeground else colors.textPrimary,
+                            color =
+                                if (assertion.isSubject) colors.pillSubjectForeground
+                                else colors.textPrimary,
                         )
                     }
                     Text(
@@ -638,15 +686,20 @@ private fun SemanticAssertionGroupView(
                         color = colors.textMuted,
                     )
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(if (!assertion.isSubject) colors.pillSubjectBackground else colors.surfaceContainer)
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    if (!assertion.isSubject) colors.pillSubjectBackground
+                                    else colors.surfaceContainer,
+                                )
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = assertion.objectLabel ?: assertion.obj,
                             style = typography.labelSmall,
-                            color = if (!assertion.isSubject) colors.pillSubjectForeground else colors.textPrimary,
+                            color =
+                                if (!assertion.isSubject) colors.pillSubjectForeground
+                                else colors.textPrimary,
                         )
                     }
                 }
@@ -665,12 +718,13 @@ private fun UnlinkedMentionItemView(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(6.dp))
-            .padding(spacing.sm),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(6.dp))
+                .padding(spacing.sm),
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
         Row(
@@ -690,11 +744,11 @@ private fun UnlinkedMentionItemView(
             )
         }
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp))
-                .background(colors.surfaceElevated)
-                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.surfaceElevated)
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
         ) {
             Text(
                 text = mention.snippet,
@@ -748,17 +802,16 @@ private fun CollaboratorItemRow(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(spacing.xs))
-            .background(colors.surfaceContainer)
-            .padding(spacing.sm),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(spacing.xs))
+                .background(colors.surfaceContainer)
+                .padding(spacing.sm),
     ) {
         Box(
-            modifier = Modifier
-                .size(avatarIndicatorSize)
-                .clip(CircleShape)
-                .background(indicatorColor)
+            modifier =
+                Modifier.size(avatarIndicatorSize).clip(CircleShape).background(indicatorColor),
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(

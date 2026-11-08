@@ -19,7 +19,10 @@ public class WorkspaceTreeStateProducer(
     public data class State(
         val roots: List<RootItemState> = emptyList(),
         val treeNodesByRoot: Map<String, List<TreeNodeItemState>> = emptyMap(),
-        val titleResolver: (rootId: String, docId: String, fallback: String) -> String = { _, docId, fallback -> fallback },
+        val titleResolver: (rootId: String, docId: String, fallback: String) -> String =
+            { _, docId, fallback ->
+                fallback
+            },
     ) : CircuitUiState {
         public fun resolveTitle(rootId: String, docId: String, fallback: String = docId): String =
             titleResolver(rootId, docId, fallback)
@@ -29,26 +32,28 @@ public class WorkspaceTreeStateProducer(
     public fun produce(extraRootIds: Set<String> = emptySet()): State {
         val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
 
-        val observedRootIds = remember(roots, extraRootIds) {
-            (roots.map { it.rootId } + extraRootIds)
-                .filter { it.isNotBlank() }
-                .distinct()
-        }
+        val observedRootIds =
+            remember(roots, extraRootIds) {
+                (roots.map { it.rootId } + extraRootIds).filter { it.isNotBlank() }.distinct()
+            }
 
-        val treeNodesFlow = remember(observedRootIds) {
-            if (observedRootIds.isEmpty()) {
-                flowOf(emptyMap<String, List<TreeNodeItemState>>())
-            } else {
-                val flows = observedRootIds.map { rootId ->
-                    treeStore.observeTree(rootId)
-                }
-                combine(flows) { arrays ->
-                    observedRootIds.mapIndexed { idx, rootId ->
-                        rootId to arrays[idx]
-                    }.toMap()
+        val treeNodesFlow =
+            remember(observedRootIds) {
+                if (observedRootIds.isEmpty()) {
+                    flowOf(emptyMap<String, List<TreeNodeItemState>>())
+                } else {
+                    val flows = observedRootIds.map { rootId ->
+                        treeStore.observeTree(rootId)
+                    }
+                    combine(flows) { arrays ->
+                        observedRootIds
+                            .mapIndexed { idx, rootId ->
+                                rootId to arrays[idx]
+                            }
+                            .toMap()
+                    }
                 }
             }
-        }
         val treeNodesByRoot by treeNodesFlow.collectAsRetainedState(initial = emptyMap())
 
         return State(
@@ -57,9 +62,15 @@ public class WorkspaceTreeStateProducer(
             titleResolver = { rootId, docId, fallback ->
                 val nodes = treeNodesByRoot[rootId]
                 if (nodes != null) {
-                    val docRef = nodes.filterIsInstance<TreeNodeItemState.DocRef>().firstOrNull { it.docId == docId }
+                    val docRef =
+                        nodes.filterIsInstance<TreeNodeItemState.DocRef>().firstOrNull {
+                            it.docId == docId
+                        }
                     if (docRef != null && docRef.name.isNotBlank()) return@State docRef.name
-                    val docAlias = nodes.filterIsInstance<TreeNodeItemState.DocAlias>().firstOrNull { it.docId == docId }
+                    val docAlias =
+                        nodes.filterIsInstance<TreeNodeItemState.DocAlias>().firstOrNull {
+                            it.docId == docId
+                        }
                     if (docAlias != null && docAlias.name.isNotBlank()) return@State docAlias.name
                 }
                 val treeTitle = treeStore.peekDocumentTitle(rootId, docId)
@@ -69,5 +80,6 @@ public class WorkspaceTreeStateProducer(
     }
 
     @Composable
-    public operator fun invoke(extraRootIds: Set<String> = emptySet()): State = produce(extraRootIds)
+    public operator fun invoke(extraRootIds: Set<String> = emptySet()): State =
+        produce(extraRootIds)
 }

@@ -84,35 +84,58 @@ public class DocumentEditorPresenter(
         docState: DocumentState,
     ): StageEditorController {
         val hasLiveDoc = documentStore.peekDocument(docId) != null
-        val effectiveDocTypeId = docState.docTypeId.takeIf { docState.isLoaded }
-            ?: documentStore.peekDocTypeId(docId)
-            ?: DocTypeIds.MARKDOWN_LD
+        val effectiveDocTypeId =
+            docState.docTypeId.takeIf { docState.isLoaded }
+                ?: documentStore.peekDocTypeId(docId)
+                ?: DocTypeIds.MARKDOWN_LD
 
-        val stageController: StageEditorController = retain(docId, hasLiveDoc, effectiveDocTypeId) {
-            val liveDoc = documentStore.peekDocument(docId)
-            when {
-                liveDoc is Text -> StageEditorController.TextStage(TextEditorController(document = liveDoc))
-                liveDoc != null && effectiveDocTypeId == DocTypeIds.MARKDOWN -> {
-                    @Suppress("UNCHECKED_CAST")
-                    StageEditorController.MarkdownStage(MdEditorController(document = liveDoc as MdRichText))
-                }
-                liveDoc != null -> {
-                    @Suppress("UNCHECKED_CAST")
-                    StageEditorController.MdldStage(MdldEditorController(document = liveDoc as MdldRichText, docId = docId))
-                }
-                effectiveDocTypeId == DocTypeIds.TEXT -> {
-                    StageEditorController.TextStage(TextEditorController(document = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("local-fallback"))))
-                }
-                effectiveDocTypeId == DocTypeIds.MARKDOWN -> {
-                    val fallbackDoc = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.parse("local-fallback", docState.text)
-                    StageEditorController.MarkdownStage(MdEditorController(document = fallbackDoc))
-                }
-                else -> {
-                    val fallbackDoc = MDLDCodec.parse("local-fallback", docState.text)
-                    StageEditorController.MdldStage(MdldEditorController(document = fallbackDoc, docId = docId))
+        val stageController: StageEditorController =
+            retain(docId, hasLiveDoc, effectiveDocTypeId) {
+                val liveDoc = documentStore.peekDocument(docId)
+                when {
+                    liveDoc is Text ->
+                        StageEditorController.TextStage(TextEditorController(document = liveDoc))
+                    liveDoc != null && effectiveDocTypeId == DocTypeIds.MARKDOWN -> {
+                        @Suppress("UNCHECKED_CAST")
+                        StageEditorController.MarkdownStage(
+                            MdEditorController(document = liveDoc as MdRichText),
+                        )
+                    }
+                    liveDoc != null -> {
+                        @Suppress("UNCHECKED_CAST")
+                        StageEditorController.MdldStage(
+                            MdldEditorController(document = liveDoc as MdldRichText, docId = docId),
+                        )
+                    }
+                    effectiveDocTypeId == DocTypeIds.TEXT -> {
+                        StageEditorController.TextStage(
+                            TextEditorController(
+                                document =
+                                    Text(
+                                        replicaId =
+                                            us.tractat.kuilt.crdt.ReplicaId("local-fallback"),
+                                    ),
+                            ),
+                        )
+                    }
+                    effectiveDocTypeId == DocTypeIds.MARKDOWN -> {
+                        val fallbackDoc =
+                            io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.parse(
+                                "local-fallback",
+                                docState.text,
+                            )
+                        StageEditorController.MarkdownStage(
+                            MdEditorController(document = fallbackDoc),
+                        )
+                    }
+                    else -> {
+                        val fallbackDoc = MDLDCodec.parse("local-fallback", docState.text)
+                        StageEditorController.MdldStage(
+                            MdldEditorController(document = fallbackDoc, docId = docId),
+                        )
+                    }
                 }
             }
-        }
 
         DisposableEffect(stageController) {
             onDispose {
@@ -148,23 +171,28 @@ public class DocumentEditorPresenter(
     override fun present(): DocumentEditorScreen.State {
         val scope = rememberStableCoroutineScope()
 
-        val docState by documentStore.observeDocument(screen.docId, screen.rootId).collectAsRetainedState(
-            DocumentState(
-                docId = screen.docId,
-                rootId = screen.rootId,
-                title = screen.docId,
-                text = "",
-                isLoaded = false,
-            ),
-        )
+        val docState by
+            documentStore
+                .observeDocument(screen.docId, screen.rootId)
+                .collectAsRetainedState(
+                    DocumentState(
+                        docId = screen.docId,
+                        rootId = screen.rootId,
+                        title = screen.docId,
+                        text = "",
+                        isLoaded = false,
+                    ),
+                )
 
-        val treeNodes by remember(screen.rootId) {
-            if (screen.rootId.isNotBlank()) {
-                treeStore.observeTree(screen.rootId)
-            } else {
-                kotlinx.coroutines.flow.MutableStateFlow(emptyList())
-            }
-        }.collectAsRetainedState(initial = emptyList())
+        val treeNodes by
+            remember(screen.rootId) {
+                    if (screen.rootId.isNotBlank()) {
+                        treeStore.observeTree(screen.rootId)
+                    } else {
+                        kotlinx.coroutines.flow.MutableStateFlow(emptyList())
+                    }
+                }
+                .collectAsRetainedState(initial = emptyList())
 
         val stageController = rememberStageController(screen.docId, docState)
         val baseController = stageController.baseController
@@ -177,24 +205,26 @@ public class DocumentEditorPresenter(
 
         val tocSnapshot = observeTocSnapshot(stageController)
 
-        val session: DocumentSession = remember(screen.docId, screen.rootId, stageController, scope) {
-            DefaultDocumentSession(
-                docId = screen.docId,
-                rootId = screen.rootId,
-                stageController = stageController,
-                documentStore = documentStore,
-                presenceService = presenceService,
-                treeStore = treeStore,
-                coroutineScope = scope,
-            )
-        }
+        val session: DocumentSession =
+            remember(screen.docId, screen.rootId, stageController, scope) {
+                DefaultDocumentSession(
+                    docId = screen.docId,
+                    rootId = screen.rootId,
+                    stageController = stageController,
+                    documentStore = documentStore,
+                    presenceService = presenceService,
+                    treeStore = treeStore,
+                    coroutineScope = scope,
+                )
+            }
 
-        val presence = collaboratorPresenceProducer.produce(
-            docId = screen.docId,
-            rope = rope,
-            onRevealBlock = { baseController.revealBlock(it) },
-            getCurrentSelection = { baseController.selection.value },
-        )
+        val presence =
+            collaboratorPresenceProducer.produce(
+                docId = screen.docId,
+                rope = rope,
+                onRevealBlock = { baseController.revealBlock(it) },
+                getCurrentSelection = { baseController.selection.value },
+            )
 
         DisposableEffect(baseController, presence.isIncognito) {
             baseController.onSelectionBroadcast = { offset, start, end ->
@@ -219,16 +249,22 @@ public class DocumentEditorPresenter(
             }
         }
 
-        val treeTitle = treeNodes.find {
-            it.nodeId == screen.docId ||
-                (it is TreeNodeItemState.DocRef && it.docId == screen.docId) ||
-                (it is TreeNodeItemState.DocAlias && it.docId == screen.docId)
-        }?.name
-        val effectiveTitle = localTitleOverride ?: treeTitle?.ifBlank { docState.title } ?: docState.title
+        val treeTitle =
+            treeNodes
+                .find {
+                    it.nodeId == screen.docId ||
+                        (it is TreeNodeItemState.DocRef && it.docId == screen.docId) ||
+                        (it is TreeNodeItemState.DocAlias && it.docId == screen.docId)
+                }
+                ?.name
+        val effectiveTitle =
+            localTitleOverride ?: treeTitle?.ifBlank { docState.title } ?: docState.title
         val hasLiveDoc = documentStore.peekDocument(screen.docId) != null
         val effectiveText = if (hasLiveDoc) rope.text() else docState.text
-        val effectiveCanUndo = if (hasLiveDoc) baseController.canUndo.collectAsState().value else docState.canUndo
-        val effectiveCanRedo = if (hasLiveDoc) baseController.canRedo.collectAsState().value else docState.canRedo
+        val effectiveCanUndo =
+            if (hasLiveDoc) baseController.canUndo.collectAsState().value else docState.canUndo
+        val effectiveCanRedo =
+            if (hasLiveDoc) baseController.canRedo.collectAsState().value else docState.canRedo
 
         return DocumentEditorScreen.State(
             docId = screen.docId,
@@ -253,7 +289,8 @@ public class DocumentEditorPresenter(
             presenceDensity = presence.presenceDensity,
             isIncognito = presence.isIncognito,
             followingPeerId = presence.followingPeerId,
-            jumpTargetBlockId = revealRequest?.blockId?.id?.toString() ?: presence.jumpTargetBlockId,
+            jumpTargetBlockId =
+                revealRequest?.blockId?.id?.toString() ?: presence.jumpTargetBlockId,
             focusPulseTimestamp = revealRequest?.timestampMs ?: presence.focusPulseTimestamp,
             isRosterPopoverOpen = presence.isRosterPopoverOpen,
             scrollbarMarkers = presence.scrollbarMarkers,
@@ -263,7 +300,13 @@ public class DocumentEditorPresenter(
             eventSink = { event ->
                 handleEditingMutation(session, event, presence.onDisengageFollow)
                 when (event) {
-                    is UpdateCaret -> handleCaretUpdate(session, event, presence.isIncognito, presence.onDisengageFollow)
+                    is UpdateCaret ->
+                        handleCaretUpdate(
+                            session,
+                            event,
+                            presence.isIncognito,
+                            presence.onDisengageFollow,
+                        )
                     is RenameDocument -> {
                         val trimmed = event.newTitle.trim()
                         if (trimmed.isNotBlank()) {
@@ -282,13 +325,14 @@ public class DocumentEditorPresenter(
                         session.clearRevealRequest()
                     }
                     is UpdateActiveHeading -> currentActiveHeading = event.heading
-                    else -> handleNavigationAction(
-                        session = session,
-                        event = event,
-                        currentActiveFragment = currentActiveFragment,
-                        onUpdateActiveFragment = { currentActiveFragment = it },
-                        onUpdateCopiedUrl = { lastCopiedUrlState = it },
-                    )
+                    else ->
+                        handleNavigationAction(
+                            session = session,
+                            event = event,
+                            currentActiveFragment = currentActiveFragment,
+                            onUpdateActiveFragment = { currentActiveFragment = it },
+                            onUpdateCopiedUrl = { lastCopiedUrlState = it },
+                        )
                 }
             },
         )

@@ -61,13 +61,16 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.max
 
 /**
- * Lightweight custom `Canvas` composable for a single virtualized block (`BlockRange` or `RichBlockRange`).
+ * Lightweight custom `Canvas` composable for a single virtualized block (`BlockRange` or
+ * `RichBlockRange`).
  *
- * - Measures its [AnnotatedString] through [layoutCache] (`IncrementalLayoutCache<BlockLayoutKey, TextLayoutResult>`)
- *   so untouched blocks hit the cache in $O(1)$.
- * - Draws block-local selection highlights, zero-offset `Semantic Pill` capsule backgrounds/borders/underlines,
- *   cached [TextLayoutResult] glyphs, and the blinking caret bar (in [EditorMode.Edit]).
- * - Registers its [VisibleBlockLayout] in [layoutRegistry] on positioning and unregisters on disposal.
+ * - Measures its [AnnotatedString] through [layoutCache] (`IncrementalLayoutCache<BlockLayoutKey,
+ *   TextLayoutResult>`) so untouched blocks hit the cache in $O(1)$.
+ * - Draws block-local selection highlights, zero-offset `Semantic Pill` capsule
+ *   backgrounds/borders/underlines, cached [TextLayoutResult] glyphs, and the blinking caret bar
+ *   (in [EditorMode.Edit]).
+ * - Registers its [VisibleBlockLayout] in [layoutRegistry] on positioning and unregisters on
+ *   disposal.
  */
 @Composable
 public fun BlockTextCanvas(
@@ -92,45 +95,51 @@ public fun BlockTextCanvas(
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
 
-    val annotatedText = remember(blockText, styledRuns, imeOverlay, colors) {
-        buildBlockAnnotatedString(
-            rawBlockText = blockText,
-            styledRuns = styledRuns,
-            imeOverlay = imeOverlay,
-            colors = colors,
-        )
-    }
+    val annotatedText =
+        remember(blockText, styledRuns, imeOverlay, colors) {
+            buildBlockAnnotatedString(
+                rawBlockText = blockText,
+                styledRuns = styledRuns,
+                imeOverlay = imeOverlay,
+                colors = colors,
+            )
+        }
 
     // Blinking caret animation when in Edit mode and caret is inside this block
     val blockStart = charRange.first
     val blockEndInclusive = if (charRange.isEmpty()) blockStart else charRange.last + 1
-    val caretInThisBlock = editorMode == EditorMode.Edit &&
-        selection.isCollapsed &&
-        selection.focus.index in blockStart..blockEndInclusive &&
-        // If caret is at a newline boundary, belong to the block whose charRange contains or ends at focus.index
-        (charRange.isEmpty() && selection.focus.index == blockStart ||
-            !charRange.isEmpty() && selection.focus.index in blockStart..charRange.last + 1)
+    val caretInThisBlock =
+        editorMode == EditorMode.Edit &&
+            selection.isCollapsed &&
+            selection.focus.index in blockStart..blockEndInclusive &&
+            // If caret is at a newline boundary, belong to the block whose charRange contains or
+            // ends at focus.index
+            (charRange.isEmpty() && selection.focus.index == blockStart ||
+                !charRange.isEmpty() && selection.focus.index in blockStart..charRange.last + 1)
 
     val infiniteTransition = rememberInfiniteTransition(label = "caret_blink")
-    val caretAlpha by if (caretInThisBlock) {
-        infiniteTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = keyframes {
-                    durationMillis = 1000
-                    1f at 0
-                    1f at 499
-                    0f at 500
-                    0f at 1000
-                },
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "caret_alpha",
-        )
-    } else {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    }
+    val caretAlpha by
+        if (caretInThisBlock) {
+            infiniteTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 0f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation =
+                            keyframes {
+                                durationMillis = 1000
+                                1f at 0
+                                1f at 499
+                                0f at 500
+                                0f at 1000
+                            },
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                label = "caret_alpha",
+            )
+        } else {
+            remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        }
 
     DisposableEffect(blockId) {
         onDispose {
@@ -139,84 +148,94 @@ public fun BlockTextCanvas(
     }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .pointerHoverIcon(PointerIcon.Text)
-            .semantics(mergeDescendants = true) {
+        modifier =
+            modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Text).semantics(
+                mergeDescendants = true,
+            ) {
                 text = AnnotatedString(blockText)
                 contentDescription = "block_${blockIndex}_$blockText"
             },
     ) {
         val maxWidthPx = constraints.maxWidth.coerceAtLeast(1)
-        val layoutKey = remember(
-            blockText,
-            styledRuns,
-            imeOverlay,
-            textStyle,
-            maxWidthPx,
-            density,
-            layoutDirection,
-        ) {
-            BlockLayoutKey(
-                text = blockText,
-                styledRuns = styledRuns,
-                imeComposition = imeOverlay,
-                textStyle = textStyle,
-                maxWidthPx = maxWidthPx,
-                density = density,
-                layoutDirection = layoutDirection,
-            )
-        }
-
-        val textLayoutResult = remember(blockId, layoutKey) {
-            layoutCache.getOrPut(blockId, layoutKey) {
-                textMeasurer.measure(
-                    text = annotatedText,
-                    style = textStyle.copy(color = colors.textPrimary),
-                    constraints = Constraints(maxWidth = maxWidthPx),
+        val layoutKey =
+            remember(
+                blockText,
+                styledRuns,
+                imeOverlay,
+                textStyle,
+                maxWidthPx,
+                density,
+                layoutDirection,
+            ) {
+                BlockLayoutKey(
+                    text = blockText,
+                    styledRuns = styledRuns,
+                    imeComposition = imeOverlay,
+                    textStyle = textStyle,
+                    maxWidthPx = maxWidthPx,
+                    density = density,
+                    layoutDirection = layoutDirection,
                 )
-            } as TextLayoutResult
-        }
+            }
 
-        val pillRectsBySpanId = remember(textLayoutResult, styledRuns.semanticPills, density) {
-            if (styledRuns.semanticPills.isEmpty()) {
-                emptyMap()
-            } else {
-                val insetPx = with(density) { 1.dp.toPx() }
-                styledRuns.semanticPills.associate { pill ->
-                    val s = pill.localRange.first
-                    val e = if (pill.localRange.isEmpty()) s else pill.localRange.last + 1
-                    pill.spanId to VisibleBlockLayoutRegistry.computeLineSegmentRects(
-                        textLayoutResult = textLayoutResult,
-                        localStart = s,
-                        localEnd = e,
-                        verticalInsetPx = insetPx,
+        val textLayoutResult =
+            remember(blockId, layoutKey) {
+                layoutCache.getOrPut(blockId, layoutKey) {
+                    textMeasurer.measure(
+                        text = annotatedText,
+                        style = textStyle.copy(color = colors.textPrimary),
+                        constraints = Constraints(maxWidth = maxWidthPx),
                     )
+                } as TextLayoutResult
+            }
+
+        val pillRectsBySpanId =
+            remember(textLayoutResult, styledRuns.semanticPills, density) {
+                if (styledRuns.semanticPills.isEmpty()) {
+                    emptyMap()
+                } else {
+                    val insetPx = with(density) { 1.dp.toPx() }
+                    styledRuns.semanticPills.associate { pill ->
+                        val s = pill.localRange.first
+                        val e = if (pill.localRange.isEmpty()) s else pill.localRange.last + 1
+                        pill.spanId to
+                            VisibleBlockLayoutRegistry.computeLineSegmentRects(
+                                textLayoutResult = textLayoutResult,
+                                localStart = s,
+                                localEnd = e,
+                                verticalInsetPx = insetPx,
+                            )
+                    }
                 }
             }
-        }
 
-        val placeholderLayoutResult = remember(placeholderText, blockText.isEmpty(), imeOverlay == null, textStyle, maxWidthPx) {
-            if (blockText.isEmpty() && imeOverlay == null && !placeholderText.isNullOrEmpty()) {
-                textMeasurer.measure(
-                    text = AnnotatedString(placeholderText),
-                    style = textStyle.copy(color = colors.textMuted),
-                    constraints = Constraints(maxWidth = maxWidthPx),
-                )
-            } else {
-                null
+        val placeholderLayoutResult =
+            remember(
+                placeholderText,
+                blockText.isEmpty(),
+                imeOverlay == null,
+                textStyle,
+                maxWidthPx,
+            ) {
+                if (blockText.isEmpty() && imeOverlay == null && !placeholderText.isNullOrEmpty()) {
+                    textMeasurer.measure(
+                        text = AnnotatedString(placeholderText),
+                        style = textStyle.copy(color = colors.textMuted),
+                        constraints = Constraints(maxWidth = maxWidthPx),
+                    )
+                } else {
+                    null
+                }
             }
-        }
 
         val minHeightPx = with(density) { 22.dp.roundToPx() }
         val measuredHeightPx = max(textLayoutResult.size.height, minHeightPx)
         val measuredHeightDp = with(density) { measuredHeightPx.toDp() }
 
         Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(measuredHeightDp)
-                .onGloballyPositioned { canvasCoords ->
+            modifier =
+                Modifier.fillMaxWidth().height(measuredHeightDp).onGloballyPositioned { canvasCoords
+                    ->
                     layoutRegistry.registerBlock(
                         VisibleBlockLayout(
                             blockId = blockId,
@@ -236,7 +255,8 @@ public fun BlockTextCanvas(
                 if (blockEndInclusive > selStart && blockStart < selEndExclusive) {
                     val textLen = textLayoutResult.layoutInput.text.length
                     val localSelStart = (selStart - blockStart).coerceIn(0, textLen)
-                    val localSelEnd = (selEndExclusive - blockStart).coerceIn(localSelStart, textLen)
+                    val localSelEnd =
+                        (selEndExclusive - blockStart).coerceIn(localSelStart, textLen)
                     if (localSelStart < localSelEnd) {
                         val path = textLayoutResult.getPathForRange(localSelStart, localSelEnd)
                         drawPath(
@@ -254,7 +274,8 @@ public fun BlockTextCanvas(
                 }
             }
 
-            // 2. Draw zero-offset Semantic Pill capsules, borders, and dotted underlines behind glyphs
+            // 2. Draw zero-offset Semantic Pill capsules, borders, and dotted underlines behind
+            // glyphs
             for (pill in styledRuns.semanticPills) {
                 val rects = pillRectsBySpanId[pill.spanId] ?: continue
                 val isPulsed = highlightedSpanId == pill.spanId && highlightPulseAlpha > 0.01f
@@ -276,16 +297,27 @@ public fun BlockTextCanvas(
 
             // 4. Draw blinking caret bar when in Edit mode and collapsed caret is in this block
             if (caretInThisBlock && caretAlpha > 0.05f) {
-                val imeShift = if (imeOverlay != null && selection.focus.index - blockStart >= imeOverlay.offsetInBlock) {
-                    imeOverlay.composingText.length
-                } else {
-                    0
-                }
-                val localCaretOffset = ((selection.focus.index - blockStart) + imeShift)
-                    .coerceIn(0, textLayoutResult.layoutInput.text.length)
+                val imeShift =
+                    if (
+                        imeOverlay != null &&
+                            selection.focus.index - blockStart >= imeOverlay.offsetInBlock
+                    ) {
+                        imeOverlay.composingText.length
+                    } else {
+                        0
+                    }
+                val localCaretOffset =
+                    ((selection.focus.index - blockStart) + imeShift).coerceIn(
+                        0,
+                        textLayoutResult.layoutInput.text.length,
+                    )
                 val cursorRect = textLayoutResult.getCursorRect(localCaretOffset)
                 val strokeWidth = 2.dp.toPx()
-                val x = cursorRect.left.coerceIn(strokeWidth / 2f, (size.width - strokeWidth / 2f).coerceAtLeast(strokeWidth / 2f))
+                val x =
+                    cursorRect.left.coerceIn(
+                        strokeWidth / 2f,
+                        (size.width - strokeWidth / 2f).coerceAtLeast(strokeWidth / 2f),
+                    )
                 drawLine(
                     color = colors.accentPrimary.copy(alpha = caretAlpha),
                     start = Offset(x, cursorRect.top),
@@ -304,37 +336,43 @@ private fun DrawScope.drawSemanticPillDecorations(
     isPulsed: Boolean,
     pulseAlpha: Float,
 ) {
-    val (bgColor, borderColor, fgColor) = when (role) {
-        SemanticRole.Subject -> Triple(
-            colors.pillSubjectBackground,
-            colors.pillSubjectBorder,
-            colors.pillSubjectForeground,
-        )
-        SemanticRole.Predicate -> Triple(
-            colors.pillPredicateBackground,
-            colors.pillPredicateBorder,
-            colors.pillPredicateForeground,
-        )
-        SemanticRole.ClassAnnotation -> Triple(
-            colors.pillClassBackground,
-            colors.pillClassBorder,
-            colors.pillClassForeground,
-        )
-    }
+    val (bgColor, borderColor, fgColor) =
+        when (role) {
+            SemanticRole.Subject ->
+                Triple(
+                    colors.pillSubjectBackground,
+                    colors.pillSubjectBorder,
+                    colors.pillSubjectForeground,
+                )
+            SemanticRole.Predicate ->
+                Triple(
+                    colors.pillPredicateBackground,
+                    colors.pillPredicateBorder,
+                    colors.pillPredicateForeground,
+                )
+            SemanticRole.ClassAnnotation ->
+                Triple(
+                    colors.pillClassBackground,
+                    colors.pillClassBorder,
+                    colors.pillClassForeground,
+                )
+        }
 
     val cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
     val borderStroke = Stroke(width = if (isPulsed) 2.dp.toPx() else 1.dp.toPx())
     val dottedStroke = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()), 0f)
 
     for (rect in rects) {
-        val padded = Rect(
-            left = (rect.left - 2.dp.toPx()).coerceAtLeast(0f),
-            top = rect.top,
-            right = rect.right + 2.dp.toPx(),
-            bottom = rect.bottom,
-        )
+        val padded =
+            Rect(
+                left = (rect.left - 2.dp.toPx()).coerceAtLeast(0f),
+                top = rect.top,
+                right = rect.right + 2.dp.toPx(),
+                bottom = rect.bottom,
+            )
         drawRoundRect(
-            color = if (isPulsed) colors.accentPrimary.copy(alpha = 0.28f * pulseAlpha) else bgColor,
+            color =
+                if (isPulsed) colors.accentPrimary.copy(alpha = 0.28f * pulseAlpha) else bgColor,
             topLeft = padded.topLeft,
             size = padded.size,
             cornerRadius = cornerRadius,
@@ -351,7 +389,11 @@ private fun DrawScope.drawSemanticPillDecorations(
         drawLine(
             color = fgColor.copy(alpha = 0.7f),
             start = Offset(padded.left + 2.dp.toPx(), underlineY),
-            end = Offset((padded.right - 2.dp.toPx()).coerceAtLeast(padded.left + 2.dp.toPx()), underlineY),
+            end =
+                Offset(
+                    (padded.right - 2.dp.toPx()).coerceAtLeast(padded.left + 2.dp.toPx()),
+                    underlineY,
+                ),
             strokeWidth = 1.dp.toPx(),
             pathEffect = dottedStroke,
         )
@@ -359,8 +401,8 @@ private fun DrawScope.drawSemanticPillDecorations(
 }
 
 /**
- * Construct the [AnnotatedString] for a single block from its [rawBlockText], [styledRuns],
- * and optional [imeOverlay], preserving 1:1 character offsets when `imeOverlay == null`.
+ * Construct the [AnnotatedString] for a single block from its [rawBlockText], [styledRuns], and
+ * optional [imeOverlay], preserving 1:1 character offsets when `imeOverlay == null`.
  */
 public fun buildBlockAnnotatedString(
     rawBlockText: String,
@@ -371,12 +413,15 @@ public fun buildBlockAnnotatedString(
     val isHeading = styledRuns.blockKind is io.github.ptitjes.lava.core.crdt.block.BlockKind.Heading
 
     return buildAnnotatedString {
-        val effectiveText = if (imeOverlay == null || imeOverlay.composingText.isEmpty()) {
-            rawBlockText
-        } else {
-            val ins = imeOverlay.offsetInBlock.coerceIn(0, rawBlockText.length)
-            rawBlockText.substring(0, ins) + imeOverlay.composingText + rawBlockText.substring(ins)
-        }
+        val effectiveText =
+            if (imeOverlay == null || imeOverlay.composingText.isEmpty()) {
+                rawBlockText
+            } else {
+                val ins = imeOverlay.offsetInBlock.coerceIn(0, rawBlockText.length)
+                rawBlockText.substring(0, ins) +
+                    imeOverlay.composingText +
+                    rawBlockText.substring(ins)
+            }
         append(effectiveText)
 
         val imeOffset = imeOverlay?.offsetInBlock?.coerceIn(0, rawBlockText.length) ?: Int.MAX_VALUE
@@ -404,21 +449,25 @@ public fun buildBlockAnnotatedString(
                 val decorations = mutableListOf<TextDecoration>()
                 if (run.underline || run.linkUrl != null) decorations.add(TextDecoration.Underline)
                 if (run.strikethrough) decorations.add(TextDecoration.LineThrough)
-                val combinedDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations)
+                val combinedDecoration =
+                    if (decorations.isEmpty()) null else TextDecoration.combine(decorations)
 
-                val fgColor = when {
-                    run.semanticRole == SemanticRole.Subject -> colors.pillSubjectForeground
-                    run.semanticRole == SemanticRole.Predicate -> colors.pillPredicateForeground
-                    run.semanticRole == SemanticRole.ClassAnnotation -> colors.pillClassForeground
-                    run.linkUrl != null -> colors.accentPrimary
-                    else -> Color.Unspecified
-                }
+                val fgColor =
+                    when {
+                        run.semanticRole == SemanticRole.Subject -> colors.pillSubjectForeground
+                        run.semanticRole == SemanticRole.Predicate -> colors.pillPredicateForeground
+                        run.semanticRole == SemanticRole.ClassAnnotation ->
+                            colors.pillClassForeground
+                        run.linkUrl != null -> colors.accentPrimary
+                        else -> Color.Unspecified
+                    }
                 val bgColor = if (run.inlineCode) colors.surfaceContainer else Color.Unspecified
-                val weight = when {
-                    run.bold -> if (isHeading) FontWeight.Black else FontWeight.Bold
-                    run.semanticRole != null -> FontWeight.Medium
-                    else -> null
-                }
+                val weight =
+                    when {
+                        run.bold -> if (isHeading) FontWeight.Black else FontWeight.Bold
+                        run.semanticRole != null -> FontWeight.Medium
+                        else -> null
+                    }
                 addStyle(
                     SpanStyle(
                         color = fgColor,
@@ -456,12 +505,14 @@ public fun buildBlockAnnotatedString(
 private fun syntaxTokenSpanStyle(category: SyntaxTokenCategory, colors: LavaColors): SpanStyle =
     when (category) {
         SyntaxTokenCategory.Keyword,
-        SyntaxTokenCategory.BooleanOrNull -> SpanStyle(color = colors.syntaxKeyword, fontWeight = FontWeight.Medium)
+        SyntaxTokenCategory.BooleanOrNull ->
+            SpanStyle(color = colors.syntaxKeyword, fontWeight = FontWeight.Medium)
         SyntaxTokenCategory.TypeIdentifier -> SpanStyle(color = colors.syntaxType)
         SyntaxTokenCategory.FunctionCall -> SpanStyle(color = colors.syntaxFunction)
         SyntaxTokenCategory.StringLiteral -> SpanStyle(color = colors.syntaxString)
         SyntaxTokenCategory.NumberLiteral -> SpanStyle(color = colors.syntaxNumber)
-        SyntaxTokenCategory.Comment -> SpanStyle(color = colors.syntaxComment, fontStyle = FontStyle.Italic)
+        SyntaxTokenCategory.Comment ->
+            SpanStyle(color = colors.syntaxComment, fontStyle = FontStyle.Italic)
         SyntaxTokenCategory.AnnotationOrDirective -> SpanStyle(color = colors.syntaxAnnotation)
         SyntaxTokenCategory.PropertyOrPredicate -> SpanStyle(color = colors.syntaxProperty)
         SyntaxTokenCategory.IriOrCurie -> SpanStyle(color = colors.pillSubjectForeground)

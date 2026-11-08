@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
- * An action status or feedback banner displaying status text with an optional loading indicator or icon.
+ * An action status or feedback banner displaying status text with an optional loading indicator or
+ * icon.
  */
 @Composable
 public fun StatusBanner(
@@ -34,12 +35,17 @@ public fun StatusBanner(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(colors.accentPrimary.copy(alpha = 0.12f))
-            .border(1.dp, colors.accentPrimary.copy(alpha = 0.3f), RoundedCornerShape(cornerRadius))
-            .padding(spacing.md),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(colors.accentPrimary.copy(alpha = 0.12f))
+                .border(
+                    1.dp,
+                    colors.accentPrimary.copy(alpha = 0.3f),
+                    RoundedCornerShape(cornerRadius),
+                )
+                .padding(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {

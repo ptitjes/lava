@@ -3,13 +3,13 @@ package io.github.ptitjes.lava.core.crdt
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
+import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
-import kotlin.jvm.JvmInline
 
 /**
- * First-class 0-based `(line, column)` coordinate pair used alongside character `index: Int`
- * across [TextRope], [RichTextRope], [TextEditor], and [RichTextEditor].
+ * First-class 0-based `(line, column)` coordinate pair used alongside character `index: Int` across
+ * [TextRope], [RichTextRope], [TextEditor], and [RichTextEditor].
  */
 @Serializable
 public data class Position(
@@ -36,13 +36,14 @@ public data class Position(
 /**
  * Type-safe identifier for a document block.
  *
- * Every `\n` character has a `BlockId(newlineId)` equal to its [FugueId],
- * and the first block of a document is identified by [BlockId.HEAD].
+ * Every `\n` character has a `BlockId(newlineId)` equal to its [FugueId], and the first block of a
+ * document is identified by [BlockId.HEAD].
  */
 @Serializable
 @JvmInline
 public value class BlockId(public val id: FugueId) : Comparable<BlockId> {
     override fun compareTo(other: BlockId): Int = id.compareTo(other.id)
+
     override fun toString(): String = id.toString()
 
     public companion object {
@@ -51,8 +52,8 @@ public value class BlockId(public val id: FugueId) : Comparable<BlockId> {
 }
 
 /**
- * Directional affiliation resolving whether an insertion at an anchor boundary
- * falls to the left or right of the boundary.
+ * Directional affiliation resolving whether an insertion at an anchor boundary falls to the left or
+ * right of the boundary.
  */
 @Serializable
 public enum class CaretBias {
@@ -63,7 +64,8 @@ public enum class CaretBias {
 /**
  * A resolved block range within a [TextRope].
  *
- * @property id stable [BlockId] of the block (`BlockId.HEAD` for the first block, or `BlockId(newlineId)`)
+ * @property id stable [BlockId] of the block (`BlockId.HEAD` for the first block, or
+ *   `BlockId(newlineId)`)
  * @property blockIndex 0-based index of the block in the document
  * @property charRange visible character offsets covered by this block (excluding the leading `\n`)
  * @property lineRange 0-based line numbers covered by this block
@@ -90,16 +92,15 @@ internal fun BlockRange(
     blockIndex: Int,
     charRange: IntRange,
     lineRange: IntRange,
-): BlockRange = BlockRangeImpl(
-    id = id,
-    blockIndex = blockIndex,
-    charRange = charRange,
-    lineRange = lineRange,
-)
+): BlockRange =
+    BlockRangeImpl(
+        id = id,
+        blockIndex = blockIndex,
+        charRange = charRange,
+        lineRange = lineRange,
+    )
 
-/**
- * A resolved block range within a [RichTextRope], carrying block-level [attributes].
- */
+/** A resolved block range within a [RichTextRope], carrying block-level [attributes]. */
 public interface RichBlockRange<out Block> : BlockRange {
     public val attributes: Block
 }
@@ -121,16 +122,18 @@ internal fun <Block> RichBlockRange(
     charRange: IntRange,
     lineRange: IntRange,
     attributes: Block,
-): RichBlockRange<Block> = RichBlockRangeImpl(
-    id = id,
-    blockIndex = blockIndex,
-    charRange = charRange,
-    lineRange = lineRange,
-    attributes = attributes,
-)
+): RichBlockRange<Block> =
+    RichBlockRangeImpl(
+        id = id,
+        blockIndex = blockIndex,
+        charRange = charRange,
+        lineRange = lineRange,
+        attributes = attributes,
+    )
 
 /**
- * A resolved character-offset span within a [RichTextRope] with start and end bounds and attribute [payload].
+ * A resolved character-offset span within a [RichTextRope] with start and end bounds and attribute
+ * [payload].
  */
 public interface RichSpanRange<out Span> {
     public val spanId: SpanId
@@ -157,13 +160,14 @@ internal fun <Span> RichSpanRange(
     end: Int,
     payload: Span,
     expand: ExpandBehavior = ExpandBehavior.Both,
-): RichSpanRange<Span> = RichSpanRangeImpl(
-    spanId = spanId,
-    start = start,
-    end = end,
-    payload = payload,
-    expand = expand,
-)
+): RichSpanRange<Span> =
+    RichSpanRangeImpl(
+        spanId = spanId,
+        start = start,
+        end = end,
+        payload = payload,
+        expand = expand,
+    )
 
 /**
  * Read-only augmented B-tree rope over a plain-text document where every line is a [BlockRange].
@@ -177,47 +181,66 @@ public interface TextRope : CharSequence {
 
     // Index <-> Position (line, column)
     public fun indexToPosition(index: Int): Position
+
     public fun positionToIndex(position: Position): Int
+
     public fun lineRange(line: Int): IntRange
 
     val blocks: List<BlockRange>
+
     fun blockById(blockId: BlockId): BlockRange?
+
     fun blockByIndex(blockIndex: Int): BlockRange
+
     fun blockAt(index: Int): BlockRange
+
     fun blockAt(position: Position): BlockRange
 
     public fun caretAnchorAt(index: Int, bias: CaretBias = CaretBias.Right): CaretAnchor
+
     public fun resolveCaretAnchor(anchor: CaretAnchor): Int = resolveCaretAnchorOrNull(anchor) ?: 0
+
     public fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? = null
 }
 
 /**
- * Read-only augmented B-tree rope over a rich-text document with [RichBlockRange] and [RichSpanRange] queries.
+ * Read-only augmented B-tree rope over a rich-text document with [RichBlockRange] and
+ * [RichSpanRange] queries.
  *
  * Does not require [Block] or [Span] to implement `Quilted`.
  */
 public interface RichTextRope<out Block, out Span> : TextRope {
     override val blocks: List<RichBlockRange<Block>>
+
     override fun blockById(blockId: BlockId): RichBlockRange<Block>?
+
     override fun blockByIndex(blockIndex: Int): RichBlockRange<Block>
+
     override fun blockAt(index: Int): RichBlockRange<Block>
+
     override fun blockAt(position: Position): RichBlockRange<Block>
 
     public val spans: List<RichSpanRange<Span>>
+
     public fun spanById(spanId: SpanId): RichSpanRange<Span>?
+
     public fun spansAt(index: Int): List<RichSpanRange<Span>>
+
     public fun spansAt(position: Position): List<RichSpanRange<Span>>
+
     public fun spansIn(range: IntRange): List<RichSpanRange<Span>>
 }
 
-/**
- * Scoped transactional editing receiver for plain-text documents (`Text.edit { ... }`).
- */
+/** Scoped transactional editing receiver for plain-text documents (`Text.edit { ... }`). */
 public interface TextEditor : TextRope {
     public fun insert(index: Int, text: CharSequence)
+
     public fun insert(position: Position, text: CharSequence)
+
     public fun delete(range: IntRange)
+
     public fun delete(position: Position, count: Int = 1)
+
     public fun replace(range: IntRange, text: CharSequence)
 }
 
@@ -227,17 +250,27 @@ public interface TextEditor : TextRope {
  * Does not require [Block] or [Span] to implement `Quilted`.
  */
 public interface RichTextEditor<Block, Span> : TextEditor, RichTextRope<Block, Span> {
-    public override fun insert(index: Int, text: CharSequence) = insert(index, text, CaretBias.Right)
-    public override fun insert(position: Position, text: CharSequence) = insert(position, text, CaretBias.Right)
-    public override fun replace(range: IntRange, text: CharSequence) = replace(range, text, CaretBias.Right)
+    public override fun insert(index: Int, text: CharSequence) =
+        insert(index, text, CaretBias.Right)
+
+    public override fun insert(position: Position, text: CharSequence) =
+        insert(position, text, CaretBias.Right)
+
+    public override fun replace(range: IntRange, text: CharSequence) =
+        replace(range, text, CaretBias.Right)
 
     public fun insert(index: Int, text: CharSequence, bias: CaretBias = CaretBias.Right)
+
     public fun insert(position: Position, text: CharSequence, bias: CaretBias = CaretBias.Right)
+
     public fun replace(range: IntRange, text: CharSequence, bias: CaretBias = CaretBias.Right)
 
     public fun splitBlock(index: Int, newBlockAttributes: Block): BlockId
+
     public fun splitBlock(position: Position, newBlockAttributes: Block): BlockId
+
     public fun joinBlock(blockId: BlockId): Boolean
+
     public fun updateBlock(blockId: BlockId, attributes: Block): Boolean
 
     public fun addSpan(
@@ -248,5 +281,6 @@ public interface RichTextEditor<Block, Span> : TextEditor, RichTextRope<Block, S
     ): SpanId
 
     public fun removeSpan(spanId: SpanId): Boolean
+
     public fun updateSpan(spanId: SpanId, attributes: Span): Boolean
 }

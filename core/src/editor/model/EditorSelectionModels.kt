@@ -4,9 +4,7 @@ import io.github.ptitjes.lava.core.crdt.CaretBias
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
 
-/**
- * Interactive mode of a prose document editor.
- */
+/** Interactive mode of a prose document editor. */
 @Serializable
 public enum class EditorMode {
     Edit,
@@ -28,8 +26,8 @@ public data class CaretAnchor(
 }
 
 /**
- * Caret coordinate combining visible character [index] (`0..rope.length`), [CaretBias],
- * and an optional [CaretAnchor] for remote/compaction re-anchoring.
+ * Caret coordinate combining visible character [index] (`0..rope.length`), [CaretBias], and an
+ * optional [CaretAnchor] for remote/compaction re-anchoring.
  */
 @Serializable
 public data class CaretPosition(
@@ -38,17 +36,18 @@ public data class CaretPosition(
     public val anchor: CaretAnchor? = null,
 ) {
     public companion object {
-        public val ZERO: CaretPosition = CaretPosition(
-            index = 0,
-            bias = CaretBias.Right,
-            anchor = CaretAnchor.START,
-        )
+        public val ZERO: CaretPosition =
+            CaretPosition(
+                index = 0,
+                bias = CaretBias.Right,
+                anchor = CaretAnchor.START,
+            )
     }
 }
 
 /**
- * Caret and selection state in a document editor, parameterized by [anchor], [focus],
- * and optional vertical navigation [preferredX] memory.
+ * Caret and selection state in a document editor, parameterized by [anchor], [focus], and optional
+ * vertical navigation [preferredX] memory.
  */
 @Serializable
 public data class EditorSelection(
@@ -56,10 +55,17 @@ public data class EditorSelection(
     public val focus: CaretPosition,
     public val preferredX: Float? = null,
 ) {
-    public val isCollapsed: Boolean get() = anchor.index == focus.index
-    public val minIndex: Int get() = minOf(anchor.index, focus.index)
-    public val maxIndex: Int get() = maxOf(anchor.index, focus.index)
-    public val range: IntRange get() = minIndex..<maxIndex
+    public val isCollapsed: Boolean
+        get() = anchor.index == focus.index
+
+    public val minIndex: Int
+        get() = minOf(anchor.index, focus.index)
+
+    public val maxIndex: Int
+        get() = maxOf(anchor.index, focus.index)
+
+    public val range: IntRange
+        get() = minIndex..<maxIndex
 
     public companion object {
         public val ZERO: EditorSelection = collapsed(0)

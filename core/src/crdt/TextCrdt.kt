@@ -25,13 +25,12 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 import us.tractat.kuilt.quilter.CutFrontier
 
-
-/**
- * Custom [KSerializer] for [TextCrdt].
- */
+/** Custom [KSerializer] for [TextCrdt]. */
 public object TextCrdtSerializer : KSerializer<TextCrdt> {
-    private val sequenceSerializer: KSerializer<Fugue<Char>> = Fugue.wireSerializer(Char.serializer())
-    private val deletionsSerializer: KSerializer<ReversibleDeletions<FugueId>> = ReversibleDeletionsSerializer(FugueId.serializer())
+    private val sequenceSerializer: KSerializer<Fugue<Char>> =
+        Fugue.wireSerializer(Char.serializer())
+    private val deletionsSerializer: KSerializer<ReversibleDeletions<FugueId>> =
+        ReversibleDeletionsSerializer(FugueId.serializer())
 
     override val descriptor: SerialDescriptor =
         buildClassSerialDescriptor("io.github.ptitjes.lava.core.crdt.TextCrdt") {
@@ -77,20 +76,21 @@ public object TextCrdtSerializer : KSerializer<TextCrdt> {
 }
 
 /**
- * Pure CRDT state representing a plain text document sequence combining [Fugue]
- * sequence topology and multi-peer deletion intent tracking [ReversibleDeletions] into
- * a unified join-semilattice conforming to [Quilted].
+ * Pure CRDT state representing a plain text document sequence combining [Fugue] sequence topology
+ * and multi-peer deletion intent tracking [ReversibleDeletions] into a unified join-semilattice
+ * conforming to [Quilted].
  *
  * Merging satisfies semilattice invariants:
  * - Commutativity: `a.piece(b) == b.piece(a)`
  * - Associativity: `(a.piece(b)).piece(c) == a.piece(b.piece(c))`
  * - Idempotence: `a.piece(a) == a`
  *
- * Every mutation returns a structured [EditResult] containing a minimal delta [Patch]
- * that satisfies the Delta-Mutator Law (`priorState.piece(result.patch.delta) == result.state`).
+ * Every mutation returns a structured [EditResult] containing a minimal delta [Patch] that
+ * satisfies the Delta-Mutator Law (`priorState.piece(result.patch.delta) == result.state`).
  */
 @Serializable(with = TextCrdtSerializer::class)
-public class TextCrdt private constructor(
+public class TextCrdt
+private constructor(
     public val fugue: UndoableFugue<Char>,
 ) : DocumentCrdt<TextCrdt> {
 
@@ -99,17 +99,22 @@ public class TextCrdt private constructor(
         deletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty(),
     ) : this(UndoableFugue(baseSequence, deletions))
 
-    public val baseSequence: Fugue<Char> get() = fugue.baseSequence
-    public val deletions: ReversibleDeletions<FugueId> get() = fugue.deletions
+    public val baseSequence: Fugue<Char>
+        get() = fugue.baseSequence
+
+    public val deletions: ReversibleDeletions<FugueId>
+        get() = fugue.deletions
 
     /** Return visible text content as a [String]. */
     public fun text(): String = fugue.toList().joinToString("")
 
     /** Return number of visible characters. */
-    public val length: Int get() = fugue.size
+    public val length: Int
+        get() = fugue.size
 
     /** Return number of entities in [baseSequence] (including uncompacted tombstones). */
-    public val entityCount: Int get() = baseSequence.size
+    public val entityCount: Int
+        get() = baseSequence.size
 
     /** Check whether visible text is empty. */
     public fun isEmpty(): Boolean = fugue.size == 0
@@ -136,20 +141,27 @@ public class TextCrdt private constructor(
      * Insert a character at the given `baseSequence` [entityIndex].
      *
      * @param replicaId the local replica ID
-     * @param entityIndex the `baseSequence` entity position to insert at (0-based, in `0..baseSequence.size`)
+     * @param entityIndex the `baseSequence` entity position to insert at (0-based, in
+     *   `0..baseSequence.size`)
      * @param char the character to insert
-     * @return structured [EditResult] with updated state, minimal delta patch, and inserted [FugueId]
+     * @return structured [EditResult] with updated state, minimal delta patch, and inserted
+     *   [FugueId]
      */
-    public fun insertChar(replicaId: ReplicaId, entityIndex: Int, char: Char): EditResult<TextCrdt, FugueId> {
+    public fun insertChar(
+        replicaId: ReplicaId,
+        entityIndex: Int,
+        char: Char,
+    ): EditResult<TextCrdt, FugueId> {
         require(entityIndex in 0..baseSequence.size) {
             "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
         }
         val (newFugue, insertOp) = fugue.insertAt(replicaId, entityIndex, char)
         val newState = TextCrdt(newFugue)
-        val delta = TextCrdt(
-            baseSequence = Fugue.empty<Char>().apply(insertOp),
-            deletions = ReversibleDeletions.empty(),
-        )
+        val delta =
+            TextCrdt(
+                baseSequence = Fugue.empty<Char>().apply(insertOp),
+                deletions = ReversibleDeletions.empty(),
+            )
         return EditResult(newState, Patch(delta), insertOp.id)
     }
 
@@ -157,11 +169,17 @@ public class TextCrdt private constructor(
      * Insert a string of text starting at the given `baseSequence` [entityIndex].
      *
      * @param replicaId the local replica ID
-     * @param entityIndex the `baseSequence` entity position to insert at (0-based, in `0..baseSequence.size`)
+     * @param entityIndex the `baseSequence` entity position to insert at (0-based, in
+     *   `0..baseSequence.size`)
      * @param text the text to insert
-     * @return structured [EditResult] with updated state, minimal delta patch, and list of inserted [FugueId]s
+     * @return structured [EditResult] with updated state, minimal delta patch, and list of inserted
+     *   [FugueId]s
      */
-    public fun insertText(replicaId: ReplicaId, entityIndex: Int, text: CharSequence): EditResult<TextCrdt, List<FugueId>> {
+    public fun insertText(
+        replicaId: ReplicaId,
+        entityIndex: Int,
+        text: CharSequence,
+    ): EditResult<TextCrdt, List<FugueId>> {
         require(entityIndex in 0..baseSequence.size) {
             "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
         }
@@ -186,8 +204,8 @@ public class TextCrdt private constructor(
     }
 
     /**
-     * Mark a character node as deleted by [replicaId].
-     * Automatically increments the unified Lamport clock.
+     * Mark a character node as deleted by [replicaId]. Automatically increments the unified Lamport
+     * clock.
      */
     public fun deleteById(replicaId: ReplicaId, id: FugueId): EditResult<TextCrdt, Boolean> {
         val nextLamport = maxLamport() + 1L
@@ -198,8 +216,8 @@ public class TextCrdt private constructor(
     }
 
     /**
-     * Clear deletion mark for a character node by [replicaId].
-     * Automatically increments the unified Lamport clock.
+     * Clear deletion mark for a character node by [replicaId]. Automatically increments the unified
+     * Lamport clock.
      */
     public fun undeleteById(replicaId: ReplicaId, id: FugueId): EditResult<TextCrdt, Boolean> {
         val nextLamport = maxLamport() + 1L
@@ -209,18 +227,14 @@ public class TextCrdt private constructor(
         return EditResult(newState, Patch(delta), true)
     }
 
-    /**
-     * Apply a discrete remote [FugueOp] mutation operation.
-     */
+    /** Apply a discrete remote [FugueOp] mutation operation. */
     public fun apply(op: FugueOp<Char>): Pair<TextCrdt, Boolean> {
         val (newFugue, changed) = fugue.apply(op)
         if (!changed) return this to false
         return TextCrdt(newFugue) to true
     }
 
-    /**
-     * Compact the underlying [Fugue] sequence when operations are causally stable.
-     */
+    /** Compact the underlying [Fugue] sequence when operations are causally stable. */
     override fun compact(
         stableCut: VersionVector,
         frontierMax: VersionVector,
@@ -233,17 +247,13 @@ public class TextCrdt private constructor(
         return newState to textPatch
     }
 
-    /**
-     * Compact the underlying [Fugue] sequence using a [CutFrontier].
-     */
+    /** Compact the underlying [Fugue] sequence using a [CutFrontier]. */
     public fun compact(
         cut: CutFrontier,
         delivered: VersionVector,
     ): Pair<TextCrdt, Patch<TextCrdt>?> = compact(cut.stableCut, cut.frontierMax, delivered)
 
-    /**
-     * Merge another [TextCrdt] state using join-semilattice composition.
-     */
+    /** Merge another [TextCrdt] state using join-semilattice composition. */
     override fun piece(other: TextCrdt): TextCrdt = TextCrdt(fugue.piece(other.fugue))
 
     override fun causalDots(): Set<Dot> = fugue.causalDots()
@@ -265,7 +275,8 @@ public class TextCrdt private constructor(
 
         public fun wireSerializer(): KSerializer<TextCrdt> = TextCrdtSerializer
 
-        public fun opSerializer(): KSerializer<FugueOp<Char>> = Fugue.opSerializer(Char.serializer())
+        public fun opSerializer(): KSerializer<FugueOp<Char>> =
+            Fugue.opSerializer(Char.serializer())
 
         @OptIn(ExperimentalSerializationApi::class)
         public fun encode(state: TextCrdt): ByteArray =
@@ -276,7 +287,8 @@ public class TextCrdt private constructor(
             return try {
                 Cbor.decodeFromByteArray(TextCrdtSerializer, bytes)
             } catch (_: Exception) {
-                val rawFugue = Cbor.decodeFromByteArray(Fugue.wireSerializer(Char.serializer()), bytes)
+                val rawFugue =
+                    Cbor.decodeFromByteArray(Fugue.wireSerializer(Char.serializer()), bytes)
                 TextCrdt(baseSequence = rawFugue)
             }
         }

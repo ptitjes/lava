@@ -21,7 +21,8 @@ public class ContactsStateProducer(
         val localContactCardUri: String = "",
         val contactItems: List<ContactCardItemState> = emptyList(),
     ) : CircuitUiState {
-        public val contacts: List<ContactCardItemState> get() = contactItems
+        public val contacts: List<ContactCardItemState>
+            get() = contactItems
     }
 
     @Composable
@@ -29,37 +30,40 @@ public class ContactsStateProducer(
         val identityState by identityStore.identityState.collectAsRetainedState(null)
         val rawContacts by contactStore.trustedContacts.collectAsRetainedState(emptyList())
 
-        val localFingerprint = remember(identityState?.masterPublicKeyHex) {
-            identityState?.masterPublicKeyHex?.let { formatFingerprint(it) } ?: ""
-        }
-
-        val localContactCardUri = remember(identityState) {
-            if (identityState != null) {
-                generateContactCardUri(
-                    userId = identityState!!.userId,
-                    displayName = "My Device (${identityState!!.userId})",
-                    masterPublicKeyHex = identityState!!.masterPublicKeyHex,
-                    encryptionPublicKeyHex = identityState!!.deviceEncryptionPublicKeyHex ?: "",
-                )
-            } else {
-                ""
+        val localFingerprint =
+            remember(identityState?.masterPublicKeyHex) {
+                identityState?.masterPublicKeyHex?.let { formatFingerprint(it) } ?: ""
             }
-        }
 
-        val contactItems = remember(rawContacts) {
-            rawContacts.map { contact ->
-                ContactCardItemState(
-                    userId = contact.userId,
-                    displayName = contact.displayName,
-                    masterPublicKeyHex = contact.masterPublicKeyHex,
-                    encryptionPublicKeyHex = contact.encryptionPublicKeyHex,
-                    rendezvousHint = contact.rendezvousHint,
-                    formattedFingerprint = formatFingerprint(contact.masterPublicKeyHex),
-                    verifiedAt = contact.verifiedAt,
-                    isVerifiedInPerson = contact.verifiedAt > 0L,
-                )
+        val localContactCardUri =
+            remember(identityState) {
+                if (identityState != null) {
+                    generateContactCardUri(
+                        userId = identityState!!.userId,
+                        displayName = "My Device (${identityState!!.userId})",
+                        masterPublicKeyHex = identityState!!.masterPublicKeyHex,
+                        encryptionPublicKeyHex = identityState!!.deviceEncryptionPublicKeyHex ?: "",
+                    )
+                } else {
+                    ""
+                }
             }
-        }
+
+        val contactItems =
+            remember(rawContacts) {
+                rawContacts.map { contact ->
+                    ContactCardItemState(
+                        userId = contact.userId,
+                        displayName = contact.displayName,
+                        masterPublicKeyHex = contact.masterPublicKeyHex,
+                        encryptionPublicKeyHex = contact.encryptionPublicKeyHex,
+                        rendezvousHint = contact.rendezvousHint,
+                        formattedFingerprint = formatFingerprint(contact.masterPublicKeyHex),
+                        verifiedAt = contact.verifiedAt,
+                        isVerifiedInPerson = contact.verifiedAt > 0L,
+                    )
+                }
+            }
 
         return State(
             localUser = identityState,
@@ -69,6 +73,5 @@ public class ContactsStateProducer(
         )
     }
 
-    @Composable
-    public operator fun invoke(): State = produce()
+    @Composable public operator fun invoke(): State = produce()
 }

@@ -5,6 +5,8 @@ import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.ChaCha20Poly1305
 import dev.whyoleg.cryptography.algorithms.XDH
 import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
+import kotlin.jvm.JvmName
+import kotlin.random.Random
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -16,12 +18,8 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import kotlin.jvm.JvmName
-import kotlin.random.Random
 
-/**
- * Role assigned to a member in a [RootAccessPolicy].
- */
+/** Role assigned to a member in a [RootAccessPolicy]. */
 public enum class AccessRole {
     Owner,
     Editor,
@@ -31,10 +29,10 @@ public enum class AccessRole {
 /**
  * Policy entry for a single member recorded in a [RootAccessPolicy].
  *
- * The [role] determines what operations the member may perform on root content.
- * [addedAt] is the Lamport timestamp when the membership was created.
- * [addedBy] identifies the owner who granted this membership.
- * [revokedAt] is the Lamport timestamp when the membership was revoked, or null if active.
+ * The [role] determines what operations the member may perform on root content. [addedAt] is the
+ * Lamport timestamp when the membership was created. [addedBy] identifies the owner who granted
+ * this membership. [revokedAt] is the Lamport timestamp when the membership was revoked, or null if
+ * active.
  */
 @Serializable
 public data class MemberPolicy(
@@ -45,11 +43,11 @@ public data class MemberPolicy(
 )
 
 /**
- * An X25519-encapsulated symmetric payload distributing the active Root Content Key
- * to an authorized collaborator's User Master Public Key.
+ * An X25519-encapsulated symmetric payload distributing the active Root Content Key to an
+ * authorized collaborator's User Master Public Key.
  *
- * The sender performs an X25519 ECDH with the recipient's public key to derive a shared
- * secret, then encrypts the Root Content Key with ChaCha20-Poly1305 using that shared secret.
+ * The sender performs an X25519 ECDH with the recipient's public key to derive a shared secret,
+ * then encrypts the Root Content Key with ChaCha20-Poly1305 using that shared secret.
  *
  * [epoch] is the monotonically increasing generation number for the Root Content Key.
  * [ephemeralSenderPubKey] is the sender's X25519 ephemeral public key used for this encapsulation.
@@ -67,8 +65,8 @@ public data class EncryptedKeyBox(
 /**
  * A recorded Root Content Key for a specific epoch, stored locally for historical decryption.
  *
- * When the key epoch advances, the previous key is retained so that historical commits
- * encrypted under the old epoch remain decryptable without full re-encryption.
+ * When the key epoch advances, the previous key is retained so that historical commits encrypted
+ * under the old epoch remain decryptable without full re-encryption.
  */
 @Serializable
 public data class EpochKeyRecord(
@@ -79,17 +77,15 @@ public data class EpochKeyRecord(
 /**
  * Result of authorizing a commit against a [RootAccessPolicy].
  *
- * Indicates whether the commit author is authorized to write and, if not,
- * the reason for rejection.
+ * Indicates whether the commit author is authorized to write and, if not, the reason for rejection.
  */
 public sealed class CommitAuthorizationResult {
     public data object Authorized : CommitAuthorizationResult()
+
     public data class Rejected(val reason: RejectionReason) : CommitAuthorizationResult()
 }
 
-/**
- * Reason why a commit was rejected by [RootAccessPolicy.verifyCommitAuthorized].
- */
+/** Reason why a commit was rejected by [RootAccessPolicy.verifyCommitAuthorized]. */
 public enum class RejectionReason {
     NotMember,
     ViewerCannotWrite,
@@ -99,8 +95,8 @@ public enum class RejectionReason {
 /**
  * Result of a [RootAccessPolicy.revokeMemberWithRatchet] operation.
  *
- * Contains the new epoch, the fresh Root Content Key, and the encrypted
- * key boxes for all remaining active members.
+ * Contains the new epoch, the fresh Root Content Key, and the encrypted key boxes for all remaining
+ * active members.
  */
 @Serializable
 public data class KeyRatchetResult(
@@ -112,18 +108,18 @@ public data class KeyRatchetResult(
 )
 
 /**
- * A root-level replicated access control declaration defining authorized User Master Identities
- * and their assigned roles (Owner, Editor, Viewer).
+ * A root-level replicated access control declaration defining authorized User Master Identities and
+ * their assigned roles (Owner, Editor, Viewer).
  *
- * This CRDT uses an LWWMap to store member policies keyed by the hex-encoded User Master Public Key.
- * The most recent role assignment wins on concurrent updates, providing deterministic convergence.
+ * This CRDT uses an LWWMap to store member policies keyed by the hex-encoded User Master Public
+ * Key. The most recent role assignment wins on concurrent updates, providing deterministic
+ * convergence.
  *
- * [rootId] identifies the root this policy governs.
- * [ownerId] is the hex-encoded User Master Public Key of the root creator (immutable owner).
- * [members] maps each member's hex-encoded public key to their [MemberPolicy].
- * [activeEpoch] is the current key epoch generation number.
- * [keyDistribution] maps each member's hex-encoded public key to their [EncryptedKeyBox].
- * [lamportClock] tracks the causal ordering of policy mutations.
+ * [rootId] identifies the root this policy governs. [ownerId] is the hex-encoded User Master Public
+ * Key of the root creator (immutable owner). [members] maps each member's hex-encoded public key to
+ * their [MemberPolicy]. [activeEpoch] is the current key epoch generation number. [keyDistribution]
+ * maps each member's hex-encoded public key to their [EncryptedKeyBox]. [lamportClock] tracks the
+ * causal ordering of policy mutations.
  */
 public data class RootAccessPolicy(
     public val rootId: String,
@@ -139,6 +135,7 @@ public data class RootAccessPolicy(
     public fun getKeyDistribution(): Map<String, EncryptedKeyBox> = keyDistribution
 
     override fun causalDots(): Set<Dot> = members.causalDots()
+
     override fun causalFloor(): VersionVector = members.causalFloor()
 
     override fun piece(other: RootAccessPolicy): RootAccessPolicy {
@@ -151,22 +148,22 @@ public data class RootAccessPolicy(
         for (k in allKeys) {
             val a = keyDistribution[k]
             val b = other.keyDistribution[k]
-            val chosen = when {
-                a == null -> b!!
-                b == null -> a
-                a.epoch > b.epoch -> a
-                b.epoch > a.epoch -> b
-                else -> {
-                    val cmp = compareByteArrays(a.ciphertext, b.ciphertext)
-                    if (cmp >= 0) a else b
+            val chosen =
+                when {
+                    a == null -> b!!
+                    b == null -> a
+                    a.epoch > b.epoch -> a
+                    b.epoch > a.epoch -> b
+                    else -> {
+                        val cmp = compareByteArrays(a.ciphertext, b.ciphertext)
+                        if (cmp >= 0) a else b
+                    }
                 }
-            }
             mergedDistribution[k] = chosen
         }
 
-        val mergedEpochKeys = (epochKeyStore + other.epochKeyStore)
-            .distinctBy { it.epoch }
-            .sortedBy { it.epoch }
+        val mergedEpochKeys =
+            (epochKeyStore + other.epochKeyStore).distinctBy { it.epoch }.sortedBy { it.epoch }
 
         return RootAccessPolicy(
             rootId = rootId,
@@ -231,8 +228,8 @@ public data class RootAccessPolicy(
     /**
      * Add a member to this root's access policy with the specified role.
      *
-     * This generates a new [EncryptedKeyBox] for the member by performing X25519 ECDH
-     * with their public key and encrypting the current Root Content Key.
+     * This generates a new [EncryptedKeyBox] for the member by performing X25519 ECDH with their
+     * public key and encrypting the current Root Content Key.
      *
      * @param replicaId the local replica identifier for CRDT ordering
      * @param memberEncryptionPublicKey the member's X25519 public key (raw bytes)
@@ -249,11 +246,12 @@ public data class RootAccessPolicy(
         lamportClock++
         val memberKeyHex = memberEncryptionPublicKey.toHexString()
 
-        val policy = MemberPolicy(
-            role = role,
-            addedAt = lamportClock,
-            addedBy = ownerId,
-        )
+        val policy =
+            MemberPolicy(
+                role = role,
+                addedAt = lamportClock,
+                addedBy = ownerId,
+            )
         val patch = members.set(ReplicaId(replicaId), lamportClock, memberKeyHex, policy)
         members = members.piece(patch.delta)
 
@@ -275,14 +273,16 @@ public data class RootAccessPolicy(
         newRole: AccessRole,
     ) {
         lamportClock++
-        val current = members[memberKeyHex]
-            ?: throw IllegalArgumentException("Member not found: $memberKeyHex")
+        val current =
+            members[memberKeyHex]
+                ?: throw IllegalArgumentException("Member not found: $memberKeyHex")
 
-        val updated = MemberPolicy(
-            role = newRole,
-            addedAt = current.addedAt,
-            addedBy = current.addedBy,
-        )
+        val updated =
+            MemberPolicy(
+                role = newRole,
+                addedAt = current.addedAt,
+                addedBy = current.addedBy,
+            )
         val patch = members.set(ReplicaId(replicaId), lamportClock, memberKeyHex, updated)
         members = members.piece(patch.delta)
     }
@@ -290,9 +290,9 @@ public data class RootAccessPolicy(
     /**
      * Remove a member from this root's access policy.
      *
-     * This removes the member's policy entry and their key box.
-     * For forward secrecy, prefer [revokeMemberWithRatchet], which also advances
-     * the key epoch and re-encrypts for remaining members.
+     * This removes the member's policy entry and their key box. For forward secrecy, prefer
+     * [revokeMemberWithRatchet], which also advances the key epoch and re-encrypts for remaining
+     * members.
      *
      * @param replicaId the local replica identifier for CRDT ordering
      * @param memberKeyHex the hex-encoded member public key to remove
@@ -314,34 +314,37 @@ public data class RootAccessPolicy(
     /**
      * Revoke a member and ratchet the key epoch for forward secrecy.
      *
-     * This marks the member as revoked in the policy (instead of removing them),
-     * advances the key epoch, generates a fresh Root Content Key, and produces
-     * new [EncryptedKeyBox] instances for all remaining active members.
+     * This marks the member as revoked in the policy (instead of removing them), advances the key
+     * epoch, generates a fresh Root Content Key, and produces new [EncryptedKeyBox] instances for
+     * all remaining active members.
      *
-     * The previous epoch key is preserved in [epochKeyStore] so that historical
-     * commits encrypted under the old epoch remain decryptable.
+     * The previous epoch key is preserved in [epochKeyStore] so that historical commits encrypted
+     * under the old epoch remain decryptable.
      *
      * @param replicaId the local replica identifier for CRDT ordering
      * @param memberKeyHex the hex-encoded member public key to revoke
      * @param newRootContentKey the fresh symmetric key for the new epoch
-     * @return a [KeyRatchetResult] containing the new epoch, new key, and key boxes for remaining members
+     * @return a [KeyRatchetResult] containing the new epoch, new key, and key boxes for remaining
+     *   members
      */
     public fun revokeMemberWithRatchet(
         replicaId: String,
         memberKeyHex: String,
         newRootContentKey: ByteArray,
     ): KeyRatchetResult {
-        val current = members[memberKeyHex]
-            ?: throw IllegalArgumentException("Member not found: $memberKeyHex")
+        val current =
+            members[memberKeyHex]
+                ?: throw IllegalArgumentException("Member not found: $memberKeyHex")
 
         // Mark the member as revoked
         lamportClock++
-        val revokedPolicy = MemberPolicy(
-            role = current.role,
-            addedAt = current.addedAt,
-            addedBy = current.addedBy,
-            revokedAt = lamportClock,
-        )
+        val revokedPolicy =
+            MemberPolicy(
+                role = current.role,
+                addedAt = current.addedAt,
+                addedBy = current.addedBy,
+                revokedAt = lamportClock,
+            )
         val patch = members.set(ReplicaId(replicaId), lamportClock, memberKeyHex, revokedPolicy)
         members = members.piece(patch.delta)
 
@@ -388,8 +391,9 @@ public data class RootAccessPolicy(
      * @return a [CommitAuthorizationResult] indicating whether the commit is authorized
      */
     public fun verifyCommitAuthorized(authorPublicKeyHex: String): CommitAuthorizationResult {
-        val policy = members[authorPublicKeyHex]
-            ?: return CommitAuthorizationResult.Rejected(RejectionReason.NotMember)
+        val policy =
+            members[authorPublicKeyHex]
+                ?: return CommitAuthorizationResult.Rejected(RejectionReason.NotMember)
 
         if (policy.revokedAt != null) {
             return CommitAuthorizationResult.Rejected(RejectionReason.Revoked)
@@ -402,28 +406,20 @@ public data class RootAccessPolicy(
         return CommitAuthorizationResult.Authorized
     }
 
-    /**
-     * Get the active (non-revoked) member keys.
-     */
+    /** Get the active (non-revoked) member keys. */
     public val activeMemberKeys: Set<String>
         get() = members.entries.filter { it.value.revokedAt == null }.keys.toSet()
 
-    /**
-     * Check if a member is active (not revoked).
-     */
+    /** Check if a member is active (not revoked). */
     public fun isActiveMember(memberKeyHex: String): Boolean {
         val policy = members[memberKeyHex] ?: return false
         return policy.revokedAt == null
     }
 
-    /**
-     * Get the role assigned to a member, or null if they are not a member.
-     */
+    /** Get the role assigned to a member, or null if they are not a member. */
     public fun getRole(memberKeyHex: String): AccessRole? = members[memberKeyHex]?.role
 
-    /**
-     * Check if a member is authorized to access this root.
-     */
+    /** Check if a member is authorized to access this root. */
     public fun isMember(memberKeyHex: String): Boolean = memberKeyHex in members.entries
 
     /**
@@ -437,14 +433,12 @@ public data class RootAccessPolicy(
         return policy.role == AccessRole.Owner || policy.role == AccessRole.Editor
     }
 
-    /**
-     * Get the encrypted key box for a member, if one exists.
-     */
+    /** Get the encrypted key box for a member, if one exists. */
     public fun getKeyBox(memberKeyHex: String): EncryptedKeyBox? = keyDistribution[memberKeyHex]
 
     /**
-     * Decrypt an [EncryptedKeyBox] using the recipient's X25519 private key
-     * to recover the Root Content Key.
+     * Decrypt an [EncryptedKeyBox] using the recipient's X25519 private key to recover the Root
+     * Content Key.
      *
      * @param keyBox the encrypted key box
      * @param recipientPrivateKey the recipient's X25519 private key
@@ -456,28 +450,38 @@ public data class RootAccessPolicy(
         recipientPrivateKey: XDH.PrivateKey,
     ): ByteArray? {
         return runCatching {
-            val senderPublicKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
-                .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, keyBox.ephemeralSenderPubKey)
+            val senderPublicKey =
+                xdh.publicKeyDecoder(XDH.Curve.X25519)
+                    .decodeFromByteArrayBlocking(
+                        XDH.PublicKey.Format.RAW,
+                        keyBox.ephemeralSenderPubKey,
+                    )
 
-            val sharedSecret = recipientPrivateKey.sharedSecretGenerator()
-                .generateSharedSecretBlocking(senderPublicKey)
+            val sharedSecret =
+                recipientPrivateKey
+                    .sharedSecretGenerator()
+                    .generateSharedSecretBlocking(senderPublicKey)
 
             val contentKey = deriveContentKey(sharedSecret)
-            val cipher = chacha.keyDecoder().decodeFromByteArrayBlocking(
-                ChaCha20Poly1305.Key.Format.RAW,
-                contentKey
-            )
+            val cipher =
+                chacha
+                    .keyDecoder()
+                    .decodeFromByteArrayBlocking(
+                        ChaCha20Poly1305.Key.Format.RAW,
+                        contentKey,
+                    )
 
             cipher.cipher().decryptWithIvBlocking(keyBox.nonce, keyBox.ciphertext)
-        }.getOrNull()
+        }
+            .getOrNull()
     }
 
     /**
      * Merge remote policy state into this instance.
      *
-     * This applies the union of both peers' member LWWMaps and key distributions,
-     * ensuring deterministic convergence. The higher epoch value wins.
-     * Epoch key stores are merged to preserve historical decryption capability.
+     * This applies the union of both peers' member LWWMaps and key distributions, ensuring
+     * deterministic convergence. The higher epoch value wins. Epoch key stores are merged to
+     * preserve historical decryption capability.
      *
      * @param remoteMembers the remote peer's member LWWMap
      * @param remoteEpoch the remote peer's active key epoch
@@ -496,13 +500,13 @@ public data class RootAccessPolicy(
 
         val epochChanged = remoteEpoch > activeEpoch
 
-        val distChanged = keyDistribution.entries.any { (k, v) ->
-            remoteKeyDistribution[k] != v
-        } || remoteKeyDistribution.any { (k, _) -> k !in keyDistribution }
+        val distChanged =
+            keyDistribution.entries.any { (k, v) ->
+                remoteKeyDistribution[k] != v
+            } || remoteKeyDistribution.any { (k, _) -> k !in keyDistribution }
 
-        val mergedEpochKeys = (epochKeyStore + remoteEpochKeyStore)
-            .distinctBy { it.epoch }
-            .sortedBy { it.epoch }
+        val mergedEpochKeys =
+            (epochKeyStore + remoteEpochKeyStore).distinctBy { it.epoch }.sortedBy { it.epoch }
         val epochKeysChanged = mergedEpochKeys != epochKeyStore
 
         members = mergedMembers
@@ -544,9 +548,7 @@ public data class RootAccessPolicy(
 
     // -- Internal crypto helpers --
 
-    /**
-     * Encrypt the Root Content Key for a recipient using X25519 ECDH + ChaCha20-Poly1305.
-     */
+    /** Encrypt the Root Content Key for a recipient using X25519 ECDH + ChaCha20-Poly1305. */
     @OptIn(DelicateCryptographyApi::class)
     private fun encryptKeyBox(
         rootContentKey: ByteArray,
@@ -555,17 +557,23 @@ public data class RootAccessPolicy(
     ): EncryptedKeyBox {
         val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
 
-        val recipientPublicKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
-            .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, recipientPublicKeyBytes)
+        val recipientPublicKey =
+            xdh.publicKeyDecoder(XDH.Curve.X25519)
+                .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, recipientPublicKeyBytes)
 
-        val sharedSecret = ephemeralKeyPair.privateKey.sharedSecretGenerator()
-            .generateSharedSecretBlocking(recipientPublicKey)
+        val sharedSecret =
+            ephemeralKeyPair.privateKey
+                .sharedSecretGenerator()
+                .generateSharedSecretBlocking(recipientPublicKey)
 
         val contentKey = deriveContentKey(sharedSecret)
-        val cipher = chacha.keyDecoder().decodeFromByteArrayBlocking(
-            ChaCha20Poly1305.Key.Format.RAW,
-            contentKey
-        )
+        val cipher =
+            chacha
+                .keyDecoder()
+                .decodeFromByteArrayBlocking(
+                    ChaCha20Poly1305.Key.Format.RAW,
+                    contentKey,
+                )
 
         val nonceBytes = ByteArray(12).also { Random.nextBytes(it) }
 
@@ -573,9 +581,10 @@ public data class RootAccessPolicy(
 
         return EncryptedKeyBox(
             epoch = epoch,
-            ephemeralSenderPubKey = ephemeralKeyPair.publicKey.encodeToByteArrayBlocking(
-                XDH.PublicKey.Format.RAW
-            ),
+            ephemeralSenderPubKey =
+                ephemeralKeyPair.publicKey.encodeToByteArrayBlocking(
+                    XDH.PublicKey.Format.RAW,
+                ),
             ciphertext = ciphertext,
             nonce = nonceBytes,
         )
@@ -584,9 +593,9 @@ public data class RootAccessPolicy(
     /**
      * Derive a ChaCha20-Poly1305 content key (32 bytes) from an X25519 shared secret.
      *
-     * Uses a simple truncation of the shared secret bytes, which is sufficient for
-     * key encapsulation where the shared secret is already 32 bytes for X25519.
-     * For production use, HKDF would be preferred.
+     * Uses a simple truncation of the shared secret bytes, which is sufficient for key
+     * encapsulation where the shared secret is already 32 bytes for X25519. For production use,
+     * HKDF would be preferred.
      */
     private fun deriveContentKey(sharedSecret: ByteString): ByteArray {
         return sharedSecret.toByteArray()
@@ -595,86 +604,89 @@ public data class RootAccessPolicy(
     public companion object {
         private val json = Json { ignoreUnknownKeys = true }
 
-        /**
-         * Create a new [RootAccessPolicy] with the owner as the sole initial member.
-         */
+        /** Create a new [RootAccessPolicy] with the owner as the sole initial member. */
         public fun create(
             replicaId: String,
             rootId: String,
             ownerId: ByteArray,
         ): RootAccessPolicy {
             return RootAccessPolicy(
-                rootId = rootId,
-                ownerId = ownerId,
-            ).also { policy ->
-                policy.lamportClock = 1
-                val ownerPolicy = MemberPolicy(
-                    role = AccessRole.Owner,
-                    addedAt = 1,
-                    addedBy = ownerId,
+                    rootId = rootId,
+                    ownerId = ownerId,
                 )
-                val patch = policy.members.set(
-                    ReplicaId(replicaId),
-                    1,
-                    ownerId.toHexString(),
-                    ownerPolicy
-                )
-                policy.members = policy.members.piece(patch.delta)
-            }
+                .also { policy ->
+                    policy.lamportClock = 1
+                    val ownerPolicy =
+                        MemberPolicy(
+                            role = AccessRole.Owner,
+                            addedAt = 1,
+                            addedBy = ownerId,
+                        )
+                    val patch =
+                        policy.members.set(
+                            ReplicaId(replicaId),
+                            1,
+                            ownerId.toHexString(),
+                            ownerPolicy,
+                        )
+                    policy.members = policy.members.piece(patch.delta)
+                }
         }
 
-        /**
-         * Generate a fresh 32-byte symmetric Root Content Key.
-         */
+        /** Generate a fresh 32-byte symmetric Root Content Key. */
         public fun generateRootContentKey(): ByteArray {
             KuiltCryptoProviderInitializer.init()
             return CryptographyProvider.Default.get(ChaCha20Poly1305)
-                .keyGenerator().generateKeyBlocking()
+                .keyGenerator()
+                .generateKeyBlocking()
                 .encodeToByteArrayBlocking(ChaCha20Poly1305.Key.Format.RAW)
         }
 
-        /**
-         * Serialize the policy state to JSON bytes for durable storage or replication.
-         */
+        /** Serialize the policy state to JSON bytes for durable storage or replication. */
         public fun serialize(policy: RootAccessPolicy): ByteArray {
-            val state = PolicySnapshot(
-                rootId = policy.rootId,
-                ownerId = policy.ownerId.toHexString(),
-                membersJson = json.encodeToString(
-                    LWWMap.serializer(String.serializer(), MemberPolicy.serializer()),
-                    policy.members
-                ),
-                activeEpoch = policy.activeEpoch,
-                keyDistributionJson = json.encodeToString(
-                    MapSerializer(String.serializer(), EncryptedKeyBox.serializer()),
-                    policy.keyDistribution
-                ),
-                lamportClock = policy.lamportClock,
-                epochKeyStoreJson = json.encodeToString(
-                    ListSerializer(EpochKeyRecord.serializer()),
-                    policy.epochKeyStore
-                ),
-            )
+            val state =
+                PolicySnapshot(
+                    rootId = policy.rootId,
+                    ownerId = policy.ownerId.toHexString(),
+                    membersJson =
+                        json.encodeToString(
+                            LWWMap.serializer(String.serializer(), MemberPolicy.serializer()),
+                            policy.members,
+                        ),
+                    activeEpoch = policy.activeEpoch,
+                    keyDistributionJson =
+                        json.encodeToString(
+                            MapSerializer(String.serializer(), EncryptedKeyBox.serializer()),
+                            policy.keyDistribution,
+                        ),
+                    lamportClock = policy.lamportClock,
+                    epochKeyStoreJson =
+                        json.encodeToString(
+                            ListSerializer(EpochKeyRecord.serializer()),
+                            policy.epochKeyStore,
+                        ),
+                )
             return json.encodeToString(state).encodeToByteArray()
         }
 
-        /**
-         * Deserialize a [RootAccessPolicy] from JSON bytes.
-         */
+        /** Deserialize a [RootAccessPolicy] from JSON bytes. */
         public fun deserialize(bytes: ByteArray): RootAccessPolicy {
             val state = json.decodeFromString<PolicySnapshot>(bytes.decodeToString())
-            val members = json.decodeFromString<LWWMap<String, MemberPolicy>>(
-                LWWMap.serializer(String.serializer(), MemberPolicy.serializer()),
-                state.membersJson
-            )
-            val keyDistribution = json.decodeFromString<Map<String, EncryptedKeyBox>>(
-                MapSerializer(String.serializer(), EncryptedKeyBox.serializer()),
-                state.keyDistributionJson
-            )
-            val epochKeyStore = json.decodeFromString<List<EpochKeyRecord>>(
-                ListSerializer(EpochKeyRecord.serializer()),
-                state.epochKeyStoreJson
-            )
+            val members =
+                json.decodeFromString<LWWMap<String, MemberPolicy>>(
+                    LWWMap.serializer(String.serializer(), MemberPolicy.serializer()),
+                    state.membersJson,
+                )
+            val keyDistribution =
+                json.decodeFromString<Map<String, EncryptedKeyBox>>(
+                    MapSerializer(String.serializer(), EncryptedKeyBox.serializer()),
+                    state.keyDistributionJson,
+                )
+            val epochKeyStore =
+                json.decodeFromString<List<EpochKeyRecord>>(
+                    ListSerializer(EpochKeyRecord.serializer()),
+                    state.epochKeyStoreJson,
+                )
             return RootAccessPolicy(
                 rootId = state.rootId,
                 ownerId = state.ownerId.hexToByteArray(),
@@ -699,10 +711,12 @@ private data class PolicySnapshot(
     val epochKeyStoreJson: String = "[]",
 )
 
-internal fun ByteArray.toHexString(): String = joinToString("") { byte ->
-    val hexChars = "0123456789abcdef"
-    hexChars[(byte.toInt() ushr 4) and 0xF].toString() + hexChars[byte.toInt() and 0xF].toString()
-}
+internal fun ByteArray.toHexString(): String =
+    joinToString("") { byte ->
+        val hexChars = "0123456789abcdef"
+        hexChars[(byte.toInt() ushr 4) and 0xF].toString() +
+            hexChars[byte.toInt() and 0xF].toString()
+    }
 
 internal fun String.hexToByteArray(): ByteArray {
     require(length % 2 == 0) { "Hex string must have even length" }

@@ -3,17 +3,17 @@ package io.github.ptitjes.lava.ui.theme
 import androidx.compose.ui.graphics.Color
 import io.github.ptitjes.lava.core.presence.CollaboratorPalette
 
-/**
- * Compose Color mappings for the deterministic 12-slot collaborator perceptual palette.
- */
+/** Compose Color mappings for the deterministic 12-slot collaborator perceptual palette. */
 public object CollaboratorThemeColors {
-    public val Dark: List<Color> = CollaboratorPalette.darkThemeHexColors.map { hex ->
-        Color(parseColorHex(hex))
-    }
+    public val Dark: List<Color> =
+        CollaboratorPalette.darkThemeHexColors.map { hex ->
+            Color(parseColorHex(hex))
+        }
 
-    public val Light: List<Color> = CollaboratorPalette.lightThemeHexColors.map { hex ->
-        Color(parseColorHex(hex))
-    }
+    public val Light: List<Color> =
+        CollaboratorPalette.lightThemeHexColors.map { hex ->
+            Color(parseColorHex(hex))
+        }
 
     public fun colorForPeer(peerId: String, isDark: Boolean = true): Color {
         val slot = CollaboratorPalette.slotForPeer(peerId)

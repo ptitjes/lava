@@ -29,22 +29,37 @@ public data class EditorGridScreen(
         ) : Event
 
         public data class CloseTab(val tabId: String) : Event
+
         public data class SelectTab(val leafId: String, val tabId: String) : Event
+
         public data class FocusPane(val leafId: String) : Event
+
         public data class PinTab(val tabId: String) : Event
+
         public data class UnpinTab(val tabId: String) : Event
+
         public data class SplitPane(val leafId: String, val orientation: SplitOrientation) : Event
+
         public data class SetSplitRatio(val splitId: String, val ratio: Float) : Event
+
         public data class StartTabDrag(val tab: EditorTab) : Event
-        public data class UpdateTabDrag(val targetLeafId: String?, val quadrant: DockQuadrant?) : Event
+
+        public data class UpdateTabDrag(val targetLeafId: String?, val quadrant: DockQuadrant?) :
+            Event
+
         public data class EndTabDrag(val targetLeafId: String?, val quadrant: DockQuadrant?) : Event
-        public data class TearOffTab(val tabId: String, val bounds: WindowBounds = WindowBounds()) : Event
+
+        public data class TearOffTab(val tabId: String, val bounds: WindowBounds = WindowBounds()) :
+            Event
+
         public data class CloseDetachedWindow(val windowId: String) : Event
+
         public data class DockDetachedWindow(
             val windowId: String,
             val targetLeafId: String,
             val quadrant: DockQuadrant = DockQuadrant.CENTER,
         ) : Event
+
         public data class RestoreGeometry(val geometry: WorkspaceGeometry) : Event
     }
 
@@ -53,7 +68,8 @@ public data class EditorGridScreen(
         val hoveredLeafId: String? = null,
         val quadrant: DockQuadrant? = null,
     ) {
-        public val targetLeafId: String? get() = hoveredLeafId
+        public val targetLeafId: String?
+            get() = hoveredLeafId
     }
 
     public data class State(

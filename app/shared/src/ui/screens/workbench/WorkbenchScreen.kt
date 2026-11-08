@@ -27,29 +27,57 @@ public data class WorkbenchScreen(
 
     public sealed interface Event : CircuitUiEvent {
         public data class NavigateTo(val screen: Screen) : Event
-        public data class SelectDocument(val rootId: String, val docId: String, val initialFragment: String? = null) : Event
+
+        public data class SelectDocument(
+            val rootId: String,
+            val docId: String,
+            val initialFragment: String? = null,
+        ) : Event
+
         public data object NavigateBack : Event
+
         public data object NavigateForward : Event
+
         public data class RecordNavPosition(val position: NavPosition) : Event
+
         public data class SelectBreadcrumbSibling(val sibling: BreadcrumbSibling) : Event
+
         public data class NavigateToBreadcrumb(val segment: BreadcrumbSegment) : Event
+
         public data class UpdateActiveHeading(val heading: String?) : Event
+
         public data class SelectActivity(val activity: ActivityItem) : Event
+
         public data object ToggleSidebar : Event
+
         public data class SetSidebarWidth(val widthDp: Float) : Event
+
         public data object ToggleInspector : Event
+
         public data class SelectInspectorTab(val tab: InspectorTab) : Event
+
         public data class ToggleInspectorSection(val section: InspectorSection) : Event
+
         public data class SetInspectorWidth(val widthDp: Float) : Event
+
         public data object TriggerQuickSwitcher : Event
+
         public data object DismissQuickSwitcher : Event
+
         public data object ToggleDiagnosticsDrawer : Event
+
         public data class SetDiagnosticsDrawerOpen(val isOpen: Boolean) : Event
+
         public data class OpenShareRoot(val rootId: String) : Event
+
         public data object DismissShareRoot : Event
+
         public data class ShowOverlay(val overlay: WorkbenchOverlay) : Event
+
         public data object DismissOverlay : Event
+
         public data class UpdateCursorPosition(val position: CursorPosition?) : Event
+
         public data class UpdateWordCount(val count: Int) : Event
     }
 
@@ -79,7 +107,8 @@ public data class WorkbenchScreen(
         val expandedInspectorSections: Set<InspectorSection> = inspectorState.expandedSections,
         val incomingBacklinks: List<BacklinkGroupState> = inspectorState.incomingBacklinks,
         val outgoingReferences: List<OutgoingReferenceState> = inspectorState.outgoingReferences,
-        val semanticAssertions: List<SemanticAssertionGroupState> = inspectorState.semanticAssertions,
+        val semanticAssertions: List<SemanticAssertionGroupState> =
+            inspectorState.semanticAssertions,
         val unlinkedMentions: List<UnlinkedMentionItemState> = inspectorState.unlinkedMentions,
         val collaborators: List<CollaboratorRosterItem> = inspectorState.collaborators,
         val eventSink: (Event) -> Unit = {},

@@ -5,17 +5,13 @@ import io.github.ptitjes.lava.core.editor.model.EditorBlock
 import io.github.ptitjes.lava.core.editor.model.EditorSpan
 import io.github.ptitjes.lava.core.editor.model.SpanStyleType
 
-/**
- * Coordinate pointing to a specific character offset within a specific block.
- */
+/** Coordinate pointing to a specific character offset within a specific block. */
 public data class BlockCoordinate(
     val blockId: String,
     val offsetInBlock: Int,
 )
 
-/**
- * Caret placement bias when resolving positions at span boundaries.
- */
+/** Caret placement bias when resolving positions at span boundaries. */
 public enum class CaretBias {
     /** Place caret before boundary or inside backward span */
     Backward,
@@ -23,9 +19,7 @@ public enum class CaretBias {
     Forward,
 }
 
-/**
- * Result of resolving an insertion target at a given coordinate.
- */
+/** Result of resolving an insertion target at a given coordinate. */
 public data class InsertionTarget(
     val unicodeIndex: Int,
     val entityIndex: Int,
@@ -37,27 +31,28 @@ public data class InsertionTarget(
 /**
  * Dual-Coordinate Caret Translator and Peritext Boundary Expansion engine.
  *
- * Provides bidirectional translation between visible Unicode Caret Indices and
- * internal CRDT Entity Indices, mapping document and block coordinates, and
- * strictly enforcing Peritext boundary expansion rules:
- * - Formatting styles (Bold, Italic, Code, etc. with ExpandBehavior.Both/After)
- *   inherit across contiguous typing boundaries.
- * - Linked Data semantic annotations (Subject, Predicate, Class with ExpandBehavior.None)
- *   strictly prevent style expansion outside anchor boundaries.
+ * Provides bidirectional translation between visible Unicode Caret Indices and internal CRDT Entity
+ * Indices, mapping document and block coordinates, and strictly enforcing Peritext boundary
+ * expansion rules:
+ * - Formatting styles (Bold, Italic, Code, etc. with ExpandBehavior.Both/After) inherit across
+ *   contiguous typing boundaries.
+ * - Linked Data semantic annotations (Subject, Predicate, Class with ExpandBehavior.None) strictly
+ *   prevent style expansion outside anchor boundaries.
  */
 public class DualCoordinateTranslator(
     private var blocks: List<EditorBlock> = emptyList(),
     private var globalSpans: List<EditorSpan> = emptyList(),
 ) {
 
-    public fun updateBlocks(newBlocks: List<EditorBlock>, newGlobalSpans: List<EditorSpan> = emptyList()) {
+    public fun updateBlocks(
+        newBlocks: List<EditorBlock>,
+        newGlobalSpans: List<EditorSpan> = emptyList(),
+    ) {
         blocks = newBlocks
         globalSpans = newGlobalSpans
     }
 
-    /**
-     * Map a document-level Unicode offset to a [BlockCoordinate].
-     */
+    /** Map a document-level Unicode offset to a [BlockCoordinate]. */
     public fun unicodeToBlockCoordinate(docUnicodeIndex: Int): BlockCoordinate {
         if (blocks.isEmpty()) return BlockCoordinate("block-0", 0)
 
@@ -74,9 +69,7 @@ public class DualCoordinateTranslator(
         return BlockCoordinate(lastBlock.id, lastBlock.text.length)
     }
 
-    /**
-     * Map a [BlockCoordinate] back to a document-level Unicode offset.
-     */
+    /** Map a [BlockCoordinate] back to a document-level Unicode offset. */
     public fun blockCoordinateToUnicode(coordinate: BlockCoordinate): Int {
         val block = blocks.firstOrNull { it.id == coordinate.blockId }
         return if (block != null) {
@@ -87,8 +80,8 @@ public class DualCoordinateTranslator(
     }
 
     /**
-     * Convert visible Unicode index to CRDT Entity Index.
-     * Takes into account anchor pairs (start/end) stored before or at this position.
+     * Convert visible Unicode index to CRDT Entity Index. Takes into account anchor pairs
+     * (start/end) stored before or at this position.
      */
     public fun unicodeToEntityIndex(
         unicodeIndex: Int,
@@ -101,7 +94,11 @@ public class DualCoordinateTranslator(
             // Start anchor marker
             if (span.start < unicodeIndex) {
                 entityIndex++
-            } else if (span.start == unicodeIndex && bias == CaretBias.Backward && span.expand != ExpandBehavior.None) {
+            } else if (
+                span.start == unicodeIndex &&
+                    bias == CaretBias.Backward &&
+                    span.expand != ExpandBehavior.None
+            ) {
                 entityIndex++
             }
 
@@ -110,7 +107,8 @@ public class DualCoordinateTranslator(
                 entityIndex++
             } else if (span.end == unicodeIndex) {
                 if (span.expand == ExpandBehavior.None) {
-                    // For ExpandBehavior.None (semantic annotations), insertion at trailing boundary
+                    // For ExpandBehavior.None (semantic annotations), insertion at trailing
+                    // boundary
                     // must place the character AFTER the EndAnchor to prevent style expansion.
                     entityIndex++
                 } else if (bias == CaretBias.Forward) {
@@ -122,9 +120,7 @@ public class DualCoordinateTranslator(
         return entityIndex
     }
 
-    /**
-     * Convert CRDT Entity Index back to visible Unicode index.
-     */
+    /** Convert CRDT Entity Index back to visible Unicode index. */
     public fun entityToUnicodeIndex(entityIndex: Int): Int {
         var unicodeIndex = entityIndex
 
@@ -143,9 +139,7 @@ public class DualCoordinateTranslator(
         return unicodeIndex.coerceAtLeast(0)
     }
 
-    /**
-     * Resolve insertion target and formatting style inheritance at a Unicode index.
-     */
+    /** Resolve insertion target and formatting style inheritance at a Unicode index. */
     public fun resolveInsertion(
         unicodeIndex: Int,
         bias: CaretBias = CaretBias.Backward,
@@ -166,7 +160,9 @@ public class DualCoordinateTranslator(
                     inheritedStyles.add(span.style)
                 }
                 isAtStart -> {
-                    if (span.expand == ExpandBehavior.Both || span.expand == ExpandBehavior.Before) {
+                    if (
+                        span.expand == ExpandBehavior.Both || span.expand == ExpandBehavior.Before
+                    ) {
                         inheritedStyles.add(span.style)
                     } else if (span.expand == ExpandBehavior.None) {
                         nonExpanding.add(span)
@@ -191,9 +187,7 @@ public class DualCoordinateTranslator(
         )
     }
 
-    /**
-     * Check if typing at [unicodeIndex] should expand a given [span].
-     */
+    /** Check if typing at [unicodeIndex] should expand a given [span]. */
     public fun shouldExpandSpanAt(span: EditorSpan, unicodeIndex: Int): Boolean {
         if (unicodeIndex < span.start || unicodeIndex > span.end) return false
         if (unicodeIndex > span.start && unicodeIndex < span.end) return true

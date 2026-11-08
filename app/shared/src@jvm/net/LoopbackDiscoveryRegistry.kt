@@ -7,9 +7,8 @@ import kotlinx.coroutines.flow.update
 import us.tractat.kuilt.mdns.MDNSAdvertisement
 
 /**
- * In-process loopback discovery registry ensuring that multiple JVM instances within
- * the same host process can discover each other symmetrically even when local multicast
- * is blocked or restricted.
+ * In-process loopback discovery registry ensuring that multiple JVM instances within the same host
+ * process can discover each other symmetrically even when local multicast is blocked or restricted.
  */
 public object LoopbackDiscoveryRegistry {
     private val activeAds = MutableStateFlow<Set<MDNSAdvertisement>>(emptySet())

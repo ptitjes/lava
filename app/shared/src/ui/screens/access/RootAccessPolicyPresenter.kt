@@ -19,7 +19,6 @@ import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
-import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import io.github.ptitjes.lava.ui.screens.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
@@ -33,7 +32,6 @@ public class RootAccessPolicyPresenter(
     @Assisted private val screen: RootAccessPolicyScreen,
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<RootAccessPolicyScreen.State> {
-
 
     public constructor(
         accessPolicyStore: AccessPolicyStore,
@@ -63,39 +61,48 @@ public class RootAccessPolicyPresenter(
         var isInviteCopied by retain { mutableStateOf(false) }
         var inviteUri by retain { mutableStateOf("") }
         var activeDialog by retain { mutableStateOf<RootAccessPolicyScreen.Dialog?>(null) }
-        var rotationFeedback by retain { mutableStateOf<RootAccessPolicyScreen.EpochRotationFeedback?>(null) }
+        var rotationFeedback by retain {
+            mutableStateOf<RootAccessPolicyScreen.EpochRotationFeedback?>(null)
+        }
 
         val contactsState = contactsProducer()
         val currentUserId = contactsState.localUser?.userId ?: "self"
         val contacts = contactsState.contactItems
 
-        val policy by accessPolicyStore.observePolicy(screen.rootId).collectAsRetainedState(
-            RootAccessPolicyState(rootId = screen.rootId)
-        )
+        val policy by
+            accessPolicyStore
+                .observePolicy(screen.rootId)
+                .collectAsRetainedState(
+                    RootAccessPolicyState(rootId = screen.rootId),
+                )
 
         LaunchedEffect(screen.rootId, policy.epoch) {
-            val uri = accessPolicyStore.getRootInviteUri(screen.rootId)
-                ?: "lava:root?id=${screen.rootId}&name=SharedRoot&addr=ws://127.0.0.1:8080&key=defaultKey"
+            val uri =
+                accessPolicyStore.getRootInviteUri(screen.rootId)
+                    ?: "lava:root?id=${screen.rootId}&name=SharedRoot&addr=ws://127.0.0.1:8080&key=defaultKey"
             inviteUri = uri
         }
 
         val userMember = policy.members.firstOrNull { it.userId == currentUserId }
         val isOwner = userMember?.role == AccessRole.Owner || policy.members.isEmpty()
 
-        val memberItems = remember(policy, contacts, currentUserId) {
-            policy.members.map { member ->
-                val matchedContact = contacts.firstOrNull { it.userId == member.userId }
-                MemberPolicyItemState(
-                    userId = member.userId,
-                    displayName = matchedContact?.displayName ?: member.userId,
-                    role = member.role,
-                    formattedFingerprint = matchedContact?.formattedFingerprint ?: formatFingerprint(member.userId),
-                    addedAt = member.addedAt,
-                    isRevoked = member.isRevoked,
-                    isCurrentMember = member.userId == currentUserId,
-                )
+        val memberItems =
+            remember(policy, contacts, currentUserId) {
+                policy.members.map { member ->
+                    val matchedContact = contacts.firstOrNull { it.userId == member.userId }
+                    MemberPolicyItemState(
+                        userId = member.userId,
+                        displayName = matchedContact?.displayName ?: member.userId,
+                        role = member.role,
+                        formattedFingerprint =
+                            matchedContact?.formattedFingerprint
+                                ?: formatFingerprint(member.userId),
+                        addedAt = member.addedAt,
+                        isRevoked = member.isRevoked,
+                        isCurrentMember = member.userId == currentUserId,
+                    )
+                }
             }
-        }
 
         return RootAccessPolicyScreen.State(
             rootId = screen.rootId,
@@ -150,17 +157,19 @@ public class RootAccessPolicyPresenter(
                     is RootAccessPolicyScreen.Event.SelectContactToAdd -> {
                         val current = activeDialog as? RootAccessPolicyScreen.Dialog.AddMember
                         if (current != null) {
-                            activeDialog = current.copy(
-                                selectedContact = event.contact,
-                                userIdInput = event.contact?.userId ?: current.userIdInput,
-                            )
+                            activeDialog =
+                                current.copy(
+                                    selectedContact = event.contact,
+                                    userIdInput = event.contact?.userId ?: current.userIdInput,
+                                )
                         }
                     }
                     is RootAccessPolicyScreen.Event.CopyInviteUri -> {
                         isInviteCopied = true
                     }
                     is RootAccessPolicyScreen.Event.RequestRevokeMember -> {
-                        activeDialog = RootAccessPolicyScreen.Dialog.ConfirmRevoke(target = event.member)
+                        activeDialog =
+                            RootAccessPolicyScreen.Dialog.ConfirmRevoke(target = event.member)
                     }
                     is RootAccessPolicyScreen.Event.ConfirmRevokeMember -> {
                         val current = activeDialog as? RootAccessPolicyScreen.Dialog.ConfirmRevoke
@@ -169,13 +178,16 @@ public class RootAccessPolicyPresenter(
                         }
                         scope.launch {
                             try {
-                                val ratchet = accessPolicyStore.revokeAccess(screen.rootId, event.userId)
+                                val ratchet =
+                                    accessPolicyStore.revokeAccess(screen.rootId, event.userId)
                                 if (ratchet != null) {
-                                    rotationFeedback = RootAccessPolicyScreen.EpochRotationFeedback(ratchet)
+                                    rotationFeedback =
+                                        RootAccessPolicyScreen.EpochRotationFeedback(ratchet)
                                 }
                                 activeDialog = null
                             } finally {
-                                val active = activeDialog as? RootAccessPolicyScreen.Dialog.ConfirmRevoke
+                                val active =
+                                    activeDialog as? RootAccessPolicyScreen.Dialog.ConfirmRevoke
                                 if (active != null) {
                                     activeDialog = active.copy(isRevoking = false)
                                 }

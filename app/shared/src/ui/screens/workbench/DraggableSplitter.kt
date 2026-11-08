@@ -34,50 +34,47 @@ public fun DraggableSplitter(
     val isDragged by interactionSource.collectIsDraggedAsState()
 
     val colors = LavaTheme.colors
-    val dividerColor = when {
-        isDragged -> colors.splitterActive
-        isHovered -> colors.splitterHover
-        else -> colors.splitterDefault
-    }
+    val dividerColor =
+        when {
+            isDragged -> colors.splitterActive
+            isHovered -> colors.splitterHover
+            else -> colors.splitterDefault
+        }
 
     if (orientation == Orientation.Horizontal) {
         Box(
-            modifier = modifier
-                .fillMaxHeight()
-                .width(hitWidth)
-                .hoverable(interactionSource)
-                .draggable(
-                    state = rememberDraggableState { delta -> onDelta(delta) },
-                    orientation = Orientation.Horizontal,
-                    interactionSource = interactionSource,
-                ),
+            modifier =
+                modifier
+                    .fillMaxHeight()
+                    .width(hitWidth)
+                    .hoverable(interactionSource)
+                    .draggable(
+                        state = rememberDraggableState { delta -> onDelta(delta) },
+                        orientation = Orientation.Horizontal,
+                        interactionSource = interactionSource,
+                    ),
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(visualWidth)
-                    .background(dividerColor)
+                modifier = Modifier.fillMaxHeight().width(visualWidth).background(dividerColor),
             )
         }
     } else {
         Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(hitWidth)
-                .hoverable(interactionSource)
-                .draggable(
-                    state = rememberDraggableState { delta -> onDelta(delta) },
-                    orientation = Orientation.Vertical,
-                    interactionSource = interactionSource,
-                ),
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .height(hitWidth)
+                    .hoverable(interactionSource)
+                    .draggable(
+                        state = rememberDraggableState { delta -> onDelta(delta) },
+                        orientation = Orientation.Vertical,
+                        interactionSource = interactionSource,
+                    ),
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(visualWidth)
-                    .background(dividerColor)
+                modifier = Modifier.fillMaxWidth().height(visualWidth).background(dividerColor),
             )
         }
     }

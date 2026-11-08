@@ -5,6 +5,9 @@ import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,19 +18,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 
 /**
  * SQLite Quad Store projection for Linked Data semantic graph indexing.
  *
- * Semantic annotations from MD-LD entity spans are projected into the
- * `ld_quads` table with indexed (subject, predicate, object) triples
- * for sub-millisecond forward connection, backlink, and typed relationship queries.
+ * Semantic annotations from MD-LD entity spans are projected into the `ld_quads` table with indexed
+ * (subject, predicate, object) triples for sub-millisecond forward connection, backlink, and typed
+ * relationship queries.
  *
- * Updates are debounced with a 300ms trailing-edge window to coalesce
- * rapid typing bursts into single SQLite transactions.
+ * Updates are debounced with a 300ms trailing-edge window to coalesce rapid typing bursts into
+ * single SQLite transactions.
  *
  * Acts as a read-optimized cache — fully reconstructible from authoritative CRDT snapshots.
  */
@@ -40,7 +40,8 @@ public class QuadStoreProjection(
 ) : AutoCloseable {
 
     public companion object {
-        private const val CREATE_LD_QUADS: String = """
+        private const val CREATE_LD_QUADS: String =
+            """
             CREATE TABLE IF NOT EXISTS ld_quads (
                 doc_id TEXT NOT NULL,
                 subject TEXT NOT NULL,
@@ -52,27 +53,29 @@ public class QuadStoreProjection(
             )
         """
 
-        private const val CREATE_IDX_SPO: String = """
+        private const val CREATE_IDX_SPO: String =
+            """
             CREATE INDEX IF NOT EXISTS idx_quads_spo ON ld_quads(subject, predicate, object)
         """
 
-        private const val CREATE_IDX_OPS: String = """
+        private const val CREATE_IDX_OPS: String =
+            """
             CREATE INDEX IF NOT EXISTS idx_quads_ops ON ld_quads(object, predicate, subject)
         """
 
-        private const val CREATE_IDX_PSO: String = """
+        private const val CREATE_IDX_PSO: String =
+            """
             CREATE INDEX IF NOT EXISTS idx_quads_pso ON ld_quads(predicate, subject, object)
         """
 
-        /**
-         * Create the ld_quads table and all required indices.
-         */
+        /** Create the ld_quads table and all required indices. */
         public suspend fun createTables(
             driver: SqlDriver,
             sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
-        ): Unit = withContext(sqliteDispatcher) {
-            createTablesOnDispatcher(driver)
-        }
+        ): Unit =
+            withContext(sqliteDispatcher) {
+                createTablesOnDispatcher(driver)
+            }
 
         internal fun createTablesOnDispatcher(driver: SqlDriver) {
             driver.execute(identifier = null, sql = CREATE_LD_QUADS, parameters = 0)
@@ -98,10 +101,9 @@ public class QuadStoreProjection(
     /**
      * Queue a batch of RDF quads for a document for debounced projection.
      *
-     * Rapid calls for the same [docId] will coalesce — only the latest batch
-     * is retained until the debounce window fires. This ensures that when the
-     * text carrier of an entity span is deleted, the projection emits zero
-     * RDF quads to prevent phantom assertions.
+     * Rapid calls for the same [docId] will coalesce — only the latest batch is retained until the
+     * debounce window fires. This ensures that when the text carrier of an entity span is deleted,
+     * the projection emits zero RDF quads to prevent phantom assertions.
      *
      * @param docId the immutable document identifier
      * @param quads the list of RDF quads extracted from the document's entity spans
@@ -121,8 +123,8 @@ public class QuadStoreProjection(
     }
 
     /**
-     * Immediately flush all pending quad updates to the Quad Store.
-     * Used for testing and explicit synchronization.
+     * Immediately flush all pending quad updates to the Quad Store. Used for testing and explicit
+     * synchronization.
      */
     public suspend fun flush() {
         debounceJobRef.exchange(null)?.cancel()
@@ -158,26 +160,26 @@ public class QuadStoreProjection(
                 driver.execute(identifier = null, sql = deleteSql, parameters = 0)
 
                 for (quad in quads) {
-                    val sql = """
+                    val sql =
+                        """
                         INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
                         VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
-                    """.trimIndent()
+                    """
+                            .trimIndent()
                     driver.execute(identifier = null, sql = sql, parameters = 0)
                 }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     }
 
-    /**
-     * Immediately upsert a batch of RDF quads for a document without debouncing.
-     */
+    /** Immediately upsert a batch of RDF quads for a document without debouncing. */
     public suspend fun upsertDocumentQuads(
         docId: String,
         quads: List<Quad>,
-    ): Unit = withContext(sqliteDispatcher) {
-        upsertDocumentQuadsOnDispatcher(docId, quads)
-    }
+    ): Unit =
+        withContext(sqliteDispatcher) {
+            upsertDocumentQuadsOnDispatcher(docId, quads)
+        }
 
     internal fun upsertDocumentQuadsOnDispatcher(docId: String, quads: List<Quad>) {
         pendingUpdates.update { it - docId }
@@ -185,31 +187,32 @@ public class QuadStoreProjection(
         val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
         driver.execute(identifier = null, sql = deleteSql, parameters = 0)
         for (quad in quads) {
-            val sql = """
+            val sql =
+                """
                 INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
                 VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
-            """.trimIndent()
+            """
+                    .trimIndent()
             driver.execute(identifier = null, sql = sql, parameters = 0)
         }
     }
 
-    /**
-     * Remove all quads for a specific document.
-     */
-    public suspend fun removeDocumentQuads(docId: String): Unit = withContext(sqliteDispatcher) {
-        pendingUpdates.update { it - docId }
-        createTablesOnDispatcher(driver)
-        val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
-        driver.execute(identifier = null, sql = sql, parameters = 0)
-    }
+    /** Remove all quads for a specific document. */
+    public suspend fun removeDocumentQuads(docId: String): Unit =
+        withContext(sqliteDispatcher) {
+            pendingUpdates.update { it - docId }
+            createTablesOnDispatcher(driver)
+            val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+            driver.execute(identifier = null, sql = sql, parameters = 0)
+        }
 
     // -- Graph Query Methods --
 
     /**
      * Query forward connections from a given subject.
      *
-     * Returns all quads where the subject matches, showing what this entity
-     * points to or asserts about itself.
+     * Returns all quads where the subject matches, showing what this entity points to or asserts
+     * about itself.
      *
      * @param subject the subject IRI to query
      * @return list of quads where the subject matches
@@ -219,11 +222,13 @@ public class QuadStoreProjection(
         val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
         return withContext(sqliteDispatcher) {
             queryQuadsOnDispatcher(
-                sql = """
+                sql =
+                    """
                     SELECT doc_id, subject, predicate, object, graph
                     FROM ld_quads
                     WHERE subject = '${esc(subject)}' OR subject = '${esc(expanded)}'
-                """.trimIndent()
+                """
+                        .trimIndent(),
             )
         }
     }
@@ -231,19 +236,21 @@ public class QuadStoreProjection(
     internal fun forwardConnectionsOnDispatcher(subject: String): List<Quad> {
         val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
         return queryQuadsOnDispatcher(
-            sql = """
+            sql =
+                """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
                 WHERE subject = '${esc(subject)}' OR subject = '${esc(expanded)}'
-            """.trimIndent()
+            """
+                    .trimIndent(),
         )
     }
 
     /**
      * Query backlinks to a given object.
      *
-     * Returns all quads where the object matches, showing what entities
-     * reference or link to this target.
+     * Returns all quads where the object matches, showing what entities reference or link to this
+     * target.
      *
      * @param object the object IRI or literal to query
      * @return list of quads where the object matches
@@ -253,11 +260,13 @@ public class QuadStoreProjection(
         val expanded = QuadExtractor.expandCurieOrIri(`object`, QuadExtractor.BUILT_IN_PREFIXES, "")
         return withContext(sqliteDispatcher) {
             queryQuadsOnDispatcher(
-                sql = """
+                sql =
+                    """
                     SELECT doc_id, subject, predicate, object, graph
                     FROM ld_quads
                     WHERE object = '${esc(`object`)}' OR object = '${esc(expanded)}'
-                """.trimIndent()
+                """
+                        .trimIndent(),
             )
         }
     }
@@ -265,19 +274,21 @@ public class QuadStoreProjection(
     internal fun backlinksOnDispatcher(`object`: String): List<Quad> {
         val expanded = QuadExtractor.expandCurieOrIri(`object`, QuadExtractor.BUILT_IN_PREFIXES, "")
         return queryQuadsOnDispatcher(
-            sql = """
+            sql =
+                """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
                 WHERE object = '${esc(`object`)}' OR object = '${esc(expanded)}'
-            """.trimIndent()
+            """
+                    .trimIndent(),
         )
     }
 
     /**
      * Query typed relationships for a given subject.
      *
-     * Returns all rdf:type quads for the subject, showing what types
-     * or classes the entity belongs to.
+     * Returns all rdf:type quads for the subject, showing what types or classes the entity belongs
+     * to.
      *
      * @param subject the subject IRI to query
      * @return list of type quads for the subject
@@ -287,12 +298,14 @@ public class QuadStoreProjection(
         val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
         return withContext(sqliteDispatcher) {
             queryQuadsOnDispatcher(
-                sql = """
+                sql =
+                    """
                     SELECT doc_id, subject, predicate, object, graph
                     FROM ld_quads
                     WHERE (subject = '${esc(subject)}' OR subject = '${esc(expanded)}')
                       AND predicate = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
-                """.trimIndent()
+                """
+                        .trimIndent(),
             )
         }
     }
@@ -300,12 +313,14 @@ public class QuadStoreProjection(
     internal fun typedRelationshipsOnDispatcher(subject: String): List<Quad> {
         val expanded = QuadExtractor.expandCurieOrIri(subject, QuadExtractor.BUILT_IN_PREFIXES, "")
         return queryQuadsOnDispatcher(
-            sql = """
+            sql =
+                """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
                 WHERE (subject = '${esc(subject)}' OR subject = '${esc(expanded)}')
                   AND predicate = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
-            """.trimIndent()
+            """
+                    .trimIndent(),
         )
     }
 
@@ -323,10 +338,12 @@ public class QuadStoreProjection(
 
     internal fun allQuadsOnDispatcher(): List<Quad> {
         return queryQuadsOnDispatcher(
-            sql = """
+            sql =
+                """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
-            """.trimIndent()
+                """
+                    .trimIndent(),
         )
     }
 
@@ -345,23 +362,26 @@ public class QuadStoreProjection(
 
     internal fun quadsForDocumentOnDispatcher(docId: String): List<Quad> {
         return queryQuadsOnDispatcher(
-            sql = """
+            sql =
+                """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
                 WHERE doc_id = '${esc(docId)}'
-            """.trimIndent()
+            """
+                    .trimIndent(),
         )
     }
 
     /**
-     * Rebuild the Quad Store from a set of authoritative document states.
-     * Clears the existing store and repopulates it.
+     * Rebuild the Quad Store from a set of authoritative document states. Clears the existing store
+     * and repopulates it.
      */
     public suspend fun rebuildFromDocuments(
         documents: List<DocumentQuads>,
-    ): Unit = withContext(sqliteDispatcher) {
-        rebuildFromDocumentsOnDispatcher(documents)
-    }
+    ): Unit =
+        withContext(sqliteDispatcher) {
+            rebuildFromDocumentsOnDispatcher(documents)
+        }
 
     internal fun rebuildFromDocumentsOnDispatcher(documents: List<DocumentQuads>) {
         debounceJobRef.exchange(null)?.cancel()
@@ -372,10 +392,12 @@ public class QuadStoreProjection(
 
         for (doc in documents) {
             for (quad in doc.quads) {
-                val sql = """
+                val sql =
+                    """
                     INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
                     VALUES ('${esc(doc.docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
-                """.trimIndent()
+                """
+                        .trimIndent()
                 driver.execute(identifier = null, sql = sql, parameters = 0)
             }
         }
@@ -395,19 +417,20 @@ public class QuadStoreProjection(
                         val predicate = cursor.getString(2) ?: continue
                         val obj = cursor.getString(3) ?: continue
                         val graph = cursor.getString(4) ?: ""
-                        results.add(Quad(
-                            subject = subject,
-                            predicate = predicate,
-                            obj = obj,
-                            graph = graph,
-                        ))
+                        results.add(
+                            Quad(
+                                subject = subject,
+                                predicate = predicate,
+                                obj = obj,
+                                graph = graph,
+                            ),
+                        )
                     }
                     app.cash.sqldelight.db.QueryResult.Value(Unit)
                 },
                 parameters = 0,
             )
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         return results
     }
 
@@ -420,9 +443,7 @@ public class QuadStoreProjection(
     private fun esc(s: String): String = s.replace("'", "''")
 }
 
-/**
- * Authoritative document quads for rebuilding the Quad Store.
- */
+/** Authoritative document quads for rebuilding the Quad Store. */
 @Serializable
 public data class DocumentQuads(
     public val docId: String,

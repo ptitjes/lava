@@ -22,9 +22,7 @@ import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
-/**
- * Save [Text] document state, rendered text, and causal frontier to [DurableStore].
- */
+/** Save [Text] document state, rendered text, and causal frontier to [DurableStore]. */
 @OptIn(ExperimentalSerializationApi::class)
 public suspend fun Text.save(store: DurableStore, docId: String) {
     val contentKey = DurableStoreKeys.docContent(docId)
@@ -33,16 +31,15 @@ public suspend fun Text.save(store: DurableStore, docId: String) {
 
     val contentBytes = TextCrdt.encode(currentState)
     val textBytes = text().encodeToByteArray()
-    val frontierBytes = Cbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
+    val frontierBytes =
+        Cbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
 
     store.writeAtomically(contentKey, contentBytes)
     store.writeAtomically(textKey, textBytes)
     store.writeAtomically(frontierKey, frontierBytes)
 }
 
-/**
- * Load a [Text] document from [DurableStore], or return null if no content exists.
- */
+/** Load a [Text] document from [DurableStore], or return null if no content exists. */
 public suspend fun loadTextDocument(
     store: DurableStore,
     docId: String,
@@ -72,9 +69,7 @@ public suspend fun loadTextDocument(
     replicaId: String,
 ): Text? = loadTextDocument(store, docId, ReplicaId(replicaId))
 
-/**
- * Load or create a [Text] document from [DurableStore].
- */
+/** Load or create a [Text] document from [DurableStore]. */
 public suspend fun getOrLoadTextDocument(
     store: DurableStore,
     docId: String,
@@ -117,7 +112,8 @@ public suspend fun loadMdDocument(
     if (bytes != null) {
         val richCrdt = runCatching {
             RichTextCrdt.decode(bytes, MdBlock.serializer(), MdSpan.serializer())
-        }.getOrNull()
+        }
+            .getOrNull()
         if (richCrdt != null) {
             return mdRichText(
                 replicaId = replicaId,
@@ -164,12 +160,15 @@ public suspend fun MdldRichText.saveMdld(store: DurableStore, docId: String) {
     val mdldText = MDLDCodec.serialize(currentRope)
     store.writeAtomically(DurableStoreKeys.docContent(docId), bytes)
     store.writeAtomically(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
-    store.writeAtomically(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
+    store.writeAtomically(
+        DurableStoreKeys.docFrontier(docId),
+        lamportClock.toString().encodeToByteArray(),
+    )
 }
 
 /**
- * Load a Stage 3 [MdldRichText] document from [store] (with graceful fallback from legacy `TextCrdt`
- * or `content.txt` via [MDLDCodec.parse]).
+ * Load a Stage 3 [MdldRichText] document from [store] (with graceful fallback from legacy
+ * `TextCrdt` or `content.txt` via [MDLDCodec.parse]).
  */
 public suspend fun loadMdldDocument(
     store: DurableStore,
@@ -183,7 +182,8 @@ public suspend fun loadMdldDocument(
     if (bytes != null) {
         val richCrdt = runCatching {
             RichTextCrdt.decode(bytes, MdldBlock.serializer(), MdldSpan.serializer())
-        }.getOrNull()
+        }
+            .getOrNull()
         if (richCrdt != null) {
             return mdldRichText(
                 replicaId = replicaId,
@@ -222,23 +222,22 @@ public suspend fun getOrLoadMdldDocument(
 ): MdldRichText = getOrLoadMdldDocument(store, docId, ReplicaId(replicaId))
 
 /**
- * Load any document from [store] according to its [docTypeId] (`lava:type:text`, `lava:type:markdown`,
- * or `lava:type:markdown-ld`).
+ * Load any document from [store] according to its [docTypeId] (`lava:type:text`,
+ * `lava:type:markdown`, or `lava:type:markdown-ld`).
  */
 public suspend fun loadDocumentByType(
     store: DurableStore,
     docId: String,
     docTypeId: String,
     replicaId: String,
-): Document<*, TextRope, out TextEditor>? = when (docTypeId) {
-    DocTypeIds.TEXT -> loadTextDocument(store, docId, replicaId)
-    DocTypeIds.MARKDOWN -> loadMdDocument(store, docId, ReplicaId(replicaId))
-    else -> loadMdldDocument(store, docId, ReplicaId(replicaId))
-}
+): Document<*, TextRope, out TextEditor>? =
+    when (docTypeId) {
+        DocTypeIds.TEXT -> loadTextDocument(store, docId, replicaId)
+        DocTypeIds.MARKDOWN -> loadMdDocument(store, docId, ReplicaId(replicaId))
+        else -> loadMdldDocument(store, docId, ReplicaId(replicaId))
+    }
 
-/**
- * Save any prose [Document] to [store] according to its [docTypeId].
- */
+/** Save any prose [Document] to [store] according to its [docTypeId]. */
 @Suppress("UNCHECKED_CAST")
 public suspend fun saveDocumentByType(
     document: Document<*, TextRope, out TextEditor>,

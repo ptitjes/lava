@@ -23,20 +23,20 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
-/**
- * Stage 2 Markdown block attributes CRDT alias (`BlockAttributes`).
- */
+/** Stage 2 Markdown block attributes CRDT alias (`BlockAttributes`). */
 public typealias MdBlock = BlockAttributes
 
-/**
- * Inline formatting style mark for Stage 2 Markdown documents.
- */
+/** Inline formatting style mark for Stage 2 Markdown documents. */
 @Serializable
 public sealed interface MdSpanStyle {
     @Serializable public data object Bold : MdSpanStyle
+
     @Serializable public data object Italic : MdSpanStyle
+
     @Serializable public data object Underline : MdSpanStyle
+
     @Serializable public data object Strikethrough : MdSpanStyle
+
     @Serializable public data object InlineCode : MdSpanStyle
 
     @Serializable
@@ -46,17 +46,20 @@ public sealed interface MdSpanStyle {
     ) : MdSpanStyle
 
     public val defaultExpandBehavior: ExpandBehavior
-        get() = when (this) {
-            Bold, Italic, Underline, Strikethrough -> ExpandBehavior.Both
-            InlineCode, is Link -> ExpandBehavior.None
-        }
+        get() =
+            when (this) {
+                Bold,
+                Italic,
+                Underline,
+                Strikethrough -> ExpandBehavior.Both
+                InlineCode,
+                is Link -> ExpandBehavior.None
+            }
 
     public fun isSameCategory(other: MdSpanStyle): Boolean = this::class == other::class
 }
 
-/**
- * Single-style inline span CRDT wrapping [MdSpanStyle] in an [LWWRegister].
- */
+/** Single-style inline span CRDT wrapping [MdSpanStyle] in an [LWWRegister]. */
 @Serializable
 public data class MdSpan(
     public val styleRegister: LWWRegister<MdSpanStyle>,
@@ -67,61 +70,69 @@ public data class MdSpan(
         replicaId: ReplicaId = ReplicaId(""),
     ) : this(LWWRegister(style, lamport, replicaId))
 
-    public val style: MdSpanStyle get() = styleRegister.value
+    public val style: MdSpanStyle
+        get() = styleRegister.value
 
     override fun piece(other: MdSpan): MdSpan = MdSpan(styleRegister.piece(other.styleRegister))
+
     override fun causalDots(): Set<Dot> = emptySet()
+
     override fun causalFloor(): VersionVector = VersionVector()
 }
 
 public typealias MdRichTextCrdt = RichTextCrdt<MdBlock, MdSpan>
+
 public typealias MdRichTextRope = RichTextRope<MdBlock, MdSpan>
+
 public typealias MdRichTextEditor = RichTextEditor<MdBlock, MdSpan>
+
 public typealias MdRichText = RichText<MdBlock, MdSpan>
 
-/**
- * Create a new [MdRichText] document instance with [BlockAttributes.DEFAULT].
- */
+/** Create a new [MdRichText] document instance with [BlockAttributes.DEFAULT]. */
 public fun mdRichText(
     replicaId: ReplicaId,
     initialState: MdRichTextCrdt = RichTextCrdt.empty(),
     initialLamportClock: Long = 0L,
     clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
-): MdRichText = RichText(
-    replicaId = replicaId,
-    initialState = initialState,
-    defaultBlockAttributes = BlockAttributes.DEFAULT,
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-)
+): MdRichText =
+    RichText(
+        replicaId = replicaId,
+        initialState = initialState,
+        defaultBlockAttributes = BlockAttributes.DEFAULT,
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    )
 
 public fun mdRichText(
     replicaId: String,
     initialState: MdRichTextCrdt = RichTextCrdt.empty(),
     initialLamportClock: Long = 0L,
     clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
-): MdRichText = mdRichText(
-    replicaId = ReplicaId(replicaId),
-    initialState = initialState,
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-)
+): MdRichText =
+    mdRichText(
+        replicaId = ReplicaId(replicaId),
+        initialState = initialState,
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    )
 
 // =========================================================================
 // Coalesced Inline Span & Block Mutation Helpers on RichTextEditor
 // =========================================================================
 
 /**
- * Check whether every character offset in [range] is covered by at least one span in [matchingSpans].
+ * Check whether every character offset in [range] is covered by at least one span in
+ * [matchingSpans].
  */
 public fun isRangeFullyCoveredBySpans(
     range: IntRange,
     matchingSpans: List<RichSpanRange<*>>,
 ): Boolean {
     if (range.isEmpty()) return false
-    val sorted = matchingSpans
-        .filter { it.end > range.first && it.start <= range.last }
-        .sortedBy { it.start }
+    val sorted =
+        matchingSpans
+            .filter { it.end > range.first && it.start <= range.last }
+            .sortedBy { it.start }
     if (sorted.isEmpty()) return false
     var coveredUntil = range.first
     for (span in sorted) {
@@ -139,8 +150,8 @@ public fun isRangeFullyCoveredBySpans(
  *
  * - If [range] is completely covered by spans of the same category as [style], unformats [range]
  *   (splitting any spans that extend before `range.first` or after `range.last + 1`).
- * - Otherwise, merges all overlapping or adjacent spans of the same category with [range] into
- *   a single unified [SpanId] covering `[unionStart, unionEnd)`.
+ * - Otherwise, merges all overlapping or adjacent spans of the same category with [range] into a
+ *   single unified [SpanId] covering `[unionStart, unionEnd)`.
  */
 public fun RichTextEditor<MdBlock, MdSpan>.toggleStyle(
     range: IntRange,
@@ -151,8 +162,8 @@ public fun RichTextEditor<MdBlock, MdSpan>.toggleStyle(
     // Include adjacent spans by querying (range.first - 1)..rangeEndExclusive clamped to 0..length
     val queryStart = (range.first - 1).coerceAtLeast(0)
     val queryEnd = rangeEndExclusive.coerceAtMost(length)
-    val candidates = spansIn(queryStart..<queryEnd)
-        .filter { it.payload.style.isSameCategory(style) }
+    val candidates =
+        spansIn(queryStart..<queryEnd).filter { it.payload.style.isSameCategory(style) }
 
     val overlapping = candidates.filter { it.end > range.first && it.start < rangeEndExclusive }
     if (isRangeFullyCoveredBySpans(range, overlapping)) {
@@ -187,7 +198,8 @@ public fun RichTextEditor<MdBlock, MdSpan>.toggleStyle(
 }
 
 /**
- * Apply a [MdSpanStyle.Link] over [range], replacing or trimming any existing link spans in [range].
+ * Apply a [MdSpanStyle.Link] over [range], replacing or trimming any existing link spans in
+ * [range].
  */
 public fun RichTextEditor<MdBlock, MdSpan>.setLink(
     range: IntRange,
@@ -215,7 +227,8 @@ public fun RichTextEditor<MdBlock, MdSpan>.setLink(
 }
 
 /**
- * Update an existing [MdSpanStyle.Link] span's [url] and [title] in place without moving its anchors.
+ * Update an existing [MdSpanStyle.Link] span's [url] and [title] in place without moving its
+ * anchors.
  */
 public fun RichTextEditor<MdBlock, MdSpan>.updateLink(
     spanId: SpanId,
@@ -226,22 +239,21 @@ public fun RichTextEditor<MdBlock, MdSpan>.updateLink(
     val nextLamp = existing.payload.styleRegister.lamport + 1L
     return updateSpan(
         spanId = spanId,
-        attributes = MdSpan(
-            style = MdSpanStyle.Link(url, title),
-            lamport = nextLamp,
-            replicaId = existing.payload.styleRegister.replicaId,
-        ),
+        attributes =
+            MdSpan(
+                style = MdSpanStyle.Link(url, title),
+                lamport = nextLamp,
+                replicaId = existing.payload.styleRegister.replicaId,
+            ),
     )
 }
 
-/**
- * Remove a link span by [spanId] while leaving the carrier text intact.
- */
-public fun RichTextEditor<MdBlock, MdSpan>.removeLink(spanId: SpanId): Boolean =
-    removeSpan(spanId)
+/** Remove a link span by [spanId] while leaving the carrier text intact. */
+public fun RichTextEditor<MdBlock, MdSpan>.removeLink(spanId: SpanId): Boolean = removeSpan(spanId)
 
 /**
- * Remove all [MdSpanStyle.Link] spans overlapping [range], trimming partial overlaps outside [range].
+ * Remove all [MdSpanStyle.Link] spans overlapping [range], trimming partial overlaps outside
+ * [range].
  */
 public fun RichTextEditor<MdBlock, MdSpan>.removeLink(range: IntRange) {
     if (range.isEmpty()) {
@@ -296,8 +308,8 @@ public fun <B> RichTextRope<B, *>.blocksInRange(range: IntRange): List<RichBlock
 }
 
 /**
- * Rebind any contiguous trailing blocks starting at `blockIndex + 1` that shared [oldWrapperId]
- * at [depth] to a freshly minted [WrapperId].
+ * Rebind any contiguous trailing blocks starting at `blockIndex + 1` that shared [oldWrapperId] at
+ * [depth] to a freshly minted [WrapperId].
  */
 public fun RichTextEditor<MdBlock, *>.rebindTrailingContiguousWrappersAfter(
     blockIndex: Int,
@@ -309,29 +321,26 @@ public fun RichTextEditor<MdBlock, *>.rebindTrailingContiguousWrappersAfter(
     val allBlocks = blocks
     if (startIdx >= allBlocks.size) return
     val pairs = allBlocks.map { it.id to it.attributes }
-    val rebindings = WrapperProjection.rebindTrailingContiguousWrappers(
-        blocks = pairs,
-        startBlockIndex = startIdx,
-        depth = depth,
-        oldWrapperId = oldWrapperId,
-        newWrapperId = newWrapperId,
-    )
+    val rebindings =
+        WrapperProjection.rebindTrailingContiguousWrappers(
+            blocks = pairs,
+            startBlockIndex = startIdx,
+            depth = depth,
+            oldWrapperId = oldWrapperId,
+            newWrapperId = newWrapperId,
+        )
     for ((trailingId, updatedAttrs) in rebindings) {
         updateBlock(trailingId, updatedAttrs)
     }
 }
 
-/**
- * Set the leaf [BlockKind] of [blockId] to [kind], preserving its wrapper stack.
- */
+/** Set the leaf [BlockKind] of [blockId] to [kind], preserving its wrapper stack. */
 public fun RichTextEditor<MdBlock, *>.setBlockKind(blockId: BlockId, kind: BlockKind): Boolean {
     val block = blockById(blockId) ?: return false
     return updateBlock(blockId, block.attributes.withKind(kind))
 }
 
-/**
- * Set the leaf [BlockKind] of all blocks overlapping [range] to [kind].
- */
+/** Set the leaf [BlockKind] of all blocks overlapping [range] to [kind]. */
 public fun RichTextEditor<MdBlock, *>.setBlockKind(range: IntRange, kind: BlockKind) {
     for (block in blocksInRange(range)) {
         updateBlock(block.id, block.attributes.withKind(kind))
@@ -339,22 +348,22 @@ public fun RichTextEditor<MdBlock, *>.setBlockKind(range: IntRange, kind: BlockK
 }
 
 /**
- * Toggle [BlockKind.Heading]`(level)` on [blockId] (reverts to [BlockKind.Paragraph] if already at [level]).
+ * Toggle [BlockKind.Heading]`(level)` on [blockId] (reverts to [BlockKind.Paragraph] if already at
+ * [level]).
  */
 public fun RichTextEditor<MdBlock, *>.toggleHeading(blockId: BlockId, level: Int): Boolean {
     val block = blockById(blockId) ?: return false
     val currentKind = block.attributes.kind
-    val targetKind = if (currentKind is BlockKind.Heading && currentKind.level == level) {
-        BlockKind.Paragraph
-    } else {
-        BlockKind.Heading(level)
-    }
+    val targetKind =
+        if (currentKind is BlockKind.Heading && currentKind.level == level) {
+            BlockKind.Paragraph
+        } else {
+            BlockKind.Heading(level)
+        }
     return updateBlock(blockId, block.attributes.withKind(targetKind))
 }
 
-/**
- * Toggle [BlockWrapper.Blockquote] on [blockId].
- */
+/** Toggle [BlockWrapper.Blockquote] on [blockId]. */
 public fun RichTextEditor<MdBlock, *>.toggleQuoteWrapper(blockId: BlockId): Boolean {
     val block = blockById(blockId) ?: return false
     val wrappers = block.attributes.wrappers
@@ -369,14 +378,19 @@ public fun RichTextEditor<MdBlock, *>.toggleQuoteWrapper(blockId: BlockId): Bool
         // Inherit adjacent preceding block's Blockquote WrapperId at the same depth if present
         val depth = wrappers.size
         val prevBlock = if (block.blockIndex > 0) blockByIndex(block.blockIndex - 1) else null
-        val prevQuote = prevBlock?.attributes?.wrappers?.getOrNull(depth) as? BlockWrapper.Blockquote
+        val prevQuote =
+            prevBlock?.attributes?.wrappers?.getOrNull(depth) as? BlockWrapper.Blockquote
         val quoteId = prevQuote?.id ?: WrapperId.random()
-        updateBlock(blockId, block.attributes.withWrappers(wrappers + BlockWrapper.Blockquote(quoteId)))
+        updateBlock(
+            blockId,
+            block.attributes.withWrappers(wrappers + BlockWrapper.Blockquote(quoteId)),
+        )
     }
 }
 
 /**
- * Wrap or update [blockId] with an innermost [BlockWrapper.Callout] of [kind] (or unwrap if already wrapped in [kind]).
+ * Wrap or update [blockId] with an innermost [BlockWrapper.Callout] of [kind] (or unwrap if already
+ * wrapped in [kind]).
  */
 public fun RichTextEditor<MdBlock, *>.wrapInCallout(
     blockId: BlockId,
@@ -395,7 +409,8 @@ public fun RichTextEditor<MdBlock, *>.wrapInCallout(
             ok
         }
         last is BlockWrapper.Callout -> {
-            // Update the callout flavor across all contiguous blocks sharing last.id at wrappers.lastIndex
+            // Update the callout flavor across all contiguous blocks sharing last.id at
+            // wrappers.lastIndex
             val depth = wrappers.lastIndex
             val targetId = last.id
             val updatedWrapper = last.copy(kind = kind)
@@ -409,9 +424,7 @@ public fun RichTextEditor<MdBlock, *>.wrapInCallout(
     }
 }
 
-/**
- * Toggle a [BlockWrapper.ListItem] of [kind] on [blockId].
- */
+/** Toggle a [BlockWrapper.ListItem] of [kind] on [blockId]. */
 public fun RichTextEditor<MdBlock, *>.toggleListItem(
     blockId: BlockId,
     kind: BlockListKind,
@@ -430,30 +443,30 @@ public fun RichTextEditor<MdBlock, *>.toggleListItem(
             ok
         }
         last is BlockWrapper.ListItem -> {
-            val updatedItem = BlockWrapper.ListItem(
-                id = last.id,
-                kind = kind,
-                checked = if (kind == BlockListKind.Task) (checked ?: false) else null,
-                ordinal = if (kind == BlockListKind.Ordered) ordinal else null,
-            )
+            val updatedItem =
+                BlockWrapper.ListItem(
+                    id = last.id,
+                    kind = kind,
+                    checked = if (kind == BlockListKind.Task) (checked ?: false) else null,
+                    ordinal = if (kind == BlockListKind.Ordered) ordinal else null,
+                )
             val newWrappers = wrappers.dropLast(1) + updatedItem
             updateBlock(blockId, block.attributes.withWrappers(newWrappers))
         }
         else -> {
-            val listItem = BlockWrapper.ListItem(
-                id = WrapperId.random(),
-                kind = kind,
-                checked = if (kind == BlockListKind.Task) (checked ?: false) else null,
-                ordinal = if (kind == BlockListKind.Ordered) ordinal else null,
-            )
+            val listItem =
+                BlockWrapper.ListItem(
+                    id = WrapperId.random(),
+                    kind = kind,
+                    checked = if (kind == BlockListKind.Task) (checked ?: false) else null,
+                    ordinal = if (kind == BlockListKind.Ordered) ordinal else null,
+                )
             updateBlock(blockId, block.attributes.withWrappers(wrappers + listItem))
         }
     }
 }
 
-/**
- * Indent [blockId] one level deeper into the preceding visible block's `ListItem` container.
- */
+/** Indent [blockId] one level deeper into the preceding visible block's `ListItem` container. */
 public fun RichTextEditor<MdBlock, *>.indentBlock(blockId: BlockId): Boolean {
     val block = blockById(blockId) ?: return false
     if (block.blockIndex == 0) return false
@@ -465,12 +478,13 @@ public fun RichTextEditor<MdBlock, *>.indentBlock(blockId: BlockId): Boolean {
     if (depth >= prevWrappers.size) return false
     val parentWrapper = prevWrappers[depth] as? BlockWrapper.ListItem ?: return false
 
-    val nestedWrapper = BlockWrapper.ListItem(
-        id = WrapperId.random(),
-        kind = currentList.kind,
-        checked = currentList.checked,
-        ordinal = null,
-    )
+    val nestedWrapper =
+        BlockWrapper.ListItem(
+            id = WrapperId.random(),
+            kind = currentList.kind,
+            checked = currentList.checked,
+            ordinal = null,
+        )
     val newWrappers = wrappers.dropLast(1) + parentWrapper + nestedWrapper
     val oldId = currentList.id
     val ok = updateBlock(blockId, block.attributes.withWrappers(newWrappers))
@@ -494,13 +508,15 @@ public fun RichTextEditor<MdBlock, *>.outdentBlock(blockId: BlockId): Boolean {
 }
 
 /**
- * Toggle the `checked` state of a task list item (`BlockListKind.Task`) on [blockId]
- * (updating all contiguous blocks sharing the same task `WrapperId`).
+ * Toggle the `checked` state of a task list item (`BlockListKind.Task`) on [blockId] (updating all
+ * contiguous blocks sharing the same task `WrapperId`).
  */
 public fun RichTextEditor<MdBlock, *>.toggleTaskChecked(blockId: BlockId): Boolean {
     val block = blockById(blockId) ?: return false
     val wrappers = block.attributes.wrappers
-    val taskDepth = wrappers.indexOfLast { it is BlockWrapper.ListItem && it.kind == BlockListKind.Task }
+    val taskDepth = wrappers.indexOfLast {
+        it is BlockWrapper.ListItem && it.kind == BlockListKind.Task
+    }
     if (taskDepth < 0) return false
     val taskWrapper = wrappers[taskDepth] as BlockWrapper.ListItem
     val newChecked = !(taskWrapper.checked ?: false)

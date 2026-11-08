@@ -3,9 +3,7 @@ package io.github.ptitjes.lava.core.editor.syntax
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import kotlinx.serialization.Serializable
 
-/**
- * Syntax token category for headless code syntax highlighting.
- */
+/** Syntax token category for headless code syntax highlighting. */
 @Serializable
 public enum class SyntaxTokenCategory {
     Keyword,
@@ -22,19 +20,14 @@ public enum class SyntaxTokenCategory {
     Punctuation,
 }
 
-/**
- * Block-local syntax token range produced by `CodeSyntaxHighlighter`.
- */
+/** Block-local syntax token range produced by `CodeSyntaxHighlighter`. */
 @Serializable
 public data class SyntaxTokenRange(
-    @Serializable(with = IntRangeAsPairSerializer::class)
-    public val range: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val range: IntRange,
     public val category: SyntaxTokenCategory,
 )
 
-/**
- * Descriptor for a supported syntax highlighting language and its canonical aliases.
- */
+/** Descriptor for a supported syntax highlighting language and its canonical aliases. */
 @Serializable
 public data class SyntaxLanguageDescriptor(
     public val id: String,

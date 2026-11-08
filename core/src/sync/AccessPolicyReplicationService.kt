@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,11 +29,11 @@ import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.quilter.CutFrontier
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
-import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Replicates a Shared Root's [RootAccessPolicy] over tag 0x01 of the Root Channel (`lava:root:<rootId>`) [MuxSeam],
- * and automatically unseals new [EncryptedKeyBox] epochs via [KeyManagementService] when remote policy updates arrive.
+ * Replicates a Shared Root's [RootAccessPolicy] over tag 0x01 of the Root Channel
+ * (`lava:root:<rootId>`) [MuxSeam], and automatically unseals new [EncryptedKeyBox] epochs via
+ * [KeyManagementService] when remote policy updates arrive.
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -63,40 +64,44 @@ public class AccessPolicyReplicationService(
         public const val TAG_ACCESS_POLICY: Byte = 0x01
     }
 
-    public suspend fun start(): Unit = withContext(dispatcher) {
-        mutex.withLock {
-            if (isStarted) return@withLock
-            isStarted = true
+    public suspend fun start(): Unit =
+        withContext(dispatcher) {
+            mutex.withLock {
+                if (isStarted) return@withLock
+                isStarted = true
 
-            val channelId = NetworkRoomManager.rootChannelId(rootId)
-            val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
-            val subSeam = muxSeam.channel(TAG_ACCESS_POLICY)
+                val channelId = NetworkRoomManager.rootChannelId(rootId)
+                val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
+                val subSeam = muxSeam.channel(TAG_ACCESS_POLICY)
 
-            setupPolicyQuilter(subSeam)
+                setupPolicyQuilter(subSeam)
+            }
         }
-    }
 
     private suspend fun setupPolicyQuilter(seam: Seam) {
-        val initialPolicy = accessPolicyStore.getAccessPolicy(rootId)
-            ?: RootAccessPolicy.create(
-                replicaId = "local",
-                rootId = rootId,
-                ownerId = identityStore.getLocalDeviceKeyPair().signingPublicKeyBytes,
-            )
+        val initialPolicy =
+            accessPolicyStore.getAccessPolicy(rootId)
+                ?: RootAccessPolicy.create(
+                    replicaId = "local",
+                    rootId = rootId,
+                    ownerId = identityStore.getLocalDeviceKeyPair().signingPublicKeyBytes,
+                )
 
         lastObservedEpoch = initialPolicy.activeEpoch
 
-        val qConfig = QuilterConfig(
-            antiEntropyInterval = 50.milliseconds,
-            resendRetryInterval = 50.milliseconds,
-        )
-        val quilter = Quilter(
-            seam = seam,
-            initial = initialPolicy,
-            valueSerializer = RootAccessPolicySerializer,
-            scope = scope,
-            config = qConfig,
-        )
+        val qConfig =
+            QuilterConfig(
+                antiEntropyInterval = 50.milliseconds,
+                resendRetryInterval = 50.milliseconds,
+            )
+        val quilter =
+            Quilter(
+                seam = seam,
+                initial = initialPolicy,
+                valueSerializer = RootAccessPolicySerializer,
+                scope = scope,
+                config = qConfig,
+            )
         policyQuilter = quilter
 
         scope.launch {
@@ -122,15 +127,22 @@ public class AccessPolicyReplicationService(
     }
 
     private suspend fun maybeUnsealNewEpoch(policy: RootAccessPolicy) {
-        val myPubKeyHex = runCatching {
-            identityStore.getLocalDeviceKeyPair().encryptionPublicKeyBytes.joinToString("") { byte ->
-                val hexChars = "0123456789abcdef"
-                hexChars[(byte.toInt() ushr 4) and 0xF].toString() + hexChars[byte.toInt() and 0xF].toString()
+        val myPubKeyHex =
+            runCatching {
+                identityStore.getLocalDeviceKeyPair().encryptionPublicKeyBytes.joinToString("") {
+                    byte ->
+                    val hexChars = "0123456789abcdef"
+                    hexChars[(byte.toInt() ushr 4) and 0xF].toString() +
+                        hexChars[byte.toInt() and 0xF].toString()
+                }
             }
-        }.getOrNull() ?: return
+                .getOrNull() ?: return
 
         val myKeyBox = policy.keyDistribution[myPubKeyHex] ?: return
-        if (myKeyBox.epoch > lastObservedEpoch || keyManagementService.getRootContentKey(rootId, myKeyBox.epoch) == null) {
+        if (
+            myKeyBox.epoch > lastObservedEpoch ||
+                keyManagementService.getRootContentKey(rootId, myKeyBox.epoch) == null
+        ) {
             val unsealedKey = keyManagementService.unsealKeyBox(myKeyBox)
             if (unsealedKey != null) {
                 keyManagementService.storeRootContentKey(rootId, myKeyBox.epoch, unsealedKey)
@@ -151,12 +163,16 @@ public class AccessPolicyReplicationService(
 }
 
 private object RootAccessPolicySerializer : kotlinx.serialization.KSerializer<RootAccessPolicy> {
-    override val descriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor(
-        "RootAccessPolicy",
-        kotlinx.serialization.descriptors.PrimitiveKind.STRING
-    )
+    override val descriptor =
+        kotlinx.serialization.descriptors.PrimitiveSerialDescriptor(
+            "RootAccessPolicy",
+            kotlinx.serialization.descriptors.PrimitiveKind.STRING,
+        )
 
-    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: RootAccessPolicy) {
+    override fun serialize(
+        encoder: kotlinx.serialization.encoding.Encoder,
+        value: RootAccessPolicy,
+    ) {
         val bytes = RootAccessPolicy.serialize(value)
         encoder.encodeString(bytes.decodeToString())
     }

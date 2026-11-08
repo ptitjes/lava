@@ -9,21 +9,16 @@ import io.github.ptitjes.lava.core.format.markdown.tocWith
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import kotlinx.serialization.Serializable
 
-/**
- * Resolved location of an entity or fragment inside an [MdldRichTextRope].
- */
+/** Resolved location of an entity or fragment inside an [MdldRichTextRope]. */
 @Serializable
 public data class MdldEntityLocation(
     public val iri: String,
     public val blockId: BlockId,
     public val spanId: SpanId? = null,
-    @Serializable(with = IntRangeAsPairSerializer::class)
-    public val charRange: IntRange,
+    @Serializable(with = IntRangeAsPairSerializer::class) public val charRange: IntRange,
 )
 
-/**
- * Resolved navigation target for a semantic pill or link click.
- */
+/** Resolved navigation target for a semantic pill or link click. */
 @Serializable
 public sealed interface SemanticNavigationTarget {
     @Serializable
@@ -34,8 +29,7 @@ public sealed interface SemanticNavigationTarget {
     @Serializable
     public data class InDocumentHeading(
         public val blockId: BlockId,
-        @Serializable(with = IntRangeAsPairSerializer::class)
-        public val charRange: IntRange,
+        @Serializable(with = IntRangeAsPairSerializer::class) public val charRange: IntRange,
     ) : SemanticNavigationTarget
 
     @Serializable
@@ -51,8 +45,8 @@ public sealed interface SemanticNavigationTarget {
 }
 
 /**
- * Locate the first block or inline `MdldSpan.Semantic` declaration matching [iriOrFragment]
- * (by full IRI, compacted CURIE, or `#fragment` suffix) in this [MdldRichTextRope].
+ * Locate the first block or inline `MdldSpan.Semantic` declaration matching [iriOrFragment] (by
+ * full IRI, compacted CURIE, or `#fragment` suffix) in this [MdldRichTextRope].
  */
 public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLocation? {
     val cleanQuery = iriOrFragment.trim()
@@ -67,12 +61,13 @@ public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLoca
         val expanded = QuadExtractor.expandCurieOrIri(rawDeclaredIri, prefixes, base)
         val lastSegment = expanded.substringAfterLast('/')
         val lastHash = if ('#' in lastSegment) lastSegment.substringAfterLast('#') else lastSegment
-        val matches = rawDeclaredIri == cleanQuery ||
-            expanded == cleanQuery ||
-            expanded == expandedQuery ||
-            rawDeclaredIri == fragmentSuffix ||
-            expanded.endsWith(fragmentSuffix) ||
-            lastHash == cleanQuery
+        val matches =
+            rawDeclaredIri == cleanQuery ||
+                expanded == cleanQuery ||
+                expanded == expandedQuery ||
+                rawDeclaredIri == fragmentSuffix ||
+                expanded.endsWith(fragmentSuffix) ||
+                lastHash == cleanQuery
         return matches to expanded
     }
 

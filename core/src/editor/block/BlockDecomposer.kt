@@ -7,34 +7,32 @@ import io.github.ptitjes.lava.core.editor.model.EditorSpan
 import io.github.ptitjes.lava.core.editor.model.ListItemType
 
 /**
- * Parser and reconstructor that decomposes rich-text document sequences into
- * independent block composables (Paragraph, Heading, ListItem, CodeBlock, Blockquote,
- * Callout, Table) and projects global formatting/semantic spans onto local block offsets.
+ * Parser and reconstructor that decomposes rich-text document sequences into independent block
+ * composables (Paragraph, Heading, ListItem, CodeBlock, Blockquote, Callout, Table) and projects
+ * global formatting/semantic spans onto local block offsets.
  */
 public object BlockDecomposer {
 
-    /**
-     * Calculates document start offset for editable text content inside a block type.
-     */
+    /** Calculates document start offset for editable text content inside a block type. */
     public fun contentDocStart(type: BlockType, docStartIndex: Int): Int {
-        return docStartIndex + when (type) {
-            is BlockType.Paragraph -> 0
-            is BlockType.Heading -> type.level + 1
-            is BlockType.ListItem -> when (type.itemType) {
-                ListItemType.Bullet -> 2
-                ListItemType.Ordered -> 3
-                ListItemType.Task -> 6
+        return docStartIndex +
+            when (type) {
+                is BlockType.Paragraph -> 0
+                is BlockType.Heading -> type.level + 1
+                is BlockType.ListItem ->
+                    when (type.itemType) {
+                        ListItemType.Bullet -> 2
+                        ListItemType.Ordered -> 3
+                        ListItemType.Task -> 6
+                    }
+                is BlockType.Blockquote -> 2
+                is BlockType.CodeBlock -> 3 + type.language.length + 1
+                is BlockType.Callout -> "> [!${type.flavor.name.uppercase()}]\n> ".length
+                is BlockType.Table -> 0
             }
-            is BlockType.Blockquote -> 2
-            is BlockType.CodeBlock -> 3 + type.language.length + 1
-            is BlockType.Callout -> "> [!${type.flavor.name.uppercase()}]\n> ".length
-            is BlockType.Table -> 0
-        }
     }
 
-    /**
-     * Decomposes [rawText] and optional [spans] into a list of [EditorBlock]s.
-     */
+    /** Decomposes [rawText] and optional [spans] into a list of [EditorBlock]s. */
     public fun decompose(
         rawText: String,
         spans: List<EditorSpan> = emptyList(),
@@ -50,7 +48,7 @@ public object BlockDecomposer {
                     docStartIndex = 0,
                     docLength = 0,
                     entityStartIndex = 0,
-                )
+                ),
             )
         }
 
@@ -92,7 +90,12 @@ public object BlockDecomposer {
                 val codeText = codeLines.joinToString("\n")
                 val codeType = BlockType.CodeBlock(language = lang)
                 val blockContentStart = contentDocStart(codeType, startDocOffset)
-                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + codeText.length)
+                val blockSpans =
+                    extractSpansForRange(
+                        spans,
+                        blockContentStart,
+                        blockContentStart + codeText.length,
+                    )
 
                 blocks.add(
                     EditorBlock(
@@ -104,7 +107,7 @@ public object BlockDecomposer {
                         docStartIndex = startDocOffset,
                         docLength = codeDocLength,
                         entityStartIndex = startDocOffset,
-                    )
+                    ),
                 )
                 continue
             }
@@ -115,7 +118,11 @@ public object BlockDecomposer {
                 val startDocOffset = currentDocOffset
                 var tableDocLength = 0
 
-                while (lineIndex < lines.size && lines[lineIndex].trim().startsWith("|") && lines[lineIndex].trim().endsWith("|")) {
+                while (
+                    lineIndex < lines.size &&
+                        lines[lineIndex].trim().startsWith("|") &&
+                        lines[lineIndex].trim().endsWith("|")
+                ) {
                     val tLine = lines[lineIndex]
                     tableLines.add(tLine)
                     tableDocLength += tLine.length + if (lineIndex < lines.size - 1) 1 else 0
@@ -124,7 +131,8 @@ public object BlockDecomposer {
                 }
 
                 val parsedTable = parseMarkdownTable(tableLines)
-                val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + tableDocLength)
+                val blockSpans =
+                    extractSpansForRange(spans, startDocOffset, startDocOffset + tableDocLength)
 
                 blocks.add(
                     EditorBlock(
@@ -136,22 +144,25 @@ public object BlockDecomposer {
                         docStartIndex = startDocOffset,
                         docLength = tableDocLength,
                         entityStartIndex = startDocOffset,
-                    )
+                    ),
                 )
                 continue
             }
 
             // 3. Callout (> [!NOTE], > [!TIP], > [!INFO], > [!WARNING], > [!DANGER])
-            val calloutMatch = Regex("""^>\s*\[!(NOTE|TIP|INFO|WARNING|DANGER)\]""", RegexOption.IGNORE_CASE).find(trimmed)
+            val calloutMatch =
+                Regex("""^>\s*\[!(NOTE|TIP|INFO|WARNING|DANGER)\]""", RegexOption.IGNORE_CASE)
+                    .find(trimmed)
             if (calloutMatch != null) {
                 val flavorStr = calloutMatch.groupValues[1].uppercase()
-                val flavor = when (flavorStr) {
-                    "TIP" -> CalloutFlavor.Tip
-                    "INFO" -> CalloutFlavor.Info
-                    "WARNING" -> CalloutFlavor.Warning
-                    "DANGER" -> CalloutFlavor.Danger
-                    else -> CalloutFlavor.Note
-                }
+                val flavor =
+                    when (flavorStr) {
+                        "TIP" -> CalloutFlavor.Tip
+                        "INFO" -> CalloutFlavor.Info
+                        "WARNING" -> CalloutFlavor.Warning
+                        "DANGER" -> CalloutFlavor.Danger
+                        else -> CalloutFlavor.Note
+                    }
 
                 val calloutLines = mutableListOf<String>()
                 val startDocOffset = currentDocOffset
@@ -172,7 +183,12 @@ public object BlockDecomposer {
                 val calloutText = calloutLines.joinToString("\n")
                 val calloutType = BlockType.Callout(flavor = flavor)
                 val blockContentStart = contentDocStart(calloutType, startDocOffset)
-                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + calloutText.length)
+                val blockSpans =
+                    extractSpansForRange(
+                        spans,
+                        blockContentStart,
+                        blockContentStart + calloutText.length,
+                    )
 
                 blocks.add(
                     EditorBlock(
@@ -184,7 +200,7 @@ public object BlockDecomposer {
                         docStartIndex = startDocOffset,
                         docLength = calloutDocLength,
                         entityStartIndex = startDocOffset,
-                    )
+                    ),
                 )
                 continue
             }
@@ -195,8 +211,13 @@ public object BlockDecomposer {
                 val startDocOffset = currentDocOffset
                 var quoteDocLength = 0
 
-                val calloutHeaderRegex = Regex("""^>\s*\[!(NOTE|TIP|INFO|WARNING|DANGER)\]""", RegexOption.IGNORE_CASE)
-                while (lineIndex < lines.size && lines[lineIndex].trimStart().startsWith(">") && !calloutHeaderRegex.containsMatchIn(lines[lineIndex].trimStart())) {
+                val calloutHeaderRegex =
+                    Regex("""^>\s*\[!(NOTE|TIP|INFO|WARNING|DANGER)\]""", RegexOption.IGNORE_CASE)
+                while (
+                    lineIndex < lines.size &&
+                        lines[lineIndex].trimStart().startsWith(">") &&
+                        !calloutHeaderRegex.containsMatchIn(lines[lineIndex].trimStart())
+                ) {
                     val qLine = lines[lineIndex]
                     val content = qLine.trimStart().removePrefix(">").trimStart()
                     quoteLines.add(content)
@@ -207,7 +228,12 @@ public object BlockDecomposer {
 
                 val quoteText = quoteLines.joinToString("\n")
                 val blockContentStart = contentDocStart(BlockType.Blockquote, startDocOffset)
-                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + quoteText.length)
+                val blockSpans =
+                    extractSpansForRange(
+                        spans,
+                        blockContentStart,
+                        blockContentStart + quoteText.length,
+                    )
 
                 blocks.add(
                     EditorBlock(
@@ -219,7 +245,7 @@ public object BlockDecomposer {
                         docStartIndex = startDocOffset,
                         docLength = quoteDocLength,
                         entityStartIndex = startDocOffset,
-                    )
+                    ),
                 )
                 continue
             }
@@ -234,7 +260,12 @@ public object BlockDecomposer {
 
                 val headingType = BlockType.Heading(level = level)
                 val blockContentStart = contentDocStart(headingType, startDocOffset)
-                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + content.length)
+                val blockSpans =
+                    extractSpansForRange(
+                        spans,
+                        blockContentStart,
+                        blockContentStart + content.length,
+                    )
 
                 blocks.add(
                     EditorBlock(
@@ -246,7 +277,7 @@ public object BlockDecomposer {
                         docStartIndex = startDocOffset,
                         docLength = docLen,
                         entityStartIndex = startDocOffset,
-                    )
+                    ),
                 )
                 lineIndex++
                 currentDocOffset += line.length + 1
@@ -263,7 +294,12 @@ public object BlockDecomposer {
 
                 val taskType = BlockType.ListItem(itemType = ListItemType.Task, checked = isChecked)
                 val blockContentStart = contentDocStart(taskType, startDocOffset)
-                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + content.length)
+                val blockSpans =
+                    extractSpansForRange(
+                        spans,
+                        blockContentStart,
+                        blockContentStart + content.length,
+                    )
 
                 blocks.add(
                     EditorBlock(
@@ -275,7 +311,7 @@ public object BlockDecomposer {
                         docStartIndex = startDocOffset,
                         docLength = docLen,
                         entityStartIndex = startDocOffset,
-                    )
+                    ),
                 )
                 lineIndex++
                 currentDocOffset += line.length + 1
@@ -291,7 +327,12 @@ public object BlockDecomposer {
 
                 val bulletType = BlockType.ListItem(itemType = ListItemType.Bullet)
                 val blockContentStart = contentDocStart(bulletType, startDocOffset)
-                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + content.length)
+                val blockSpans =
+                    extractSpansForRange(
+                        spans,
+                        blockContentStart,
+                        blockContentStart + content.length,
+                    )
 
                 blocks.add(
                     EditorBlock(
@@ -303,7 +344,7 @@ public object BlockDecomposer {
                         docStartIndex = startDocOffset,
                         docLength = docLen,
                         entityStartIndex = startDocOffset,
-                    )
+                    ),
                 )
                 lineIndex++
                 currentDocOffset += line.length + 1
@@ -319,7 +360,12 @@ public object BlockDecomposer {
 
                 val orderedType = BlockType.ListItem(itemType = ListItemType.Ordered)
                 val blockContentStart = contentDocStart(orderedType, startDocOffset)
-                val blockSpans = extractSpansForRange(spans, blockContentStart, blockContentStart + content.length)
+                val blockSpans =
+                    extractSpansForRange(
+                        spans,
+                        blockContentStart,
+                        blockContentStart + content.length,
+                    )
 
                 blocks.add(
                     EditorBlock(
@@ -331,7 +377,7 @@ public object BlockDecomposer {
                         docStartIndex = startDocOffset,
                         docLength = docLen,
                         entityStartIndex = startDocOffset,
-                    )
+                    ),
                 )
                 lineIndex++
                 currentDocOffset += line.length + 1
@@ -349,7 +395,8 @@ public object BlockDecomposer {
             currentDocOffset += line.length + 1
 
             val paraText = paraLines.joinToString("\n")
-            val blockSpans = extractSpansForRange(spans, startDocOffset, startDocOffset + paraDocLength)
+            val blockSpans =
+                extractSpansForRange(spans, startDocOffset, startDocOffset + paraDocLength)
 
             blocks.add(
                 EditorBlock(
@@ -361,7 +408,7 @@ public object BlockDecomposer {
                     docStartIndex = startDocOffset,
                     docLength = paraDocLength,
                     entityStartIndex = startDocOffset,
-                )
+                ),
             )
         }
 
@@ -374,35 +421,34 @@ public object BlockDecomposer {
         rangeEnd: Int,
     ): List<EditorSpan> {
         val maxLen = (rangeEnd - rangeStart).coerceAtLeast(0)
-        return spans.filter { span ->
-            span.start < rangeEnd && span.end > rangeStart
-        }.map { span ->
-            val localStart = (span.start - rangeStart).coerceIn(0, maxLen)
-            val localEnd = (span.end - rangeStart).coerceIn(localStart, maxLen)
-            span.copy(start = localStart, end = localEnd)
-        }
+        return spans
+            .filter { span ->
+                span.start < rangeEnd && span.end > rangeStart
+            }
+            .map { span ->
+                val localStart = (span.start - rangeStart).coerceIn(0, maxLen)
+                val localEnd = (span.end - rangeStart).coerceIn(localStart, maxLen)
+                span.copy(start = localStart, end = localEnd)
+            }
     }
 
     private fun parseMarkdownTable(lines: List<String>): BlockType.Table {
         if (lines.isEmpty()) return BlockType.Table()
 
         fun parseCells(line: String): List<String> {
-            return line.trim()
-                .removePrefix("|")
-                .removeSuffix("|")
-                .split("|")
-                .map { it.trim() }
+            return line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
         }
 
         val headers = parseCells(lines[0])
         val rows = mutableListOf<List<String>>()
 
         // Skip separator row (e.g., |---|---|)
-        val dataLines = if (lines.size > 1 && lines[1].contains("---")) {
-            lines.drop(2)
-        } else {
-            lines.drop(1)
-        }
+        val dataLines =
+            if (lines.size > 1 && lines[1].contains("---")) {
+                lines.drop(2)
+            } else {
+                lines.drop(1)
+            }
 
         for (dLine in dataLines) {
             rows.add(parseCells(dLine))
@@ -412,7 +458,8 @@ public object BlockDecomposer {
     }
 
     /**
-     * Projects document-level [spans] onto local block coordinates for an existing list of [blocks].
+     * Projects document-level [spans] onto local block coordinates for an existing list of
+     * [blocks].
      */
     public fun projectSpansToBlocks(
         blocks: List<EditorBlock>,
@@ -422,26 +469,30 @@ public object BlockDecomposer {
             val contentStart = contentDocStart(block.type, block.docStartIndex)
             val contentEnd = contentStart + block.text.length
             val blockSpans = extractSpansForRange(spans, contentStart, contentEnd)
-            if (block.spans == blockSpans) block else block.copy(spans = blockSpans, revision = block.revision + 1)
+            if (block.spans == blockSpans) block
+            else block.copy(spans = blockSpans, revision = block.revision + 1)
         }
     }
 
-    /**
-     * Reconstructs the raw text of the document from a list of blocks.
-     */
+    /** Reconstructs the raw text of the document from a list of blocks. */
     public fun reconstructText(blocks: List<EditorBlock>): String {
         return blocks.joinToString("\n") { block ->
             when (val type = block.type) {
                 is BlockType.Paragraph -> block.text
                 is BlockType.Heading -> "${"#".repeat(type.level)} ${block.text}"
-                is BlockType.ListItem -> when (type.itemType) {
-                    ListItemType.Bullet -> "- ${block.text}"
-                    ListItemType.Ordered -> "1. ${block.text}"
-                    ListItemType.Task -> if (type.checked == true) "- [x] ${block.text}" else "- [ ] ${block.text}"
-                }
+                is BlockType.ListItem ->
+                    when (type.itemType) {
+                        ListItemType.Bullet -> "- ${block.text}"
+                        ListItemType.Ordered -> "1. ${block.text}"
+                        ListItemType.Task ->
+                            if (type.checked == true) "- [x] ${block.text}"
+                            else "- [ ] ${block.text}"
+                    }
                 is BlockType.CodeBlock -> "```${type.language}\n${block.text}\n```"
                 is BlockType.Blockquote -> block.text.lines().joinToString("\n") { "> $it" }
-                is BlockType.Callout -> "> [!${type.flavor.name.uppercase()}]\n" + block.text.lines().joinToString("\n") { "> $it" }
+                is BlockType.Callout ->
+                    "> [!${type.flavor.name.uppercase()}]\n" +
+                        block.text.lines().joinToString("\n") { "> $it" }
                 is BlockType.Table -> {
                     val headerLine = "| " + type.headers.joinToString(" | ") + " |"
                     val sepLine = "| " + type.headers.joinToString(" | ") { "---" } + " |"

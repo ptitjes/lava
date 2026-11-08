@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.identity.EnrolledDevice
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.tree.TreeStore
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,11 +28,10 @@ import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
-import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Replicates the Personal Root Catalog (tag 0x00), Device Registry (tag 0x01),
- * and Peer Keyring (tag 0x02) over the User Channel (`lava:user:<userId>`) [MuxSeam].
+ * Replicates the Personal Root Catalog (tag 0x00), Device Registry (tag 0x01), and Peer Keyring
+ * (tag 0x02) over the User Channel (`lava:user:<userId>`) [MuxSeam].
  *
  * Automatically binds [Quilter] instances without any polling broadcast loop.
  */
@@ -60,38 +60,41 @@ public class UserCatalogReplicationService(
         public const val TAG_PEER_KEYRING: Byte = 0x02
     }
 
-    public suspend fun start(): Unit = withContext(dispatcher) {
-        mutex.withLock {
-            if (isStarted) return@withLock
-            isStarted = true
+    public suspend fun start(): Unit =
+        withContext(dispatcher) {
+            mutex.withLock {
+                if (isStarted) return@withLock
+                isStarted = true
 
-            val channelId = NetworkRoomManager.userChannelId(userId)
-            val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
+                val channelId = NetworkRoomManager.userChannelId(userId)
+                val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
 
-            val catalogSubSeam = muxSeam.channel(TAG_ROOT_CATALOG)
-            val deviceSubSeam = muxSeam.channel(TAG_DEVICE_REGISTRY)
-            val contactSubSeam = muxSeam.channel(TAG_PEER_KEYRING)
+                val catalogSubSeam = muxSeam.channel(TAG_ROOT_CATALOG)
+                val deviceSubSeam = muxSeam.channel(TAG_DEVICE_REGISTRY)
+                val contactSubSeam = muxSeam.channel(TAG_PEER_KEYRING)
 
-            setupCatalogQuilter(catalogSubSeam)
-            setupDeviceQuilter(deviceSubSeam)
-            setupContactQuilter(contactSubSeam)
+                setupCatalogQuilter(catalogSubSeam)
+                setupDeviceQuilter(deviceSubSeam)
+                setupContactQuilter(contactSubSeam)
+            }
         }
-    }
 
     private suspend fun setupCatalogQuilter(seam: Seam) {
-        val qConfig = QuilterConfig(
-            antiEntropyInterval = 50.milliseconds,
-            resendRetryInterval = 50.milliseconds,
-        )
+        val qConfig =
+            QuilterConfig(
+                antiEntropyInterval = 50.milliseconds,
+                resendRetryInterval = 50.milliseconds,
+            )
         val serializer = LWWMap.serializer(String.serializer(), RootManifest.serializer())
         val initialCatalog = treeStore.getRootCatalog()
-        val quilter = Quilter(
-            seam = seam,
-            initial = initialCatalog,
-            valueSerializer = serializer,
-            scope = scope,
-            config = qConfig,
-        )
+        val quilter =
+            Quilter(
+                seam = seam,
+                initial = initialCatalog,
+                valueSerializer = serializer,
+                scope = scope,
+                config = qConfig,
+            )
         catalogQuilter = quilter
 
         scope.launch {
@@ -111,19 +114,21 @@ public class UserCatalogReplicationService(
     }
 
     private fun setupDeviceQuilter(seam: Seam) {
-        val qConfig = QuilterConfig(
-            antiEntropyInterval = 50.milliseconds,
-            resendRetryInterval = 50.milliseconds,
-        )
+        val qConfig =
+            QuilterConfig(
+                antiEntropyInterval = 50.milliseconds,
+                resendRetryInterval = 50.milliseconds,
+            )
         val serializer = LWWMap.serializer(String.serializer(), EnrolledDevice.serializer())
         val initialDevices = deviceRegistryStore.devices.value
-        val quilter = Quilter(
-            seam = seam,
-            initial = initialDevices,
-            valueSerializer = serializer,
-            scope = scope,
-            config = qConfig,
-        )
+        val quilter =
+            Quilter(
+                seam = seam,
+                initial = initialDevices,
+                valueSerializer = serializer,
+                scope = scope,
+                config = qConfig,
+            )
         deviceQuilter = quilter
 
         scope.launch {
@@ -142,19 +147,21 @@ public class UserCatalogReplicationService(
     }
 
     private fun setupContactQuilter(seam: Seam) {
-        val qConfig = QuilterConfig(
-            antiEntropyInterval = 50.milliseconds,
-            resendRetryInterval = 50.milliseconds,
-        )
+        val qConfig =
+            QuilterConfig(
+                antiEntropyInterval = 50.milliseconds,
+                resendRetryInterval = 50.milliseconds,
+            )
         val serializer = LWWMap.serializer(String.serializer(), ContactCard.serializer())
         val initialContacts = contactStore.contacts.value
-        val quilter = Quilter(
-            seam = seam,
-            initial = initialContacts,
-            valueSerializer = serializer,
-            scope = scope,
-            config = qConfig,
-        )
+        val quilter =
+            Quilter(
+                seam = seam,
+                initial = initialContacts,
+                valueSerializer = serializer,
+                scope = scope,
+                config = qConfig,
+            )
         contactQuilter = quilter
 
         scope.launch {

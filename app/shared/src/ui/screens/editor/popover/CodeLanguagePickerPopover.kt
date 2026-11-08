@@ -54,8 +54,8 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 /**
  * Header bar rendered at the top of a `BlockKind.CodeBlock(language)` container.
  *
- * - In [EditorMode.Edit]: displays a clickable language selector chip (`Kotlin ▾` or `Plain Text ▾`)
- *   that opens [CodeLanguagePickerPopover], plus a **Copy Code** button.
+ * - In [EditorMode.Edit]: displays a clickable language selector chip (`Kotlin ▾` or `Plain Text
+ *   ▾`) that opens [CodeLanguagePickerPopover], plus a **Copy Code** button.
  * - In [EditorMode.View]: displays a static read-only language label alongside an interactive
  *   **Copy Code** button.
  */
@@ -75,25 +75,26 @@ public fun CodeBlockHeaderBar(
     val displayLabel = CodeSyntaxHighlighter.displayNameFor(language)
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = spacing.xs)
-            .testTag("code_block_header_${blockId.id}"),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(bottom = spacing.xs)
+                .testTag("code_block_header_${blockId.id}"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (mode == EditorMode.Edit) {
             Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                    .clickable(onClick = onOpenLanguagePicker)
-                    .padding(horizontal = spacing.sm, vertical = 2.dp)
-                    .onGloballyPositioned { coords ->
-                        layoutRegistry.updateCodeLanguageBadgeCoordinates(blockId, coords)
-                    }
-                    .testTag("code_language_badge_${blockId.id}"),
+                modifier =
+                    Modifier.clip(RoundedCornerShape(4.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                        .clickable(onClick = onOpenLanguagePicker)
+                        .padding(horizontal = spacing.sm, vertical = 2.dp)
+                        .onGloballyPositioned { coords ->
+                            layoutRegistry.updateCodeLanguageBadgeCoordinates(blockId, coords)
+                        }
+                        .testTag("code_language_badge_${blockId.id}"),
             ) {
                 Text(
                     text = "$displayLabel ▾",
@@ -142,61 +143,69 @@ public fun CodeLanguagePickerPopover(
     var query by remember(blockId, initialQuery) { mutableStateOf(initialQuery) }
     var selectedIdx by remember(blockId, query) { mutableIntStateOf(0) }
 
-    val filteredLanguages: List<SyntaxLanguageDescriptor> = remember(query) {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) {
-            CodeSyntaxHighlighter.supportedLanguages
-        } else {
-            CodeSyntaxHighlighter.supportedLanguages.filter { desc ->
-                desc.id.lowercase().contains(q) ||
-                    desc.displayName.lowercase().contains(q) ||
-                    desc.aliases.any { it.lowercase().contains(q) }
+    val filteredLanguages: List<SyntaxLanguageDescriptor> =
+        remember(query) {
+            val q = query.trim().lowercase()
+            if (q.isEmpty()) {
+                CodeSyntaxHighlighter.supportedLanguages
+            } else {
+                CodeSyntaxHighlighter.supportedLanguages.filter { desc ->
+                    desc.id.lowercase().contains(q) ||
+                        desc.displayName.lowercase().contains(q) ||
+                        desc.aliases.any { it.lowercase().contains(q) }
+                }
             }
         }
-    }
 
     val totalOptions = filteredLanguages.size + 1 // +1 for "Plain Text"
 
     val content: @Composable () -> Unit = {
         Column(
-            modifier = modifier
-                .width(240.dp)
-                .shadow(8.dp, RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceElevated)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                .padding(spacing.sm)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown) {
-                        when (event.key) {
-                            Key.DirectionDown -> {
-                                selectedIdx = (selectedIdx + 1).mod(totalOptions.coerceAtLeast(1))
-                                true
-                            }
-                            Key.DirectionUp -> {
-                                selectedIdx = (selectedIdx - 1).mod(totalOptions.coerceAtLeast(1))
-                                true
-                            }
-                            Key.Enter, Key.NumPadEnter -> {
-                                val chosen = when {
-                                    selectedIdx in filteredLanguages.indices -> filteredLanguages[selectedIdx].id
-                                    query.isNotBlank() -> CodeSyntaxHighlighter.normalizeLanguageTag(query)
-                                    else -> ""
+            modifier =
+                modifier
+                    .width(240.dp)
+                    .shadow(8.dp, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                    .padding(spacing.sm)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                            when (event.key) {
+                                Key.DirectionDown -> {
+                                    selectedIdx =
+                                        (selectedIdx + 1).mod(totalOptions.coerceAtLeast(1))
+                                    true
                                 }
-                                onSelectLanguage(chosen)
-                                true
+                                Key.DirectionUp -> {
+                                    selectedIdx =
+                                        (selectedIdx - 1).mod(totalOptions.coerceAtLeast(1))
+                                    true
+                                }
+                                Key.Enter,
+                                Key.NumPadEnter -> {
+                                    val chosen =
+                                        when {
+                                            selectedIdx in filteredLanguages.indices ->
+                                                filteredLanguages[selectedIdx].id
+                                            query.isNotBlank() ->
+                                                CodeSyntaxHighlighter.normalizeLanguageTag(query)
+                                            else -> ""
+                                        }
+                                    onSelectLanguage(chosen)
+                                    true
+                                }
+                                Key.Escape -> {
+                                    onDismiss()
+                                    true
+                                }
+                                else -> false
                             }
-                            Key.Escape -> {
-                                onDismiss()
-                                true
-                            }
-                            else -> false
+                        } else {
+                            false
                         }
-                    } else {
-                        false
                     }
-                }
-                .testTag("code_language_picker_popover"),
+                    .testTag("code_language_picker_popover"),
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             BasicTextField(
@@ -205,32 +214,36 @@ public fun CodeLanguagePickerPopover(
                 singleLine = true,
                 textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
                 cursorBrush = SolidColor(colors.accentPrimary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                    .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                    .testTag("code_language_search_input"),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                        .testTag("code_language_search_input"),
             )
 
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 220.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 for ((idx, desc) in filteredLanguages.withIndex()) {
-                    val isSelected = idx == selectedIdx || desc.id.equals(currentLanguage, ignoreCase = true)
+                    val isSelected =
+                        idx == selectedIdx || desc.id.equals(currentLanguage, ignoreCase = true)
                     Row(
-                        modifier = Modifier
-                            .testTag("code_lang_option_${desc.id}")
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
-                            .clickable { onSelectLanguage(desc.id) }
-                            .padding(horizontal = spacing.sm, vertical = 4.dp),
+                        modifier =
+                            Modifier.testTag("code_lang_option_${desc.id}")
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (isSelected) colors.accentSelected
+                                    else colors.surfaceElevated,
+                                )
+                                .clickable { onSelectLanguage(desc.id) }
+                                .padding(horizontal = spacing.sm, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -249,13 +262,16 @@ public fun CodeLanguagePickerPopover(
 
                 // Plain text option
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (currentLanguage.isEmpty()) colors.accentSelected else colors.surfaceElevated)
-                        .clickable { onSelectLanguage("") }
-                        .padding(horizontal = spacing.sm, vertical = 4.dp)
-                        .testTag("code_lang_option_plain"),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                if (currentLanguage.isEmpty()) colors.accentSelected
+                                else colors.surfaceElevated,
+                            )
+                            .clickable { onSelectLanguage("") }
+                            .padding(horizontal = spacing.sm, vertical = 4.dp)
+                            .testTag("code_lang_option_plain"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -268,14 +284,17 @@ public fun CodeLanguagePickerPopover(
 
                 // Custom language tag option when query does not match a built-in id
                 val trimmedQuery = query.trim()
-                if (trimmedQuery.isNotEmpty() && CodeSyntaxHighlighter.resolveLanguage(trimmedQuery) == null) {
+                if (
+                    trimmedQuery.isNotEmpty() &&
+                        CodeSyntaxHighlighter.resolveLanguage(trimmedQuery) == null
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { onSelectLanguage(trimmedQuery) }
-                            .padding(horizontal = spacing.sm, vertical = 4.dp)
-                            .testTag("code_lang_option_custom"),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { onSelectLanguage(trimmedQuery) }
+                                .padding(horizontal = spacing.sm, vertical = 4.dp)
+                                .testTag("code_lang_option_custom"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -292,13 +311,14 @@ public fun CodeLanguagePickerPopover(
     if (anchorRectInWindow != null && viewportBoundsInWindow != null) {
         val gapPx = with(density) { 4.dp.roundToPx() }
         val marginPx = with(density) { 8.dp.roundToPx() }
-        val provider = EditorOverlayPositionProvider(
-            anchorRectInWindow = anchorRectInWindow.toIntRect(),
-            viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
-            preferredPlacement = OverlayPreferredPlacement.BelowStart,
-            verticalGapPx = gapPx,
-            horizontalMarginPx = marginPx,
-        )
+        val provider =
+            EditorOverlayPositionProvider(
+                anchorRectInWindow = anchorRectInWindow.toIntRect(),
+                viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
+                preferredPlacement = OverlayPreferredPlacement.BelowStart,
+                verticalGapPx = gapPx,
+                horizontalMarginPx = marginPx,
+            )
         Popup(
             popupPositionProvider = provider,
             onDismissRequest = onDismiss,

@@ -10,9 +10,10 @@ public class TreeSelectionStateHolder(
     public var selectedNodeId: String? by mutableStateOf(initialSelectedNodeId)
         private set
 
-    public var selectedNodeIds: Set<String> by mutableStateOf(
-        initialSelectedNodeId?.let { setOf(it) } ?: emptySet()
-    )
+    public var selectedNodeIds: Set<String> by
+        mutableStateOf(
+            initialSelectedNodeId?.let { setOf(it) } ?: emptySet(),
+        )
         private set
 
     public var renaming: TreeNavigatorScreen.RenamingState? by mutableStateOf(null)
@@ -46,11 +47,12 @@ public class TreeSelectionStateHolder(
         if (currentIndex < linearizedItems.size - 1) {
             val nextRow = linearizedItems[currentIndex + 1]
             selectedNodeId = nextRow.id
-            selectedNodeIds = if (extendSelection) {
-                selectedNodeIds + nextRow.id
-            } else {
-                setOf(nextRow.id)
-            }
+            selectedNodeIds =
+                if (extendSelection) {
+                    selectedNodeIds + nextRow.id
+                } else {
+                    setOf(nextRow.id)
+                }
         }
     }
 
@@ -59,11 +61,12 @@ public class TreeSelectionStateHolder(
         if (currentIndex > 0) {
             val prevRow = linearizedItems[currentIndex - 1]
             selectedNodeId = prevRow.id
-            selectedNodeIds = if (extendSelection) {
-                selectedNodeIds + prevRow.id
-            } else {
-                setOf(prevRow.id)
-            }
+            selectedNodeIds =
+                if (extendSelection) {
+                    selectedNodeIds + prevRow.id
+                } else {
+                    setOf(prevRow.id)
+                }
         }
     }
 
@@ -78,7 +81,9 @@ public class TreeSelectionStateHolder(
                     onExpand(row.rootId, row.id)
                 } else {
                     val idx = linearizedItems.indexOfFirst { it.id == row.id }
-                    if (idx + 1 < linearizedItems.size && linearizedItems[idx + 1].depth > row.depth) {
+                    if (
+                        idx + 1 < linearizedItems.size && linearizedItems[idx + 1].depth > row.depth
+                    ) {
                         val firstChild = linearizedItems[idx + 1]
                         selectedNodeId = firstChild.id
                         selectedNodeIds = setOf(firstChild.id)
@@ -90,7 +95,9 @@ public class TreeSelectionStateHolder(
                     onExpand(row.rootId, row.id)
                 } else {
                     val idx = linearizedItems.indexOfFirst { it.id == row.id }
-                    if (idx + 1 < linearizedItems.size && linearizedItems[idx + 1].depth > row.depth) {
+                    if (
+                        idx + 1 < linearizedItems.size && linearizedItems[idx + 1].depth > row.depth
+                    ) {
                         val firstChild = linearizedItems[idx + 1]
                         selectedNodeId = firstChild.id
                         selectedNodeIds = setOf(firstChild.id)
@@ -139,12 +146,13 @@ public class TreeSelectionStateHolder(
         val row = linearizedItems.firstOrNull { it.id == nodeId }
         if (row != null) {
             val (start, end) = calculateBaseNameSelection(row.name)
-            renaming = TreeNavigatorScreen.RenamingState(
-                nodeId = nodeId,
-                initialText = row.name,
-                selectionStart = start,
-                selectionEnd = end,
-            )
+            renaming =
+                TreeNavigatorScreen.RenamingState(
+                    nodeId = nodeId,
+                    initialText = row.name,
+                    selectionStart = start,
+                    selectionEnd = end,
+                )
         }
     }
 

@@ -8,9 +8,7 @@ import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import io.github.ptitjes.lava.core.tree.RootManifest
 import kotlinx.serialization.Serializable
 
-/**
- * Canonical `DocTypeId` constants for Lava's 3-stage prose document architecture.
- */
+/** Canonical `DocTypeId` constants for Lava's 3-stage prose document architecture. */
 public object DocTypeIds {
     public const val TEXT: String = "lava:type:text"
     public const val MARKDOWN: String = "lava:type:markdown"

@@ -47,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.RichBlockRange
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
 import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.block.BlockListKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
@@ -77,7 +76,8 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.delay
 
 /**
- * Stage 3 MD-LD Linked Data Editor composable (`lava:type:markdown-ld`) backed by [MdldEditorController].
+ * Stage 3 MD-LD Linked Data Editor composable (`lava:type:markdown-ld`) backed by
+ * [MdldEditorController].
  */
 @Composable
 public fun MdldEditorView(
@@ -93,8 +93,7 @@ public fun MdldEditorView(
 ) {
     val colors = LavaTheme.colors
     val spacing = LavaTheme.spacing
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
+    @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
 
     val rope by controller.rope.collectAsState()
@@ -118,7 +117,8 @@ public fun MdldEditorView(
         val targetBlock = rope.blockById(req.blockId) ?: return@LaunchedEffect
         pulsedBlockId = req.blockId
         pulsedSpanId = req.spanId
-        val itemIdx = if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
+        val itemIdx =
+            if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
         listState.animateScrollToItem(itemIdx)
         pulseAlpha.snapTo(0f)
         pulseAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
@@ -129,19 +129,22 @@ public fun MdldEditorView(
         controller.clearRevealRequest()
     }
 
-    val activeSpansAtCaret = remember(rope, selection) {
-        if (selection.isCollapsed) {
-            rope.spansAt(selection.focus.index.coerceIn(0, rope.length))
-        } else {
-            rope.spansIn(selection.range)
+    val activeSpansAtCaret =
+        remember(rope, selection) {
+            if (selection.isCollapsed) {
+                rope.spansAt(selection.focus.index.coerceIn(0, rope.length))
+            } else {
+                rope.spansIn(selection.range)
+            }
         }
-    }
-    val activeStyles = remember(activeSpansAtCaret) {
-        activeSpansAtCaret.mapNotNull { (it.payload as? MdldSpan.Formatting)?.style }
-    }
-    val activeBlock = remember(rope, selection.focus.index) {
-        rope.blockAt(selection.focus.index.coerceIn(0, rope.length))
-    }
+    val activeStyles =
+        remember(activeSpansAtCaret) {
+            activeSpansAtCaret.mapNotNull { (it.payload as? MdldSpan.Formatting)?.style }
+        }
+    val activeBlock =
+        remember(rope, selection.focus.index) {
+            rope.blockAt(selection.focus.index.coerceIn(0, rope.length))
+        }
 
     fun dispatchSemanticNavigation(iriOrUrl: String) {
         val target = controller.linkRouter.resolveTarget(rope, iriOrUrl) ?: return
@@ -159,10 +162,7 @@ public fun MdldEditorView(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface)
-            .testTag("mdld_editor_view"),
+        modifier = modifier.fillMaxSize().background(colors.surface).testTag("mdld_editor_view"),
     ) {
         if (showTopToolbar) {
             EditorActionToolbar(
@@ -263,19 +263,27 @@ public fun MdldEditorView(
                         label = "=Subj",
                         tooltip = "Semantic Subject",
                         testTag = "toolbar_semantic_subject",
-                        onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.Subject) },
+                        onClick = {
+                            controller.annotateSelectionWithSemanticRole(SemanticRole.Subject)
+                        },
                     )
                     EditorToolbarButton(
                         label = "?Pred",
                         tooltip = "Semantic Predicate",
                         testTag = "toolbar_semantic_predicate",
-                        onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate) },
+                        onClick = {
+                            controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate)
+                        },
                     )
                     EditorToolbarButton(
                         label = ".Class",
                         tooltip = "Semantic Class",
                         testTag = "toolbar_semantic_class",
-                        onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.ClassAnnotation) },
+                        onClick = {
+                            controller.annotateSelectionWithSemanticRole(
+                                SemanticRole.ClassAnnotation,
+                            )
+                        },
                     )
                 },
                 trailingActions = trailingToolbarActions,
@@ -283,70 +291,80 @@ public fun MdldEditorView(
         }
 
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .focusRequester(focusRequester)
-                .focusable()
-                .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
-                .onPreviewKeyEvent { event ->
-                    handleMdldHardwareKeyEvent(
-                        event = event,
+            modifier =
+                Modifier.weight(1f)
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .focusable()
+                    .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
+                    .onPreviewKeyEvent { event ->
+                        handleMdldHardwareKeyEvent(
+                            event = event,
+                            controller = controller,
+                            onCopyToClipboard = { clipboardManager.setText(AnnotatedString(it)) },
+                            onReadFromClipboard = { clipboardManager.getText()?.text },
+                        )
+                    }
+                    .editorPointerSelectionInput(
                         controller = controller,
-                        onCopyToClipboard = { clipboardManager.setText(AnnotatedString(it)) },
-                        onReadFromClipboard = { clipboardManager.getText()?.text },
-                    )
-                }
-                .editorPointerSelectionInput(
-                    controller = controller,
-                    layoutRegistry = layoutRegistry,
-                    listState = listState,
-                    onRequestFocus = {
-                        try {
-                            focusRequester.requestFocus()
-                        } catch (_: Exception) {
-                        }
-                    },
-                    onCustomClick = { hit, isModPressed ->
-                        // 1. Check if click hits a Semantic Pill
-                        val pillSpanId = hit.hitSemanticPillSpanId
-                            ?: rope.spansAt(hit.documentIndex)
-                                .firstOrNull { it.payload is MdldSpan.Semantic }
-                                ?.spanId
-                        if (pillSpanId != null) {
-                            val semSpan = rope.spanById(pillSpanId)?.payload as? MdldSpan.Semantic
-                            val targetIri = semSpan?.payload?.iri.orEmpty()
-                            if (mode == EditorMode.View || isModPressed) {
-                                if (targetIri.isNotEmpty()) {
-                                    dispatchSemanticNavigation(targetIri)
-                                } else {
-                                    controller.openQuadInspectorForSpan(pillSpanId, forceReadOnly = true)
+                        layoutRegistry = layoutRegistry,
+                        listState = listState,
+                        onRequestFocus = {
+                            try {
+                                focusRequester.requestFocus()
+                            } catch (_: Exception) {}
+                        },
+                        onCustomClick = { hit, isModPressed ->
+                            // 1. Check if click hits a Semantic Pill
+                            val pillSpanId =
+                                hit.hitSemanticPillSpanId
+                                    ?: rope
+                                        .spansAt(hit.documentIndex)
+                                        .firstOrNull { it.payload is MdldSpan.Semantic }
+                                        ?.spanId
+                            if (pillSpanId != null) {
+                                val semSpan =
+                                    rope.spanById(pillSpanId)?.payload as? MdldSpan.Semantic
+                                val targetIri = semSpan?.payload?.iri.orEmpty()
+                                if (mode == EditorMode.View || isModPressed) {
+                                    if (targetIri.isNotEmpty()) {
+                                        dispatchSemanticNavigation(targetIri)
+                                    } else {
+                                        controller.openQuadInspectorForSpan(
+                                            pillSpanId,
+                                            forceReadOnly = true,
+                                        )
+                                    }
+                                    return@editorPointerSelectionInput true
                                 }
+                            }
+
+                            // 2. Check if click hits a Markdown Link span
+                            val linkUrl =
+                                rope
+                                    .spansAt(hit.documentIndex)
+                                    .mapNotNull {
+                                        ((it.payload as? MdldSpan.Formatting)?.style
+                                                as? MdSpanStyle.Link)
+                                            ?.url
+                                    }
+                                    .firstOrNull()
+                            if (linkUrl != null && (mode == EditorMode.View || isModPressed)) {
+                                dispatchSemanticNavigation(linkUrl)
                                 return@editorPointerSelectionInput true
                             }
-                        }
-
-                        // 2. Check if click hits a Markdown Link span
-                        val linkUrl = rope.spansAt(hit.documentIndex)
-                            .mapNotNull { ((it.payload as? MdldSpan.Formatting)?.style as? MdSpanStyle.Link)?.url }
-                            .firstOrNull()
-                        if (linkUrl != null && (mode == EditorMode.View || isModPressed)) {
-                            dispatchSemanticNavigation(linkUrl)
-                            return@editorPointerSelectionInput true
-                        }
-                        false
-                    },
-                )
-                .onGloballyPositioned { coords ->
-                    layoutRegistry.viewportCoordinates = coords
-                }
-                .testTag("mdld_editor_viewport"),
+                            false
+                        },
+                    )
+                    .onGloballyPositioned { coords ->
+                        layoutRegistry.viewportCoordinates = coords
+                    }
+                    .testTag("mdld_editor_viewport"),
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = spacing.xl, vertical = spacing.lg),
+                modifier =
+                    Modifier.fillMaxSize().padding(horizontal = spacing.xl, vertical = spacing.lg),
             ) {
                 if (headerContent != null) {
                     item(key = "editor-header") {
@@ -359,19 +377,24 @@ public fun MdldEditorView(
                     key = { block: RichBlockRange<MdldBlock> -> block.id },
                 ) { block ->
                     val blockText = rope.text(block.charRange)
-                    val styledRuns = remember(rope, block) {
-                        controller.styleProvider.provideStyledRuns(rope, block)
-                    }
-                    val blockIme = if (imeComposition?.blockId == block.id) {
-                        BlockImeOverlay(
-                            offsetInBlock = imeComposition!!.offsetInBlock,
-                            composingText = imeComposition!!.composingText,
-                            compositionSelection = imeComposition!!.compositionSelection,
-                        )
-                    } else {
-                        null
-                    }
-                    val isBlockPulsed = pulsedBlockId == block.id && pulsedSpanId == null && pulseAlpha.value > 0.01f
+                    val styledRuns =
+                        remember(rope, block) {
+                            controller.styleProvider.provideStyledRuns(rope, block)
+                        }
+                    val blockIme =
+                        if (imeComposition?.blockId == block.id) {
+                            BlockImeOverlay(
+                                offsetInBlock = imeComposition!!.offsetInBlock,
+                                composingText = imeComposition!!.composingText,
+                                compositionSelection = imeComposition!!.compositionSelection,
+                            )
+                        } else {
+                            null
+                        }
+                    val isBlockPulsed =
+                        pulsedBlockId == block.id &&
+                            pulsedSpanId == null &&
+                            pulseAlpha.value > 0.01f
 
                     RichBlockRow(
                         blockId = block.id,
@@ -386,7 +409,8 @@ public fun MdldEditorView(
                         layoutRegistry = layoutRegistry,
                         onToggleTaskChecked = { controller.toggleTaskChecked(it) },
                         onOpenCodeLanguagePicker = { bId ->
-                            val lang = (block.attributes.kind as? BlockKind.CodeBlock)?.language.orEmpty()
+                            val lang =
+                                (block.attributes.kind as? BlockKind.CodeBlock)?.language.orEmpty()
                             controller.openOverlay(
                                 ActiveEditorOverlay.CodeLanguagePicker(
                                     blockId = bId,
@@ -398,7 +422,10 @@ public fun MdldEditorView(
                             clipboardManager.setText(AnnotatedString(code))
                         },
                         onClickBlockLdBadge = { bId, _ ->
-                            controller.openQuadInspectorForBlock(bId, forceReadOnly = mode == EditorMode.View)
+                            controller.openQuadInspectorForBlock(
+                                bId,
+                                forceReadOnly = mode == EditorMode.View,
+                            )
                         },
                         highlightedSpanId = pulsedSpanId,
                         highlightPulseAlpha = pulseAlpha.value,
@@ -419,9 +446,13 @@ public fun MdldEditorView(
             val vpBounds = layoutRegistry.viewportBoundsInWindow
             when (val overlay = activeOverlay) {
                 is ActiveEditorOverlay.InlineActionBar -> {
-                    val selBounds = remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
-                        layoutRegistry.selectionAnchorBoundsInWindow(rope, overlay.selectionRange)
-                    }
+                    val selBounds =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.selectionRange) {
+                            layoutRegistry.selectionAnchorBoundsInWindow(
+                                rope,
+                                overlay.selectionRange,
+                            )
+                        }
                     EditorInlineActionBar(
                         mode = mode,
                         selection = selection,
@@ -429,10 +460,14 @@ public fun MdldEditorView(
                         selectionBoundsInWindow = selBounds,
                         viewportBoundsInWindow = vpBounds,
                         onCut = {
-                            controller.cutSelectionMdld()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                            controller.cutSelectionMdld()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
+                            }
                         },
                         onCopy = {
-                            controller.copySelectionMdld()?.let { clipboardManager.setText(AnnotatedString(it)) }
+                            controller.copySelectionMdld()?.let {
+                                clipboardManager.setText(AnnotatedString(it))
+                            }
                         },
                         onPaste = {
                             clipboardManager.getText()?.text?.let { controller.pasteMdld(it) }
@@ -474,19 +509,31 @@ public fun MdldEditorView(
                                 label = "=Subj",
                                 tooltip = "Semantic Subject",
                                 testTag = "inline_semantic_subject",
-                                onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.Subject) },
+                                onClick = {
+                                    controller.annotateSelectionWithSemanticRole(
+                                        SemanticRole.Subject,
+                                    )
+                                },
                             )
                             EditorToolbarButton(
                                 label = "?Pred",
                                 tooltip = "Semantic Predicate",
                                 testTag = "inline_semantic_predicate",
-                                onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate) },
+                                onClick = {
+                                    controller.annotateSelectionWithSemanticRole(
+                                        SemanticRole.Predicate,
+                                    )
+                                },
                             )
                             EditorToolbarButton(
                                 label = ".Class",
                                 tooltip = "Semantic Class",
                                 testTag = "inline_semantic_class",
-                                onClick = { controller.annotateSelectionWithSemanticRole(SemanticRole.ClassAnnotation) },
+                                onClick = {
+                                    controller.annotateSelectionWithSemanticRole(
+                                        SemanticRole.ClassAnnotation,
+                                    )
+                                },
                             )
                             EditorToolbarDivider()
                         },
@@ -494,9 +541,10 @@ public fun MdldEditorView(
                 }
 
                 is ActiveEditorOverlay.SlashCommandMenu -> {
-                    val anchorRect = remember(layoutRegistry.layoutRevision, rope, overlay.state.triggerIndex) {
-                        layoutRegistry.cursorRectInWindow(rope, overlay.state.triggerIndex)
-                    }
+                    val anchorRect =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.state.triggerIndex) {
+                            layoutRegistry.cursorRectInWindow(rope, overlay.state.triggerIndex)
+                        }
                     if (vpBounds == null || anchorRect != null) {
                         SlashCommandPopup(
                             state = overlay.state,
@@ -509,31 +557,42 @@ public fun MdldEditorView(
                 }
 
                 is ActiveEditorOverlay.MdldCompletion -> {
-                    val anchorRect = remember(layoutRegistry.layoutRevision, rope, overlay.state.triggerIndex) {
-                        layoutRegistry.cursorRectInWindow(rope, overlay.state.triggerIndex)
-                    }
+                    val anchorRect =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.state.triggerIndex) {
+                            layoutRegistry.cursorRectInWindow(rope, overlay.state.triggerIndex)
+                        }
                     if (vpBounds == null || anchorRect != null) {
                         MdldCompletionPopup(
                             state = overlay.state,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
-                            onSelectCandidate = { controller.acceptSelectedCompletionCandidate(it) },
+                            onSelectCandidate = {
+                                controller.acceptSelectedCompletionCandidate(it)
+                            },
                             onDismiss = { controller.dismissOverlay() },
                         )
                     }
                 }
 
                 is ActiveEditorOverlay.LinkPopover -> {
-                    val anchorRect = remember(layoutRegistry.layoutRevision, rope, overlay.state.range) {
-                        layoutRegistry.selectionAnchorBoundsInWindow(rope, overlay.state.range)?.bottomLineRect
-                            ?: layoutRegistry.cursorRectInWindow(rope, overlay.state.range.first)
-                    }
+                    val anchorRect =
+                        remember(layoutRegistry.layoutRevision, rope, overlay.state.range) {
+                            layoutRegistry
+                                .selectionAnchorBoundsInWindow(rope, overlay.state.range)
+                                ?.bottomLineRect
+                                ?: layoutRegistry.cursorRectInWindow(
+                                    rope,
+                                    overlay.state.range.first,
+                                )
+                        }
                     if (vpBounds == null || anchorRect != null) {
                         LinkEditorPopover(
                             state = overlay.state,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
-                            onApply = { url, title, carrier -> controller.applyLinkPopover(url, title, carrier) },
+                            onApply = { url, title, carrier ->
+                                controller.applyLinkPopover(url, title, carrier)
+                            },
                             onRemove = {
                                 val sId = overlay.state.spanId
                                 controller.dismissOverlay()
@@ -549,21 +608,31 @@ public fun MdldEditorView(
 
                 is ActiveEditorOverlay.QuadInspector -> {
                     val state = overlay.state
-                    val anchorRect = remember(layoutRegistry.layoutRevision, rope, state) {
-                        val targetSpanId = state.targetSpanId
-                        if (targetSpanId != null) {
-                            val sp = rope.spanById(targetSpanId)
-                            val blk = rope.blockById(state.targetBlockId)
-                            if (sp != null && blk != null) {
-                                val localRange = (sp.start - blk.charRange.first)..<(sp.end - blk.charRange.first)
-                                layoutRegistry.spanBoundsInWindow(state.targetBlockId, targetSpanId, localRange)
+                    val anchorRect =
+                        remember(layoutRegistry.layoutRevision, rope, state) {
+                            val targetSpanId = state.targetSpanId
+                            if (targetSpanId != null) {
+                                val sp = rope.spanById(targetSpanId)
+                                val blk = rope.blockById(state.targetBlockId)
+                                if (sp != null && blk != null) {
+                                    val localRange =
+                                        (sp.start - blk.charRange.first)..<(sp.end -
+                                                blk.charRange.first)
+                                    layoutRegistry.spanBoundsInWindow(
+                                        state.targetBlockId,
+                                        targetSpanId,
+                                        localRange,
+                                    )
+                                } else {
+                                    null
+                                }
                             } else {
-                                null
+                                layoutRegistry.badgeBoundsInWindow(
+                                    state.targetBlockId,
+                                    BlockBadgeKind.SemanticLd,
+                                )
                             }
-                        } else {
-                            layoutRegistry.badgeBoundsInWindow(state.targetBlockId, BlockBadgeKind.SemanticLd)
                         }
-                    }
                     if (vpBounds == null || anchorRect != null) {
                         QuadInspectorPopover(
                             state = state,
@@ -582,9 +651,13 @@ public fun MdldEditorView(
                 }
 
                 is ActiveEditorOverlay.CodeLanguagePicker -> {
-                    val anchorRect = remember(layoutRegistry.layoutRevision, overlay.blockId) {
-                        layoutRegistry.badgeBoundsInWindow(overlay.blockId, BlockBadgeKind.CodeLanguage)
-                    }
+                    val anchorRect =
+                        remember(layoutRegistry.layoutRevision, overlay.blockId) {
+                            layoutRegistry.badgeBoundsInWindow(
+                                overlay.blockId,
+                                BlockBadgeKind.CodeLanguage,
+                            )
+                        }
                     if (vpBounds == null || anchorRect != null) {
                         CodeLanguagePickerPopover(
                             blockId = overlay.blockId,
@@ -592,7 +665,9 @@ public fun MdldEditorView(
                             initialQuery = overlay.query,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
-                            onSelectLanguage = { lang -> controller.setCodeBlockLanguage(overlay.blockId, lang) },
+                            onSelectLanguage = { lang ->
+                                controller.setCodeBlockLanguage(overlay.blockId, lang)
+                            },
                             onDismiss = { controller.dismissOverlay() },
                         )
                     }
@@ -627,7 +702,9 @@ private fun handleMdldHardwareKeyEvent(
                 controller.moveCompletionSelection(-1)
                 return true
             }
-            Key.Enter, Key.NumPadEnter, Key.Tab -> {
+            Key.Enter,
+            Key.NumPadEnter,
+            Key.Tab -> {
                 return controller.acceptSelectedCompletionCandidate()
             }
             else -> {}
@@ -645,7 +722,9 @@ private fun handleMdldHardwareKeyEvent(
                 controller.moveSlashSelection(-1)
                 return true
             }
-            Key.Enter, Key.NumPadEnter, Key.Tab -> {
+            Key.Enter,
+            Key.NumPadEnter,
+            Key.Tab -> {
                 return controller.executeSelectedSlashCommand()
             }
             else -> {}

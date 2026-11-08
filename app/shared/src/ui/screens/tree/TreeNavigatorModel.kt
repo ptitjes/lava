@@ -141,7 +141,7 @@ public fun projectLinearizedTree(
                 isInheritedPin = false,
                 activeGuidelineDepths = emptySet(),
                 isLastSibling = isRootLast,
-            )
+            ),
         )
 
         if (isRootExpanded) {
@@ -154,16 +154,19 @@ public fun projectLinearizedTree(
                 activeGuidelines: Set<Int>,
                 isAncestorPinned: Boolean,
             ) {
-                val children = (childrenByParent[parentId] ?: emptyList())
-                    .sortedWith(compareBy({ it.sortOrder }, { it.name }))
+                val children =
+                    (childrenByParent[parentId] ?: emptyList()).sortedWith(
+                        compareBy({ it.sortOrder }, { it.name }),
+                    )
 
                 children.forEachIndexed { childIdx, child ->
                     val isLastChild = (childIdx == children.size - 1)
-                    val nextGuidelines = if (isLastChild) {
-                        activeGuidelines
-                    } else {
-                        activeGuidelines + currentDepth
-                    }
+                    val nextGuidelines =
+                        if (isLastChild) {
+                            activeGuidelines
+                        } else {
+                            activeGuidelines + currentDepth
+                        }
 
                     when (child) {
                         is TreeNodeItemState.Folder -> {
@@ -185,7 +188,7 @@ public fun projectLinearizedTree(
                                     isInheritedPin = isInheritedPin,
                                     activeGuidelineDepths = activeGuidelines,
                                     isLastSibling = isLastChild,
-                                )
+                                ),
                             )
                             if (isFolderExpanded) {
                                 traverseChildren(
@@ -212,14 +215,18 @@ public fun projectLinearizedTree(
                                     isInheritedPin = isInheritedPin,
                                     activeGuidelineDepths = activeGuidelines,
                                     isLastSibling = isLastChild,
-                                )
+                                ),
                             )
                         }
                         is TreeNodeItemState.DocAlias -> {
                             val isExplicitlyPinned = child.isPinned
                             val isInheritedPin = !isExplicitlyPinned && isAncestorPinned
                             val targetPath = child.targetPath ?: docPaths[child.docId]
-                            val isBroken = child.isBroken || (child.targetPath == null && !existingDocIds.contains(child.docId) && existingDocIds.isNotEmpty())
+                            val isBroken =
+                                child.isBroken ||
+                                    (child.targetPath == null &&
+                                        !existingDocIds.contains(child.docId) &&
+                                        existingDocIds.isNotEmpty())
                             result.add(
                                 TreeItemRow.DocAliasRow(
                                     id = child.nodeId,
@@ -235,7 +242,7 @@ public fun projectLinearizedTree(
                                     isInheritedPin = isInheritedPin,
                                     activeGuidelineDepths = activeGuidelines,
                                     isLastSibling = isLastChild,
-                                )
+                                ),
                             )
                         }
                     }
@@ -315,7 +322,8 @@ public fun validateTreeDrop(
 
     if (!isCrossRoot) {
         val nodes = nodesByRoot[sourceRootId] ?: emptyList()
-        val isCycle = isAncestorOf(nodes, ancestorId = draggedNodeId, candidateDescendantId = targetNodeId)
+        val isCycle =
+            isAncestorOf(nodes, ancestorId = draggedNodeId, candidateDescendantId = targetNodeId)
         if (isCycle) {
             return TreeDropTarget(
                 targetRootId = targetRootId,

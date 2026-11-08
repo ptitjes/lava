@@ -4,13 +4,15 @@ import io.github.ptitjes.lava.core.identity.DeviceCertificate
 import kotlinx.serialization.Serializable
 
 /**
- * Live pairing frames exchanged over the Kuilt pairing Seam/Room between enrolling and authorizing devices.
+ * Live pairing frames exchanged over the Kuilt pairing Seam/Room between enrolling and authorizing
+ * devices.
  */
 @Serializable
 public sealed interface PairingMessage {
 
     /**
-     * Broadcast by the enrolling device upon connection to provide its public keys, SAS code, and fingerprint.
+     * Broadcast by the enrolling device upon connection to provide its public keys, SAS code, and
+     * fingerprint.
      */
     @Serializable
     public data class EnrollingHello(
@@ -23,8 +25,8 @@ public sealed interface PairingMessage {
     ) : PairingMessage
 
     /**
-     * Transmitted by the authorizing device after user confirmation, carrying the signed [DeviceCertificate]
-     * and master identity delegation back to the enrolling device.
+     * Transmitted by the authorizing device after user confirmation, carrying the signed
+     * [DeviceCertificate] and master identity delegation back to the enrolling device.
      */
     @Serializable
     public data class AuthorizeDelegation(
@@ -33,11 +35,13 @@ public sealed interface PairingMessage {
         val deviceCertificate: DeviceCertificate,
         val deviceName: String,
         val personalSyncSecretHex: String? = null,
-        val enrolledDevices: List<io.github.ptitjes.lava.core.repository.EnrolledDeviceState> = emptyList(),
+        val enrolledDevices: List<io.github.ptitjes.lava.core.repository.EnrolledDeviceState> =
+            emptyList(),
     ) : PairingMessage
 
     /**
-     * Acknowledgment transmitted by the enrolling device after successfully persisting the delegation.
+     * Acknowledgment transmitted by the enrolling device after successfully persisting the
+     * delegation.
      */
     @Serializable
     public data class DelegationAck(

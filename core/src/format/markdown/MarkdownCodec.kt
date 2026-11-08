@@ -20,6 +20,7 @@ import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
+import kotlin.math.min
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -38,8 +39,8 @@ import org.intellij.markdown.flavours.gfm.alert.GitHubAlertMarkerBlock
 import org.intellij.markdown.flavours.gfm.table.GitHubTableMarkerProvider
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.CancellationToken
-import org.intellij.markdown.parser.LookaheadText
 import org.intellij.markdown.parser.LinkMap
+import org.intellij.markdown.parser.LookaheadText
 import org.intellij.markdown.parser.MarkerProcessor
 import org.intellij.markdown.parser.MarkerProcessorFactory
 import org.intellij.markdown.parser.ProductionHolder
@@ -59,13 +60,9 @@ import org.intellij.markdown.parser.sequentialparsers.impl.BacktickParser
 import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterParser
 import org.intellij.markdown.parser.sequentialparsers.impl.ImageParser
 import org.intellij.markdown.parser.sequentialparsers.impl.InlineLinkParser
-import org.intellij.markdown.parser.sequentialparsers.impl.ReferenceLinkParser
 import us.tractat.kuilt.crdt.ReplicaId
-import kotlin.math.min
 
-/**
- * Custom `org.jetbrains:markdown` AST element types for Lava's Stage 2 Markdown flavour.
- */
+/** Custom `org.jetbrains:markdown` AST element types for Lava's Stage 2 Markdown flavour. */
 internal object LavaMarkdownElementTypes {
     val UNDERLINE: IElementType = MarkdownElementType("UNDERLINE")
 }
@@ -89,10 +86,11 @@ internal class LavaCalloutMarkerProvider : MarkerBlockProvider<MarkerProcessor.S
             return emptyList()
         }
 
-        val markerContent = pos.currentLine.subSequence(
-            nextConstraints.getCharsEaten(pos.currentLine),
-            pos.currentLine.length,
-        )
+        val markerContent =
+            pos.currentLine.subSequence(
+                nextConstraints.getCharsEaten(pos.currentLine),
+                pos.currentLine.length,
+            )
         if (!isAlertMarker(markerContent)) {
             return emptyList()
         }
@@ -100,7 +98,10 @@ internal class LavaCalloutMarkerProvider : MarkerBlockProvider<MarkerProcessor.S
         return listOf(GitHubAlertMarkerBlock(pos, nextConstraints, productionHolder))
     }
 
-    override fun interruptsParagraph(pos: LookaheadText.Position, constraints: MarkdownConstraints): Boolean = false
+    override fun interruptsParagraph(
+        pos: LookaheadText.Position,
+        constraints: MarkdownConstraints,
+    ): Boolean = false
 
     private fun isAlertMarker(content: CharSequence): Boolean {
         val marker = content.trimEnd()
@@ -108,15 +109,16 @@ internal class LavaCalloutMarkerProvider : MarkerBlockProvider<MarkerProcessor.S
     }
 
     companion object {
-        private val ALERT_TYPES = listOf(
-            "[!NOTE]",
-            "[!TIP]",
-            "[!INFO]",
-            "[!IMPORTANT]",
-            "[!WARNING]",
-            "[!DANGER]",
-            "[!CAUTION]",
-        )
+        private val ALERT_TYPES =
+            listOf(
+                "[!NOTE]",
+                "[!TIP]",
+                "[!INFO]",
+                "[!IMPORTANT]",
+                "[!WARNING]",
+                "[!DANGER]",
+                "[!CAUTION]",
+            )
     }
 }
 
@@ -125,18 +127,26 @@ internal class LavaCalloutMarkerProvider : MarkerBlockProvider<MarkerProcessor.S
  * to subsequent sequential parsers.
  */
 internal class UnderlineTagParser : SequentialParser {
-    override fun parse(tokens: TokensCache, rangesToGlue: List<IntRange>): SequentialParser.ParsingResult {
+    override fun parse(
+        tokens: TokensCache,
+        rangesToGlue: List<IntRange>,
+    ): SequentialParser.ParsingResult {
         val result = SequentialParser.ParsingResultBuilder()
         val delegateIndices = RangesListBuilder()
         var iterator: TokensCache.Iterator = tokens.RangesListIterator(rangesToGlue)
 
         while (iterator.type != null) {
-            if (iterator.type == MarkdownTokenTypes.HTML_TAG && isUnderlineOpenTag(tokens, iterator)) {
+            if (
+                iterator.type == MarkdownTokenTypes.HTML_TAG && isUnderlineOpenTag(tokens, iterator)
+            ) {
                 val innerDelegate = RangesListBuilder()
                 var probe = iterator.advance()
                 var foundClose: TokensCache.Iterator? = null
                 while (probe.type != null) {
-                    if (probe.type == MarkdownTokenTypes.HTML_TAG && isUnderlineCloseTag(tokens, probe)) {
+                    if (
+                        probe.type == MarkdownTokenTypes.HTML_TAG &&
+                            isUnderlineCloseTag(tokens, probe)
+                    ) {
                         foundClose = probe
                         break
                     }
@@ -170,18 +180,21 @@ internal class UnderlineTagParser : SequentialParser {
 }
 
 /**
- * Marker processor for Lava's CommonMark + GFM flavour with extended callout kinds and task checkboxes.
+ * Marker processor for Lava's CommonMark + GFM flavour with extended callout kinds and task
+ * checkboxes.
  */
 internal open class LavaGfmMarkerProcessor(
     productionHolder: ProductionHolder,
     constraintsBase: CommonMarkdownConstraints,
 ) : CommonMarkMarkerProcessor(productionHolder, constraintsBase) {
 
-    private val markerBlockProviders = listOf(LavaCalloutMarkerProvider())
-        .plus(super.getMarkerBlockProviders().filterNot { it is HtmlBlockProvider })
-        .plus(listOf(GitHubTableMarkerProvider()))
+    private val markerBlockProviders =
+        listOf(LavaCalloutMarkerProvider())
+            .plus(super.getMarkerBlockProviders().filterNot { it is HtmlBlockProvider })
+            .plus(listOf(GitHubTableMarkerProvider()))
 
-    override fun getMarkerBlockProviders(): List<MarkerBlockProvider<StateInfo>> = markerBlockProviders
+    override fun getMarkerBlockProviders(): List<MarkerBlockProvider<StateInfo>> =
+        markerBlockProviders
 
     override fun populateConstraintsTokens(
         pos: LookaheadText.Position,
@@ -203,16 +216,19 @@ internal open class LavaGfmMarkerProcessor(
             return
         }
 
-        val type = when (constraints.types.lastOrNull()) {
-            '>' -> MarkdownTokenTypes.BLOCK_QUOTE
-            '.', ')' -> MarkdownTokenTypes.LIST_NUMBER
-            else -> MarkdownTokenTypes.LIST_BULLET
-        }
+        val type =
+            when (constraints.types.lastOrNull()) {
+                '>' -> MarkdownTokenTypes.BLOCK_QUOTE
+                '.',
+                ')' -> MarkdownTokenTypes.LIST_NUMBER
+                else -> MarkdownTokenTypes.LIST_BULLET
+            }
         val middleOffset = pos.offset - pos.offsetInCurrentLine + offset
-        val endOffset = min(
-            pos.offset - pos.offsetInCurrentLine + constraints.getCharsEaten(pos.currentLine),
-            pos.nextLineOrEofOffset,
-        )
+        val endOffset =
+            min(
+                pos.offset - pos.offsetInCurrentLine + constraints.getCharsEaten(pos.currentLine),
+                pos.nextLineOrEofOffset,
+            )
 
         productionHolder.addProduction(
             listOf(
@@ -235,21 +251,21 @@ internal open class LavaGfmMarkerProcessor(
 internal open class LavaGfmFlavourDescriptor : GFMFlavourDescriptor() {
     override val markerProcessorFactory: MarkerProcessorFactory = LavaGfmMarkerProcessor.Factory
 
-    override val sequentialParserManager: SequentialParserManager = object : SequentialParserManager() {
-        override fun getParserSequence(): List<SequentialParser> = listOf(
-            AutolinkParser(listOf(MarkdownTokenTypes.AUTOLINK, GFMTokenTypes.GFM_AUTOLINK)),
-            BacktickParser(),
-            UnderlineTagParser(),
-            ImageParser(),
-            InlineLinkParser(),
-            EmphasisLikeParser(EmphStrongDelimiterParser(), StrikeThroughDelimiterParser()),
-        )
-    }
+    override val sequentialParserManager: SequentialParserManager =
+        object : SequentialParserManager() {
+            override fun getParserSequence(): List<SequentialParser> =
+                listOf(
+                    AutolinkParser(listOf(MarkdownTokenTypes.AUTOLINK, GFMTokenTypes.GFM_AUTOLINK)),
+                    BacktickParser(),
+                    UnderlineTagParser(),
+                    ImageParser(),
+                    InlineLinkParser(),
+                    EmphasisLikeParser(EmphStrongDelimiterParser(), StrikeThroughDelimiterParser()),
+                )
+        }
 }
 
-/**
- * Generic parsed inline span relative to a single block's plain text.
- */
+/** Generic parsed inline span relative to a single block's plain text. */
 internal data class ParsedRichSpan<S>(
     val start: Int,
     val end: Int,
@@ -257,9 +273,7 @@ internal data class ParsedRichSpan<S>(
     val expand: ExpandBehavior,
 )
 
-/**
- * Generic parsed block before insertion into a [RichTextEditor].
- */
+/** Generic parsed block before insertion into a [RichTextEditor]. */
 internal data class ParsedRichBlock<B, S>(
     val block: B,
     val plainText: String,
@@ -269,39 +283,44 @@ internal data class ParsedRichBlock<B, S>(
 internal typealias ParsedMarkdownBlock = ParsedRichBlock<MdBlock, MdSpan>
 
 internal val MdSpanStyle.priority: Int
-    get() = when (this) {
-        is MdSpanStyle.Link -> 1
-        MdSpanStyle.Bold -> 2
-        MdSpanStyle.Italic -> 3
-        MdSpanStyle.Strikethrough -> 4
-        MdSpanStyle.Underline -> 5
-        MdSpanStyle.InlineCode -> 6
+    get() =
+        when (this) {
+            is MdSpanStyle.Link -> 1
+            MdSpanStyle.Bold -> 2
+            MdSpanStyle.Italic -> 3
+            MdSpanStyle.Strikethrough -> 4
+            MdSpanStyle.Underline -> 5
+            MdSpanStyle.InlineCode -> 6
+        }
+
+internal fun MdSpanStyle.openDelimiter(): String =
+    when (this) {
+        MdSpanStyle.Bold -> "**"
+        MdSpanStyle.Italic -> "*"
+        MdSpanStyle.Strikethrough -> "~~"
+        MdSpanStyle.Underline -> "<u>"
+        MdSpanStyle.InlineCode -> "`"
+        is MdSpanStyle.Link -> "["
     }
 
-internal fun MdSpanStyle.openDelimiter(): String = when (this) {
-    MdSpanStyle.Bold -> "**"
-    MdSpanStyle.Italic -> "*"
-    MdSpanStyle.Strikethrough -> "~~"
-    MdSpanStyle.Underline -> "<u>"
-    MdSpanStyle.InlineCode -> "`"
-    is MdSpanStyle.Link -> "["
-}
-
-internal fun MdSpanStyle.closeDelimiter(): String = when (this) {
-    MdSpanStyle.Bold -> "**"
-    MdSpanStyle.Italic -> "*"
-    MdSpanStyle.Strikethrough -> "~~"
-    MdSpanStyle.Underline -> "</u>"
-    MdSpanStyle.InlineCode -> "`"
-    is MdSpanStyle.Link -> if (title.isNotEmpty()) {
-        "]($url \"$title\")"
-    } else {
-        "]($url)"
+internal fun MdSpanStyle.closeDelimiter(): String =
+    when (this) {
+        MdSpanStyle.Bold -> "**"
+        MdSpanStyle.Italic -> "*"
+        MdSpanStyle.Strikethrough -> "~~"
+        MdSpanStyle.Underline -> "</u>"
+        MdSpanStyle.InlineCode -> "`"
+        is MdSpanStyle.Link ->
+            if (title.isNotEmpty()) {
+                "]($url \"$title\")"
+            } else {
+                "]($url)"
+            }
     }
-}
 
 /**
- * Apply [parsedBlocks] at the start of an empty [RichTextEditor] (replacing [BlockId.HEAD] with the first block).
+ * Apply [parsedBlocks] at the start of an empty [RichTextEditor] (replacing [BlockId.HEAD] with the
+ * first block).
  */
 internal fun <B, S> RichTextEditor<B, S>.applyParsedRichBlocksAtStart(
     parsedBlocks: List<ParsedRichBlock<B, S>>,
@@ -330,9 +349,7 @@ internal fun <B, S> RichTextEditor<B, S>.applyParsedRichBlocksAtStart(
     }
 }
 
-/**
- * Insert [parsedBlocks] into an existing [RichTextEditor] at [index].
- */
+/** Insert [parsedBlocks] into an existing [RichTextEditor] at [index]. */
 internal fun <B, S> RichTextEditor<B, S>.insertParsedRichBlocks(
     index: Int,
     parsedBlocks: List<ParsedRichBlock<B, S>>,
@@ -343,12 +360,15 @@ internal fun <B, S> RichTextEditor<B, S>.insertParsedRichBlocks(
 
     var cursor = index.coerceIn(0, length)
     val startBlock = blockAt(cursor)
-    val startBlockWasEmptyParagraph = startBlock.charRange.isEmpty() &&
-        isEmptyDefaultBlock(startBlock.attributes)
+    val startBlockWasEmptyParagraph =
+        startBlock.charRange.isEmpty() && isEmptyDefaultBlock(startBlock.attributes)
 
     for ((idx, pBlock) in parsedBlocks.withIndex()) {
         if (idx == 0) {
-            if (startBlockWasEmptyParagraph || (parsedBlocks.size > 1 && cursor == startBlock.charRange.first)) {
+            if (
+                startBlockWasEmptyParagraph ||
+                    (parsedBlocks.size > 1 && cursor == startBlock.charRange.first)
+            ) {
                 updateBlock(startBlock.id, pBlock.block)
             } else if (mergeFirstBlockWhenNonEmpty != null) {
                 val merged = mergeFirstBlockWhenNonEmpty(startBlock.attributes, pBlock.block)
@@ -380,8 +400,9 @@ internal fun <B, S> RichTextEditor<B, S>.insertParsedRichBlocks(
 }
 
 /**
- * Stage 2 CommonMark + GFM Markdown Codec (`lava:type:markdown`) powered by `org.jetbrains:markdown`
- * with [LavaGfmFlavourDescriptor] for parsing and a rope-native serializer for [MdRichTextRope].
+ * Stage 2 CommonMark + GFM Markdown Codec (`lava:type:markdown`) powered by
+ * `org.jetbrains:markdown` with [LavaGfmFlavourDescriptor] for parsing and a rope-native serializer
+ * for [MdRichTextRope].
  */
 public object MarkdownCodec {
 
@@ -406,7 +427,10 @@ public object MarkdownCodec {
         range: IntRange = 0..<rope.length,
     ): String = MarkdownSerializer.serialize(rope, range)
 
-    internal fun parseBlocks(markdown: String, parseInlines: Boolean = true): List<ParsedMarkdownBlock> =
+    internal fun parseBlocks(
+        markdown: String,
+        parseInlines: Boolean = true,
+    ): List<ParsedMarkdownBlock> =
         parseRichBlocks(
             text = markdown,
             flavour = flavour,
@@ -419,17 +443,19 @@ public object MarkdownCodec {
             },
             buildCodeFenceBlock = { rawInfo, codeText, wrappers ->
                 ParsedRichBlock(
-                    block = BlockAttributes(kind = BlockKind.CodeBlock(rawInfo), wrappers = wrappers),
+                    block =
+                        BlockAttributes(kind = BlockKind.CodeBlock(rawInfo), wrappers = wrappers),
                     plainText = codeText,
                     inlineSpans = emptyList(),
                 )
             },
             buildInlineBlock = { kind, wrappers, trimmedChildren, sourceText ->
-                val (plain, spans) = if (parseInlines) {
-                    extractInlinePlainTextAndSpans(trimmedChildren, sourceText)
-                } else {
-                    extractRawInlineText(trimmedChildren, sourceText) to emptyList()
-                }
+                val (plain, spans) =
+                    if (parseInlines) {
+                        extractInlinePlainTextAndSpans(trimmedChildren, sourceText)
+                    } else {
+                        extractRawInlineText(trimmedChildren, sourceText) to emptyList()
+                    }
                 ParsedRichBlock(
                     block = BlockAttributes(kind = kind, wrappers = wrappers),
                     plainText = plain,
@@ -439,41 +465,57 @@ public object MarkdownCodec {
         )
 
     /**
-     * Shared `org.jetbrains:markdown` block-level AST walker used by both [MarkdownCodec] and `MDLDCodec`.
+     * Shared `org.jetbrains:markdown` block-level AST walker used by both [MarkdownCodec] and
+     * `MDLDCodec`.
      */
     internal fun <B, S> parseRichBlocks(
         text: String,
         flavour: MarkdownFlavourDescriptor,
-        buildLeafBlock: (kind: BlockKind, wrappers: List<BlockWrapper>, plainText: String) -> ParsedRichBlock<B, S>,
-        buildCodeFenceBlock: (rawInfo: String, codeText: String, wrappers: List<BlockWrapper>) -> ParsedRichBlock<B, S>,
-        buildInlineBlock: (
-            kind: BlockKind,
-            wrappers: List<BlockWrapper>,
-            trimmedChildren: List<ASTNode>,
-            sourceText: String,
-        ) -> ParsedRichBlock<B, S>,
-        onCustomBlockNode: (
-            node: ASTNode,
-            wrappers: List<BlockWrapper>,
-            sourceText: String,
-        ) -> ParsedRichBlock<B, S>? = { _, _, _ -> null },
+        buildLeafBlock:
+            (kind: BlockKind, wrappers: List<BlockWrapper>, plainText: String) -> ParsedRichBlock<
+                    B,
+                    S,
+                >,
+        buildCodeFenceBlock:
+            (rawInfo: String, codeText: String, wrappers: List<BlockWrapper>) -> ParsedRichBlock<
+                    B,
+                    S,
+                >,
+        buildInlineBlock:
+            (
+                kind: BlockKind,
+                wrappers: List<BlockWrapper>,
+                trimmedChildren: List<ASTNode>,
+                sourceText: String,
+            ) -> ParsedRichBlock<B, S>,
+        onCustomBlockNode:
+            (
+                node: ASTNode,
+                wrappers: List<BlockWrapper>,
+                sourceText: String,
+            ) -> ParsedRichBlock<B, S>? =
+            { _, _, _ ->
+                null
+            },
     ): List<ParsedRichBlock<B, S>> {
         val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
         if (normalized.isEmpty()) return emptyList()
 
-        val tree = org.intellij.markdown.parser.MarkdownParser(
-            flavour = flavour,
-            assertionsEnabled = false,
-            cancellationToken = CancellationToken.NonCancellable,
-        ).buildMarkdownTreeFromString(normalized as CharSequence)
+        val tree =
+            org.intellij.markdown.parser
+                .MarkdownParser(
+                    flavour = flavour,
+                    assertionsEnabled = false,
+                    cancellationToken = CancellationToken.NonCancellable,
+                )
+                .buildMarkdownTreeFromString(normalized as CharSequence)
         val blocks = mutableListOf<ParsedRichBlock<B, S>>()
 
         fun visitBlockNode(node: ASTNode, activeWrappers: List<BlockWrapper>) {
             when (node.type) {
                 MarkdownElementTypes.MARKDOWN_FILE,
                 MarkdownElementTypes.UNORDERED_LIST,
-                MarkdownElementTypes.ORDERED_LIST,
-                -> {
+                MarkdownElementTypes.ORDERED_LIST -> {
                     for (child in node.children) {
                         visitBlockNode(child, activeWrappers)
                     }
@@ -525,13 +567,21 @@ public object MarkdownCodec {
                 MarkdownElementTypes.ATX_5,
                 MarkdownElementTypes.ATX_6,
                 MarkdownElementTypes.SETEXT_1,
-                MarkdownElementTypes.SETEXT_2,
-                -> {
+                MarkdownElementTypes.SETEXT_2 -> {
                     val level = headingLevelOf(node.type)
-                    val contentNode = node.findChildOfType(MarkdownTokenTypes.ATX_CONTENT)
-                        ?: node.findChildOfType(MarkdownTokenTypes.SETEXT_CONTENT)
-                    val trimmedChildren = contentNode?.let { trimInlineChildren(it.children) }.orEmpty()
-                    blocks.add(buildInlineBlock(BlockKind.Heading(level), activeWrappers, trimmedChildren, normalized))
+                    val contentNode =
+                        node.findChildOfType(MarkdownTokenTypes.ATX_CONTENT)
+                            ?: node.findChildOfType(MarkdownTokenTypes.SETEXT_CONTENT)
+                    val trimmedChildren =
+                        contentNode?.let { trimInlineChildren(it.children) }.orEmpty()
+                    blocks.add(
+                        buildInlineBlock(
+                            BlockKind.Heading(level),
+                            activeWrappers,
+                            trimmedChildren,
+                            normalized,
+                        ),
+                    )
                 }
 
                 MarkdownTokenTypes.HORIZONTAL_RULE -> {
@@ -539,11 +589,13 @@ public object MarkdownCodec {
                 }
 
                 MarkdownElementTypes.CODE_FENCE -> {
-                    val rawInfo = node.findChildOfType(MarkdownTokenTypes.FENCE_LANG)
-                        ?.getTextInNode(normalized)
-                        ?.toString()
-                        ?.trim()
-                        .orEmpty()
+                    val rawInfo =
+                        node
+                            .findChildOfType(MarkdownTokenTypes.FENCE_LANG)
+                            ?.getTextInNode(normalized)
+                            ?.toString()
+                            ?.trim()
+                            .orEmpty()
                     val codeText = extractCodeFenceBody(node, normalized)
                     blocks.add(buildCodeFenceBlock(rawInfo, codeText, activeWrappers))
                 }
@@ -555,7 +607,14 @@ public object MarkdownCodec {
 
                 MarkdownElementTypes.PARAGRAPH -> {
                     val trimmedChildren = trimInlineChildren(node.children)
-                    blocks.add(buildInlineBlock(BlockKind.Paragraph, activeWrappers, trimmedChildren, normalized))
+                    blocks.add(
+                        buildInlineBlock(
+                            BlockKind.Paragraph,
+                            activeWrappers,
+                            trimmedChildren,
+                            normalized,
+                        ),
+                    )
                 }
 
                 else -> {
@@ -572,24 +631,31 @@ public object MarkdownCodec {
     }
 
     internal fun extractCalloutKind(alertNode: ASTNode, sourceText: String): BlockCalloutKind {
-        val rawTitle = alertNode.findChildOfType(GFMTokenTypes.ALERT_TITLE)
-            ?.getTextInNode(sourceText)
-            ?.toString()
-            ?.trim()
-            ?.removePrefix("[!")
-            ?.removeSuffix("]")
-            ?.uppercase()
-            .orEmpty()
+        val rawTitle =
+            alertNode
+                .findChildOfType(GFMTokenTypes.ALERT_TITLE)
+                ?.getTextInNode(sourceText)
+                ?.toString()
+                ?.trim()
+                ?.removePrefix("[!")
+                ?.removeSuffix("]")
+                ?.uppercase()
+                .orEmpty()
         return when (rawTitle) {
             "TIP" -> BlockCalloutKind.Tip
-            "INFO", "IMPORTANT" -> BlockCalloutKind.Info
+            "INFO",
+            "IMPORTANT" -> BlockCalloutKind.Info
             "WARNING" -> BlockCalloutKind.Warning
-            "DANGER", "CAUTION" -> BlockCalloutKind.Danger
+            "DANGER",
+            "CAUTION" -> BlockCalloutKind.Danger
             else -> BlockCalloutKind.Note
         }
     }
 
-    internal fun extractListItemWrapper(listItemNode: ASTNode, sourceText: String): BlockWrapper.ListItem {
+    internal fun extractListItemWrapper(
+        listItemNode: ASTNode,
+        sourceText: String,
+    ): BlockWrapper.ListItem {
         val checkBoxNode = listItemNode.findChildOfType(GFMTokenTypes.CHECK_BOX)
         if (checkBoxNode != null) {
             val checked = checkBoxNode.getTextInNode(sourceText).contains('x', ignoreCase = true)
@@ -601,11 +667,10 @@ public object MarkdownCodec {
             )
         }
         val listNumberNode = listItemNode.findChildOfType(MarkdownTokenTypes.LIST_NUMBER)
-        if (listNumberNode != null || listItemNode.parent?.type == MarkdownElementTypes.ORDERED_LIST) {
-            val numStr = listNumberNode?.getTextInNode(sourceText)
-                ?.toString()
-                ?.trim()
-                ?.dropLast(1)
+        if (
+            listNumberNode != null || listItemNode.parent?.type == MarkdownElementTypes.ORDERED_LIST
+        ) {
+            val numStr = listNumberNode?.getTextInNode(sourceText)?.toString()?.trim()?.dropLast(1)
             val ord = numStr?.toIntOrNull() ?: 1
             return BlockWrapper.ListItem(
                 id = WrapperId.random(),
@@ -622,26 +687,33 @@ public object MarkdownCodec {
         )
     }
 
-    internal fun headingLevelOf(type: IElementType): Int = when (type) {
-        MarkdownElementTypes.ATX_1, MarkdownElementTypes.SETEXT_1 -> 1
-        MarkdownElementTypes.ATX_2, MarkdownElementTypes.SETEXT_2 -> 2
-        MarkdownElementTypes.ATX_3 -> 3
-        MarkdownElementTypes.ATX_4 -> 4
-        MarkdownElementTypes.ATX_5 -> 5
-        MarkdownElementTypes.ATX_6 -> 6
-        else -> 1
-    }
+    internal fun headingLevelOf(type: IElementType): Int =
+        when (type) {
+            MarkdownElementTypes.ATX_1,
+            MarkdownElementTypes.SETEXT_1 -> 1
+            MarkdownElementTypes.ATX_2,
+            MarkdownElementTypes.SETEXT_2 -> 2
+            MarkdownElementTypes.ATX_3 -> 3
+            MarkdownElementTypes.ATX_4 -> 4
+            MarkdownElementTypes.ATX_5 -> 5
+            MarkdownElementTypes.ATX_6 -> 6
+            else -> 1
+        }
 
     internal fun trimInlineChildren(children: List<ASTNode>): List<ASTNode> {
         var from = 0
-        while (from < children.size &&
-            (children[from].type == MarkdownTokenTypes.WHITE_SPACE || children[from].type == MarkdownTokenTypes.BLOCK_QUOTE)
+        while (
+            from < children.size &&
+                (children[from].type == MarkdownTokenTypes.WHITE_SPACE ||
+                    children[from].type == MarkdownTokenTypes.BLOCK_QUOTE)
         ) {
             from++
         }
         var to = children.size
-        while (to > from &&
-            (children[to - 1].type == MarkdownTokenTypes.WHITE_SPACE || children[to - 1].type == MarkdownTokenTypes.EOL)
+        while (
+            to > from &&
+                (children[to - 1].type == MarkdownTokenTypes.WHITE_SPACE ||
+                    children[to - 1].type == MarkdownTokenTypes.EOL)
         ) {
             to--
         }
@@ -652,22 +724,30 @@ public object MarkdownCodec {
         val firstEolIdx = node.children.indexOfFirst { it.type == MarkdownTokenTypes.EOL }
         if (firstEolIdx < 0) return ""
         var endIdxExclusive = node.children.size
-        if (endIdxExclusive > firstEolIdx + 1 && node.children[endIdxExclusive - 1].type == MarkdownTokenTypes.CODE_FENCE_END) {
+        if (
+            endIdxExclusive > firstEolIdx + 1 &&
+                node.children[endIdxExclusive - 1].type == MarkdownTokenTypes.CODE_FENCE_END
+        ) {
             endIdxExclusive--
         }
-        if (endIdxExclusive > firstEolIdx + 1 && node.children[endIdxExclusive - 1].type == MarkdownTokenTypes.EOL) {
+        if (
+            endIdxExclusive > firstEolIdx + 1 &&
+                node.children[endIdxExclusive - 1].type == MarkdownTokenTypes.EOL
+        ) {
             endIdxExclusive--
         }
-        val startNodeText = node.findChildOfType(MarkdownTokenTypes.CODE_FENCE_START)
-            ?.getTextInNode(sourceText)
-            ?: ""
+        val startNodeText =
+            node.findChildOfType(MarkdownTokenTypes.CODE_FENCE_START)?.getTextInNode(sourceText)
+                ?: ""
         val indentBefore = startNodeText.takeWhile { it == ' ' }.length
         val sb = StringBuilder()
         for (i in (firstEolIdx + 1) until endIdxExclusive) {
             val child = node.children[i]
             when (child.type) {
                 MarkdownTokenTypes.CODE_FENCE_CONTENT -> {
-                    sb.append(HtmlGenerator.trimIndents(child.getTextInNode(sourceText), indentBefore))
+                    sb.append(
+                        HtmlGenerator.trimIndents(child.getTextInNode(sourceText), indentBefore),
+                    )
                 }
                 MarkdownTokenTypes.EOL -> {
                     sb.append('\n')
@@ -679,7 +759,9 @@ public object MarkdownCodec {
 
     internal fun extractIndentedCodeBlockBody(node: ASTNode, sourceText: String): String {
         var endIdxExclusive = node.children.size
-        while (endIdxExclusive > 0 && node.children[endIdxExclusive - 1].type == MarkdownTokenTypes.EOL) {
+        while (
+            endIdxExclusive > 0 && node.children[endIdxExclusive - 1].type == MarkdownTokenTypes.EOL
+        ) {
             endIdxExclusive--
         }
         val sb = StringBuilder()
@@ -697,79 +779,86 @@ public object MarkdownCodec {
         return sb.toString()
     }
 
-    internal val INLINE_FORMATTING_NODE_TYPES: Set<IElementType> = setOf(
-        MarkdownElementTypes.STRONG,
-        MarkdownElementTypes.EMPH,
-        GFMElementTypes.STRIKETHROUGH,
-        LavaMarkdownElementTypes.UNDERLINE,
-        MarkdownElementTypes.CODE_SPAN,
-        MarkdownElementTypes.INLINE_LINK,
-    )
+    internal val INLINE_FORMATTING_NODE_TYPES: Set<IElementType> =
+        setOf(
+            MarkdownElementTypes.STRONG,
+            MarkdownElementTypes.EMPH,
+            GFMElementTypes.STRIKETHROUGH,
+            LavaMarkdownElementTypes.UNDERLINE,
+            MarkdownElementTypes.CODE_SPAN,
+            MarkdownElementTypes.INLINE_LINK,
+        )
 
     /**
-     * Extract the [MdSpanStyle] and walk/append inner content of a formatting [ASTNode]
-     * (`STRONG`, `EMPH`, `STRIKETHROUGH`, `UNDERLINE`, `CODE_SPAN`, or `INLINE_LINK`).
+     * Extract the [MdSpanStyle] and walk/append inner content of a formatting [ASTNode] (`STRONG`,
+     * `EMPH`, `STRIKETHROUGH`, `UNDERLINE`, `CODE_SPAN`, or `INLINE_LINK`).
      */
     internal fun extractFormattingNodeStyle(
         child: ASTNode,
         sourceText: String,
         appendPlain: (CharSequence) -> Unit,
         walkInner: (List<ASTNode>) -> Unit,
-    ): MdSpanStyle = when (child.type) {
-        MarkdownElementTypes.STRONG -> {
-            if (child.children.size >= 4) {
-                walkInner(child.children.subList(2, child.children.size - 2))
+    ): MdSpanStyle =
+        when (child.type) {
+            MarkdownElementTypes.STRONG -> {
+                if (child.children.size >= 4) {
+                    walkInner(child.children.subList(2, child.children.size - 2))
+                }
+                MdSpanStyle.Bold
             }
-            MdSpanStyle.Bold
-        }
 
-        MarkdownElementTypes.EMPH -> {
-            if (child.children.size >= 2) {
-                walkInner(child.children.subList(1, child.children.size - 1))
+            MarkdownElementTypes.EMPH -> {
+                if (child.children.size >= 2) {
+                    walkInner(child.children.subList(1, child.children.size - 1))
+                }
+                MdSpanStyle.Italic
             }
-            MdSpanStyle.Italic
-        }
 
-        GFMElementTypes.STRIKETHROUGH -> {
-            walkInner(trimMatchingDelimiterChildren(child.children, GFMTokenTypes.TILDE))
-            MdSpanStyle.Strikethrough
-        }
-
-        LavaMarkdownElementTypes.UNDERLINE -> {
-            if (child.children.size >= 2) {
-                walkInner(child.children.subList(1, child.children.size - 1))
+            GFMElementTypes.STRIKETHROUGH -> {
+                walkInner(trimMatchingDelimiterChildren(child.children, GFMTokenTypes.TILDE))
+                MdSpanStyle.Strikethrough
             }
-            MdSpanStyle.Underline
-        }
 
-        MarkdownElementTypes.CODE_SPAN -> {
-            appendPlain(extractCodeSpanContent(child, sourceText))
-            MdSpanStyle.InlineCode
-        }
-
-        else -> {
-            val linkTextNode = child.findChildOfType(MarkdownElementTypes.LINK_TEXT)
-            val url = child.findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
-                ?.getTextInNode(sourceText)
-                ?.let { LinkMap.normalizeDestination(it, false).toString() }
-                .orEmpty()
-            val title = child.findChildOfType(MarkdownElementTypes.LINK_TITLE)
-                ?.getTextInNode(sourceText)
-                ?.let { LinkMap.normalizeTitle(it).toString() }
-                .orEmpty()
-            if (linkTextNode != null && linkTextNode.children.size >= 2) {
-                walkInner(linkTextNode.children.subList(1, linkTextNode.children.size - 1))
+            LavaMarkdownElementTypes.UNDERLINE -> {
+                if (child.children.size >= 2) {
+                    walkInner(child.children.subList(1, child.children.size - 1))
+                }
+                MdSpanStyle.Underline
             }
-            MdSpanStyle.Link(url, title)
+
+            MarkdownElementTypes.CODE_SPAN -> {
+                appendPlain(extractCodeSpanContent(child, sourceText))
+                MdSpanStyle.InlineCode
+            }
+
+            else -> {
+                val linkTextNode = child.findChildOfType(MarkdownElementTypes.LINK_TEXT)
+                val url =
+                    child
+                        .findChildOfType(MarkdownElementTypes.LINK_DESTINATION)
+                        ?.getTextInNode(sourceText)
+                        ?.let { LinkMap.normalizeDestination(it, false).toString() }
+                        .orEmpty()
+                val title =
+                    child
+                        .findChildOfType(MarkdownElementTypes.LINK_TITLE)
+                        ?.getTextInNode(sourceText)
+                        ?.let { LinkMap.normalizeTitle(it).toString() }
+                        .orEmpty()
+                if (linkTextNode != null && linkTextNode.children.size >= 2) {
+                    walkInner(linkTextNode.children.subList(1, linkTextNode.children.size - 1))
+                }
+                MdSpanStyle.Link(url, title)
+            }
         }
-    }
 
     private fun extractRawInlineText(children: List<ASTNode>, sourceText: String): String {
         val sb = StringBuilder()
         var atLineStart = false
         for (child in children) {
             when (child.type) {
-                MarkdownTokenTypes.EOL, MarkdownTokenTypes.HARD_LINE_BREAK -> {
+                MarkdownTokenTypes.EOL,
+                MarkdownTokenTypes.HARD_LINE_BREAK -> {
                     sb.append('\n')
                     atLineStart = true
                 }
@@ -801,7 +890,8 @@ public object MarkdownCodec {
         fun walk(nodes: List<ASTNode>) {
             for (child in nodes) {
                 when (child.type) {
-                    MarkdownTokenTypes.EOL, MarkdownTokenTypes.HARD_LINE_BREAK -> {
+                    MarkdownTokenTypes.EOL,
+                    MarkdownTokenTypes.HARD_LINE_BREAK -> {
                         sb.append('\n')
                         atLineStart = true
                     }
@@ -819,12 +909,13 @@ public object MarkdownCodec {
                     in INLINE_FORMATTING_NODE_TYPES -> {
                         atLineStart = false
                         val start = sb.length
-                        val style = extractFormattingNodeStyle(
-                            child = child,
-                            sourceText = sourceText,
-                            appendPlain = { sb.append(it) },
-                            walkInner = ::walk,
-                        )
+                        val style =
+                            extractFormattingNodeStyle(
+                                child = child,
+                                sourceText = sourceText,
+                                appendPlain = { sb.append(it) },
+                                walkInner = ::walk,
+                            )
                         val end = sb.length
                         if (start < end) {
                             spans.add(
@@ -854,11 +945,18 @@ public object MarkdownCodec {
         return sb.toString() to spans
     }
 
-    internal fun trimMatchingDelimiterChildren(children: List<ASTNode>, delimiterType: IElementType): List<ASTNode> {
+    internal fun trimMatchingDelimiterChildren(
+        children: List<ASTNode>,
+        delimiterType: IElementType,
+    ): List<ASTNode> {
         if (children.isEmpty()) return emptyList()
         var left = 0
         var right = children.size - 1
-        while (left < right && children[left].type == delimiterType && children[right].type == delimiterType) {
+        while (
+            left < right &&
+                children[left].type == delimiterType &&
+                children[right].type == delimiterType
+        ) {
             left++
             right--
         }
@@ -867,10 +965,13 @@ public object MarkdownCodec {
 
     internal fun extractCodeSpanContent(codeSpanNode: ASTNode, sourceText: String): String {
         if (codeSpanNode.children.size < 2) return ""
-        val raw = codeSpanNode.children
-            .subList(1, codeSpanNode.children.size - 1)
-            .joinToString("") { it.getTextInNode(sourceText) }
-        return if (raw.length >= 2 && raw.startsWith(' ') && raw.endsWith(' ') && raw.any { it != ' ' }) {
+        val raw =
+            codeSpanNode.children.subList(1, codeSpanNode.children.size - 1).joinToString("") {
+                it.getTextInNode(sourceText)
+            }
+        return if (
+            raw.length >= 2 && raw.startsWith(' ') && raw.endsWith(' ') && raw.any { it != ' ' }
+        ) {
             raw.substring(1, raw.length - 1)
         } else {
             raw
@@ -879,8 +980,8 @@ public object MarkdownCodec {
 }
 
 /**
- * CommonMark + GFM Markdown parser producing [MdRichText] documents and supporting
- * transactional [insertMarkdown] into an existing [MdRichTextEditor].
+ * CommonMark + GFM Markdown parser producing [MdRichText] documents and supporting transactional
+ * [insertMarkdown] into an existing [MdRichTextEditor].
  */
 public object MarkdownParser {
 
@@ -890,13 +991,13 @@ public object MarkdownParser {
     public fun parse(replicaId: String, markdown: String): MdRichText =
         MarkdownCodec.parse(replicaId, markdown)
 
-    internal fun parseBlocks(markdown: String, parseInlines: Boolean = true): List<ParsedMarkdownBlock> =
-        MarkdownCodec.parseBlocks(markdown, parseInlines)
+    internal fun parseBlocks(
+        markdown: String,
+        parseInlines: Boolean = true,
+    ): List<ParsedMarkdownBlock> = MarkdownCodec.parseBlocks(markdown, parseInlines)
 }
 
-/**
- * Insert structured CommonMark + GFM [markdown] into this [MdRichTextEditor] at [index].
- */
+/** Insert structured CommonMark + GFM [markdown] into this [MdRichTextEditor] at [index]. */
 public fun MdRichTextEditor.insertMarkdown(index: Int, markdown: String) {
     val parsedBlocks = MarkdownCodec.parseBlocks(markdown)
     insertParsedRichBlocks(
@@ -906,48 +1007,48 @@ public fun MdRichTextEditor.insertMarkdown(index: Int, markdown: String) {
     )
 }
 
-/**
- * CommonMark + GFM Markdown serializer over [MdRichTextRope].
- */
+/** CommonMark + GFM Markdown serializer over [MdRichTextRope]. */
 public object MarkdownSerializer {
 
     public fun serialize(
         rope: MdRichTextRope,
         range: IntRange = 0..<rope.length,
-    ): String = serializeRichTextRope(
-        rope = rope,
-        range = range,
-        markdownAttributes = { it },
-        serializeInlines = ::serializeInlineSpans,
-    )
+    ): String =
+        serializeRichTextRope(
+            rope = rope,
+            range = range,
+            markdownAttributes = { it },
+            serializeInlines = ::serializeInlineSpans,
+        )
 
-    /**
-     * Shared rope-to-Markdown/MD-LD serializer over [RichTextRope].
-     */
+    /** Shared rope-to-Markdown/MD-LD serializer over [RichTextRope]. */
     internal fun <B, S> serializeRichTextRope(
         rope: RichTextRope<B, S>,
         range: IntRange,
         markdownAttributes: (B) -> BlockAttributes,
-        serializeInlines: (plainText: String, blockStartOffset: Int, spans: List<RichSpanRange<S>>) -> String,
+        serializeInlines:
+            (plainText: String, blockStartOffset: Int, spans: List<RichSpanRange<S>>) -> String,
         serializeCustomBlock: (attributes: B, blockPlainText: String) -> String? = { _, _ -> null },
         blockTrailingSuffix: (B) -> String = { "" },
         customSeparator: (prev: B, curr: B) -> String? = { _, _ -> null },
     ): String {
         val allBlocks = rope.blocks
         if (allBlocks.isEmpty()) return ""
-        val projections = WrapperProjection.project(allBlocks.map { markdownAttributes(it.attributes) })
+        val projections =
+            WrapperProjection.project(allBlocks.map { markdownAttributes(it.attributes) })
 
-        val targetBlocks = if (range.first <= 0 && range.last >= rope.length - 1) {
-            allBlocks
-        } else {
-            allBlocks.filter { b ->
-                if (b.charRange.isEmpty()) {
-                    b.charRange.first in range.first..(range.last + 1)
-                } else {
-                    b.charRange.last >= range.first && b.charRange.first <= range.last
+        val targetBlocks =
+            if (range.first <= 0 && range.last >= rope.length - 1) {
+                allBlocks
+            } else {
+                allBlocks.filter { b ->
+                    if (b.charRange.isEmpty()) {
+                        b.charRange.first in range.first..(range.last + 1)
+                    } else {
+                        b.charRange.last >= range.first && b.charRange.first <= range.last
+                    }
                 }
             }
-        }
         if (targetBlocks.isEmpty()) return ""
 
         // Track ordered list item counters per (depth, parentWrapperIds)
@@ -963,14 +1064,20 @@ public object MarkdownSerializer {
 
             val mdAttrs = markdownAttributes(block.attributes)
             val proj = projections[block.blockIndex]
-            val clipStart = if (block.charRange.isEmpty()) block.charRange.first else maxOf(block.charRange.first, range.first)
-            val clipEndExclusive = if (block.charRange.isEmpty()) block.charRange.first else minOf(block.charRange.last + 1, range.last + 1)
-            val blockPlainText = if (clipStart < clipEndExclusive) rope.text(clipStart..<clipEndExclusive) else ""
-            val blockSpans = if (clipStart < clipEndExclusive) {
-                rope.spansIn(clipStart..<clipEndExclusive)
-            } else {
-                emptyList()
-            }
+            val clipStart =
+                if (block.charRange.isEmpty()) block.charRange.first
+                else maxOf(block.charRange.first, range.first)
+            val clipEndExclusive =
+                if (block.charRange.isEmpty()) block.charRange.first
+                else minOf(block.charRange.last + 1, range.last + 1)
+            val blockPlainText =
+                if (clipStart < clipEndExclusive) rope.text(clipStart..<clipEndExclusive) else ""
+            val blockSpans =
+                if (clipStart < clipEndExclusive) {
+                    rope.spansIn(clipStart..<clipEndExclusive)
+                } else {
+                    emptyList()
+                }
 
             val formattedInline = serializeInlines(blockPlainText, clipStart, blockSpans)
 
@@ -984,17 +1091,21 @@ public object MarkdownSerializer {
                 when (val w = step.wrapper) {
                     is BlockWrapper.ListItem -> {
                         if (step.opensNewContainer) {
-                            val marker = when (w.kind) {
-                                BlockListKind.Bullet -> "- "
-                                BlockListKind.Ordered -> {
-                                    val parentIds = proj.wrappers.subList(0, depth).map { it.id }
-                                    val key = depth to parentIds
-                                    val nextNum = (orderedCounters[key] ?: ((w.ordinal ?: 1) - 1)) + 1
-                                    orderedCounters[key] = nextNum
-                                    "$nextNum. "
+                            val marker =
+                                when (w.kind) {
+                                    BlockListKind.Bullet -> "- "
+                                    BlockListKind.Ordered -> {
+                                        val parentIds =
+                                            proj.wrappers.subList(0, depth).map { it.id }
+                                        val key = depth to parentIds
+                                        val nextNum =
+                                            (orderedCounters[key] ?: ((w.ordinal ?: 1) - 1)) + 1
+                                        orderedCounters[key] = nextNum
+                                        "$nextNum. "
+                                    }
+                                    BlockListKind.Task ->
+                                        if (w.checked == true) "- [x] " else "- [ ] "
                                 }
-                                BlockListKind.Task -> if (w.checked == true) "- [x] " else "- [ ] "
-                            }
                             firstLinePrefix.append(marker)
                             continuationLinePrefix.append(" ".repeat(marker.length))
                         } else {
@@ -1009,7 +1120,8 @@ public object MarkdownSerializer {
                     }
                     is BlockWrapper.Callout -> {
                         if (step.opensNewContainer) {
-                            calloutHeaderLinePrefix = "$firstLinePrefix> [!${w.kind.name.uppercase()}]"
+                            calloutHeaderLinePrefix =
+                                "$firstLinePrefix> [!${w.kind.name.uppercase()}]"
                         }
                         firstLinePrefix.append("> ")
                         continuationLinePrefix.append("> ")
@@ -1018,7 +1130,8 @@ public object MarkdownSerializer {
             }
 
             // Reset ordered counters for deeper or ended lists
-            val activeDepths = proj.steps.filter { it.wrapper is BlockWrapper.ListItem }.map { it.depth }.toSet()
+            val activeDepths =
+                proj.steps.filter { it.wrapper is BlockWrapper.ListItem }.map { it.depth }.toSet()
             orderedCounters.keys.removeAll { (d, _) -> d !in activeDepths }
 
             val trailingSuffix = blockTrailingSuffix(block.attributes)
@@ -1030,15 +1143,21 @@ public object MarkdownSerializer {
             when (val kind = mdAttrs.kind) {
                 is BlockKind.Heading -> {
                     val hashes = "#".repeat(kind.level)
-                    val prefix = if (calloutHeaderLinePrefix != null) continuationLinePrefix else firstLinePrefix
+                    val prefix =
+                        if (calloutHeaderLinePrefix != null) continuationLinePrefix
+                        else firstLinePrefix
                     blockLines.add("$prefix$hashes $formattedInline$trailingSuffix")
                 }
                 is BlockKind.HorizontalRule -> {
-                    val prefix = if (calloutHeaderLinePrefix != null) continuationLinePrefix else firstLinePrefix
+                    val prefix =
+                        if (calloutHeaderLinePrefix != null) continuationLinePrefix
+                        else firstLinePrefix
                     blockLines.add("${prefix}---")
                 }
                 is BlockKind.CodeBlock -> {
-                    val firstPre = if (calloutHeaderLinePrefix != null) continuationLinePrefix else firstLinePrefix
+                    val firstPre =
+                        if (calloutHeaderLinePrefix != null) continuationLinePrefix
+                        else firstLinePrefix
                     blockLines.add("$firstPre```${kind.language}$trailingSuffix")
                     val rawLines = blockPlainText.split('\n')
                     for (codeLine in rawLines) {
@@ -1049,7 +1168,9 @@ public object MarkdownSerializer {
                 else -> {
                     val lines = formattedInline.split('\n')
                     for ((lineIdx, lineStr) in lines.withIndex()) {
-                        val pre = if (lineIdx == 0 && calloutHeaderLinePrefix == null) firstLinePrefix else continuationLinePrefix
+                        val pre =
+                            if (lineIdx == 0 && calloutHeaderLinePrefix == null) firstLinePrefix
+                            else continuationLinePrefix
                         val suffix = if (lineIdx == lines.lastIndex) trailingSuffix else ""
                         blockLines.add("$pre$lineStr$suffix")
                     }
@@ -1066,12 +1187,13 @@ public object MarkdownSerializer {
                 val prevBlock = targetBlocks[i - 1]
                 val currBlock = targetBlocks[i]
                 val currProj = projections[currBlock.blockIndex]
-                val separator = customSeparator(prevBlock.attributes, currBlock.attributes)
-                    ?: computeBlockSeparator(
-                        prevAttrs = markdownAttributes(prevBlock.attributes),
-                        currAttrs = markdownAttributes(currBlock.attributes),
-                        currProj = currProj,
-                    )
+                val separator =
+                    customSeparator(prevBlock.attributes, currBlock.attributes)
+                        ?: computeBlockSeparator(
+                            prevAttrs = markdownAttributes(prevBlock.attributes),
+                            currAttrs = markdownAttributes(currBlock.attributes),
+                            currProj = currProj,
+                        )
                 sb.append(separator)
             }
             sb.append(outputBlocks[i])
@@ -1085,13 +1207,18 @@ public object MarkdownSerializer {
         currProj: BlockWrapperProjection,
     ): String {
         // If continuing a Blockquote or Callout at the outermost quote depth, emit `\n>\n`
-        val continuesQuote = currProj.steps.any {
-            (it.wrapper is BlockWrapper.Blockquote || it.wrapper is BlockWrapper.Callout) && it.continuesPreceding
-        }
+        val continuesQuote =
+            currProj.steps.any {
+                (it.wrapper is BlockWrapper.Blockquote || it.wrapper is BlockWrapper.Callout) &&
+                    it.continuesPreceding
+            }
         if (continuesQuote) {
             val quotePrefix = buildString {
                 for (step in currProj.steps) {
-                    if (step.wrapper is BlockWrapper.Blockquote || step.wrapper is BlockWrapper.Callout) {
+                    if (
+                        step.wrapper is BlockWrapper.Blockquote ||
+                            step.wrapper is BlockWrapper.Callout
+                    ) {
                         append(">")
                     }
                 }
@@ -1100,9 +1227,10 @@ public object MarkdownSerializer {
         }
 
         // If continuing a multi-block ListItem (same WrapperId), separate with blank line `\n\n`
-        val continuesListItem = currProj.steps.any {
-            it.wrapper is BlockWrapper.ListItem && it.continuesPreceding
-        }
+        val continuesListItem =
+            currProj.steps.any {
+                it.wrapper is BlockWrapper.ListItem && it.continuesPreceding
+            }
         if (continuesListItem) {
             return "\n\n"
         }
@@ -1134,16 +1262,24 @@ public object MarkdownSerializer {
         }
         if (localSpans.isEmpty()) return plainText
 
-        val startsAt = localSpans.groupBy { it.start }
-            .mapValues { (_, list) ->
-                // Outer spans open first (longer spans first, then lower priority number)
-                list.sortedWith(compareByDescending<LocalSpan> { it.end - it.start }.thenBy { it.priority })
-            }
-        val endsAt = localSpans.groupBy { it.end }
-            .mapValues { (_, list) ->
-                // Inner spans close first (shorter spans first, then higher priority number)
-                list.sortedWith(compareBy<LocalSpan> { it.end - it.start }.thenByDescending { it.priority })
-            }
+        val startsAt =
+            localSpans
+                .groupBy { it.start }
+                .mapValues { (_, list) ->
+                    // Outer spans open first (longer spans first, then lower priority number)
+                    list.sortedWith(
+                        compareByDescending<LocalSpan> { it.end - it.start }.thenBy { it.priority },
+                    )
+                }
+        val endsAt =
+            localSpans
+                .groupBy { it.end }
+                .mapValues { (_, list) ->
+                    // Inner spans close first (shorter spans first, then higher priority number)
+                    list.sortedWith(
+                        compareBy<LocalSpan> { it.end - it.start }.thenByDescending { it.priority },
+                    )
+                }
 
         val sb = StringBuilder(plainText.length + localSpans.size * 4)
         for (i in 0..plainText.length) {

@@ -6,10 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.slack.circuit.codegen.annotations.CircuitInject
 import com.slack.circuit.retained.collectAsRetainedState
-import com.slack.circuit.runtime.CircuitContext
 import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
-import com.slack.circuit.runtime.screen.Screen
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -20,7 +18,6 @@ import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @AssistedInject
@@ -28,7 +25,8 @@ public class NetworkDiagnosticsPresenter(
     public val diagnosticsService: NetworkDiagnosticsService,
     public val projectionPipeline: ProjectionPipeline? = null,
     @Suppress("UnusedPrivateProperty")
-    @Assisted private val screen: NetworkDiagnosticsScreen = NetworkDiagnosticsScreen(),
+    @Assisted
+    private val screen: NetworkDiagnosticsScreen = NetworkDiagnosticsScreen(),
     @Assisted private val navigator: Navigator? = null,
 ) : Presenter<NetworkDiagnosticsScreen.State> {
 
@@ -65,13 +63,15 @@ public class NetworkDiagnosticsPresenter(
                 val result = runSuspendCatching { action() }
                 result.fold(
                     onSuccess = { successMessage ->
-                        maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Completed(successMessage)
+                        maintenanceStatus =
+                            NetworkDiagnosticsScreen.MaintenanceStatus.Completed(successMessage)
                     },
                     onFailure = { e ->
-                        maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Failed(
-                            message = "$failurePrefix: ${e.message}",
-                            cause = e,
-                        )
+                        maintenanceStatus =
+                            NetworkDiagnosticsScreen.MaintenanceStatus.Failed(
+                                message = "$failurePrefix: ${e.message}",
+                                cause = e,
+                            )
                     },
                 )
             }
@@ -96,7 +96,8 @@ public class NetworkDiagnosticsPresenter(
                     }
                     is NetworkDiagnosticsScreen.Event.RebuildDerivedProjections -> {
                         runMaintenance(
-                            inFlightStatus = NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections,
+                            inFlightStatus =
+                                NetworkDiagnosticsScreen.MaintenanceStatus.RebuildingProjections,
                             failurePrefix = "Projection rebuild failed",
                         ) {
                             projectionPipeline?.rebuildAll()

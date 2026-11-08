@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.StoreKey
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,11 +30,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.Json
-import kotlin.time.Clock
 
 /**
- * Domain Store responsible for managing local cryptographic identity credentials,
- * Device Key pair, Device Certificate, and the personal sync secret.
+ * Domain Store responsible for managing local cryptographic identity credentials, Device Key pair,
+ * Device Certificate, and the personal sync secret.
  *
  * This store is purely local and has zero awareness of networking or pairing protocols.
  */
@@ -81,8 +81,8 @@ public interface IdentityStore : AutoCloseable {
     public suspend fun setPersonalSyncSecret(secret: ByteArray)
 
     /**
-     * Import a delegated identity (e.g. following secondary device pairing)
-     * and persist it to the store.
+     * Import a delegated identity (e.g. following secondary device pairing) and persist it to the
+     * store.
      */
     public suspend fun importDelegatedIdentity(
         masterPublicKeyHex: String,
@@ -157,12 +157,21 @@ public class LavaIdentityStore(
         val (userIdentity, _) = getOrLoadIdentity()
         KuiltCryptoProviderInitializer.init()
         val eddsa = CryptographyProvider.Default.get(EdDSA)
-        val deviceSigningKey = eddsa.publicKeyDecoder(EdDSA.Curve.Ed25519)
-            .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, signingPubKeyHex.hexToByteArray())
+        val deviceSigningKey =
+            eddsa
+                .publicKeyDecoder(EdDSA.Curve.Ed25519)
+                .decodeFromByteArrayBlocking(
+                    EdDSA.PublicKey.Format.RAW,
+                    signingPubKeyHex.hexToByteArray(),
+                )
 
         val xdh = CryptographyProvider.Default.get(XDH)
-        val deviceEncryptionKey = xdh.publicKeyDecoder(XDH.Curve.X25519)
-            .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, encryptionPubKeyHex.hexToByteArray())
+        val deviceEncryptionKey =
+            xdh.publicKeyDecoder(XDH.Curve.X25519)
+                .decodeFromByteArrayBlocking(
+                    XDH.PublicKey.Format.RAW,
+                    encryptionPubKeyHex.hexToByteArray(),
+                )
 
         return userIdentity.issueDeviceCertificate(
             deviceSigningPublicKey = deviceSigningKey,
@@ -175,93 +184,115 @@ public class LavaIdentityStore(
         return deviceKeyPair
     }
 
-    override suspend fun getOrLoadIdentity(): Pair<UserIdentity, DeviceKeyPair> = identityMutex.withLock {
-        val currentIdentity = localUserIdentity
-        val currentDevice = localDeviceKeyPair
-        if (currentIdentity != null && currentDevice != null) {
-            return@withLock currentIdentity to currentDevice
-        }
-
-        val selfBytes = store.read(StoreKey("identity/self.json"))
-        if (selfBytes != null) {
-            try {
-                val stored = json.decodeFromString(StoredProfileIdentity.serializer(), selfBytes.decodeToString())
-                val userIdentity = if (stored.masterPrivateKeyHex.isNotBlank()) {
-                    UserIdentity.fromKeyBytes(
-                        privateKeyBytes = stored.masterPrivateKeyHex.hexToByteArray(),
-                        publicKeyBytes = stored.masterPublicKeyHex.hexToByteArray(),
-                    )
-                } else {
-                    val dummyPrivateKey = ByteArray(32)
-                    UserIdentity.fromKeyBytes(
-                        privateKeyBytes = dummyPrivateKey,
-                        publicKeyBytes = stored.masterPublicKeyHex.hexToByteArray(),
-                    )
-                }
-                val deviceKeyPair = DeviceKeyPair.fromKeyBytes(
-                    signingPrivateKeyBytes = stored.deviceSigningPrivateKeyHex.hexToByteArray(),
-                    signingPublicKeyBytes = stored.deviceSigningPublicKeyHex.hexToByteArray(),
-                    encryptionPrivateKeyBytes = stored.deviceEncryptionPrivateKeyHex.hexToByteArray(),
-                    encryptionPublicKeyBytes = stored.deviceEncryptionPublicKeyHex.hexToByteArray(),
-                )
-                localUserIdentity = userIdentity
-                localDeviceKeyPair = deviceKeyPair
-                localDeviceCertificate = stored.deviceCertificate
-                localPeerId = stored.peerId
-
-                _identityState.value = UserIdentityState(
-                    userId = stored.deviceCertificate.payload.userId,
-                    masterPublicKeyHex = stored.masterPublicKeyHex,
-                    deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
-                    deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
-                )
-                return@withLock userIdentity to deviceKeyPair
-            } catch (_: Exception) {
-                // fall through to regenerate if corrupted
+    override suspend fun getOrLoadIdentity(): Pair<UserIdentity, DeviceKeyPair> =
+        identityMutex.withLock {
+            val currentIdentity = localUserIdentity
+            val currentDevice = localDeviceKeyPair
+            if (currentIdentity != null && currentDevice != null) {
+                return@withLock currentIdentity to currentDevice
             }
+
+            val selfBytes = store.read(StoreKey("identity/self.json"))
+            if (selfBytes != null) {
+                try {
+                    val stored =
+                        json.decodeFromString(
+                            StoredProfileIdentity.serializer(),
+                            selfBytes.decodeToString(),
+                        )
+                    val userIdentity =
+                        if (stored.masterPrivateKeyHex.isNotBlank()) {
+                            UserIdentity.fromKeyBytes(
+                                privateKeyBytes = stored.masterPrivateKeyHex.hexToByteArray(),
+                                publicKeyBytes = stored.masterPublicKeyHex.hexToByteArray(),
+                            )
+                        } else {
+                            val dummyPrivateKey = ByteArray(32)
+                            UserIdentity.fromKeyBytes(
+                                privateKeyBytes = dummyPrivateKey,
+                                publicKeyBytes = stored.masterPublicKeyHex.hexToByteArray(),
+                            )
+                        }
+                    val deviceKeyPair =
+                        DeviceKeyPair.fromKeyBytes(
+                            signingPrivateKeyBytes =
+                                stored.deviceSigningPrivateKeyHex.hexToByteArray(),
+                            signingPublicKeyBytes =
+                                stored.deviceSigningPublicKeyHex.hexToByteArray(),
+                            encryptionPrivateKeyBytes =
+                                stored.deviceEncryptionPrivateKeyHex.hexToByteArray(),
+                            encryptionPublicKeyBytes =
+                                stored.deviceEncryptionPublicKeyHex.hexToByteArray(),
+                        )
+                    localUserIdentity = userIdentity
+                    localDeviceKeyPair = deviceKeyPair
+                    localDeviceCertificate = stored.deviceCertificate
+                    localPeerId = stored.peerId
+
+                    _identityState.value =
+                        UserIdentityState(
+                            userId = stored.deviceCertificate.payload.userId,
+                            masterPublicKeyHex = stored.masterPublicKeyHex,
+                            deviceSigningPublicKeyHex =
+                                deviceKeyPair.signingPublicKeyBytes.toHexString(),
+                            deviceEncryptionPublicKeyHex =
+                                deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                        )
+                    return@withLock userIdentity to deviceKeyPair
+                } catch (_: Exception) {
+                    // fall through to regenerate if corrupted
+                }
+            }
+
+            val userIdentity = UserIdentity.generate()
+            val deviceKeyPair = DeviceKeyPair.generate()
+            val cert =
+                userIdentity.issueDeviceCertificate(
+                    deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
+                    deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+                )
+            val peerId =
+                "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
+
+            val stored =
+                StoredProfileIdentity(
+                    peerId = peerId,
+                    masterPrivateKeyHex = userIdentity.privateKeyBytes.toHexString(),
+                    masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
+                    deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHexString(),
+                    deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
+                    deviceEncryptionPrivateKeyHex =
+                        deviceKeyPair.encryptionPrivateKeyBytes.toHexString(),
+                    deviceEncryptionPublicKeyHex =
+                        deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                    deviceCertificate = cert,
+                )
+            store.writeAtomically(
+                StoreKey("identity/self.json"),
+                json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray(),
+            )
+
+            localUserIdentity = userIdentity
+            localDeviceKeyPair = deviceKeyPair
+            localDeviceCertificate = cert
+            localPeerId = peerId
+
+            _identityState.value =
+                UserIdentityState(
+                    userId = userIdentity.userId,
+                    masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
+                    deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
+                    deviceEncryptionPublicKeyHex =
+                        deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
+                )
+            userIdentity to deviceKeyPair
         }
 
-        val userIdentity = UserIdentity.generate()
-        val deviceKeyPair = DeviceKeyPair.generate()
-        val cert = userIdentity.issueDeviceCertificate(
-            deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
-            deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
-        )
-        val peerId = "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
-
-        val stored = StoredProfileIdentity(
-            peerId = peerId,
-            masterPrivateKeyHex = userIdentity.privateKeyBytes.toHexString(),
-            masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
-            deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHexString(),
-            deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
-            deviceEncryptionPrivateKeyHex = deviceKeyPair.encryptionPrivateKeyBytes.toHexString(),
-            deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
-            deviceCertificate = cert,
-        )
-        store.writeAtomically(
-            StoreKey("identity/self.json"),
-            json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray(),
-        )
-
-        localUserIdentity = userIdentity
-        localDeviceKeyPair = deviceKeyPair
-        localDeviceCertificate = cert
-        localPeerId = peerId
-
-        _identityState.value = UserIdentityState(
-            userId = userIdentity.userId,
-            masterPublicKeyHex = userIdentity.publicKeyBytes.toHexString(),
-            deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHexString(),
-            deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHexString(),
-        )
-        userIdentity to deviceKeyPair
-    }
-
-    override suspend fun getOrCreateIdentity(): UserIdentityState = withContext(dispatcher) {
-        getOrLoadIdentity()
-        _identityState.value ?: error("Failed to load user identity")
-    }
+    override suspend fun getOrCreateIdentity(): UserIdentityState =
+        withContext(dispatcher) {
+            getOrLoadIdentity()
+            _identityState.value ?: error("Failed to load user identity")
+        }
 
     override suspend fun createDeviceCertificate(
         deviceSigningPubKeyHex: String,
@@ -270,10 +301,11 @@ public class LavaIdentityStore(
     ): DeviceCertificateState {
         val (userIdentity, deviceKeyPair) = getOrLoadIdentity()
 
-        val cert = userIdentity.issueDeviceCertificate(
-            deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
-            deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
-        )
+        val cert =
+            userIdentity.issueDeviceCertificate(
+                deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
+                deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+            )
 
         return DeviceCertificateState(
             userId = cert.payload.userId,
@@ -297,16 +329,19 @@ public class LavaIdentityStore(
         identityMutex.withLock {
             val peerId = localPeerId ?: "peer-${deviceCertificate.payload.userId.take(8)}-sec"
 
-            val stored = StoredProfileIdentity(
-                peerId = peerId,
-                masterPrivateKeyHex = "",
-                masterPublicKeyHex = masterPublicKeyHex,
-                deviceSigningPrivateKeyHex = localDevice.signingPrivateKeyBytes.toHexString(),
-                deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
-                deviceEncryptionPrivateKeyHex = localDevice.encryptionPrivateKeyBytes.toHexString(),
-                deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
-                deviceCertificate = deviceCertificate,
-            )
+            val stored =
+                StoredProfileIdentity(
+                    peerId = peerId,
+                    masterPrivateKeyHex = "",
+                    masterPublicKeyHex = masterPublicKeyHex,
+                    deviceSigningPrivateKeyHex = localDevice.signingPrivateKeyBytes.toHexString(),
+                    deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
+                    deviceEncryptionPrivateKeyHex =
+                        localDevice.encryptionPrivateKeyBytes.toHexString(),
+                    deviceEncryptionPublicKeyHex =
+                        localDevice.encryptionPublicKeyBytes.toHexString(),
+                    deviceCertificate = deviceCertificate,
+                )
 
             store.writeAtomically(
                 StoreKey("identity/self.json"),
@@ -314,21 +349,24 @@ public class LavaIdentityStore(
             )
 
             val dummyPrivateKey = ByteArray(32)
-            val userIdentity = UserIdentity.fromKeyBytes(
-                privateKeyBytes = dummyPrivateKey,
-                publicKeyBytes = masterPubKeyBytes,
-            )
+            val userIdentity =
+                UserIdentity.fromKeyBytes(
+                    privateKeyBytes = dummyPrivateKey,
+                    publicKeyBytes = masterPubKeyBytes,
+                )
 
             localUserIdentity = userIdentity
             localDeviceCertificate = deviceCertificate
             localPeerId = peerId
 
-            _identityState.value = UserIdentityState(
-                userId = deviceCertificate.payload.userId,
-                masterPublicKeyHex = masterPublicKeyHex,
-                deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
-                deviceEncryptionPublicKeyHex = localDevice.encryptionPublicKeyBytes.toHexString(),
-            )
+            _identityState.value =
+                UserIdentityState(
+                    userId = deviceCertificate.payload.userId,
+                    masterPublicKeyHex = masterPublicKeyHex,
+                    deviceSigningPublicKeyHex = localDevice.signingPublicKeyBytes.toHexString(),
+                    deviceEncryptionPublicKeyHex =
+                        localDevice.encryptionPublicKeyBytes.toHexString(),
+                )
         }
         return true
     }
@@ -376,31 +414,42 @@ public class LavaIdentityStore(
             if (fileSystem.exists(selfPath)) {
                 try {
                     val bytes = fileSystem.source(selfPath).buffered().use { it.readByteArray() }
-                    return json.decodeFromString(StoredProfileIdentity.serializer(), bytes.decodeToString())
+                    return json.decodeFromString(
+                        StoredProfileIdentity.serializer(),
+                        bytes.decodeToString(),
+                    )
                 } catch (_: Exception) {}
             }
             val userIdentity = UserIdentity.generate()
             val deviceKeyPair = DeviceKeyPair.generate()
-            val cert = userIdentity.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
-            )
-            fun ByteArray.toHex(): String = joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
-            val peerId = "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
-            val stored = StoredProfileIdentity(
-                peerId = peerId,
-                masterPrivateKeyHex = userIdentity.privateKeyBytes.toHex(),
-                masterPublicKeyHex = userIdentity.publicKeyBytes.toHex(),
-                deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHex(),
-                deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHex(),
-                deviceEncryptionPrivateKeyHex = deviceKeyPair.encryptionPrivateKeyBytes.toHex(),
-                deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHex(),
-                deviceCertificate = cert,
-            )
+            val cert =
+                userIdentity.issueDeviceCertificate(
+                    deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
+                    deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+                )
+            fun ByteArray.toHex(): String =
+                joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+            val peerId =
+                "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
+            val stored =
+                StoredProfileIdentity(
+                    peerId = peerId,
+                    masterPrivateKeyHex = userIdentity.privateKeyBytes.toHex(),
+                    masterPublicKeyHex = userIdentity.publicKeyBytes.toHex(),
+                    deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHex(),
+                    deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHex(),
+                    deviceEncryptionPrivateKeyHex = deviceKeyPair.encryptionPrivateKeyBytes.toHex(),
+                    deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHex(),
+                    deviceCertificate = cert,
+                )
             fileSystem.createDirectories(identityDir)
             val tempPath = kotlinx.io.files.Path(identityDir, "self.json.tmp")
             fileSystem.sink(tempPath).buffered().use { sink ->
-                sink.write(json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray())
+                sink.write(
+                    json
+                        .encodeToString(StoredProfileIdentity.serializer(), stored)
+                        .encodeToByteArray(),
+                )
                 sink.flush()
             }
             fileSystem.atomicMove(tempPath, selfPath)
@@ -410,37 +459,49 @@ public class LavaIdentityStore(
         public suspend fun bootstrap(
             store: DurableStore,
             dispatcher: CoroutineDispatcher = Dispatchers.Default,
-        ): StoredProfileIdentity = withContext(dispatcher) {
-            val json = Json { ignoreUnknownKeys = true }
-            val selfBytes = store.read(StoreKey("identity/self.json"))
-            if (selfBytes != null) {
-                try {
-                    return@withContext json.decodeFromString(StoredProfileIdentity.serializer(), selfBytes.decodeToString())
-                } catch (_: Exception) {}
+        ): StoredProfileIdentity =
+            withContext(dispatcher) {
+                val json = Json { ignoreUnknownKeys = true }
+                val selfBytes = store.read(StoreKey("identity/self.json"))
+                if (selfBytes != null) {
+                    try {
+                        return@withContext json.decodeFromString(
+                            StoredProfileIdentity.serializer(),
+                            selfBytes.decodeToString(),
+                        )
+                    } catch (_: Exception) {}
+                }
+                val userIdentity = UserIdentity.generate()
+                val deviceKeyPair = DeviceKeyPair.generate()
+                val cert =
+                    userIdentity.issueDeviceCertificate(
+                        deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
+                        deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
+                    )
+                fun ByteArray.toHex(): String =
+                    joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+                val peerId =
+                    "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
+                val stored =
+                    StoredProfileIdentity(
+                        peerId = peerId,
+                        masterPrivateKeyHex = userIdentity.privateKeyBytes.toHex(),
+                        masterPublicKeyHex = userIdentity.publicKeyBytes.toHex(),
+                        deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHex(),
+                        deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHex(),
+                        deviceEncryptionPrivateKeyHex =
+                            deviceKeyPair.encryptionPrivateKeyBytes.toHex(),
+                        deviceEncryptionPublicKeyHex =
+                            deviceKeyPair.encryptionPublicKeyBytes.toHex(),
+                        deviceCertificate = cert,
+                    )
+                store.writeAtomically(
+                    StoreKey("identity/self.json"),
+                    json
+                        .encodeToString(StoredProfileIdentity.serializer(), stored)
+                        .encodeToByteArray(),
+                )
+                stored
             }
-            val userIdentity = UserIdentity.generate()
-            val deviceKeyPair = DeviceKeyPair.generate()
-            val cert = userIdentity.issueDeviceCertificate(
-                deviceSigningPublicKey = deviceKeyPair.signingKeyPair.publicKey,
-                deviceEncryptionPublicKey = deviceKeyPair.encryptionKeyPair.publicKey,
-            )
-            fun ByteArray.toHex(): String = joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
-            val peerId = "peer-${userIdentity.userId.take(8)}-${(1..4).map { ('a'..'z').random() }.joinToString("")}"
-            val stored = StoredProfileIdentity(
-                peerId = peerId,
-                masterPrivateKeyHex = userIdentity.privateKeyBytes.toHex(),
-                masterPublicKeyHex = userIdentity.publicKeyBytes.toHex(),
-                deviceSigningPrivateKeyHex = deviceKeyPair.signingPrivateKeyBytes.toHex(),
-                deviceSigningPublicKeyHex = deviceKeyPair.signingPublicKeyBytes.toHex(),
-                deviceEncryptionPrivateKeyHex = deviceKeyPair.encryptionPrivateKeyBytes.toHex(),
-                deviceEncryptionPublicKeyHex = deviceKeyPair.encryptionPublicKeyBytes.toHex(),
-                deviceCertificate = cert,
-            )
-            store.writeAtomically(
-                StoreKey("identity/self.json"),
-                json.encodeToString(StoredProfileIdentity.serializer(), stored).encodeToByteArray(),
-            )
-            stored
-        }
     }
 }

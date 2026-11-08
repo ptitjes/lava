@@ -26,16 +26,21 @@ public fun ExplorerIcon(
         val h = this.size.height
         val stroke = 1.5.dp.toPx()
 
-        val folderPath = Path().apply {
-            moveTo(w * 0.15f, h * 0.25f)
-            lineTo(w * 0.45f, h * 0.25f)
-            lineTo(w * 0.55f, h * 0.38f)
-            lineTo(w * 0.85f, h * 0.38f)
-            lineTo(w * 0.85f, h * 0.78f)
-            lineTo(w * 0.15f, h * 0.78f)
-            close()
-        }
-        drawPath(folderPath, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val folderPath =
+            Path().apply {
+                moveTo(w * 0.15f, h * 0.25f)
+                lineTo(w * 0.45f, h * 0.25f)
+                lineTo(w * 0.55f, h * 0.38f)
+                lineTo(w * 0.85f, h * 0.38f)
+                lineTo(w * 0.85f, h * 0.78f)
+                lineTo(w * 0.15f, h * 0.78f)
+                close()
+            }
+        drawPath(
+            folderPath,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -108,21 +113,31 @@ public fun BacklinksIcon(
         val h = this.size.height
         val stroke = 1.5.dp.toPx()
 
-        val leftChain = Path().apply {
-            moveTo(w * 0.42f, h * 0.28f)
-            lineTo(w * 0.30f, h * 0.40f)
-            lineTo(w * 0.40f, h * 0.50f)
-            lineTo(w * 0.52f, h * 0.38f)
-        }
-        drawPath(leftChain, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val leftChain =
+            Path().apply {
+                moveTo(w * 0.42f, h * 0.28f)
+                lineTo(w * 0.30f, h * 0.40f)
+                lineTo(w * 0.40f, h * 0.50f)
+                lineTo(w * 0.52f, h * 0.38f)
+            }
+        drawPath(
+            leftChain,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
-        val rightChain = Path().apply {
-            moveTo(w * 0.58f, h * 0.72f)
-            lineTo(w * 0.70f, h * 0.60f)
-            lineTo(w * 0.60f, h * 0.50f)
-            lineTo(w * 0.48f, h * 0.62f)
-        }
-        drawPath(rightChain, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val rightChain =
+            Path().apply {
+                moveTo(w * 0.58f, h * 0.72f)
+                lineTo(w * 0.70f, h * 0.60f)
+                lineTo(w * 0.60f, h * 0.50f)
+                lineTo(w * 0.48f, h * 0.62f)
+            }
+        drawPath(
+            rightChain,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
         drawLine(
             color = tint,
@@ -170,12 +185,17 @@ public fun ChevronRightIcon(
         val w = this.size.width
         val h = this.size.height
         val stroke = 1.5.dp.toPx()
-        val path = Path().apply {
-            moveTo(w * 0.35f, h * 0.25f)
-            lineTo(w * 0.65f, h * 0.50f)
-            lineTo(w * 0.35f, h * 0.75f)
-        }
-        drawPath(path, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val path =
+            Path().apply {
+                moveTo(w * 0.35f, h * 0.25f)
+                lineTo(w * 0.65f, h * 0.50f)
+                lineTo(w * 0.35f, h * 0.75f)
+            }
+        drawPath(
+            path,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -189,12 +209,17 @@ public fun ChevronDownIcon(
         val w = this.size.width
         val h = this.size.height
         val stroke = 1.5.dp.toPx()
-        val path = Path().apply {
-            moveTo(w * 0.25f, h * 0.35f)
-            lineTo(w * 0.50f, h * 0.65f)
-            lineTo(w * 0.75f, h * 0.35f)
-        }
-        drawPath(path, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val path =
+            Path().apply {
+                moveTo(w * 0.25f, h * 0.35f)
+                lineTo(w * 0.50f, h * 0.65f)
+                lineTo(w * 0.75f, h * 0.35f)
+            }
+        drawPath(
+            path,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -428,19 +453,62 @@ public fun QrCodeIcon(
         val h = this.size.height
         val stroke = 1.2.dp.toPx()
 
-        drawRect(color = tint, topLeft = Offset(w * 0.15f, h * 0.15f), size = Size(w * 0.30f, h * 0.30f), style = Stroke(width = stroke))
-        drawRect(color = tint, topLeft = Offset(w * 0.22f, h * 0.22f), size = Size(w * 0.16f, h * 0.16f))
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.15f),
+            size = Size(w * 0.30f, h * 0.30f),
+            style = Stroke(width = stroke),
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.22f, h * 0.22f),
+            size = Size(w * 0.16f, h * 0.16f),
+        )
 
-        drawRect(color = tint, topLeft = Offset(w * 0.55f, h * 0.15f), size = Size(w * 0.30f, h * 0.30f), style = Stroke(width = stroke))
-        drawRect(color = tint, topLeft = Offset(w * 0.62f, h * 0.22f), size = Size(w * 0.16f, h * 0.16f))
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.55f, h * 0.15f),
+            size = Size(w * 0.30f, h * 0.30f),
+            style = Stroke(width = stroke),
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.62f, h * 0.22f),
+            size = Size(w * 0.16f, h * 0.16f),
+        )
 
-        drawRect(color = tint, topLeft = Offset(w * 0.15f, h * 0.55f), size = Size(w * 0.30f, h * 0.30f), style = Stroke(width = stroke))
-        drawRect(color = tint, topLeft = Offset(w * 0.22f, h * 0.62f), size = Size(w * 0.16f, h * 0.16f))
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.15f, h * 0.55f),
+            size = Size(w * 0.30f, h * 0.30f),
+            style = Stroke(width = stroke),
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.22f, h * 0.62f),
+            size = Size(w * 0.16f, h * 0.16f),
+        )
 
-        drawRect(color = tint, topLeft = Offset(w * 0.55f, h * 0.55f), size = Size(w * 0.12f, h * 0.12f))
-        drawRect(color = tint, topLeft = Offset(w * 0.73f, h * 0.55f), size = Size(w * 0.12f, h * 0.12f))
-        drawRect(color = tint, topLeft = Offset(w * 0.55f, h * 0.73f), size = Size(w * 0.12f, h * 0.12f))
-        drawRect(color = tint, topLeft = Offset(w * 0.73f, h * 0.73f), size = Size(w * 0.12f, h * 0.12f))
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.55f, h * 0.55f),
+            size = Size(w * 0.12f, h * 0.12f),
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.73f, h * 0.55f),
+            size = Size(w * 0.12f, h * 0.12f),
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.55f, h * 0.73f),
+            size = Size(w * 0.12f, h * 0.12f),
+        )
+        drawRect(
+            color = tint,
+            topLeft = Offset(w * 0.73f, h * 0.73f),
+            size = Size(w * 0.12f, h * 0.12f),
+        )
     }
 }
 
@@ -455,19 +523,29 @@ public fun CameraIcon(
         val h = this.size.height
         val stroke = 1.3.dp.toPx()
 
-        val body = Path().apply {
-            moveTo(w * 0.15f, h * 0.35f)
-            lineTo(w * 0.32f, h * 0.35f)
-            lineTo(w * 0.38f, h * 0.22f)
-            lineTo(w * 0.62f, h * 0.22f)
-            lineTo(w * 0.68f, h * 0.35f)
-            lineTo(w * 0.85f, h * 0.35f)
-            lineTo(w * 0.85f, h * 0.78f)
-            lineTo(w * 0.15f, h * 0.78f)
-            close()
-        }
-        drawPath(body, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawCircle(color = tint, radius = w * 0.16f, center = Offset(w * 0.5f, h * 0.56f), style = Stroke(width = stroke))
+        val body =
+            Path().apply {
+                moveTo(w * 0.15f, h * 0.35f)
+                lineTo(w * 0.32f, h * 0.35f)
+                lineTo(w * 0.38f, h * 0.22f)
+                lineTo(w * 0.62f, h * 0.22f)
+                lineTo(w * 0.68f, h * 0.35f)
+                lineTo(w * 0.85f, h * 0.35f)
+                lineTo(w * 0.85f, h * 0.78f)
+                lineTo(w * 0.15f, h * 0.78f)
+                close()
+            }
+        drawPath(
+            body,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawCircle(
+            color = tint,
+            radius = w * 0.16f,
+            center = Offset(w * 0.5f, h * 0.56f),
+            style = Stroke(width = stroke),
+        )
     }
 }
 
@@ -482,22 +560,32 @@ public fun TorchIcon(
         val h = this.size.height
         val stroke = 1.3.dp.toPx()
 
-        val torchHead = Path().apply {
-            moveTo(w * 0.30f, h * 0.20f)
-            lineTo(w * 0.70f, h * 0.20f)
-            lineTo(w * 0.60f, h * 0.45f)
-            lineTo(w * 0.40f, h * 0.45f)
-            close()
-        }
-        drawPath(torchHead, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val torchHead =
+            Path().apply {
+                moveTo(w * 0.30f, h * 0.20f)
+                lineTo(w * 0.70f, h * 0.20f)
+                lineTo(w * 0.60f, h * 0.45f)
+                lineTo(w * 0.40f, h * 0.45f)
+                close()
+            }
+        drawPath(
+            torchHead,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
-        val handle = Path().apply {
-            moveTo(w * 0.40f, h * 0.45f)
-            lineTo(w * 0.40f, h * 0.85f)
-            lineTo(w * 0.60f, h * 0.85f)
-            lineTo(w * 0.60f, h * 0.45f)
-        }
-        drawPath(handle, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val handle =
+            Path().apply {
+                moveTo(w * 0.40f, h * 0.45f)
+                lineTo(w * 0.40f, h * 0.85f)
+                lineTo(w * 0.60f, h * 0.85f)
+                lineTo(w * 0.60f, h * 0.45f)
+            }
+        drawPath(
+            handle,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -580,21 +668,31 @@ public fun TrashIcon(
             strokeWidth = stroke,
             cap = StrokeCap.Round,
         )
-        val handle = Path().apply {
-            moveTo(w * 0.40f, h * 0.28f)
-            lineTo(w * 0.40f, h * 0.18f)
-            lineTo(w * 0.60f, h * 0.18f)
-            lineTo(w * 0.60f, h * 0.28f)
-        }
-        drawPath(handle, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val handle =
+            Path().apply {
+                moveTo(w * 0.40f, h * 0.28f)
+                lineTo(w * 0.40f, h * 0.18f)
+                lineTo(w * 0.60f, h * 0.18f)
+                lineTo(w * 0.60f, h * 0.28f)
+            }
+        drawPath(
+            handle,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
-        val can = Path().apply {
-            moveTo(w * 0.26f, h * 0.28f)
-            lineTo(w * 0.32f, h * 0.82f)
-            lineTo(w * 0.68f, h * 0.82f)
-            lineTo(w * 0.74f, h * 0.28f)
-        }
-        drawPath(can, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val can =
+            Path().apply {
+                moveTo(w * 0.26f, h * 0.28f)
+                lineTo(w * 0.32f, h * 0.82f)
+                lineTo(w * 0.68f, h * 0.82f)
+                lineTo(w * 0.74f, h * 0.28f)
+            }
+        drawPath(
+            can,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -609,23 +707,33 @@ public fun ShieldCheckIcon(
         val h = this.size.height
         val stroke = 1.3.dp.toPx()
 
-        val shield = Path().apply {
-            moveTo(w * 0.50f, h * 0.15f)
-            lineTo(w * 0.82f, h * 0.26f)
-            lineTo(w * 0.82f, h * 0.52f)
-            cubicTo(w * 0.82f, h * 0.72f, w * 0.65f, h * 0.86f, w * 0.50f, h * 0.90f)
-            cubicTo(w * 0.35f, h * 0.86f, w * 0.18f, h * 0.72f, w * 0.18f, h * 0.52f)
-            lineTo(w * 0.18f, h * 0.26f)
-            close()
-        }
-        drawPath(shield, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val shield =
+            Path().apply {
+                moveTo(w * 0.50f, h * 0.15f)
+                lineTo(w * 0.82f, h * 0.26f)
+                lineTo(w * 0.82f, h * 0.52f)
+                cubicTo(w * 0.82f, h * 0.72f, w * 0.65f, h * 0.86f, w * 0.50f, h * 0.90f)
+                cubicTo(w * 0.35f, h * 0.86f, w * 0.18f, h * 0.72f, w * 0.18f, h * 0.52f)
+                lineTo(w * 0.18f, h * 0.26f)
+                close()
+            }
+        drawPath(
+            shield,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
 
-        val check = Path().apply {
-            moveTo(w * 0.35f, h * 0.50f)
-            lineTo(w * 0.45f, h * 0.62f)
-            lineTo(w * 0.66f, h * 0.38f)
-        }
-        drawPath(check, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val check =
+            Path().apply {
+                moveTo(w * 0.35f, h * 0.50f)
+                lineTo(w * 0.45f, h * 0.62f)
+                lineTo(w * 0.66f, h * 0.38f)
+            }
+        drawPath(
+            check,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -645,9 +753,27 @@ public fun NetworkIcon(
         val leftNode = Offset(w * 0.22f, h * 0.75f)
         val rightNode = Offset(w * 0.78f, h * 0.75f)
 
-        drawLine(color = tint, start = topNode, end = leftNode, strokeWidth = stroke, cap = StrokeCap.Round)
-        drawLine(color = tint, start = topNode, end = rightNode, strokeWidth = stroke, cap = StrokeCap.Round)
-        drawLine(color = tint, start = leftNode, end = rightNode, strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(
+            color = tint,
+            start = topNode,
+            end = leftNode,
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = topNode,
+            end = rightNode,
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = leftNode,
+            end = rightNode,
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
 
         drawCircle(color = tint, radius = nodeRadius, center = topNode)
         drawCircle(color = tint, radius = nodeRadius, center = leftNode)
@@ -678,11 +804,16 @@ public fun RefreshIcon(
             style = Stroke(width = stroke, cap = StrokeCap.Round),
         )
 
-        val arrow = Path().apply {
-            moveTo(w * 0.60f, h * 0.15f)
-            lineTo(w * 0.85f, h * 0.28f)
-            lineTo(w * 0.60f, h * 0.40f)
-        }
-        drawPath(arrow, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val arrow =
+            Path().apply {
+                moveTo(w * 0.60f, h * 0.15f)
+                lineTo(w * 0.85f, h * 0.28f)
+                lineTo(w * 0.60f, h * 0.40f)
+            }
+        drawPath(
+            arrow,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }

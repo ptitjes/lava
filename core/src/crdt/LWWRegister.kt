@@ -27,17 +27,23 @@ public data class LWWRegister<V>(
             value == other.value -> this
             else -> {
                 @Suppress("UNCHECKED_CAST")
-                val cmp = if (value is Comparable<*> && other.value != null && value::class == other.value::class) {
-                    (value as Comparable<Any>).compareTo(other.value as Any)
-                } else {
-                    value.toString().compareTo(other.value.toString())
-                }
+                val cmp =
+                    if (
+                        value is Comparable<*> &&
+                            other.value != null &&
+                            value::class == other.value::class
+                    ) {
+                        (value as Comparable<Any>).compareTo(other.value as Any)
+                    } else {
+                        value.toString().compareTo(other.value.toString())
+                    }
                 if (cmp >= 0) this else other
             }
         }
     }
 
     override fun causalDots(): Set<Dot> = emptySet()
+
     override fun causalFloor(): VersionVector = VersionVector()
 
     public companion object {

@@ -43,37 +43,43 @@ public class OmnisearchPresenter(
         var query by retain { mutableStateOf(screen.initialQuery) }
         var selectedIndex by retain { mutableStateOf(0) }
 
-        val searchResults by produceRetainedState(initialValue = emptyList<SearchResultItemState>()) {
-            coroutineScope {
-                launch {
-                    searchQueryService.observeSearch(
-                        queryFlow = snapshotFlow { query },
-                    ).collect { results ->
-                        if (query.isNotBlank() && !query.startsWith(">")) {
-                            value = results
-                        }
+        val searchResults by
+            produceRetainedState(initialValue = emptyList<SearchResultItemState>()) {
+                coroutineScope {
+                    launch {
+                        searchQueryService
+                            .observeSearch(
+                                queryFlow = snapshotFlow { query },
+                            )
+                            .collect { results ->
+                                if (query.isNotBlank() && !query.startsWith(">")) {
+                                    value = results
+                                }
+                            }
                     }
-                }
-                launch {
-                    snapshotFlow { query }.collect { q ->
-                        if (q.isBlank() || q.startsWith(">")) {
-                            value = emptyList()
-                        }
+                    launch {
+                        snapshotFlow { query }
+                            .collect { q ->
+                                if (q.isBlank() || q.startsWith(">")) {
+                                    value = emptyList()
+                                }
+                            }
                     }
                 }
             }
-        }
 
         val isCommandMode = query.startsWith(">")
-        val mode: OmnisearchMode = if (isCommandMode) {
-            val commands = remember(query) { CommandPaletteCatalog.filter(query) }
-            OmnisearchMode.CommandPalette(commands = commands)
-        } else {
-            OmnisearchMode.DocumentSearch(results = searchResults, isLoading = false)
-        }
+        val mode: OmnisearchMode =
+            if (isCommandMode) {
+                val commands = remember(query) { CommandPaletteCatalog.filter(query) }
+                OmnisearchMode.CommandPalette(commands = commands)
+            } else {
+                OmnisearchMode.DocumentSearch(results = searchResults, isLoading = false)
+            }
 
         val itemCount = mode.itemCount
-        val effectiveSelectedIndex = if (itemCount > 0) selectedIndex.coerceIn(0, itemCount - 1) else 0
+        val effectiveSelectedIndex =
+            if (itemCount > 0) selectedIndex.coerceIn(0, itemCount - 1) else 0
 
         return OmnisearchScreen.State(
             query = query,
@@ -90,11 +96,12 @@ public class OmnisearchPresenter(
                         selectedIndex = 0
                     }
                     is OmnisearchScreen.Event.MoveSelection -> {
-                        selectedIndex = handleMoveSelection(
-                            delta = event.delta,
-                            itemCount = itemCount,
-                            currentIndex = effectiveSelectedIndex,
-                        )
+                        selectedIndex =
+                            handleMoveSelection(
+                                delta = event.delta,
+                                itemCount = itemCount,
+                                currentIndex = effectiveSelectedIndex,
+                            )
                     }
                     is OmnisearchScreen.Event.SelectResult -> {
                         handleSelectResult(
@@ -147,7 +154,11 @@ public class OmnisearchPresenter(
             is OmnisearchMode.DocumentSearch -> {
                 val res = mode.results.getOrNull(selectedIndex)
                 if (res != null) {
-                    handleSelectResult(docId = res.docId, rootId = res.rootId, navigator = navigator)
+                    handleSelectResult(
+                        docId = res.docId,
+                        rootId = res.rootId,
+                        navigator = navigator,
+                    )
                 }
             }
         }

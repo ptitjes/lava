@@ -3,14 +3,11 @@ package io.github.ptitjes.lava.core.editor.model
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import kotlinx.serialization.Serializable
 
-/**
- * Type of a structured block within a rich-text document.
- */
+/** Type of a structured block within a rich-text document. */
 @Serializable
 public sealed class BlockType {
 
-    @Serializable
-    public data object Paragraph : BlockType()
+    @Serializable public data object Paragraph : BlockType()
 
     @Serializable
     public data class Heading(val level: Int = 1) : BlockType() {
@@ -30,8 +27,7 @@ public sealed class BlockType {
         val language: String = "",
     ) : BlockType()
 
-    @Serializable
-    public data object Blockquote : BlockType()
+    @Serializable public data object Blockquote : BlockType()
 
     @Serializable
     public data class Callout(
@@ -45,9 +41,7 @@ public sealed class BlockType {
     ) : BlockType()
 }
 
-/**
- * Local transient IME composition state buffered in local UI state.
- */
+/** Local transient IME composition state buffered in local UI state. */
 @Serializable
 public data class ImeCompositionState(
     val blockId: String,
@@ -57,12 +51,12 @@ public data class ImeCompositionState(
     val selectionEnd: Int? = null,
 ) {
     public val selectionRange: IntRange?
-        get() = if (selectionStart != null && selectionEnd != null) selectionStart..selectionEnd else null
+        get() =
+            if (selectionStart != null && selectionEnd != null) selectionStart..selectionEnd
+            else null
 }
 
-/**
- * Editor keyboard shortcuts for instant formatting and block styling.
- */
+/** Editor keyboard shortcuts for instant formatting and block styling. */
 @Serializable
 public enum class EditorShortcut {
     ToggleBold,
@@ -79,9 +73,7 @@ public enum class EditorShortcut {
     Heading6,
 }
 
-/**
- * Audit record of an applied Markdown auto-transformation for instant Backspace reversion.
- */
+/** Audit record of an applied Markdown auto-transformation for instant Backspace reversion. */
 @Serializable
 public sealed class AutoTransformRecord {
     @Serializable
@@ -104,9 +96,7 @@ public sealed class AutoTransformRecord {
     ) : AutoTransformRecord()
 }
 
-/**
- * List item variants.
- */
+/** List item variants. */
 @Serializable
 public enum class ListItemType {
     Bullet,
@@ -114,9 +104,7 @@ public enum class ListItemType {
     Task,
 }
 
-/**
- * Callout flavor variants.
- */
+/** Callout flavor variants. */
 @Serializable
 public enum class CalloutFlavor {
     Note,
@@ -126,60 +114,47 @@ public enum class CalloutFlavor {
     Danger,
 }
 
-/**
- * Style variants for inline formatting and semantic annotations.
- */
+/** Style variants for inline formatting and semantic annotations. */
 @Serializable
 public sealed class SpanStyleType {
-    @Serializable
-    public data object Bold : SpanStyleType()
+    @Serializable public data object Bold : SpanStyleType()
 
-    @Serializable
-    public data object Italic : SpanStyleType()
+    @Serializable public data object Italic : SpanStyleType()
 
-    @Serializable
-    public data object Underline : SpanStyleType()
+    @Serializable public data object Underline : SpanStyleType()
 
-    @Serializable
-    public data object Strikethrough : SpanStyleType()
+    @Serializable public data object Strikethrough : SpanStyleType()
 
-    @Serializable
-    public data object InlineCode : SpanStyleType()
+    @Serializable public data object InlineCode : SpanStyleType()
 
-    @Serializable
-    public data class Link(val url: String) : SpanStyleType()
+    @Serializable public data class Link(val url: String) : SpanStyleType()
 
     // Linked Data Semantic Annotations (Peritext ExpandBehavior.None)
-    @Serializable
-    public data class Subject(val iri: String) : SpanStyleType()
+    @Serializable public data class Subject(val iri: String) : SpanStyleType()
 
     @Serializable
     public data class Predicate(val iri: String, val predicate: String) : SpanStyleType()
 
-    @Serializable
-    public data class ClassAnnotation(val className: String) : SpanStyleType()
+    @Serializable public data class ClassAnnotation(val className: String) : SpanStyleType()
 }
 
-/**
- * Inline span applied to text within a block or document.
- */
+/** Inline span applied to text within a block or document. */
 @Serializable
 public data class EditorSpan(
     val spanId: String,
     val start: Int,
     val end: Int,
     val style: SpanStyleType,
-    val expand: ExpandBehavior = when (style) {
-        is SpanStyleType.Subject,
-        is SpanStyleType.Predicate,
-        is SpanStyleType.ClassAnnotation -> ExpandBehavior.None
-        else -> ExpandBehavior.Both
-    },
+    val expand: ExpandBehavior =
+        when (style) {
+            is SpanStyleType.Subject,
+            is SpanStyleType.Predicate,
+            is SpanStyleType.ClassAnnotation -> ExpandBehavior.None
+            else -> ExpandBehavior.Both
+        },
 )
 
-/**
- * An independent block composable model in the virtualized document representation.
- */
+/** An independent block composable model in the virtualized document representation. */
 @Serializable
 public data class EditorBlock(
     val id: String,

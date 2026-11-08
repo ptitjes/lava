@@ -4,25 +4,21 @@ import io.github.ptitjes.lava.core.projection.CanonicalUrlResolution
 import io.github.ptitjes.lava.core.projection.PathAliasResolution
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.VersionVector
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
-/**
- * Summary metadata for a Root discovered in the DurableStore.
- */
+/** Summary metadata for a Root discovered in the DurableStore. */
 public data class RootInfo(
     public val rootId: String,
     public val name: String,
     public val isShared: Boolean = false,
 )
 
-/**
- * Persisted manifest for a Root.
- */
+/** Persisted manifest for a Root. */
 @Serializable
 public data class RootManifest(
     public val rootId: String,
@@ -32,14 +28,17 @@ public data class RootManifest(
 )
 
 /**
- * Internal single-root tree manager encapsulated inside [io.github.ptitjes.lava.core.repository.TreeRepository].
+ * Internal single-root tree manager encapsulated inside
+ * [io.github.ptitjes.lava.core.repository.TreeRepository].
  *
  * Scoped strictly to a single Root's [ReplicatedTree], [RootManifest], and durable snapshot
- * persistence. External modules coordinate through [io.github.ptitjes.lava.core.repository.TreeRepository]
- * and reactive [io.github.ptitjes.lava.core.repository.TreeChangeEvent] flows.
+ * persistence. External modules coordinate through
+ * [io.github.ptitjes.lava.core.repository.TreeRepository] and reactive
+ * [io.github.ptitjes.lava.core.repository.TreeChangeEvent] flows.
  */
 @OptIn(ExperimentalAtomicApi::class)
-internal class LavaRoot internal constructor(
+internal class LavaRoot
+internal constructor(
     public val rootId: String,
     initialManifest: RootManifest,
     internal val tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
@@ -60,7 +59,8 @@ internal class LavaRoot internal constructor(
     public var manifest: RootManifest = initialManifest
         private set
 
-    public val name: String get() = manifest.name
+    public val name: String
+        get() = manifest.name
 
     internal val mutationMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
@@ -68,7 +68,11 @@ internal class LavaRoot internal constructor(
     internal suspend fun onRemoteStateMerged() {
         mutationMutex.withLock {
             val remoteRootMeta = tree.getMetadata(ReplicatedTree.ROOT_ID)
-            if (remoteRootMeta != null && remoteRootMeta.name.isNotBlank() && remoteRootMeta.name != manifest.name) {
+            if (
+                remoteRootMeta != null &&
+                    remoteRootMeta.name.isNotBlank() &&
+                    remoteRootMeta.name != manifest.name
+            ) {
                 manifest = manifest.copy(name = remoteRootMeta.name)
             }
             persist()
@@ -194,12 +198,16 @@ internal class LavaRoot internal constructor(
         }
     }
 
-    public suspend fun rename(nodeId: String, newName: String): Boolean = renameNode(nodeId, newName)
+    public suspend fun rename(nodeId: String, newName: String): Boolean =
+        renameNode(nodeId, newName)
 
     public suspend fun renameDocument(docId: String, newTitle: String): Boolean {
         for (nodeId in tree.allNodes()) {
             val kind = tree.getKind(nodeId)
-            if ((kind is LavaNodeKind.DocRef && kind.docId == docId) || (kind is LavaNodeKind.DocAlias && kind.docId == docId)) {
+            if (
+                (kind is LavaNodeKind.DocRef && kind.docId == docId) ||
+                    (kind is LavaNodeKind.DocAlias && kind.docId == docId)
+            ) {
                 return renameNode(nodeId, newTitle)
             }
         }
@@ -246,11 +254,12 @@ internal class LavaRoot internal constructor(
 
     public fun listChildren(parentFolderId: String? = null): List<LavaTreeNode> {
         val parent = parentFolderId ?: ReplicatedTree.ROOT_ID
-        return tree.childrenOf(parent).mapNotNull { getNode(it) }.sortedWith(
-            compareBy<LavaTreeNode> { it.sortOrder }
-                .thenBy { it.name }
-                .thenBy { it.nodeId }
-        )
+        return tree
+            .childrenOf(parent)
+            .mapNotNull { getNode(it) }
+            .sortedWith(
+                compareBy<LavaTreeNode> { it.sortOrder }.thenBy { it.name }.thenBy { it.nodeId },
+            )
     }
 
     public fun getNode(nodeId: String): LavaTreeNode? {
@@ -260,28 +269,31 @@ internal class LavaRoot internal constructor(
         val parentForModel = if (parent == ReplicatedTree.ROOT_ID) null else parent
 
         return when (kind) {
-            is LavaNodeKind.Folder -> LavaTreeNode.Folder(
-                nodeId = nodeId,
-                name = meta.name,
-                sortOrder = meta.sortOrder,
-                parentId = parentForModel,
-            )
-            is LavaNodeKind.DocRef -> LavaTreeNode.DocRefNode(
-                nodeId = nodeId,
-                name = meta.name,
-                docId = kind.docId,
-                docTypeId = kind.docTypeId,
-                sortOrder = meta.sortOrder,
-                parentId = parentForModel,
-            )
-            is LavaNodeKind.DocAlias -> LavaTreeNode.DocAliasNode(
-                nodeId = nodeId,
-                name = meta.name,
-                docId = kind.docId,
-                docTypeId = kind.docTypeId,
-                sortOrder = meta.sortOrder,
-                parentId = parentForModel,
-            )
+            is LavaNodeKind.Folder ->
+                LavaTreeNode.Folder(
+                    nodeId = nodeId,
+                    name = meta.name,
+                    sortOrder = meta.sortOrder,
+                    parentId = parentForModel,
+                )
+            is LavaNodeKind.DocRef ->
+                LavaTreeNode.DocRefNode(
+                    nodeId = nodeId,
+                    name = meta.name,
+                    docId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                    sortOrder = meta.sortOrder,
+                    parentId = parentForModel,
+                )
+            is LavaNodeKind.DocAlias ->
+                LavaTreeNode.DocAliasNode(
+                    nodeId = nodeId,
+                    name = meta.name,
+                    docId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                    sortOrder = meta.sortOrder,
+                    parentId = parentForModel,
+                )
         }
     }
 
@@ -290,7 +302,10 @@ internal class LavaRoot internal constructor(
     public fun findDocNode(docId: String): LavaTreeNode? {
         for (nodeId in tree.allNodes()) {
             val kind = tree.getKind(nodeId)
-            if ((kind is LavaNodeKind.DocRef && kind.docId == docId) || (kind is LavaNodeKind.DocAlias && kind.docId == docId)) {
+            if (
+                (kind is LavaNodeKind.DocRef && kind.docId == docId) ||
+                    (kind is LavaNodeKind.DocAlias && kind.docId == docId)
+            ) {
                 return getNode(nodeId)
             }
         }
@@ -349,30 +364,33 @@ internal class LavaRoot internal constructor(
         val parentForDb = if (parent == ReplicatedTree.ROOT_ID) null else parent
 
         return when (kind) {
-            is LavaNodeKind.Folder -> PathAliasResolution(
-                nodeId = currentParent,
-                parentNodeId = parentForDb,
-                name = meta.name,
-                type = "Folder",
-                targetDocId = null,
-                docTypeId = null,
-            )
-            is LavaNodeKind.DocRef -> PathAliasResolution(
-                nodeId = currentParent,
-                parentNodeId = parentForDb,
-                name = meta.name,
-                type = "DocRef",
-                targetDocId = kind.docId,
-                docTypeId = kind.docTypeId,
-            )
-            is LavaNodeKind.DocAlias -> PathAliasResolution(
-                nodeId = currentParent,
-                parentNodeId = parentForDb,
-                name = meta.name,
-                type = "DocAlias",
-                targetDocId = kind.docId,
-                docTypeId = kind.docTypeId,
-            )
+            is LavaNodeKind.Folder ->
+                PathAliasResolution(
+                    nodeId = currentParent,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "Folder",
+                    targetDocId = null,
+                    docTypeId = null,
+                )
+            is LavaNodeKind.DocRef ->
+                PathAliasResolution(
+                    nodeId = currentParent,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "DocRef",
+                    targetDocId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                )
+            is LavaNodeKind.DocAlias ->
+                PathAliasResolution(
+                    nodeId = currentParent,
+                    parentNodeId = parentForDb,
+                    name = meta.name,
+                    type = "DocAlias",
+                    targetDocId = kind.docId,
+                    docTypeId = kind.docTypeId,
+                )
         }
     }
 
@@ -380,11 +398,12 @@ internal class LavaRoot internal constructor(
         val stripped = url.removePrefix("lava:")
         val segments = stripped.split("/").filter { it.isNotBlank() }
         if (segments.isEmpty()) return null
-        val pathSegments = when {
-            segments.size >= 3 && segments[1] == rootId -> segments.drop(2)
-            segments.size >= 2 && segments[0] == rootId -> segments.drop(1)
-            else -> segments
-        }
+        val pathSegments =
+            when {
+                segments.size >= 3 && segments[1] == rootId -> segments.drop(2)
+                segments.size >= 2 && segments[0] == rootId -> segments.drop(1)
+                else -> segments
+            }
         return resolvePathAlias(pathSegments)
     }
 
@@ -412,7 +431,10 @@ internal class LavaRoot internal constructor(
     internal suspend fun persist() {
         tree.save(store, "roots/$rootId")
         val manifestJson = json.encodeToString(RootManifest.serializer(), manifest)
-        store.writeAtomically(DurableStoreKeys.rootManifest(rootId), manifestJson.encodeToByteArray())
+        store.writeAtomically(
+            DurableStoreKeys.rootManifest(rootId),
+            manifestJson.encodeToByteArray(),
+        )
     }
 
     public suspend fun compact(

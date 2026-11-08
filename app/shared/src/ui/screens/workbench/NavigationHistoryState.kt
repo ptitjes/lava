@@ -9,9 +9,7 @@ import io.github.ptitjes.lava.core.navigation.NavPosition
 import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.ui.utils.retain
 
-/**
- * Immutable snapshot of active navigation coordinates and history stack flags.
- */
+/** Immutable snapshot of active navigation coordinates and history stack flags. */
 public data class NavigationCoordinates(
     val rootId: String? = null,
     val docId: String? = null,
@@ -23,8 +21,8 @@ public data class NavigationCoordinates(
 /**
  * Retained Compose-native state holder managing document navigation history.
  *
- * Coordinates [activeRootId], [activeDocId], [activeHeading], [canGoBack], and [canGoForward]
- * are backed directly by Compose [androidx.compose.runtime.MutableState] and update atomically across
+ * Coordinates [activeRootId], [activeDocId], [activeHeading], [canGoBack], and [canGoForward] are
+ * backed directly by Compose [androidx.compose.runtime.MutableState] and update atomically across
  * navigation events, eliminating manual recomposition counters.
  */
 public class NavigationHistoryState(
@@ -33,21 +31,31 @@ public class NavigationHistoryState(
     initialDocId: String? = null,
     initialHeading: String? = null,
 ) {
-    private var coordinates by mutableStateOf(
-        NavigationCoordinates(
-            rootId = initialRootId,
-            docId = initialDocId,
-            heading = initialHeading,
-            canGoBack = historyManager.canGoBack,
-            canGoForward = historyManager.canGoForward,
+    private var coordinates by
+        mutableStateOf(
+            NavigationCoordinates(
+                rootId = initialRootId,
+                docId = initialDocId,
+                heading = initialHeading,
+                canGoBack = historyManager.canGoBack,
+                canGoForward = historyManager.canGoForward,
+            ),
         )
-    )
 
-    public val activeRootId: String? get() = coordinates.rootId
-    public val activeDocId: String? get() = coordinates.docId
-    public val activeHeading: String? get() = coordinates.heading
-    public val canGoBack: Boolean get() = coordinates.canGoBack
-    public val canGoForward: Boolean get() = coordinates.canGoForward
+    public val activeRootId: String?
+        get() = coordinates.rootId
+
+    public val activeDocId: String?
+        get() = coordinates.docId
+
+    public val activeHeading: String?
+        get() = coordinates.heading
+
+    public val canGoBack: Boolean
+        get() = coordinates.canGoBack
+
+    public val canGoForward: Boolean
+        get() = coordinates.canGoForward
 
     init {
         if (initialRootId != null && initialDocId != null) {
@@ -56,17 +64,19 @@ public class NavigationHistoryState(
                     rootId = initialRootId,
                     docId = initialDocId,
                     headingFragment = initialHeading,
+                ),
+            )
+            coordinates =
+                coordinates.copy(
+                    canGoBack = historyManager.canGoBack,
+                    canGoForward = historyManager.canGoForward,
                 )
-            )
-            coordinates = coordinates.copy(
-                canGoBack = historyManager.canGoBack,
-                canGoForward = historyManager.canGoForward,
-            )
         }
     }
 
     /**
-     * Record navigation to a document coordinate, updating active position and stack flags atomically.
+     * Record navigation to a document coordinate, updating active position and stack flags
+     * atomically.
      */
     public fun recordNavigation(
         rootId: String,
@@ -78,95 +88,86 @@ public class NavigationHistoryState(
                 rootId = rootId,
                 docId = docId,
                 headingFragment = headingFragment,
-            )
+            ),
         )
-        coordinates = NavigationCoordinates(
-            rootId = rootId,
-            docId = docId,
-            heading = headingFragment,
-            canGoBack = historyManager.canGoBack,
-            canGoForward = historyManager.canGoForward,
-        )
-    }
-
-    /**
-     * Record a fully-specified navigation position snapshot.
-     */
-    public fun recordNavPosition(position: NavPosition) {
-        historyManager.recordNavigation(position)
-        coordinates = NavigationCoordinates(
-            rootId = position.rootId,
-            docId = position.docId,
-            heading = position.headingFragment,
-            canGoBack = historyManager.canGoBack,
-            canGoForward = historyManager.canGoForward,
-        )
-    }
-
-    /**
-     * Navigate backward in the history stack.
-     */
-    public fun goBack(): NavPosition? {
-        val previous = historyManager.goBack()
-        if (previous != null) {
-            coordinates = NavigationCoordinates(
-                rootId = previous.rootId,
-                docId = previous.docId,
-                heading = previous.headingFragment,
+        coordinates =
+            NavigationCoordinates(
+                rootId = rootId,
+                docId = docId,
+                heading = headingFragment,
                 canGoBack = historyManager.canGoBack,
                 canGoForward = historyManager.canGoForward,
             )
+    }
+
+    /** Record a fully-specified navigation position snapshot. */
+    public fun recordNavPosition(position: NavPosition) {
+        historyManager.recordNavigation(position)
+        coordinates =
+            NavigationCoordinates(
+                rootId = position.rootId,
+                docId = position.docId,
+                heading = position.headingFragment,
+                canGoBack = historyManager.canGoBack,
+                canGoForward = historyManager.canGoForward,
+            )
+    }
+
+    /** Navigate backward in the history stack. */
+    public fun goBack(): NavPosition? {
+        val previous = historyManager.goBack()
+        if (previous != null) {
+            coordinates =
+                NavigationCoordinates(
+                    rootId = previous.rootId,
+                    docId = previous.docId,
+                    heading = previous.headingFragment,
+                    canGoBack = historyManager.canGoBack,
+                    canGoForward = historyManager.canGoForward,
+                )
         }
         return previous
     }
 
-    /**
-     * Navigate forward in the history stack.
-     */
+    /** Navigate forward in the history stack. */
     public fun goForward(): NavPosition? {
         val next = historyManager.goForward()
         if (next != null) {
-            coordinates = NavigationCoordinates(
-                rootId = next.rootId,
-                docId = next.docId,
-                heading = next.headingFragment,
-                canGoBack = historyManager.canGoBack,
-                canGoForward = historyManager.canGoForward,
-            )
+            coordinates =
+                NavigationCoordinates(
+                    rootId = next.rootId,
+                    docId = next.docId,
+                    heading = next.headingFragment,
+                    canGoBack = historyManager.canGoBack,
+                    canGoForward = historyManager.canGoForward,
+                )
         }
         return next
     }
 
-    /**
-     * Update the active heading fragment without altering document navigation stack.
-     */
+    /** Update the active heading fragment without altering document navigation stack. */
     public fun updateActiveHeading(heading: String?) {
         coordinates = coordinates.copy(heading = heading)
     }
 
-    /**
-     * Retrieve the MRU list of unique visited documents.
-     */
+    /** Retrieve the MRU list of unique visited documents. */
     public fun recentDocuments(): List<NavPosition> = historyManager.recentDocuments()
 
-    /**
-     * Clear all navigation history and active coordinates.
-     */
+    /** Clear all navigation history and active coordinates. */
     public fun clear() {
         historyManager.clear()
-        coordinates = NavigationCoordinates(
-            rootId = null,
-            docId = null,
-            heading = null,
-            canGoBack = false,
-            canGoForward = false,
-        )
+        coordinates =
+            NavigationCoordinates(
+                rootId = null,
+                docId = null,
+                heading = null,
+                canGoBack = false,
+                canGoForward = false,
+            )
     }
 }
 
-/**
- * Creates and remembers a retained [NavigationHistoryState] instance across recompositions.
- */
+/** Creates and remembers a retained [NavigationHistoryState] instance across recompositions. */
 @Composable
 public fun rememberNavigationHistoryState(
     historyManager: NavigationHistoryManager = remember { NavigationHistoryManager() },

@@ -20,9 +20,11 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.model.RopeImeCompositionState
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.PlainTextStyleProvider
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -32,19 +34,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicLong
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
- * Callback allowing the Compose UI layer (`VisibleBlockLayoutRegistry`) to provide exact
- * visual line/pixel navigation when a block's `TextLayoutResult` is mounted, falling back
- * to character-column math when headless or off-screen.
+ * Callback allowing the Compose UI layer (`VisibleBlockLayoutRegistry`) to provide exact visual
+ * line/pixel navigation when a block's `TextLayoutResult` is mounted, falling back to
+ * character-column math when headless or off-screen.
  */
 public interface VisualNavigationDelegate {
-    /**
-     * Measure the horizontal X coordinate (in px or logical columns) for [index].
-     */
+    /** Measure the horizontal X coordinate (in px or logical columns) for [index]. */
     public fun horizontalPositionAt(index: Int): Float?
 
     /**
@@ -54,23 +51,24 @@ public interface VisualNavigationDelegate {
      */
     public fun resolveVerticalMove(currentIndex: Int, direction: Int, preferredX: Float): Int?
 
-    /**
-     * Resolve the start and end character offsets of the visual line containing [index].
-     */
+    /** Resolve the start and end character offsets of the visual line containing [index]. */
     public fun resolveVisualLineRange(index: Int): IntRange?
 
-    /**
-     * Resolve the word boundary `[start, end)` around [index].
-     */
+    /** Resolve the word boundary `[start, end)` around [index]. */
     public fun resolveWordRange(index: Int): IntRange?
 }
 
 /**
- * Base rope-backed editor controller shared across Stage 1 (`TextEditorController`),
- * Stage 2 (`RichTextEditorController`), and Stage 3 (`MdldEditorController`).
+ * Base rope-backed editor controller shared across Stage 1 (`TextEditorController`), Stage 2
+ * (`RichTextEditorController`), and Stage 3 (`MdldEditorController`).
  */
 @OptIn(ExperimentalAtomicApi::class)
-public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : TextEditor, B : BlockRange>(
+public open class BaseEditorController<
+    S : DocumentCrdt<S>,
+    R : TextRope,
+    E : TextEditor,
+    B : BlockRange,
+>(
     public open val document: Document<S, R, E>,
     public open val styleProvider: BlockStyleProvider<R, B>,
     initialMode: EditorMode = EditorMode.Edit,
@@ -85,15 +83,18 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
     protected val _mode: MutableStateFlow<EditorMode> = MutableStateFlow(initialMode)
     public val mode: StateFlow<EditorMode> = _mode.asStateFlow()
 
-    protected val _selection: MutableStateFlow<EditorSelection> = MutableStateFlow(
-        createCollapsedSelection(document.currentRope, 0, CaretBias.Right, null),
-    )
+    protected val _selection: MutableStateFlow<EditorSelection> =
+        MutableStateFlow(
+            createCollapsedSelection(document.currentRope, 0, CaretBias.Right, null),
+        )
     public val selection: StateFlow<EditorSelection> = _selection.asStateFlow()
 
-    protected val _imeComposition: MutableStateFlow<RopeImeCompositionState?> = MutableStateFlow(null)
+    protected val _imeComposition: MutableStateFlow<RopeImeCompositionState?> =
+        MutableStateFlow(null)
     public val imeComposition: StateFlow<RopeImeCompositionState?> = _imeComposition.asStateFlow()
 
-    protected val _activeOverlay: MutableStateFlow<ActiveEditorOverlay> = MutableStateFlow(ActiveEditorOverlay.None)
+    protected val _activeOverlay: MutableStateFlow<ActiveEditorOverlay> =
+        MutableStateFlow(ActiveEditorOverlay.None)
     public val activeOverlay: StateFlow<ActiveEditorOverlay> = _activeOverlay.asStateFlow()
 
     protected val _revealRequest: MutableStateFlow<EditorRevealRequest?> = MutableStateFlow(null)
@@ -108,7 +109,9 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
     public val layoutCache: IncrementalLayoutCache<Any, Any> = IncrementalLayoutCache()
 
     public var visualNavigationDelegate: VisualNavigationDelegate? = null
-    public var onSelectionBroadcast: ((offset: Int, selectionStart: Int?, selectionEnd: Int?) -> Unit)? = null
+    public var onSelectionBroadcast:
+        ((offset: Int, selectionStart: Int?, selectionEnd: Int?) -> Unit)? =
+        null
 
     private var inlineBarSettleJob: Job? = null
     private val activeLocalEdits: AtomicInt = AtomicInt(0)
@@ -125,9 +128,7 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         }
     }
 
-    /**
-     * Synchronize controller state immediately with `document.currentRope`.
-     */
+    /** Synchronize controller state immediately with `document.currentRope`. */
     public open fun syncWithDocument() {
         onDocumentRopeUpdated(document.currentRope)
     }
@@ -137,13 +138,19 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
     protected open fun onDocumentRopeUpdated(newRope: R) {
         if (activeLocalEdits.load() > 0) return
         val epochBefore = localMutationEpoch.load()
-        // If a subsequent edit has already committed a newer rope, ignore stale intermediate emissions
+        // If a subsequent edit has already committed a newer rope, ignore stale intermediate
+        // emissions
         if (newRope !== document.currentRope) return
 
         val prevRope = _rope.value
         if (newRope === prevRope) return
 
-        if (activeLocalEdits.load() > 0 || localMutationEpoch.load() != epochBefore || newRope !== document.currentRope) return
+        if (
+            activeLocalEdits.load() > 0 ||
+                localMutationEpoch.load() != epochBefore ||
+                newRope !== document.currentRope
+        )
+            return
 
         _rope.value = newRope
         _canUndo.value = document.canUndo()
@@ -152,36 +159,55 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         // Prune layout cache for any deleted BlockIds
         layoutCache.retainAll(newRope.blocks.map { it.id }.toSet())
 
-        if (activeLocalEdits.load() == 0 && localMutationEpoch.load() == epochBefore && newRope === document.currentRope) {
+        if (
+            activeLocalEdits.load() == 0 &&
+                localMutationEpoch.load() == epochBefore &&
+                newRope === document.currentRope
+        ) {
             // Re-anchor selection via CaretAnchor
             val curSel = _selection.value
-            val resolvedAnchorIdx = curSel.anchor.anchor?.let { newRope.resolveCaretAnchorOrNull(it) }
-                ?: curSel.anchor.index.coerceIn(0, newRope.length)
-            val resolvedFocusIdx = curSel.focus.anchor?.let { newRope.resolveCaretAnchorOrNull(it) }
-                ?: curSel.focus.index.coerceIn(0, newRope.length)
+            val resolvedAnchorIdx =
+                curSel.anchor.anchor?.let { newRope.resolveCaretAnchorOrNull(it) }
+                    ?: curSel.anchor.index.coerceIn(0, newRope.length)
+            val resolvedFocusIdx =
+                curSel.focus.anchor?.let { newRope.resolveCaretAnchorOrNull(it) }
+                    ?: curSel.focus.index.coerceIn(0, newRope.length)
 
             val newAnchorPos = makeCaretPosition(newRope, resolvedAnchorIdx, curSel.anchor.bias)
             val newFocusPos = makeCaretPosition(newRope, resolvedFocusIdx, curSel.focus.bias)
-            if (activeLocalEdits.load() > 0 || localMutationEpoch.load() != epochBefore || newRope !== document.currentRope) return
-            _selection.value = EditorSelection(
-                anchor = newAnchorPos,
-                focus = newFocusPos,
-                preferredX = curSel.preferredX,
+            if (
+                activeLocalEdits.load() > 0 ||
+                    localMutationEpoch.load() != epochBefore ||
+                    newRope !== document.currentRope
             )
+                return
+            _selection.value =
+                EditorSelection(
+                    anchor = newAnchorPos,
+                    focus = newFocusPos,
+                    preferredX = curSel.preferredX,
+                )
 
             // Re-anchor active IME composition if present
             val curIme = _imeComposition.value
             if (curIme != null) {
-                val resolvedImeIdx = newRope.resolveCaretAnchorOrNull(curIme.anchor)
-                    ?: curIme.offsetInBlock.coerceIn(0, newRope.length)
+                val resolvedImeIdx =
+                    newRope.resolveCaretAnchorOrNull(curIme.anchor)
+                        ?: curIme.offsetInBlock.coerceIn(0, newRope.length)
                 val targetBlock = newRope.blockAt(resolvedImeIdx)
-                val newOffsetInBlock = (resolvedImeIdx - targetBlock.charRange.first).coerceAtLeast(0)
-                if (activeLocalEdits.load() == 0 && localMutationEpoch.load() == epochBefore && newRope === document.currentRope) {
-                    _imeComposition.value = curIme.copy(
-                        blockId = targetBlock.id,
-                        offsetInBlock = newOffsetInBlock,
-                        anchor = newRope.caretAnchorAt(resolvedImeIdx, curIme.anchor.bias),
-                    )
+                val newOffsetInBlock =
+                    (resolvedImeIdx - targetBlock.charRange.first).coerceAtLeast(0)
+                if (
+                    activeLocalEdits.load() == 0 &&
+                        localMutationEpoch.load() == epochBefore &&
+                        newRope === document.currentRope
+                ) {
+                    _imeComposition.value =
+                        curIme.copy(
+                            blockId = targetBlock.id,
+                            offsetInBlock = newOffsetInBlock,
+                            anchor = newRope.caretAnchorAt(resolvedImeIdx, curIme.anchor.bias),
+                        )
                 }
             }
         }
@@ -211,8 +237,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
     }
 
     /**
-     * Switch between [EditorMode.Edit] and [EditorMode.View], preserving scroll and selection
-     * while clearing uncommitted IME compositions and edit-only popovers when entering `View` mode.
+     * Switch between [EditorMode.Edit] and [EditorMode.View], preserving scroll and selection while
+     * clearing uncommitted IME compositions and edit-only popovers when entering `View` mode.
      */
     public open fun setMode(newMode: EditorMode) {
         if (_mode.value == newMode) return
@@ -220,7 +246,10 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         if (newMode == EditorMode.View) {
             _imeComposition.value = null
             val overlay = _activeOverlay.value
-            if (overlay !is ActiveEditorOverlay.None && overlay !is ActiveEditorOverlay.InlineActionBar) {
+            if (
+                overlay !is ActiveEditorOverlay.None &&
+                    overlay !is ActiveEditorOverlay.InlineActionBar
+            ) {
                 _activeOverlay.value = ActiveEditorOverlay.None
             }
         }
@@ -277,8 +306,10 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
                 delay(inlineActionBarDebounceMs)
                 val currentOverlay = _activeOverlay.value
                 val latestSel = _selection.value
-                if (!latestSel.isCollapsed &&
-                    (currentOverlay is ActiveEditorOverlay.None || currentOverlay is ActiveEditorOverlay.InlineActionBar)
+                if (
+                    !latestSel.isCollapsed &&
+                        (currentOverlay is ActiveEditorOverlay.None ||
+                            currentOverlay is ActiveEditorOverlay.InlineActionBar)
                 ) {
                     _activeOverlay.value = ActiveEditorOverlay.InlineActionBar(latestSel.range)
                 }
@@ -343,9 +374,7 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         }
     }
 
-    /**
-     * Type printable [text] at the current selection (coalesced in `Edit` mode).
-     */
+    /** Type printable [text] at the current selection (coalesced in `Edit` mode). */
     public open fun typeText(text: String) {
         if (_mode.value != EditorMode.Edit || text.isEmpty()) return
         cancelImeComposition()
@@ -363,9 +392,7 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         }
     }
 
-    /**
-     * Handle `Enter` key press (in Stage 1, inserts `\n` to split the block).
-     */
+    /** Handle `Enter` key press (in Stage 1, inserts `\n` to split the block). */
     public open fun insertNewline() {
         if (_mode.value != EditorMode.Edit) return
         cancelImeComposition()
@@ -408,9 +435,7 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         }
     }
 
-    /**
-     * Handle `Delete` (forward delete) key press.
-     */
+    /** Handle `Delete` (forward delete) key press. */
     public open fun deleteForward() {
         if (_mode.value != EditorMode.Edit) return
         cancelImeComposition()
@@ -543,11 +568,12 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             return
         }
         val focusIdx = sel.focus.index
-        val newFocus = when {
-            delta < 0 -> findPreviousGraphemeOffset(currentRope, focusIdx)
-            delta > 0 -> findNextGraphemeOffset(currentRope, focusIdx)
-            else -> focusIdx
-        }
+        val newFocus =
+            when {
+                delta < 0 -> findPreviousGraphemeOffset(currentRope, focusIdx)
+                delta > 0 -> findNextGraphemeOffset(currentRope, focusIdx)
+                else -> focusIdx
+            }
         val bias = if (delta < 0) CaretBias.Left else CaretBias.Right
         if (extendSelection) {
             setSelection(
@@ -578,10 +604,12 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         val sel = _selection.value
         val focusIdx = sel.focus.index
         val visualRange = visualNavigationDelegate?.resolveVisualLineRange(focusIdx)
-        val lineStart = visualRange?.first ?: run {
-            val pos = currentRope.indexToPosition(focusIdx)
-            currentRope.lineRange(pos.line).first
-        }
+        val lineStart =
+            visualRange?.first
+                ?: run {
+                    val pos = currentRope.indexToPosition(focusIdx)
+                    currentRope.lineRange(pos.line).first
+                }
         if (extendSelection) {
             setSelection(anchorIndex = sel.anchor.index, focusIndex = lineStart, preferredX = null)
         } else {
@@ -594,11 +622,13 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         val sel = _selection.value
         val focusIdx = sel.focus.index
         val visualRange = visualNavigationDelegate?.resolveVisualLineRange(focusIdx)
-        val lineEnd = visualRange?.let { if (it.isEmpty()) it.first else it.last + 1 } ?: run {
-            val pos = currentRope.indexToPosition(focusIdx)
-            val lr = currentRope.lineRange(pos.line)
-            if (lr.isEmpty()) lr.first else lr.last + 1
-        }
+        val lineEnd =
+            visualRange?.let { if (it.isEmpty()) it.first else it.last + 1 }
+                ?: run {
+                    val pos = currentRope.indexToPosition(focusIdx)
+                    val lr = currentRope.lineRange(pos.line)
+                    if (lr.isEmpty()) lr.first else lr.last + 1
+                }
         if (extendSelection) {
             setSelection(anchorIndex = sel.anchor.index, focusIndex = lineEnd, preferredX = null)
         } else {
@@ -616,29 +646,35 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         val focusIdx = sel.focus.index
         val currentPos = currentRope.indexToPosition(focusIdx)
 
-        val effectivePreferredX = sel.preferredX
-            ?: visualNavigationDelegate?.horizontalPositionAt(focusIdx)
-            ?: currentPos.column.toFloat()
+        val effectivePreferredX =
+            sel.preferredX
+                ?: visualNavigationDelegate?.horizontalPositionAt(focusIdx)
+                ?: currentPos.column.toFloat()
 
-        val delegateTarget = visualNavigationDelegate?.resolveVerticalMove(
-            currentIndex = focusIdx,
-            direction = direction,
-            preferredX = effectivePreferredX,
-        )
+        val delegateTarget =
+            visualNavigationDelegate?.resolveVerticalMove(
+                currentIndex = focusIdx,
+                direction = direction,
+                preferredX = effectivePreferredX,
+            )
 
-        val targetIndex = delegateTarget ?: run {
-            val targetLine = currentPos.line + direction
-            when {
-                targetLine < 0 -> 0
-                targetLine >= currentRope.lineCount -> currentRope.length
-                else -> {
-                    val lineRange = currentRope.lineRange(targetLine)
-                    val lineLen = if (lineRange.isEmpty()) 0 else (lineRange.last - lineRange.first + 1)
-                    val targetCol = effectivePreferredX.toInt().coerceIn(0, lineLen)
-                    currentRope.positionToIndex(Position(targetLine, targetCol))
+        val targetIndex =
+            delegateTarget
+                ?: run {
+                    val targetLine = currentPos.line + direction
+                    when {
+                        targetLine < 0 -> 0
+                        targetLine >= currentRope.lineCount -> currentRope.length
+                        else -> {
+                            val lineRange = currentRope.lineRange(targetLine)
+                            val lineLen =
+                                if (lineRange.isEmpty()) 0
+                                else (lineRange.last - lineRange.first + 1)
+                            val targetCol = effectivePreferredX.toInt().coerceIn(0, lineLen)
+                            currentRope.positionToIndex(Position(targetLine, targetCol))
+                        }
+                    }
                 }
-            }
-        }
 
         if (extendSelection) {
             setSelection(
@@ -665,10 +701,11 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         val currentRope = document.currentRope
         val existing = _imeComposition.value
         if (existing != null) {
-            _imeComposition.value = existing.copy(
-                composingText = composingText,
-                compositionSelection = compositionSelection,
-            )
+            _imeComposition.value =
+                existing.copy(
+                    composingText = composingText,
+                    compositionSelection = compositionSelection,
+                )
         } else {
             val sel = _selection.value
             if (!sel.isCollapsed) {
@@ -684,13 +721,14 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
             val block = updatedRope.blockAt(caretIdx)
             val offsetInBlock = (caretIdx - block.charRange.first).coerceAtLeast(0)
             val anchor = updatedRope.caretAnchorAt(caretIdx, CaretBias.Right)
-            _imeComposition.value = RopeImeCompositionState(
-                blockId = block.id,
-                offsetInBlock = offsetInBlock,
-                anchor = anchor,
-                composingText = composingText,
-                compositionSelection = compositionSelection,
-            )
+            _imeComposition.value =
+                RopeImeCompositionState(
+                    blockId = block.id,
+                    offsetInBlock = offsetInBlock,
+                    anchor = anchor,
+                    composingText = composingText,
+                    compositionSelection = compositionSelection,
+                )
         }
     }
 
@@ -698,25 +736,30 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         if (_mode.value != EditorMode.Edit) return
         val currentIme = _imeComposition.value
         _imeComposition.value = null
-        val targetIndex = if (currentIme != null) {
-            document.currentRope.resolveCaretAnchor(currentIme.anchor)
-        } else {
-            val sel = _selection.value
-            if (!sel.isCollapsed) {
-                performLocalEdit {
-                    document.edit(coalesce = true) {
-                        delete(sel.range)
+        val targetIndex =
+            if (currentIme != null) {
+                document.currentRope.resolveCaretAnchor(currentIme.anchor)
+            } else {
+                val sel = _selection.value
+                if (!sel.isCollapsed) {
+                    performLocalEdit {
+                        document.edit(coalesce = true) {
+                            delete(sel.range)
+                        }
                     }
                 }
+                sel.minIndex
             }
-            sel.minIndex
-        }
         if (committedText.isNotEmpty()) {
             performLocalEdit {
                 document.edit(coalesce = true) {
                     insert(targetIndex.coerceIn(0, length), committedText)
                 }
-                setCollapsedCaret(targetIndex + committedText.length, CaretBias.Right, preferredX = null)
+                setCollapsedCaret(
+                    targetIndex + committedText.length,
+                    CaretBias.Right,
+                    preferredX = null,
+                )
             }
         } else {
             setCollapsedCaret(targetIndex, CaretBias.Right, preferredX = null)
@@ -751,7 +794,10 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
     public fun showInlineActionBar() {
         val sel = _selection.value
         val currentOverlay = _activeOverlay.value
-        if (currentOverlay is ActiveEditorOverlay.None || currentOverlay is ActiveEditorOverlay.InlineActionBar) {
+        if (
+            currentOverlay is ActiveEditorOverlay.None ||
+                currentOverlay is ActiveEditorOverlay.InlineActionBar
+        ) {
             _activeOverlay.value = ActiveEditorOverlay.InlineActionBar(sel.range)
         }
     }
@@ -771,11 +817,12 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
         spanId: SpanId? = null,
         timestampMs: Long = kotlin.time.Clock.System.now().toEpochMilliseconds(),
     ) {
-        _revealRequest.value = EditorRevealRequest(
-            blockId = blockId,
-            spanId = spanId,
-            timestampMs = timestampMs,
-        )
+        _revealRequest.value =
+            EditorRevealRequest(
+                blockId = blockId,
+                spanId = spanId,
+                timestampMs = timestampMs,
+            )
     }
 
     public fun clearRevealRequest() {
@@ -797,7 +844,11 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
 
     protected fun findNextGraphemeOffset(rope: TextRope, index: Int): Int {
         if (index >= rope.length) return rope.length
-        if (index + 1 < rope.length && rope[index].isHighSurrogate() && rope[index + 1].isLowSurrogate()) {
+        if (
+            index + 1 < rope.length &&
+                rope[index].isHighSurrogate() &&
+                rope[index + 1].isLowSurrogate()
+        ) {
             return index + 2
         }
         return index + 1
@@ -832,7 +883,8 @@ public open class BaseEditorController<S : DocumentCrdt<S>, R : TextRope, E : Te
 }
 
 /**
- * Stage 1 Pure Text Editor Controller bound directly to [Text] (`Document<TextCrdt, TextRope, TextEditor>`).
+ * Stage 1 Pure Text Editor Controller bound directly to [Text] (`Document<TextCrdt, TextRope,
+ * TextEditor>`).
  */
 public class TextEditorController(
     document: Text,
@@ -841,11 +893,12 @@ public class TextEditorController(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     inlineActionBarDebounceMs: Long = 150L,
-) : BaseEditorController<TextCrdt, TextRope, TextEditor, BlockRange>(
-    document = document,
-    styleProvider = styleProvider,
-    initialMode = initialMode,
-    dispatcher = dispatcher,
-    scope = scope,
-    inlineActionBarDebounceMs = inlineActionBarDebounceMs,
-)
+) :
+    BaseEditorController<TextCrdt, TextRope, TextEditor, BlockRange>(
+        document = document,
+        styleProvider = styleProvider,
+        initialMode = initialMode,
+        dispatcher = dispatcher,
+        scope = scope,
+        inlineActionBarDebounceMs = inlineActionBarDebounceMs,
+    )

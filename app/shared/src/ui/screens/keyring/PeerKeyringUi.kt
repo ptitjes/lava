@@ -62,10 +62,7 @@ public fun PeerKeyringUi(
     val typography = LavaTheme.typography
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface)
-            .padding(spacing.xl),
+        modifier = modifier.fillMaxSize().background(colors.surface).padding(spacing.xl),
     ) {
         // Top Header
         Row(
@@ -78,7 +75,11 @@ public fun PeerKeyringUi(
                 Spacer(modifier = Modifier.width(spacing.sm))
                 Text(
                     text = "Peer Keyring",
-                    style = typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                    style =
+                        typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                        ),
                 )
             }
 
@@ -88,7 +89,10 @@ public fun PeerKeyringUi(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "My Card", style = typography.bodySmall.copy(color = colors.textOnAccent))
+                    Text(
+                        text = "My Card",
+                        style = typography.bodySmall.copy(color = colors.textOnAccent),
+                    )
                 }
 
                 Button(
@@ -96,7 +100,10 @@ public fun PeerKeyringUi(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "+ Import", style = typography.bodySmall.copy(color = colors.textPrimary))
+                    Text(
+                        text = "+ Import",
+                        style = typography.bodySmall.copy(color = colors.textPrimary),
+                    )
                 }
             }
         }
@@ -106,12 +113,12 @@ public fun PeerKeyringUi(
         // Local User Identity Card
         state.localUser?.let { localUser ->
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceContainer)
-                    .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                    .padding(spacing.md),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                        .padding(spacing.md),
             ) {
                 Column {
                     Row(
@@ -121,50 +128,57 @@ public fun PeerKeyringUi(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                modifier = Modifier
-                                    .width(32.dp)
-                                    .height(32.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accentSelected),
+                                modifier =
+                                    Modifier.width(32.dp)
+                                        .height(32.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accentSelected),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = localUser.userId.take(2).uppercase(),
-                                    style = typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.accentPrimary,
-                                    ),
+                                    style =
+                                        typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.accentPrimary,
+                                        ),
                                 )
                             }
                             Spacer(modifier = Modifier.width(spacing.sm))
                             Column {
                                 Text(
                                     text = "This Device (${localUser.userId})",
-                                    style = typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.textPrimary,
-                                    ),
+                                    style =
+                                        typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textPrimary,
+                                        ),
                                 )
                                 Text(
                                     text = state.localFingerprint,
-                                    style = typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        color = colors.textSecondary,
-                                        fontSize = 11.sp,
-                                    ),
+                                    style =
+                                        typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            color = colors.textSecondary,
+                                            fontSize = 11.sp,
+                                        ),
                                 )
                             }
                         }
 
                         Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.accentSelected)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            modifier =
+                                Modifier.clip(RoundedCornerShape(4.dp))
+                                    .background(colors.accentSelected)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = "Active Profile",
-                                style = typography.bodySmall.copy(color = colors.accentPrimary, fontSize = 11.sp),
+                                style =
+                                    typography.bodySmall.copy(
+                                        color = colors.accentPrimary,
+                                        fontSize = 11.sp,
+                                    ),
                             )
                         }
                     }
@@ -178,14 +192,17 @@ public fun PeerKeyringUi(
         OutlinedTextField(
             value = state.searchQuery,
             onValueChange = { state.eventSink(PeerKeyringScreen.Event.UpdateSearchQuery(it)) },
-            placeholder = { Text("Filter contacts by name or fingerprint...", style = typography.bodyMedium) },
+            placeholder = {
+                Text("Filter contacts by name or fingerprint...", style = typography.bodyMedium)
+            },
             leadingIcon = { SearchIcon(tint = colors.textSecondary, size = 16.dp) },
             modifier = Modifier.fillMaxWidth(),
             textStyle = typography.bodyMedium,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.surfaceContainer,
-                unfocusedContainerColor = colors.surfaceContainer,
-            ),
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceContainer,
+                    unfocusedContainerColor = colors.surfaceContainer,
+                ),
             shape = RoundedCornerShape(8.dp),
             singleLine = true,
         )
@@ -200,7 +217,11 @@ public fun PeerKeyringUi(
         ) {
             Text(
                 text = "Trusted Contacts (${state.filteredContacts.size})",
-                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textSecondary),
+                style =
+                    typography.bodySmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                    ),
             )
         }
 
@@ -209,19 +230,20 @@ public fun PeerKeyringUi(
         // Contacts list
         if (state.filteredContacts.isEmpty()) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = if (state.searchQuery.isBlank()) "No contacts in keyring yet." else "No contacts match '${state.searchQuery}'",
+                        text =
+                            if (state.searchQuery.isBlank()) "No contacts in keyring yet."
+                            else "No contacts match '${state.searchQuery}'",
                         style = typography.bodyMedium.copy(color = colors.textSecondary),
                     )
                     Spacer(modifier = Modifier.height(spacing.xs))
                     Text(
-                        text = "Import a contact card or pair devices to establish trusted peer keys.",
+                        text =
+                            "Import a contact card or pair devices to establish trusted peer keys.",
                         style = typography.bodySmall.copy(color = colors.textMuted),
                         textAlign = TextAlign.Center,
                     )
@@ -229,17 +251,19 @@ public fun PeerKeyringUi(
             }
         } else {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 items(state.filteredContacts, key = { it.userId }) { contact ->
                     ContactRowItem(
                         contact = contact,
                         isSelected = state.selectedContact?.userId == contact.userId,
-                        onSelect = { state.eventSink(PeerKeyringScreen.Event.SelectContact(contact)) },
-                        onRemove = { state.eventSink(PeerKeyringScreen.Event.RemoveContact(contact.userId)) },
+                        onSelect = {
+                            state.eventSink(PeerKeyringScreen.Event.SelectContact(contact))
+                        },
+                        onRemove = {
+                            state.eventSink(PeerKeyringScreen.Event.RemoveContact(contact.userId))
+                        },
                     )
                 }
             }
@@ -279,17 +303,17 @@ private fun ContactRowItem(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isSelected) colors.surfaceElevated else colors.surfaceContainer)
-            .border(
-                1.dp,
-                if (isSelected) colors.accentPrimary else colors.borderDefault,
-                RoundedCornerShape(8.dp),
-            )
-            .clickable { onSelect() }
-            .padding(spacing.md),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isSelected) colors.surfaceElevated else colors.surfaceContainer)
+                .border(
+                    1.dp,
+                    if (isSelected) colors.accentPrimary else colors.borderDefault,
+                    RoundedCornerShape(8.dp),
+                )
+                .clickable { onSelect() }
+                .padding(spacing.md),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -298,16 +322,20 @@ private fun ContactRowItem(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceElevated),
+                    modifier =
+                        Modifier.width(36.dp)
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceElevated),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = contact.displayName.take(1).uppercase(),
-                        style = typography.bodyMedium.copy(fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                        style =
+                            typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary,
+                            ),
                     )
                 }
 
@@ -317,10 +345,11 @@ private fun ContactRowItem(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = contact.displayName,
-                            style = typography.bodyMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary,
-                            ),
+                            style =
+                                typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary,
+                                ),
                         )
                         if (contact.isVerifiedInPerson) {
                             Spacer(modifier = Modifier.width(4.dp))
@@ -330,17 +359,22 @@ private fun ContactRowItem(
 
                     Text(
                         text = contact.formattedFingerprint,
-                        style = typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            color = colors.textSecondary,
-                            fontSize = 11.sp,
-                        ),
+                        style =
+                            typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                color = colors.textSecondary,
+                                fontSize = 11.sp,
+                            ),
                     )
 
                     if (!contact.rendezvousHint.isNullOrBlank()) {
                         Text(
                             text = "Rendezvous: ${contact.rendezvousHint}",
-                            style = typography.bodySmall.copy(color = colors.textMuted, fontSize = 10.sp),
+                            style =
+                                typography.bodySmall.copy(
+                                    color = colors.textMuted,
+                                    fontSize = 10.sp,
+                                ),
                         )
                     }
                 }
@@ -348,11 +382,11 @@ private fun ContactRowItem(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { onRemove() }
-                        .semantics { contentDescription = "Remove ${contact.displayName}" }
-                        .padding(6.dp),
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(4.dp))
+                            .clickable { onRemove() }
+                            .semantics { contentDescription = "Remove ${contact.displayName}" }
+                            .padding(6.dp),
                 ) {
                     TrashIcon(tint = colors.textSecondary, size = 16.dp)
                 }
@@ -376,24 +410,28 @@ private fun ShareContactCardDialog(
     var isCopied by remember { mutableStateOf(false) }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.5f))
-            .clickable { onDismiss() },
+        modifier =
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable {
+                onDismiss()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier
-                .width(440.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                .clickable(enabled = false) {}
-                .padding(spacing.xl),
+            modifier =
+                Modifier.width(440.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
+                    .clickable(enabled = false) {}
+                    .padding(spacing.xl),
         ) {
             Text(
                 text = "Your Contact Card",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                style =
+                    typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    ),
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -405,23 +443,32 @@ private fun ShareContactCardDialog(
 
             Text(
                 text = "Fingerprint",
-                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textSecondary),
+                style =
+                    typography.bodySmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                    ),
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = fingerprint,
-                style = typography.bodyMedium.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.accentPrimary,
-                ),
+                style =
+                    typography.bodyMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accentPrimary,
+                    ),
             )
 
             Spacer(modifier = Modifier.height(spacing.md))
 
             Text(
                 text = "Contact Card Link",
-                style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textSecondary),
+                style =
+                    typography.bodySmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary,
+                    ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
             OutlinedTextField(
@@ -429,11 +476,13 @@ private fun ShareContactCardDialog(
                 onValueChange = {},
                 readOnly = true,
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.surfaceContainer,
-                    unfocusedContainerColor = colors.surfaceContainer,
-                ),
+                textStyle =
+                    typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceContainer,
+                        unfocusedContainerColor = colors.surfaceContainer,
+                    ),
                 shape = RoundedCornerShape(6.dp),
             )
 
@@ -448,7 +497,10 @@ private fun ShareContactCardDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "Close", style = typography.bodyMedium.copy(color = colors.textPrimary))
+                    Text(
+                        text = "Close",
+                        style = typography.bodyMedium.copy(color = colors.textPrimary),
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(spacing.sm))
@@ -462,9 +514,11 @@ private fun ShareContactCardDialog(
                         }
                         isCopied = true
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isCopied) Color(0xFF4CAF50) else colors.accentPrimary,
-                    ),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor =
+                                if (isCopied) Color(0xFF4CAF50) else colors.accentPrimary,
+                        ),
                     shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
@@ -490,28 +544,33 @@ private fun ImportContactCardDialog(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.5f))
-            .clickable { onDismiss() },
+        modifier =
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable {
+                onDismiss()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier
-                .width(440.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                .clickable(enabled = false) {}
-                .padding(spacing.xl),
+            modifier =
+                Modifier.width(440.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
+                    .clickable(enabled = false) {}
+                    .padding(spacing.xl),
         ) {
             Text(
                 text = "Import Contact Card",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                style =
+                    typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    ),
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Paste a 'lava:user?...' contact link or JSON payload to verify and add peer keys.",
+                text =
+                    "Paste a 'lava:user?...' contact link or JSON payload to verify and add peer keys.",
                 style = typography.bodySmall.copy(color = colors.textSecondary),
             )
 
@@ -527,11 +586,13 @@ private fun ImportContactCardDialog(
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.surfaceContainer,
-                    unfocusedContainerColor = colors.surfaceContainer,
-                ),
+                textStyle =
+                    typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceContainer,
+                        unfocusedContainerColor = colors.surfaceContainer,
+                    ),
                 shape = RoundedCornerShape(6.dp),
                 minLines = 3,
                 maxLines = 5,
@@ -556,7 +617,10 @@ private fun ImportContactCardDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "Cancel", style = typography.bodyMedium.copy(color = colors.textPrimary))
+                    Text(
+                        text = "Cancel",
+                        style = typography.bodyMedium.copy(color = colors.textPrimary),
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(spacing.sm))
@@ -567,7 +631,10 @@ private fun ImportContactCardDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(text = "Import & Verify", style = typography.bodyMedium.copy(color = colors.textOnAccent))
+                    Text(
+                        text = "Import & Verify",
+                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                    )
                 }
             }
         }

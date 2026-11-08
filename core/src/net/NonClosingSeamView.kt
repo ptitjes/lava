@@ -1,5 +1,9 @@
 package io.github.ptitjes.lava.core.net
 
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -15,14 +19,10 @@ import us.tractat.kuilt.core.SeamState
 import us.tractat.kuilt.core.Swatch
 import us.tractat.kuilt.core.TransportCapability
 import us.tractat.kuilt.session.admit.AdmitMessage
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * A [Seam] view that delegates all state, incoming frames, and sends to an underlying
- * transport [Seam], but intercepts [close] so that tearing down or re-adopting a higher-level
+ * A [Seam] view that delegates all state, incoming frames, and sends to an underlying transport
+ * [Seam], but intercepts [close] so that tearing down or re-adopting a higher-level
  * [us.tractat.kuilt.session.SeamRoom] does not close the underlying transport fabric.
  */
 @OptIn(ExperimentalAtomicApi::class)
@@ -36,15 +36,20 @@ public class NonClosingSeamView(
         val receivedAdmitFromRemote: AtomicBoolean = AtomicBoolean(false),
     )
 
-    private val currentGeneration = AtomicReference<GenerationState?>(
-        if (scope != null) GenerationState(Channel(Channel.UNLIMITED)) else null
-    )
+    private val currentGeneration =
+        AtomicReference<GenerationState?>(
+            if (scope != null) GenerationState(Channel(Channel.UNLIMITED)) else null,
+        )
 
     private val forwardJob: Job? = scope?.launch {
         delegate.incoming.collect { swatch ->
             val gen = currentGeneration.load()
             if (gen != null && gen.active.load()) {
-                if (swatch.sender != null && swatch.sender != delegate.selfId && AdmitMessage.isAdmitFrame(swatch.toByteArray())) {
+                if (
+                    swatch.sender != null &&
+                        swatch.sender != delegate.selfId &&
+                        AdmitMessage.isAdmitFrame(swatch.toByteArray())
+                ) {
                     gen.receivedAdmitFromRemote.store(true)
                 }
                 gen.channel.trySend(swatch)
@@ -52,16 +57,26 @@ public class NonClosingSeamView(
         }
     }
 
-    override val selfId: PeerId get() = delegate.selfId
-    override val peers: StateFlow<Set<PeerId>> get() = delegate.peers
-    override val state: StateFlow<SeamState> get() = delegate.state
+    override val selfId: PeerId
+        get() = delegate.selfId
+
+    override val peers: StateFlow<Set<PeerId>>
+        get() = delegate.peers
+
+    override val state: StateFlow<SeamState>
+        get() = delegate.state
+
     override val incoming: Flow<Swatch>
         get() {
             val gen = currentGeneration.load()
             return gen?.channel?.receiveAsFlow() ?: delegate.incoming
         }
-    override val maxPayloadBytes: Int? get() = delegate.maxPayloadBytes
-    override val capability: StateFlow<TransportCapability> get() = delegate.capability
+
+    override val maxPayloadBytes: Int?
+        get() = delegate.maxPayloadBytes
+
+    override val capability: StateFlow<TransportCapability>
+        get() = delegate.capability
 
     public fun deactivateCurrent() {
         val old = currentGeneration.exchange(null)
@@ -79,23 +94,40 @@ public class NonClosingSeamView(
             old.channel.close()
         }
         return object : Seam {
-            override val selfId: PeerId get() = delegate.selfId
-            override val peers: StateFlow<Set<PeerId>> get() = delegate.peers
-            override val state: StateFlow<SeamState> get() = delegate.state
+            override val selfId: PeerId
+                get() = delegate.selfId
+
+            override val peers: StateFlow<Set<PeerId>>
+                get() = delegate.peers
+
+            override val state: StateFlow<SeamState>
+                get() = delegate.state
+
             override val incoming: Flow<Swatch> = newGen.channel.receiveAsFlow()
-            override val maxPayloadBytes: Int? get() = delegate.maxPayloadBytes
-            override val capability: StateFlow<TransportCapability> get() = delegate.capability
+            override val maxPayloadBytes: Int?
+                get() = delegate.maxPayloadBytes
+
+            override val capability: StateFlow<TransportCapability>
+                get() = delegate.capability
 
             override suspend fun broadcast(payload: ByteArray) {
                 if (newGen.active.load()) {
                     delegate.broadcast(payload)
-                    if (!newGen.receivedAdmitFromRemote.load() && AdmitMessage.isAdmitFrame(payload)) {
+                    if (
+                        !newGen.receivedAdmitFromRemote.load() && AdmitMessage.isAdmitFrame(payload)
+                    ) {
                         scope?.launch {
                             var attempts = 0
-                            while (newGen.active.load() && !newGen.receivedAdmitFromRemote.load() && attempts < 30) {
+                            while (
+                                newGen.active.load() &&
+                                    !newGen.receivedAdmitFromRemote.load() &&
+                                    attempts < 30
+                            ) {
                                 delay(50.milliseconds)
                                 attempts++
-                                if (newGen.active.load() && !newGen.receivedAdmitFromRemote.load()) {
+                                if (
+                                    newGen.active.load() && !newGen.receivedAdmitFromRemote.load()
+                                ) {
                                     val _ = runCatching { delegate.broadcast(payload) }
                                 }
                             }

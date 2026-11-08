@@ -5,9 +5,9 @@ package io.github.ptitjes.lava.core.storage
  * 1. Honors `--data-dir=<path>` (or `--data-dir <path>`) CLI arguments first.
  * 2. Falls back to `$XDG_DATA_HOME/lava` when `XDG_DATA_HOME` environment variable is non-blank.
  * 3. Defaults to standard platform user data directories:
- *    - Linux / Unix: `~/.local/share/lava`
- *    - macOS: `~/Library/Application Support/lava`
- *    - Windows: `%LOCALAPPDATA%/lava`
+ *     - Linux / Unix: `~/.local/share/lava`
+ *     - macOS: `~/Library/Application Support/lava`
+ *     - Windows: `%LOCALAPPDATA%/lava`
  *
  * Explicitly ignores `LAVA_DATA_DIR` and `XDG_DATA_DIRS`.
  */
@@ -49,12 +49,14 @@ public object ProfileDirectoryResolver {
         val os = osName.lowercase()
         return when {
             os.contains("win") -> {
-                val base = when {
-                    localAppData.isNotBlank() -> localAppData.trim()
-                    env["LOCALAPPDATA"]?.isNotBlank() == true -> env["LOCALAPPDATA"]!!.trim()
-                    userHome.isNotBlank() -> "${userHome.trim().removeSuffix("\\").removeSuffix("/")}\\AppData\\Local"
-                    else -> "C:\\Users\\Default\\AppData\\Local"
-                }
+                val base =
+                    when {
+                        localAppData.isNotBlank() -> localAppData.trim()
+                        env["LOCALAPPDATA"]?.isNotBlank() == true -> env["LOCALAPPDATA"]!!.trim()
+                        userHome.isNotBlank() ->
+                            "${userHome.trim().removeSuffix("\\").removeSuffix("/")}\\AppData\\Local"
+                        else -> "C:\\Users\\Default\\AppData\\Local"
+                    }
                 if (base.endsWith("\\") || base.endsWith("/")) "${base}lava" else "$base\\lava"
             }
             os.contains("mac") || os.contains("darwin") -> {

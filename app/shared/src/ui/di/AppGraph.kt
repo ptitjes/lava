@@ -76,11 +76,9 @@ public interface AppGraph : AutoCloseable {
 
 @ContributesTo(AppScope::class)
 public interface CircuitGraphModule {
-    @Multibinds(allowEmpty = true)
-    public fun presenterFactories(): Set<Presenter.Factory>
+    @Multibinds(allowEmpty = true) public fun presenterFactories(): Set<Presenter.Factory>
 
-    @Multibinds(allowEmpty = true)
-    public fun uiFactories(): Set<Ui.Factory>
+    @Multibinds(allowEmpty = true) public fun uiFactories(): Set<Ui.Factory>
 
     @SingleIn(AppScope::class)
     @Provides

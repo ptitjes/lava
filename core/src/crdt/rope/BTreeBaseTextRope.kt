@@ -11,24 +11,20 @@ import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.FugueSide
 
-/**
- * Common entity contract for elements stored in a [BTreeBaseTextRope].
- */
+/** Common entity contract for elements stored in a [BTreeBaseTextRope]. */
 internal interface BaseTextEntity {
     val id: FugueId
     val deleted: Boolean
     val visibleChar: Char?
 
     /**
-     * When this entity is an active block splitter, the [BlockId] of the block it opens;
-     * `null` otherwise.
+     * When this entity is an active block splitter, the [BlockId] of the block it opens; `null`
+     * otherwise.
      */
     val openedBlockId: BlockId?
 }
 
-/**
- * Common monoid metric contract for [BTreeBaseTextRope] subtrees.
- */
+/** Common monoid metric contract for [BTreeBaseTextRope] subtrees. */
 internal interface BaseTextMetric {
     val entityCount: Int
     val charCount: Int
@@ -40,20 +36,28 @@ internal interface BaseTextMetric {
  * Shared persistent B-tree rope base class providing $O(\log N)$ character, line, [Position],
  * block, and `entityIndex` coordinate queries for both [BTreeTextRope] and [BTreeRichTextRope].
  */
-internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric, out R : BlockRange>(
+internal abstract class BTreeBaseTextRope<
+    E : BaseTextEntity,
+    M : BaseTextMetric,
+    out R : BlockRange,
+>(
     internal val tree: MetricBTree<E, M>,
     internal val entityIndexById: Map<FugueId, Int>,
     internal val compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) : TextRope, CharSequence {
 
     /** Total number of `baseSequence` entities (including tombstones). */
-    val entityCount: Int get() = tree.size
+    val entityCount: Int
+        get() = tree.size
 
-    override val length: Int get() = tree.summary.charCount
+    override val length: Int
+        get() = tree.summary.charCount
 
-    override val lineCount: Int get() = tree.summary.newlineCount + 1
+    override val lineCount: Int
+        get() = tree.summary.newlineCount + 1
 
-    override val blockCount: Int get() = tree.summary.blockCount + 1
+    override val blockCount: Int
+        get() = tree.summary.blockCount + 1
 
     /**
      * Construct the concrete block range instance [R] for `(id, blockIndex, charRange, lineRange)`.
@@ -66,18 +70,19 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
     ): R
 
     /**
-     * Lookup the `entityIndex` of the block-splitting entity that opens [blockId], or `-1` if not found.
+     * Lookup the `entityIndex` of the block-splitting entity that opens [blockId], or `-1` if not
+     * found.
      */
     protected abstract fun blockSplitterEntityIndexOf(blockId: BlockId): Int
 
     /**
-     * Return the prefix metric *including* the block-splitting `\n` when [splitterEntityIndex] (with
-     * preceding prefix summary [prefixBeforeSplitter]) is an active block splitter.
+     * Return the prefix metric *including* the block-splitting `\n` when [splitterEntityIndex]
+     * (with preceding prefix summary [prefixBeforeSplitter]) is an active block splitter.
      *
-     * - In [BTreeTextRope], the splitter is the `\n` entity itself, so the `\n` is at [splitterEntityIndex]
-     *   and must be combined with [prefixBeforeSplitter].
-     * - In [BTreeRichTextRope], the splitter is the zero-width `BlockMarker` immediately after `\n`,
-     *   so [prefixBeforeSplitter] already includes the `\n`.
+     * - In [BTreeTextRope], the splitter is the `\n` entity itself, so the `\n` is at
+     *   [splitterEntityIndex] and must be combined with [prefixBeforeSplitter].
+     * - In [BTreeRichTextRope], the splitter is the zero-width `BlockMarker` immediately after
+     *   `\n`, so [prefixBeforeSplitter] already includes the `\n`.
      */
     protected abstract fun prefixMetricAfterBlockNewline(
         splitterEntityIndex: Int,
@@ -85,8 +90,8 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
     ): M
 
     /**
-     * Advance [entityIndex] (located immediately after a visible character) past any adjacent active
-     * zero-width block splitter associated with that character.
+     * Advance [entityIndex] (located immediately after a visible character) past any adjacent
+     * active zero-width block splitter associated with that character.
      */
     protected open fun stepPastAdjacentBlockSplitter(entityIndex: Int): Int = entityIndex
 
@@ -95,15 +100,18 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         val lookup = tree.findByMetric { it.charCount > index }
-        val element = lookup.element
-            ?: throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
+        val element =
+            lookup.element
+                ?: throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         return element.visibleChar
             ?: throw IndexOutOfBoundsException("Entity at index $index has no visible character")
     }
 
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
         if (startIndex < 0 || endIndex > length || startIndex > endIndex) {
-            throw IndexOutOfBoundsException("startIndex=$startIndex, endIndex=$endIndex, length=$length")
+            throw IndexOutOfBoundsException(
+                "startIndex=$startIndex, endIndex=$endIndex, length=$length",
+            )
         }
         return text(startIndex..<endIndex)
     }
@@ -123,11 +131,12 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
         val count = endExclusive - start
         if (count == 0) return ""
         val startEntityIdx = tree.findByMetric { it.charCount > start }.index
-        val endEntityIdx = if (endExclusive == length) {
-            tree.size
-        } else {
-            tree.findByMetric { it.charCount >= endExclusive }.index + 1
-        }
+        val endEntityIdx =
+            if (endExclusive == length) {
+                tree.size
+            } else {
+                tree.findByMetric { it.charCount >= endExclusive }.index + 1
+            }
         val sb = StringBuilder(count)
         tree.forEachRange(startEntityIdx, endEntityIdx) { entity ->
             val ch = entity.visibleChar
@@ -141,7 +150,8 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
     override fun toString(): String = text(0..<length)
 
     /**
-     * Resolve the entity [E] of the visible character at [index] (in `0 until length`) in $O(\log N)$ time.
+     * Resolve the entity [E] of the visible character at [index] (in `0 until length`) in $O(\log
+     * N)$ time.
      */
     fun entityAtCharIndex(index: Int): E {
         if (index < 0 || index >= length) {
@@ -153,12 +163,14 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
     }
 
     /**
-     * Resolve the [FugueId] of the visible character at [index] (in `0 until length`) in $O(\log N)$ time.
+     * Resolve the [FugueId] of the visible character at [index] (in `0 until length`) in $O(\log
+     * N)$ time.
      */
     fun idAtCharIndex(index: Int): FugueId = entityAtCharIndex(index).id
 
     /**
-     * Resolve the `baseSequence` `entityIndex` of the visible character at [index] (in `0 until length`) in $O(\log N)$ time.
+     * Resolve the `baseSequence` `entityIndex` of the visible character at [index] (in `0 until
+     * length`) in $O(\log N)$ time.
      */
     fun charIndexToEntityIndex(index: Int): Int {
         if (index < 0 || index >= length) {
@@ -168,18 +180,19 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
     }
 
     /**
-     * Convert a `baseSequence` `entityIndex` (in `0..entityCount`) to the number of visible characters preceding it in $O(\log N)$ time.
+     * Convert a `baseSequence` `entityIndex` (in `0..entityCount`) to the number of visible
+     * characters preceding it in $O(\log N)$ time.
      */
     fun entityIndexToCharIndex(entityIndex: Int): Int {
         if (entityIndex < 0 || entityIndex > entityCount) {
-            throw IndexOutOfBoundsException("Entity index $entityIndex out of bounds for entityCount $entityCount")
+            throw IndexOutOfBoundsException(
+                "Entity index $entityIndex out of bounds for entityCount $entityCount",
+            )
         }
         return tree.prefixSummary(entityIndex).charCount
     }
 
-    /**
-     * Lookup the `baseSequence` `entityIndex` for [id], or `-1` if [id] is not in the rope.
-     */
+    /** Lookup the `baseSequence` `entityIndex` for [id], or `-1` if [id] is not in the rope. */
     fun entityIndexOf(id: FugueId): Int {
         val cached = entityIndexById[id]
         if (cached != null && cached in 0 until tree.size && tree[cached].id == id) {
@@ -195,12 +208,14 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
     }
 
     /**
-     * Resolve a [CaretAnchor] for the visible character [index] (in `0..length`) and [bias] in $O(\log N)$ time.
+     * Resolve a [CaretAnchor] for the visible character [index] (in `0..length`) and [bias] in
+     * $O(\log N)$ time.
      *
-     * - Under [CaretBias.Right] (or when `index == length`), anchors to the `(index - 1)`-th visible character
-     *   (or [FugueId.HEAD] when `index == 0`), so the caret remains positioned immediately after that character.
-     * - Under [CaretBias.Left] (when `index in 0 until length`), anchors to the `index`-th visible character,
-     *   so the caret remains positioned immediately before that character.
+     * - Under [CaretBias.Right] (or when `index == length`), anchors to the `(index - 1)`-th
+     *   visible character (or [FugueId.HEAD] when `index == 0`), so the caret remains positioned
+     *   immediately after that character.
+     * - Under [CaretBias.Left] (when `index in 0 until length`), anchors to the `index`-th visible
+     *   character, so the caret remains positioned immediately before that character.
      */
     override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor {
         if (index < 0 || index > length) {
@@ -270,7 +285,8 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
     }
 
     /**
-     * Return `0` when `index == 0`, or the `entityIndex` immediately after the `(index - 1)`-th visible character.
+     * Return `0` when `index == 0`, or the `entityIndex` immediately after the `(index - 1)`-th
+     * visible character.
      */
     protected fun rawEntityIndexAfterPrecedingChar(index: Int): Int {
         if (index == 0) return 0
@@ -297,7 +313,8 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
         }
         if (index == 0) return Position.ZERO
         val prevCharLookup = tree.findByMetric { it.charCount >= index }
-        val prefixWithPrev = tree.monoid.combine(prevCharLookup.prefixMetric, prevCharLookup.elementMetric)
+        val prefixWithPrev =
+            tree.monoid.combine(prevCharLookup.prefixMetric, prevCharLookup.elementMetric)
         val line = prefixWithPrev.newlineCount
         if (line == 0) {
             return Position(line = 0, column = index)
@@ -326,18 +343,20 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
         if (line < 0 || line >= lineCount) {
             throw IndexOutOfBoundsException("Line $line out of bounds for lineCount $lineCount")
         }
-        val startCharIdx = if (line == 0) {
-            0
-        } else {
-            val prevNewline = tree.findByMetric { it.newlineCount >= line }
-            prevNewline.prefixMetric.charCount + 1
-        }
-        val endExclusiveCharIdx = if (line == lineCount - 1) {
-            length
-        } else {
-            val nextNewline = tree.findByMetric { it.newlineCount >= line + 1 }
-            nextNewline.prefixMetric.charCount
-        }
+        val startCharIdx =
+            if (line == 0) {
+                0
+            } else {
+                val prevNewline = tree.findByMetric { it.newlineCount >= line }
+                prevNewline.prefixMetric.charCount + 1
+            }
+        val endExclusiveCharIdx =
+            if (line == lineCount - 1) {
+                length
+            } else {
+                val nextNewline = tree.findByMetric { it.newlineCount >= line + 1 }
+                nextNewline.prefixMetric.charCount
+            }
         return startCharIdx..<endExclusiveCharIdx
     }
 
@@ -357,10 +376,11 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
                 visitor = { entityIdx, entity, _ ->
                     val nextBlockId = entity.openedBlockId
                     if (nextBlockId != null) {
-                        val prefixAfterNewline = prefixMetricAfterBlockNewline(
-                            splitterEntityIndex = entityIdx,
-                            prefixBeforeSplitter = tree.prefixSummary(entityIdx),
-                        )
+                        val prefixAfterNewline =
+                            prefixMetricAfterBlockNewline(
+                                splitterEntityIndex = entityIdx,
+                                prefixBeforeSplitter = tree.prefixSummary(entityIdx),
+                            )
                         val endExclusiveChar = prefixAfterNewline.charCount - 1
                         val endInclusiveLine = prefixAfterNewline.newlineCount - 1
                         result.add(
@@ -391,7 +411,9 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
 
     override fun blockByIndex(blockIndex: Int): R {
         if (blockIndex < 0 || blockIndex >= blockCount) {
-            throw IndexOutOfBoundsException("Block index $blockIndex out of bounds for blockCount $blockCount")
+            throw IndexOutOfBoundsException(
+                "Block index $blockIndex out of bounds for blockCount $blockCount",
+            )
         }
         val blockId: BlockId
         val startCharIdx: Int
@@ -402,14 +424,19 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
             startLineIdx = 0
         } else {
             val splitterLookup = tree.findByMetric { it.blockCount >= blockIndex }
-            val splitterEntity = splitterLookup.element
-                ?: throw IndexOutOfBoundsException("Block index $blockIndex out of bounds")
-            blockId = splitterEntity.openedBlockId
-                ?: error("Block splitter at index ${splitterLookup.index} missing openedBlockId")
-            val prefixAfterNewline = prefixMetricAfterBlockNewline(
-                splitterEntityIndex = splitterLookup.index,
-                prefixBeforeSplitter = splitterLookup.prefixMetric,
-            )
+            val splitterEntity =
+                splitterLookup.element
+                    ?: throw IndexOutOfBoundsException("Block index $blockIndex out of bounds")
+            blockId =
+                splitterEntity.openedBlockId
+                    ?: error(
+                        "Block splitter at index ${splitterLookup.index} missing openedBlockId",
+                    )
+            val prefixAfterNewline =
+                prefixMetricAfterBlockNewline(
+                    splitterEntityIndex = splitterLookup.index,
+                    prefixBeforeSplitter = splitterLookup.prefixMetric,
+                )
             startCharIdx = prefixAfterNewline.charCount
             startLineIdx = prefixAfterNewline.newlineCount
         }
@@ -432,8 +459,7 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
         return blockByIndex(blockIndex)
     }
 
-    override fun blockAt(position: Position): R =
-        blockAt(positionToIndex(position))
+    override fun blockAt(position: Position): R = blockAt(positionToIndex(position))
 
     override fun blockById(blockId: BlockId): R? {
         if (blockId == BlockId.HEAD) {
@@ -444,10 +470,11 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
         val splitterEntity = tree[splitterIdx]
         if (splitterEntity.openedBlockId != blockId) return null
         val prefixBefore = tree.prefixSummary(splitterIdx)
-        val prefixAfterNewline = prefixMetricAfterBlockNewline(
-            splitterEntityIndex = splitterIdx,
-            prefixBeforeSplitter = prefixBefore,
-        )
+        val prefixAfterNewline =
+            prefixMetricAfterBlockNewline(
+                splitterEntityIndex = splitterIdx,
+                prefixBeforeSplitter = prefixBefore,
+            )
         val blockIndex = prefixBefore.blockCount + 1
         return resolveBlockRangeWithEnd(
             blockId = blockId,
@@ -470,10 +497,11 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
             endInclusiveLineIdx = lineCount - 1
         } else {
             val nextSplitterLookup = tree.findByMetric { it.blockCount >= blockIndex + 1 }
-            val nextPrefixAfterNewline = prefixMetricAfterBlockNewline(
-                splitterEntityIndex = nextSplitterLookup.index,
-                prefixBeforeSplitter = nextSplitterLookup.prefixMetric,
-            )
+            val nextPrefixAfterNewline =
+                prefixMetricAfterBlockNewline(
+                    splitterEntityIndex = nextSplitterLookup.index,
+                    prefixBeforeSplitter = nextSplitterLookup.prefixMetric,
+                )
             endExclusiveCharIdx = nextPrefixAfterNewline.charCount - 1
             endInclusiveLineIdx = nextPrefixAfterNewline.newlineCount - 1
         }
@@ -498,10 +526,11 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
         }
 
         /**
-         * Extract the canonical sequence order of [FugueId]s in [baseSequence] by constructing
-         * the Fugue tree over `baseSequence.operations()` using the exact Fugue ordering rules:
+         * Extract the canonical sequence order of [FugueId]s in [baseSequence] by constructing the
+         * Fugue tree over `baseSequence.operations()` using the exact Fugue ordering rules:
          * - Left children: ascending [FugueId].
-         * - Right children: reverse rightOrigin sequence order, breaking ties by sender-id descending.
+         * - Right children: reverse rightOrigin sequence order, breaking ties by sender-id
+         *   descending.
          */
         internal fun <V> extractOrderedBaseIds(baseSequence: Fugue<V>): List<FugueId> {
             val ops = baseSequence.operations().toList()
@@ -549,34 +578,41 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
             )
 
             val nodes = HashMap<FugueId, FugueTreeNode>(insertsById.size + 1)
-            val headNode = FugueTreeNode(
-                id = FugueId.HEAD,
-                parent = null,
-                side = FugueSide.Right,
-                rightOrigin = null,
-            )
+            val headNode =
+                FugueTreeNode(
+                    id = FugueId.HEAD,
+                    parent = null,
+                    side = FugueSide.Right,
+                    rightOrigin = null,
+                )
             nodes[FugueId.HEAD] = headNode
 
-            val sortedInserts = insertsById.values.sortedWith(
-                compareBy({ it.id.lamport }, { it.id.replicaId.value }),
-            )
-            for (insert in sortedInserts) {
-                val effectiveParentId = if (insert.parent == FugueId.HEAD || insert.parent in present) {
-                    insert.parent
-                } else {
-                    nearestPresentAncestor(insert.parent)
-                }
-                val parentNode = nodes[effectiveParentId] ?: headNode
-                val rightOriginNode = insert.rightOrigin?.let { ro ->
-                    val effectiveRo = if (ro == FugueId.HEAD || ro in present) ro else nearestPresentAncestor(ro)
-                    nodes[effectiveRo]
-                }
-                val node = FugueTreeNode(
-                    id = insert.id,
-                    parent = parentNode,
-                    side = insert.side,
-                    rightOrigin = rightOriginNode,
+            val sortedInserts =
+                insertsById.values.sortedWith(
+                    compareBy({ it.id.lamport }, { it.id.replicaId.value }),
                 )
+            for (insert in sortedInserts) {
+                val effectiveParentId =
+                    if (insert.parent == FugueId.HEAD || insert.parent in present) {
+                        insert.parent
+                    } else {
+                        nearestPresentAncestor(insert.parent)
+                    }
+                val parentNode = nodes[effectiveParentId] ?: headNode
+                val rightOriginNode =
+                    insert.rightOrigin?.let { ro ->
+                        val effectiveRo =
+                            if (ro == FugueId.HEAD || ro in present) ro
+                            else nearestPresentAncestor(ro)
+                        nodes[effectiveRo]
+                    }
+                val node =
+                    FugueTreeNode(
+                        id = insert.id,
+                        parent = parentNode,
+                        side = insert.side,
+                        rightOrigin = rightOriginNode,
+                    )
                 nodes[insert.id] = node
                 if (insert.side == FugueSide.Left) {
                     parentNode.leftChildren.add(node)
@@ -630,30 +666,33 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
                 }
                 if (aAnc.side != bAnc.side) return aAnc.side == FugueSide.Left
                 val ancParent = aAnc.parent ?: return false
-                val siblings = if (aAnc.side == FugueSide.Left) {
-                    ancParent.leftChildren
-                } else {
-                    ancParent.rightChildren
-                }
+                val siblings =
+                    if (aAnc.side == FugueSide.Left) {
+                        ancParent.leftChildren
+                    } else {
+                        ancParent.rightChildren
+                    }
                 return siblings.indexOf(aAnc) < siblings.indexOf(bAnc)
             }
 
-            fun isRightOriginLess(a: FugueTreeNode?, b: FugueTreeNode?): Boolean = when {
-                a === b -> false
-                a == null -> false
-                b == null -> true
-                else -> isNodeLess(a, b)
-            }
-
-            val rightComparator = Comparator<FugueTreeNode> { a, b ->
-                val roA = a.rightOrigin
-                val roB = b.rightOrigin
+            fun isRightOriginLess(a: FugueTreeNode?, b: FugueTreeNode?): Boolean =
                 when {
-                    isRightOriginLess(roA, roB) -> 1
-                    isRightOriginLess(roB, roA) -> -1
-                    else -> b.id.compareTo(a.id)
+                    a === b -> false
+                    a == null -> false
+                    b == null -> true
+                    else -> isNodeLess(a, b)
                 }
-            }
+
+            val rightComparator =
+                Comparator<FugueTreeNode> { a, b ->
+                    val roA = a.rightOrigin
+                    val roB = b.rightOrigin
+                    when {
+                        isRightOriginLess(roA, roB) -> 1
+                        isRightOriginLess(roB, roA) -> -1
+                        else -> b.id.compareTo(a.id)
+                    }
+                }
 
             val sortStack = ArrayDeque<FugueTreeNode>()
             sortStack.addLast(headNode)
@@ -665,8 +704,12 @@ internal abstract class BTreeBaseTextRope<E : BaseTextEntity, M : BaseTextMetric
                 if (cur.rightChildren.size > 1) {
                     cur.rightChildren.sortWith(rightComparator)
                 }
-                for (i in cur.rightChildren.indices.reversed()) sortStack.addLast(cur.rightChildren[i])
-                for (i in cur.leftChildren.indices.reversed()) sortStack.addLast(cur.leftChildren[i])
+                for (i in cur.rightChildren.indices.reversed()) sortStack.addLast(
+                    cur.rightChildren[i],
+                )
+                for (i in cur.leftChildren.indices.reversed()) sortStack.addLast(
+                    cur.leftChildren[i],
+                )
             }
 
             val result = ArrayList<FugueId>(insertsById.size)

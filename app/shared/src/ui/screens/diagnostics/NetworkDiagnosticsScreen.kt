@@ -12,28 +12,38 @@ public data class NetworkDiagnosticsScreen(val tag: String = "") : Screen {
 
     public sealed interface MaintenanceStatus {
         public data object Idle : MaintenanceStatus
+
         public data object Resyncing : MaintenanceStatus
+
         public data object RebuildingProjections : MaintenanceStatus
+
         public data class Completed(val message: String) : MaintenanceStatus
-        public data class Failed(val message: String, val cause: Throwable? = null) : MaintenanceStatus
+
+        public data class Failed(val message: String, val cause: Throwable? = null) :
+            MaintenanceStatus
 
         public val isBusy: Boolean
             get() = this is Resyncing || this is RebuildingProjections
 
         public val statusText: String?
-            get() = when (this) {
-                is Idle -> null
-                is Resyncing -> "Executing Merkle anti-entropy resync..."
-                is RebuildingProjections -> "Reconstructing SQLite indices from authoritative CRDT snapshots..."
-                is Completed -> message
-                is Failed -> message
-            }
+            get() =
+                when (this) {
+                    is Idle -> null
+                    is Resyncing -> "Executing Merkle anti-entropy resync..."
+                    is RebuildingProjections ->
+                        "Reconstructing SQLite indices from authoritative CRDT snapshots..."
+                    is Completed -> message
+                    is Failed -> message
+                }
     }
 
     public sealed interface Event : CircuitUiEvent {
         public data class ForceAntiEntropyResync(val rootId: String = "default") : Event
+
         public data object RebuildDerivedProjections : Event
+
         public data object CloseDrawer : Event
+
         public data class SelectPeer(val peerId: String?) : Event
     }
 

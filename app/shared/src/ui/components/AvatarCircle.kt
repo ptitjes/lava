@@ -16,9 +16,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
-/**
- * A circular avatar displaying an initial letter or abbreviation with customizable colors.
- */
+/** A circular avatar displaying an initial letter or abbreviation with customizable colors. */
 @Composable
 public fun AvatarCircle(
     text: String,
@@ -32,10 +30,7 @@ public fun AvatarCircle(
     val initial = if (text.length > 2) text.take(1).uppercase() else text.uppercase()
 
     Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(backgroundColor),
+        modifier = modifier.size(size).clip(CircleShape).background(backgroundColor),
         contentAlignment = Alignment.Center,
     ) {
         Text(

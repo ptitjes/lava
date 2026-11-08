@@ -78,15 +78,14 @@ public fun DevicePairingUi(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface)
-            .padding(spacing.xl),
+        modifier = modifier.fillMaxSize().background(colors.surface).padding(spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CurrentDeviceNameHeaderCard(
             deviceName = state.currentDeviceName,
-            onUpdateDeviceName = { state.eventSink(DevicePairingScreen.Event.UpdateCurrentDeviceName(it)) },
+            onUpdateDeviceName = {
+                state.eventSink(DevicePairingScreen.Event.UpdateCurrentDeviceName(it))
+            },
         )
 
         Spacer(modifier = Modifier.height(spacing.md))
@@ -123,12 +122,13 @@ public fun CurrentDeviceNameHeaderCard(
     var textInput by remember(deviceName) { mutableStateOf(deviceName) }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
-            .padding(spacing.md),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
+                .padding(spacing.md),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -146,7 +146,11 @@ public fun CurrentDeviceNameHeaderCard(
                     if (!isEditing) {
                         Text(
                             text = deviceName.ifBlank { "Lava Device" },
-                            style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                            style =
+                                typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary,
+                                ),
                         )
                     }
                 }
@@ -162,16 +166,19 @@ public fun CurrentDeviceNameHeaderCard(
                         isEditing = true
                     }
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isEditing) colors.accentPrimary else colors.surfaceElevated,
-                ),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor =
+                            if (isEditing) colors.accentPrimary else colors.surfaceElevated,
+                    ),
             ) {
                 Text(
                     text = if (isEditing) "Save" else "Edit Name",
-                    style = typography.bodySmall.copy(
-                        color = if (isEditing) Color.White else colors.textPrimary,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                    style =
+                        typography.bodySmall.copy(
+                            color = if (isEditing) Color.White else colors.textPrimary,
+                            fontWeight = FontWeight.Medium,
+                        ),
                 )
             }
         }
@@ -184,10 +191,11 @@ public fun CurrentDeviceNameHeaderCard(
                 placeholder = { Text("Lava Device", style = typography.bodySmall) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.accentPrimary,
-                    unfocusedBorderColor = colors.borderDefault,
-                ),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accentPrimary,
+                        unfocusedBorderColor = colors.borderDefault,
+                    ),
             )
         }
     }
@@ -200,29 +208,41 @@ private fun PairingModeHeader(
     val colors = LavaTheme.colors
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surfaceContainer)
-            .padding(4.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceContainer)
+                .padding(4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         ModeTabButton(
             title = "Pair New Device",
             isSelected = state.mode == DevicePairingScreen.Mode.HOST_ENROLL,
-            onClick = { state.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL)) },
+            onClick = {
+                state.eventSink(
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL),
+                )
+            },
             modifier = Modifier.weight(1f),
         )
         ModeTabButton(
             title = "Authorize Device",
             isSelected = state.mode == DevicePairingScreen.Mode.SCANNER_AUTHORIZE,
-            onClick = { state.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE)) },
+            onClick = {
+                state.eventSink(
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.SCANNER_AUTHORIZE),
+                )
+            },
             modifier = Modifier.weight(1f),
         )
         ModeTabButton(
             title = "Enrolled Devices",
             isSelected = state.mode == DevicePairingScreen.Mode.DEVICE_MANAGEMENT,
-            onClick = { state.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT)) },
+            onClick = {
+                state.eventSink(
+                    DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.DEVICE_MANAGEMENT),
+                )
+            },
             modifier = Modifier.weight(1f),
         )
     }
@@ -239,19 +259,21 @@ private fun ModeTabButton(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (isSelected) colors.accentSelected else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 12.dp),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (isSelected) colors.accentSelected else Color.Transparent)
+                .clickable(onClick = onClick)
+                .padding(vertical = 8.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = title,
-            style = typography.bodySmall.copy(
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (isSelected) colors.textPrimary else colors.textSecondary,
-            ),
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) colors.textPrimary else colors.textSecondary,
+                ),
         )
     }
 }
@@ -263,9 +285,7 @@ private fun HostEnrollmentPanel(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: QR Code vs SAS Code
@@ -276,13 +296,21 @@ private fun HostEnrollmentPanel(
             SubTabButton(
                 title = "Pairing QR",
                 isSelected = state.selectedTab == DevicePairingScreen.Tab.QR_CODE,
-                onClick = { state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.QR_CODE)) },
+                onClick = {
+                    state.eventSink(
+                        DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.QR_CODE),
+                    )
+                },
             )
             Spacer(modifier = Modifier.width(spacing.md))
             SubTabButton(
                 title = "Short Auth Code (SAS)",
                 isSelected = state.selectedTab == DevicePairingScreen.Tab.SAS_CODE,
-                onClick = { state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE)) },
+                onClick = {
+                    state.eventSink(
+                        DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.SAS_CODE),
+                    )
+                },
             )
         }
 
@@ -327,11 +355,11 @@ private fun PairingQrWithCountdown(
 
             // Inner QR Code Matrix
             Box(
-                modifier = Modifier
-                    .size(170.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White)
-                    .padding(8.dp),
+                modifier =
+                    Modifier.size(170.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .padding(8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 QrMatrixCanvas(
@@ -344,26 +372,25 @@ private fun PairingQrWithCountdown(
         Spacer(modifier = Modifier.height(spacing.md))
 
         // Timer badge
-        val ringColor = when {
-            state.remainingSeconds > 60 -> Color(0xFF388E3C)
-            state.remainingSeconds > 20 -> Color(0xFFF57C00)
-            else -> Color(0xFFD32F2F)
-        }
+        val ringColor =
+            when {
+                state.remainingSeconds > 60 -> Color(0xFF388E3C)
+                state.remainingSeconds > 20 -> Color(0xFFF57C00)
+                else -> Color(0xFFD32F2F)
+            }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
             Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(ringColor),
+                modifier = Modifier.size(8.dp).clip(CircleShape).background(ringColor),
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = if (state.isExpired) "Expired" else "${state.remainingSeconds}s remaining",
-                style = typography.bodySmall.copy(color = ringColor, fontWeight = FontWeight.SemiBold),
+                style =
+                    typography.bodySmall.copy(color = ringColor, fontWeight = FontWeight.SemiBold),
             )
         }
 
@@ -392,12 +419,13 @@ private fun PairingQrWithCountdown(
                 readOnly = true,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.borderSubtle,
-                    unfocusedBorderColor = colors.borderSubtle,
-                    focusedTextColor = colors.textSecondary,
-                    unfocusedTextColor = colors.textSecondary,
-                ),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.borderSubtle,
+                        unfocusedBorderColor = colors.borderSubtle,
+                        focusedTextColor = colors.textSecondary,
+                        unfocusedTextColor = colors.textSecondary,
+                    ),
                 textStyle = typography.codeMono.copy(fontSize = 11.sp),
             )
 
@@ -412,10 +440,11 @@ private fun PairingQrWithCountdown(
                     }
                     copied = true
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (copied) Color(0xFF388E3C) else colors.surfaceContainer,
-                    contentColor = if (copied) Color.White else colors.textPrimary,
-                ),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = if (copied) Color(0xFF388E3C) else colors.surfaceContainer,
+                        contentColor = if (copied) Color.White else colors.textPrimary,
+                    ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -434,11 +463,12 @@ private fun CircularCountdownRing(
     size: Dp = 230.dp,
     modifier: Modifier = Modifier,
 ) {
-    val ringColor = when {
-        remainingSeconds > 60 -> Color(0xFF388E3C)
-        remainingSeconds > 20 -> Color(0xFFF57C00)
-        else -> Color(0xFFD32F2F)
-    }
+    val ringColor =
+        when {
+            remainingSeconds > 60 -> Color(0xFF388E3C)
+            remainingSeconds > 20 -> Color(0xFFF57C00)
+            else -> Color(0xFFD32F2F)
+        }
 
     Canvas(modifier = modifier.size(size)) {
         val strokeWidth = 5.dp.toPx()
@@ -486,7 +516,11 @@ private fun SasCodeFallbackView(
     ) {
         Text(
             text = "Short Authentication String (SAS)",
-            style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+            style =
+                typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                ),
         )
 
         Spacer(modifier = Modifier.height(spacing.xs))
@@ -501,22 +535,23 @@ private fun SasCodeFallbackView(
 
         // Monospace large display box
         Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainer)
-                .border(2.dp, colors.accentPrimary, RoundedCornerShape(12.dp))
-                .padding(horizontal = 28.dp, vertical = 16.dp),
+            modifier =
+                Modifier.clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceContainer)
+                    .border(2.dp, colors.accentPrimary, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 28.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = sasCode.ifBlank { "---- ----" },
-                style = typography.titleLarge.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
-                    color = colors.textPrimary,
-                    letterSpacing = 2.sp,
-                ),
+                style =
+                    typography.titleLarge.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        color = colors.textPrimary,
+                        letterSpacing = 2.sp,
+                    ),
             )
         }
 
@@ -539,12 +574,13 @@ private fun SasCodeFallbackView(
                 readOnly = true,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.borderSubtle,
-                    unfocusedBorderColor = colors.borderSubtle,
-                    focusedTextColor = colors.textSecondary,
-                    unfocusedTextColor = colors.textSecondary,
-                ),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.borderSubtle,
+                        unfocusedBorderColor = colors.borderSubtle,
+                        focusedTextColor = colors.textSecondary,
+                        unfocusedTextColor = colors.textSecondary,
+                    ),
                 textStyle = typography.codeMono.copy(fontSize = 11.sp),
             )
 
@@ -557,10 +593,11 @@ private fun SasCodeFallbackView(
                     }
                     copied = true
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (copied) Color(0xFF388E3C) else colors.surfaceContainer,
-                    contentColor = if (copied) Color.White else colors.textPrimary,
-                ),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = if (copied) Color(0xFF388E3C) else colors.surfaceContainer,
+                        contentColor = if (copied) Color.White else colors.textPrimary,
+                    ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -582,9 +619,7 @@ private fun ScannerAuthorizationPanel(
     var qrUriInput by remember { mutableStateOf("") }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Sub-tabs: Camera Viewfinder vs Manual SAS Entry
@@ -595,13 +630,21 @@ private fun ScannerAuthorizationPanel(
             SubTabButton(
                 title = "Camera Scanner",
                 isSelected = state.selectedTab == DevicePairingScreen.Tab.CAMERA_SCANNER,
-                onClick = { state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.CAMERA_SCANNER)) },
+                onClick = {
+                    state.eventSink(
+                        DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.CAMERA_SCANNER),
+                    )
+                },
             )
             Spacer(modifier = Modifier.width(spacing.md))
             SubTabButton(
                 title = "Manual SAS Code",
                 isSelected = state.selectedTab == DevicePairingScreen.Tab.MANUAL_ENTRY,
-                onClick = { state.eventSink(DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.MANUAL_ENTRY)) },
+                onClick = {
+                    state.eventSink(
+                        DevicePairingScreen.Event.SelectTab(DevicePairingScreen.Tab.MANUAL_ENTRY),
+                    )
+                },
             )
         }
 
@@ -622,13 +665,19 @@ private fun ScannerAuthorizationPanel(
         OutlinedTextField(
             value = qrUriInput,
             onValueChange = { qrUriInput = it },
-            placeholder = { Text("Paste 'lava:pair?...' QR URI to simulate camera scan", style = typography.bodySmall) },
+            placeholder = {
+                Text(
+                    "Paste 'lava:pair?...' QR URI to simulate camera scan",
+                    style = typography.bodySmall,
+                )
+            },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.accentPrimary,
-                unfocusedBorderColor = colors.borderDefault,
-            ),
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accentPrimary,
+                    unfocusedBorderColor = colors.borderDefault,
+                ),
         )
 
         Spacer(modifier = Modifier.height(spacing.xs))
@@ -675,21 +724,24 @@ private fun CameraScannerViewfinder(
 ) {
     val colors = LavaTheme.colors
     val transition = rememberInfiniteTransition()
-    val scanLineProgress by transition.animateFloat(
-        initialValue = 0.1f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-    )
+    val scanLineProgress by
+        transition.animateFloat(
+            initialValue = 0.1f,
+            targetValue = 0.9f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(1800, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+        )
 
     Box(
-        modifier = modifier
-            .size(220.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF1E1E1E))
-            .border(2.dp, colors.accentPrimary.copy(alpha = 0.8f), RoundedCornerShape(16.dp)),
+        modifier =
+            modifier
+                .size(220.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1E1E1E))
+                .border(2.dp, colors.accentPrimary.copy(alpha = 0.8f), RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -712,32 +764,75 @@ private fun CameraScannerViewfinder(
             val guideColor = Color.White.copy(alpha = 0.85f)
 
             // Top-left
-            drawLine(guideColor, Offset(16.dp.toPx(), 16.dp.toPx()), Offset(16.dp.toPx() + cornerLen, 16.dp.toPx()), stroke)
-            drawLine(guideColor, Offset(16.dp.toPx(), 16.dp.toPx()), Offset(16.dp.toPx(), 16.dp.toPx() + cornerLen), stroke)
+            drawLine(
+                guideColor,
+                Offset(16.dp.toPx(), 16.dp.toPx()),
+                Offset(16.dp.toPx() + cornerLen, 16.dp.toPx()),
+                stroke,
+            )
+            drawLine(
+                guideColor,
+                Offset(16.dp.toPx(), 16.dp.toPx()),
+                Offset(16.dp.toPx(), 16.dp.toPx() + cornerLen),
+                stroke,
+            )
 
             // Top-right
-            drawLine(guideColor, Offset(w - 16.dp.toPx(), 16.dp.toPx()), Offset(w - 16.dp.toPx() - cornerLen, 16.dp.toPx()), stroke)
-            drawLine(guideColor, Offset(w - 16.dp.toPx(), 16.dp.toPx()), Offset(w - 16.dp.toPx(), 16.dp.toPx() + cornerLen), stroke)
+            drawLine(
+                guideColor,
+                Offset(w - 16.dp.toPx(), 16.dp.toPx()),
+                Offset(w - 16.dp.toPx() - cornerLen, 16.dp.toPx()),
+                stroke,
+            )
+            drawLine(
+                guideColor,
+                Offset(w - 16.dp.toPx(), 16.dp.toPx()),
+                Offset(w - 16.dp.toPx(), 16.dp.toPx() + cornerLen),
+                stroke,
+            )
 
             // Bottom-left
-            drawLine(guideColor, Offset(16.dp.toPx(), h - 16.dp.toPx()), Offset(16.dp.toPx() + cornerLen, h - 16.dp.toPx()), stroke)
-            drawLine(guideColor, Offset(16.dp.toPx(), h - 16.dp.toPx()), Offset(16.dp.toPx(), h - 16.dp.toPx() - cornerLen), stroke)
+            drawLine(
+                guideColor,
+                Offset(16.dp.toPx(), h - 16.dp.toPx()),
+                Offset(16.dp.toPx() + cornerLen, h - 16.dp.toPx()),
+                stroke,
+            )
+            drawLine(
+                guideColor,
+                Offset(16.dp.toPx(), h - 16.dp.toPx()),
+                Offset(16.dp.toPx(), h - 16.dp.toPx() - cornerLen),
+                stroke,
+            )
 
             // Bottom-right
-            drawLine(guideColor, Offset(w - 16.dp.toPx(), h - 16.dp.toPx()), Offset(w - 16.dp.toPx() - cornerLen, h - 16.dp.toPx()), stroke)
-            drawLine(guideColor, Offset(w - 16.dp.toPx(), h - 16.dp.toPx()), Offset(w - 16.dp.toPx(), h - 16.dp.toPx() - cornerLen), stroke)
+            drawLine(
+                guideColor,
+                Offset(w - 16.dp.toPx(), h - 16.dp.toPx()),
+                Offset(w - 16.dp.toPx() - cornerLen, h - 16.dp.toPx()),
+                stroke,
+            )
+            drawLine(
+                guideColor,
+                Offset(w - 16.dp.toPx(), h - 16.dp.toPx()),
+                Offset(w - 16.dp.toPx(), h - 16.dp.toPx() - cornerLen),
+                stroke,
+            )
         }
 
         // Torch toggle button with accessible semantics
         Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(12.dp)
-                .clip(CircleShape)
-                .background(if (isTorchEnabled) colors.accentPrimary else Color.Black.copy(alpha = 0.6f))
-                .semantics { contentDescription = "Toggle Torch" }
-                .clickable(onClick = onToggleTorch)
-                .padding(8.dp),
+            modifier =
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isTorchEnabled) colors.accentPrimary
+                        else Color.Black.copy(alpha = 0.6f),
+                    )
+                    .semantics { contentDescription = "Toggle Torch" }
+                    .clickable(onClick = onToggleTorch)
+                    .padding(8.dp),
         ) {
             TorchIcon(tint = Color.White, size = 18.dp)
         }
@@ -769,15 +864,19 @@ private fun ManualSasEntryView(
             placeholder = { Text("e.g. 8A3F-2C9B", style = typography.codeMono) },
             singleLine = true,
             modifier = Modifier.width(220.dp),
-            textStyle = typography.titleLarge.copy(
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            ),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = if (state.isSasValid) Color(0xFF388E3C) else colors.accentPrimary,
-                unfocusedBorderColor = if (state.isSasValid) Color(0xFF388E3C) else colors.borderDefault,
-            ),
+            textStyle =
+                typography.titleLarge.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                ),
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor =
+                        if (state.isSasValid) Color(0xFF388E3C) else colors.accentPrimary,
+                    unfocusedBorderColor =
+                        if (state.isSasValid) Color(0xFF388E3C) else colors.borderDefault,
+                ),
         )
     }
 }
@@ -791,12 +890,12 @@ private fun AuthorizationConfirmationSection(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
-            .padding(spacing.md),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(10.dp))
+                .padding(spacing.md),
         horizontalAlignment = Alignment.Start,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -804,7 +903,11 @@ private fun AuthorizationConfirmationSection(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Authorize Device Delegation",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                style =
+                    typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                    ),
             )
         }
 
@@ -820,14 +923,15 @@ private fun AuthorizationConfirmationSection(
 
         Spacer(modifier = Modifier.height(spacing.xs))
 
-        val advertisedName = state.targetDeviceName ?: state.deviceNameInput.ifBlank { "Secondary Device" }
+        val advertisedName =
+            state.targetDeviceName ?: state.deviceNameInput.ifBlank { "Secondary Device" }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .background(colors.surfaceElevated)
-                .padding(horizontal = spacing.md, vertical = spacing.sm),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.surfaceElevated)
+                    .padding(horizontal = spacing.md, vertical = spacing.sm),
         ) {
             DeviceLaptopIcon(tint = colors.accentPrimary, size = 16.dp)
             Spacer(modifier = Modifier.width(8.dp))
@@ -838,7 +942,11 @@ private fun AuthorizationConfirmationSection(
                 )
                 Text(
                     text = advertisedName,
-                    style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                    style =
+                        typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                        ),
                 )
             }
         }
@@ -846,14 +954,22 @@ private fun AuthorizationConfirmationSection(
         Spacer(modifier = Modifier.height(spacing.md))
 
         Button(
-            onClick = { state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName)) },
+            onClick = {
+                state.eventSink(DevicePairingScreen.Event.ConfirmAuthorization(advertisedName))
+            },
             enabled = !state.isAuthorizing,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF388E3C)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = if (state.isAuthorizing) "Authorizing & Signing..." else "Authorize & Issue Certificate",
-                style = typography.bodySmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                text =
+                    if (state.isAuthorizing) "Authorizing & Signing..."
+                    else "Authorize & Issue Certificate",
+                style =
+                    typography.bodySmall.copy(
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
             )
         }
     }
@@ -865,19 +981,23 @@ private fun SuccessDelegationBanner() {
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF2E7D32).copy(alpha = 0.15f))
-            .border(1.dp, Color(0xFF2E7D32), RoundedCornerShape(8.dp))
-            .padding(spacing.md),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF2E7D32).copy(alpha = 0.15f))
+                .border(1.dp, Color(0xFF2E7D32), RoundedCornerShape(8.dp))
+                .padding(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ShieldCheckIcon(tint = Color(0xFF2E7D32), size = 20.dp)
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = "Device successfully authorized! Certificate signed and transmitted.",
-            style = typography.bodySmall.copy(color = Color(0xFF2E7D32), fontWeight = FontWeight.Medium),
+            style =
+                typography.bodySmall.copy(
+                    color = Color(0xFF2E7D32),
+                    fontWeight = FontWeight.Medium,
+                ),
         )
     }
 }
@@ -901,11 +1021,19 @@ private fun DeviceManagementPanel(
         ) {
             Text(
                 text = "Enrolled Devices (${state.enrolledDevices.size})",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                style =
+                    typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                    ),
             )
 
             Button(
-                onClick = { state.eventSink(DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL)) },
+                onClick = {
+                    state.eventSink(
+                        DevicePairingScreen.Event.SetMode(DevicePairingScreen.Mode.HOST_ENROLL),
+                    )
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
             ) {
                 Text("Pair Another Device", style = typography.bodySmall.copy(color = Color.White))
@@ -921,7 +1049,9 @@ private fun DeviceManagementPanel(
             items(state.enrolledDevices, key = { it.deviceId }) { device ->
                 EnrolledDeviceRow(
                     device = device,
-                    onRevoke = { state.eventSink(DevicePairingScreen.Event.RevokeDevice(device.deviceId)) },
+                    onRevoke = {
+                        state.eventSink(DevicePairingScreen.Event.RevokeDevice(device.deviceId))
+                    },
                 )
             }
         }
@@ -938,12 +1068,12 @@ private fun EnrolledDeviceRow(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-            .padding(spacing.md),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                .padding(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -960,33 +1090,45 @@ private fun EnrolledDeviceRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = device.deviceName,
-                        style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                        style =
+                            typography.bodySmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
+                            ),
                     )
                     if (device.isCurrentDevice) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.accentPrimary.copy(alpha = 0.2f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier =
+                                Modifier.clip(RoundedCornerShape(4.dp))
+                                    .background(colors.accentPrimary.copy(alpha = 0.2f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = "This Device",
-                                style = typography.codeMono.copy(fontSize = 10.sp, color = colors.accentPrimary),
+                                style =
+                                    typography.codeMono.copy(
+                                        fontSize = 10.sp,
+                                        color = colors.accentPrimary,
+                                    ),
                             )
                         }
                     }
                     if (device.isRevoked) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xFFD32F2F).copy(alpha = 0.2f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier =
+                                Modifier.clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFFD32F2F).copy(alpha = 0.2f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = "Revoked",
-                                style = typography.codeMono.copy(fontSize = 10.sp, color = Color(0xFFD32F2F)),
+                                style =
+                                    typography.codeMono.copy(
+                                        fontSize = 10.sp,
+                                        color = Color(0xFFD32F2F),
+                                    ),
                             )
                         }
                     }
@@ -996,18 +1138,19 @@ private fun EnrolledDeviceRow(
 
                 Text(
                     text = "ID: ${device.deviceId}",
-                    style = typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
+                    style =
+                        typography.codeMono.copy(fontSize = 11.sp, color = colors.textSecondary),
                 )
             }
         }
 
         if (!device.isCurrentDevice && !device.isRevoked) {
             Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFFD32F2F).copy(alpha = 0.1f))
-                    .clickable(onClick = onRevoke)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier =
+                    Modifier.clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFFD32F2F).copy(alpha = 0.1f))
+                        .clickable(onClick = onRevoke)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1015,7 +1158,11 @@ private fun EnrolledDeviceRow(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Revoke",
-                        style = typography.bodySmall.copy(color = Color(0xFFD32F2F), fontWeight = FontWeight.Medium),
+                        style =
+                            typography.bodySmall.copy(
+                                color = Color(0xFFD32F2F),
+                                fontWeight = FontWeight.Medium,
+                            ),
                     )
                 }
             }
@@ -1034,24 +1181,26 @@ private fun SubTabButton(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (isSelected) colors.surfaceContainer else Color.Transparent)
-            .border(
-                1.dp,
-                if (isSelected) colors.accentPrimary else Color.Transparent,
-                RoundedCornerShape(6.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 12.dp),
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (isSelected) colors.surfaceContainer else Color.Transparent)
+                .border(
+                    1.dp,
+                    if (isSelected) colors.accentPrimary else Color.Transparent,
+                    RoundedCornerShape(6.dp),
+                )
+                .clickable(onClick = onClick)
+                .padding(vertical = 6.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = title,
-            style = typography.bodySmall.copy(
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (isSelected) colors.accentPrimary else colors.textSecondary,
-            ),
+            style =
+                typography.bodySmall.copy(
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) colors.accentPrimary else colors.textSecondary,
+                ),
         )
     }
 }

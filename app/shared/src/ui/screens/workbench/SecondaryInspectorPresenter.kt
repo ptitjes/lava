@@ -23,10 +23,10 @@ import kotlinx.coroutines.flow.flowOf
 /**
  * Composite presenter and state producer managing secondary inspector panel state.
  *
- * Owns active tab selection, collapsible section expansion, lazy knowledge-graph
- * flows (incoming backlinks, outgoing references, semantic assertions, unlinked mentions)
- * that subscribe to SQLite queries only when the Secondary Inspector or Backlinks panel is open,
- * and populates the [InspectorTab.ROSTER] tab with live collaborators from [CollaboratorPresenceStateProducer].
+ * Owns active tab selection, collapsible section expansion, lazy knowledge-graph flows (incoming
+ * backlinks, outgoing references, semantic assertions, unlinked mentions) that subscribe to SQLite
+ * queries only when the Secondary Inspector or Backlinks panel is open, and populates the
+ * [InspectorTab.ROSTER] tab with live collaborators from [CollaboratorPresenceStateProducer].
  */
 @Inject
 public class SecondaryInspectorPresenter(
@@ -43,16 +43,18 @@ public class SecondaryInspectorPresenter(
 
     public sealed interface Event : CircuitUiEvent {
         public data class SelectTab(val tab: InspectorTab) : Event
+
         public data class ToggleSection(val section: InspectorSection) : Event
     }
 
     public data class State(
         val activeTab: InspectorTab = InspectorTab.METADATA,
-        val expandedSections: Set<InspectorSection> = setOf(
-            InspectorSection.INCOMING_BACKLINKS,
-            InspectorSection.OUTGOING_REFERENCES,
-            InspectorSection.SEMANTIC_ASSERTIONS,
-        ),
+        val expandedSections: Set<InspectorSection> =
+            setOf(
+                InspectorSection.INCOMING_BACKLINKS,
+                InspectorSection.OUTGOING_REFERENCES,
+                InspectorSection.SEMANTIC_ASSERTIONS,
+            ),
         val incomingBacklinks: List<BacklinkGroupState> = emptyList(),
         val outgoingReferences: List<OutgoingReferenceState> = emptyList(),
         val semanticAssertions: List<SemanticAssertionGroupState> = emptyList(),
@@ -76,49 +78,66 @@ public class SecondaryInspectorPresenter(
                     InspectorSection.INCOMING_BACKLINKS,
                     InspectorSection.OUTGOING_REFERENCES,
                     InspectorSection.SEMANTIC_ASSERTIONS,
-                )
+                ),
             )
         }
 
         val isKnowledgeGraphActive = isInspectorVisible || isBacklinksActive
 
-        val incomingBacklinks by remember(isKnowledgeGraphActive, currentDocId) {
-            if (isKnowledgeGraphActive && currentDocId != null) {
-                searchQueryService.observeIncomingBacklinkGroups(currentDocId, emptyList())
-            } else {
-                flowOf(emptyList())
-            }
-        }.collectAsRetainedState(initial = emptyList())
+        val incomingBacklinks by
+            remember(isKnowledgeGraphActive, currentDocId) {
+                    if (isKnowledgeGraphActive && currentDocId != null) {
+                        searchQueryService.observeIncomingBacklinkGroups(currentDocId, emptyList())
+                    } else {
+                        flowOf(emptyList())
+                    }
+                }
+                .collectAsRetainedState(initial = emptyList())
 
-        val outgoingReferences by remember(isKnowledgeGraphActive, currentDocId, currentDocText) {
-            if (isKnowledgeGraphActive && currentDocId != null && currentDocText != null) {
-                searchQueryService.observeOutgoingReferences(currentDocId, currentDocText)
-            } else {
-                flowOf(emptyList())
-            }
-        }.collectAsRetainedState(initial = emptyList())
+        val outgoingReferences by
+            remember(isKnowledgeGraphActive, currentDocId, currentDocText) {
+                    if (isKnowledgeGraphActive && currentDocId != null && currentDocText != null) {
+                        searchQueryService.observeOutgoingReferences(currentDocId, currentDocText)
+                    } else {
+                        flowOf(emptyList())
+                    }
+                }
+                .collectAsRetainedState(initial = emptyList())
 
-        val semanticAssertions by remember(isKnowledgeGraphActive, currentDocId) {
-            if (isKnowledgeGraphActive && currentDocId != null) {
-                searchQueryService.observeSemanticAssertionGroups(currentDocId, emptyList())
-            } else {
-                flowOf(emptyList())
-            }
-        }.collectAsRetainedState(initial = emptyList())
+        val semanticAssertions by
+            remember(isKnowledgeGraphActive, currentDocId) {
+                    if (isKnowledgeGraphActive && currentDocId != null) {
+                        searchQueryService.observeSemanticAssertionGroups(currentDocId, emptyList())
+                    } else {
+                        flowOf(emptyList())
+                    }
+                }
+                .collectAsRetainedState(initial = emptyList())
 
-        val unlinkedMentions by remember(isKnowledgeGraphActive, currentDocId, currentDocTitle) {
-            if (isKnowledgeGraphActive && currentDocId != null && !currentDocTitle.isNullOrBlank()) {
-                searchQueryService.observeUnlinkedMentions(currentDocId, currentDocTitle, emptyList())
-            } else {
-                flowOf(emptyList())
-            }
-        }.collectAsRetainedState(initial = emptyList())
+        val unlinkedMentions by
+            remember(isKnowledgeGraphActive, currentDocId, currentDocTitle) {
+                    if (
+                        isKnowledgeGraphActive &&
+                            currentDocId != null &&
+                            !currentDocTitle.isNullOrBlank()
+                    ) {
+                        searchQueryService.observeUnlinkedMentions(
+                            currentDocId,
+                            currentDocTitle,
+                            emptyList(),
+                        )
+                    } else {
+                        flowOf(emptyList())
+                    }
+                }
+                .collectAsRetainedState(initial = emptyList())
 
-        val presenceState = if (isInspectorVisible && currentDocId != null) {
-            collaboratorPresenceProducer.produce(docId = currentDocId)
-        } else {
-            null
-        }
+        val presenceState =
+            if (isInspectorVisible && currentDocId != null) {
+                collaboratorPresenceProducer.produce(docId = currentDocId)
+            } else {
+                null
+            }
         val collaborators = presenceState?.collaborators ?: emptyList()
 
         return State(
@@ -133,11 +152,12 @@ public class SecondaryInspectorPresenter(
                 when (event) {
                     is Event.SelectTab -> activeTab = event.tab
                     is Event.ToggleSection -> {
-                        expandedSections = if (expandedSections.contains(event.section)) {
-                            expandedSections - event.section
-                        } else {
-                            expandedSections + event.section
-                        }
+                        expandedSections =
+                            if (expandedSections.contains(event.section)) {
+                                expandedSections - event.section
+                            } else {
+                                expandedSections + event.section
+                            }
                     }
                 }
             },
@@ -151,11 +171,12 @@ public class SecondaryInspectorPresenter(
         currentDocText: String?,
         isInspectorVisible: Boolean,
         isBacklinksActive: Boolean = false,
-    ): State = produce(
-        currentDocId = currentDocId,
-        currentDocTitle = currentDocTitle,
-        currentDocText = currentDocText,
-        isInspectorVisible = isInspectorVisible,
-        isBacklinksActive = isBacklinksActive,
-    )
+    ): State =
+        produce(
+            currentDocId = currentDocId,
+            currentDocTitle = currentDocTitle,
+            currentDocText = currentDocText,
+            isInspectorVisible = isInspectorVisible,
+            isBacklinksActive = isBacklinksActive,
+        )
 }

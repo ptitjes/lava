@@ -34,30 +34,27 @@ public fun PrimarySidebar(
     val spacing = LavaTheme.spacing
 
     Row(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(state.sidebarWidthDp.dp)
-            .background(colors.surfaceSidebar)
+        modifier =
+            modifier
+                .fillMaxHeight()
+                .width(state.sidebarWidthDp.dp)
+                .background(colors.surfaceSidebar),
     ) {
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         ) {
             // Header
-            val title = when (state.activeActivity) {
-                ActivityItem.EXPLORER -> "EXPLORER"
-                ActivityItem.SEARCH -> "SEARCH"
-                ActivityItem.KEYRING -> "KEYRING & PEERS"
-                ActivityItem.BACKLINKS -> "BACKLINKS"
-                ActivityItem.SETTINGS -> "SETTINGS"
-            }
+            val title =
+                when (state.activeActivity) {
+                    ActivityItem.EXPLORER -> "EXPLORER"
+                    ActivityItem.SEARCH -> "SEARCH"
+                    ActivityItem.KEYRING -> "KEYRING & PEERS"
+                    ActivityItem.BACKLINKS -> "BACKLINKS"
+                    ActivityItem.SETTINGS -> "SETTINGS"
+                }
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .padding(horizontal = spacing.md),
+                modifier = Modifier.fillMaxWidth().height(36.dp).padding(horizontal = spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -67,11 +64,11 @@ public fun PrimarySidebar(
                     color = colors.textSecondary,
                 )
                 Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { state.eventSink(WorkbenchScreen.Event.ToggleSidebar) }
-                        .padding(2.dp),
+                    modifier =
+                        Modifier.size(22.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { state.eventSink(WorkbenchScreen.Event.ToggleSidebar) }
+                            .padding(2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     CloseIcon(tint = colors.textMuted, size = 12.dp)
@@ -80,9 +77,7 @@ public fun PrimarySidebar(
 
             // Body
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
                 if (content != null) {
                     content()
@@ -97,7 +92,7 @@ public fun PrimarySidebar(
             onDelta = { delta ->
                 val newWidth = state.sidebarWidthDp + delta
                 state.eventSink(WorkbenchScreen.Event.SetSidebarWidth(newWidth))
-            }
+            },
         )
     }
 }
@@ -112,9 +107,7 @@ private fun DefaultSidebarContent(
     val spacing = LavaTheme.spacing
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(spacing.md),
+        modifier = modifier.fillMaxSize().padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         when (state.activeActivity) {
@@ -127,11 +120,11 @@ private fun DefaultSidebarContent(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.accentMuted)
-                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.accentMuted)
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
                 ) {
                     ExplorerIcon(tint = colors.accentPrimary, size = 14.dp)
                     Text(
@@ -144,9 +137,8 @@ private fun DefaultSidebarContent(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = spacing.lg, top = spacing.xxs),
+                        modifier =
+                            Modifier.fillMaxWidth().padding(start = spacing.lg, top = spacing.xxs),
                     ) {
                         ChevronRightIcon(tint = colors.textMuted, size = 10.dp)
                         Text(

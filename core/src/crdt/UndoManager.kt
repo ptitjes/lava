@@ -3,8 +3,8 @@ package io.github.ptitjes.lava.core.crdt
 /**
  * Descriptor interface for operations managed by [UndoManager].
  *
- * Provides boundaries and metadata used for burst coalescing, punctuation breaks,
- * and caret jump detection.
+ * Provides boundaries and metadata used for burst coalescing, punctuation breaks, and caret jump
+ * detection.
  */
 internal interface UndoOperation<E> {
     val kind: E
@@ -13,9 +13,7 @@ internal interface UndoOperation<E> {
     val text: String?
 }
 
-/**
- * A group of undo operations that are undone or redone atomically.
- */
+/** A group of undo operations that are undone or redone atomically. */
 internal data class UndoGroup<O : UndoOperation<*>>(
     val operations: List<O>,
 ) {
@@ -53,29 +51,19 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     private var batchDepth = 0
     private var batchEntries: MutableList<O>? = null
 
-    /**
-     * Check if an undo operation is available.
-     */
+    /** Check if an undo operation is available. */
     public fun canUndo(): Boolean = undoStack.isNotEmpty() || activeGroup.isNotEmpty()
 
-    /**
-     * Check if a redo operation is available.
-     */
+    /** Check if a redo operation is available. */
     public fun canRedo(): Boolean = redoStack.isNotEmpty()
 
-    /**
-     * Current depth of the undo stack (including any un-flushed active group).
-     */
+    /** Current depth of the undo stack (including any un-flushed active group). */
     public fun undoStackDepth(): Int = undoStack.size + if (activeGroup.isNotEmpty()) 1 else 0
 
-    /**
-     * Current depth of the redo stack.
-     */
+    /** Current depth of the redo stack. */
     public fun redoStackDepth(): Int = redoStack.size
 
-    /**
-     * Clear all undo and redo history.
-     */
+    /** Clear all undo and redo history. */
     public fun clear() {
         undoStack.clear()
         redoStack.clear()
@@ -85,8 +73,8 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     }
 
     /**
-     * Execute [block] within an atomic undo transaction.
-     * All edits performed inside the block are grouped into a single [UndoGroup].
+     * Execute [block] within an atomic undo transaction. All edits performed inside the block are
+     * grouped into a single [UndoGroup].
      */
     public fun <R> transact(block: () -> R): R {
         if (batchDepth == 0) {
@@ -109,8 +97,8 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     }
 
     /**
-     * Record a new edit operation for potential coalescing into the current [UndoGroup].
-     * Local non-undo edits clear the redo stack.
+     * Record a new edit operation for potential coalescing into the current [UndoGroup]. Local
+     * non-undo edits clear the redo stack.
      */
     public fun record(operation: O) {
         // Clear redo stack on any new local edit
@@ -137,9 +125,7 @@ internal class UndoManager<O : UndoOperation<E>, E>(
         }
     }
 
-    /**
-     * Finalize the current active group by flushing it to the undo stack.
-     */
+    /** Finalize the current active group by flushing it to the undo stack. */
     public fun flushActiveGroup() {
         if (activeGroup.isNotEmpty()) {
             pushUndoGroup(UndoGroup(activeGroup.toList()))
@@ -150,9 +136,8 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     /**
      * Execute an undo operation.
      *
-     * Flushes any active group, pops the top [UndoGroup] from the undo stack,
-     * applies inversion in reverse order via [invertOperation], and pushes
-     * the group to the redo stack.
+     * Flushes any active group, pops the top [UndoGroup] from the undo stack, applies inversion in
+     * reverse order via [invertOperation], and pushes the group to the redo stack.
      *
      * @param invertOperation function that inverts an operation
      * @return true if an undo group was processed, false if no undo group was available
@@ -171,8 +156,8 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     /**
      * Execute a redo operation.
      *
-     * Pops the top [UndoGroup] from the redo stack, applies re-execution
-     * in forward order via [reapplyOperation], and pushes the group back to the undo stack.
+     * Pops the top [UndoGroup] from the redo stack, applies re-execution in forward order via
+     * [reapplyOperation], and pushes the group back to the undo stack.
      *
      * @param reapplyOperation function that re-applies an operation
      * @return true if a redo group was processed, false if no redo group was available
@@ -223,6 +208,12 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     }
 
     private fun isPunctuationOrWhitespace(ch: Char): Boolean {
-        return ch.isWhitespace() || ch == '.' || ch == ',' || ch == '!' || ch == '?' || ch == ';' || ch == ':'
+        return ch.isWhitespace() ||
+            ch == '.' ||
+            ch == ',' ||
+            ch == '!' ||
+            ch == '?' ||
+            ch == ';' ||
+            ch == ':'
     }
 }

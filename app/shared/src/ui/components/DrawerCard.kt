@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
- * A generic bottom-sheet drawer card container with a dismissible scrim overlay,
- * keyboard escape dismiss handling, and elevated surface background.
+ * A generic bottom-sheet drawer card container with a dismissible scrim overlay, keyboard escape
+ * dismiss handling, and elevated surface background.
  */
 @Composable
 public fun DrawerCard(
@@ -40,26 +40,27 @@ public fun DrawerCard(
 
     // Scrim overlay dismissible on background click or Escape
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(scrimColor)
-            .clickable(onClick = onDismissRequest)
-            .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                    onDismissRequest()
-                    true
-                } else false
-            },
+        modifier =
+            Modifier.fillMaxSize()
+                .background(scrimColor)
+                .clickable(onClick = onDismissRequest)
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                        onDismissRequest()
+                        true
+                    } else false
+                },
         contentAlignment = Alignment.BottomCenter,
     ) {
         Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .fillMaxHeight(heightFraction)
-                .clip(RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius))
-                .background(colors.surfaceElevated)
-                .clickable(enabled = false) {} // Prevent click-through to scrim
-                .padding(spacing.lg),
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(heightFraction)
+                    .clip(RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius))
+                    .background(colors.surfaceElevated)
+                    .clickable(enabled = false) {} // Prevent click-through to scrim
+                    .padding(spacing.lg),
         ) {
             content()
         }

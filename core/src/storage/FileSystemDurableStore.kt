@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.storage
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,15 +11,15 @@ import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteArray
 
 /**
- * A persistent implementation of [DurableStore] backed by a hierarchical file system layout
- * using `kotlinx-io` ([SystemFileSystem] and [Path]).
+ * A persistent implementation of [DurableStore] backed by a hierarchical file system layout using
+ * `kotlinx-io` ([SystemFileSystem] and [Path]).
  *
- * Implements atomic write-to-temporary-file-and-rename semantics ([writeAtomically]) so
- * interrupted writes from power loss or process crashes never corrupt authoritative CRDT snapshots
- * or root manifests.
+ * Implements atomic write-to-temporary-file-and-rename semantics ([writeAtomically]) so interrupted
+ * writes from power loss or process crashes never corrupt authoritative CRDT snapshots or root
+ * manifests.
  *
- * Keys with slashes (e.g. `roots/root-1/tree.crdt`) are safely mapped to nested directories
- * under [rootDirectory].
+ * Keys with slashes (e.g. `roots/root-1/tree.crdt`) are safely mapped to nested directories under
+ * [rootDirectory].
  */
 public class FileSystemDurableStore(
     public val rootDirectory: Path,
@@ -51,70 +50,79 @@ public class FileSystemDurableStore(
         return current
     }
 
-    override suspend fun read(key: StoreKey): ByteArray? = withContext(ioDispatcher) {
-        val targetPath = resolveKey(key)
-        if (!fileSystem.exists(targetPath)) return@withContext null
-        try {
-            fileSystem.source(targetPath).buffered().use { it.readByteArray() }
-        } catch (_: FileNotFoundException) {
-            null
+    override suspend fun read(key: StoreKey): ByteArray? =
+        withContext(ioDispatcher) {
+            val targetPath = resolveKey(key)
+            if (!fileSystem.exists(targetPath)) return@withContext null
+            try {
+                fileSystem.source(targetPath).buffered().use { it.readByteArray() }
+            } catch (_: FileNotFoundException) {
+                null
+            }
         }
-    }
 
     override suspend fun write(key: StoreKey, bytes: ByteArray) {
         writeAtomically(key, bytes)
     }
 
-    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray): Unit = withContext(ioDispatcher) {
-        val targetPath = resolveKey(key)
-        val parent = targetPath.parent
-        if (parent != null) {
-            fileSystem.createDirectories(parent)
-        }
-        val tempPath = Path(parent ?: rootDirectory, "${targetPath.name}.tmp_${generateUniqueTag()}")
-        try {
-            fileSystem.sink(tempPath).buffered().use { sink ->
-                sink.write(bytes)
-                sink.flush()
+    override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray): Unit =
+        withContext(ioDispatcher) {
+            val targetPath = resolveKey(key)
+            val parent = targetPath.parent
+            if (parent != null) {
+                fileSystem.createDirectories(parent)
             }
-            fileSystem.atomicMove(tempPath, targetPath)
-        } finally {
-            if (fileSystem.exists(tempPath)) {
-                val _ = runCatching { fileSystem.delete(tempPath, mustExist = false) }
-            }
-        }
-    }
-
-    override suspend fun delete(key: StoreKey): Unit = withContext(ioDispatcher) {
-        val targetPath = resolveKey(key)
-        if (fileSystem.exists(targetPath)) {
-            fileSystem.delete(targetPath, mustExist = false)
-        }
-    }
-
-    override suspend fun list(prefix: String): List<StoreKey> = withContext(ioDispatcher) {
-        val results = mutableListOf<String>()
-        fun scanDir(dir: Path, relativePrefix: String) {
-            if (!fileSystem.exists(dir)) return
-            val children = runCatching { fileSystem.list(dir) }.getOrElse { return }
-            for (child in children) {
-                val metadata = fileSystem.metadataOrNull(child)
-                val relPath = if (relativePrefix.isEmpty()) child.name else "$relativePrefix/${child.name}"
-                if (metadata?.isDirectory == true) {
-                    scanDir(child, relPath)
-                } else if (metadata?.isRegularFile == true) {
-                    if (!child.name.contains(".tmp")) {
-                        results.add(relPath)
-                    }
+            val tempPath =
+                Path(parent ?: rootDirectory, "${targetPath.name}.tmp_${generateUniqueTag()}")
+            try {
+                fileSystem.sink(tempPath).buffered().use { sink ->
+                    sink.write(bytes)
+                    sink.flush()
+                }
+                fileSystem.atomicMove(tempPath, targetPath)
+            } finally {
+                if (fileSystem.exists(tempPath)) {
+                    val _ = runCatching { fileSystem.delete(tempPath, mustExist = false) }
                 }
             }
         }
-        scanDir(rootDirectory, "")
-        results
-            .filter { it.startsWith(prefix) }
-            .sorted()
-            .map { StoreKey(it) }
-    }
+
+    override suspend fun delete(key: StoreKey): Unit =
+        withContext(ioDispatcher) {
+            val targetPath = resolveKey(key)
+            if (fileSystem.exists(targetPath)) {
+                fileSystem.delete(targetPath, mustExist = false)
+            }
+        }
+
+    override suspend fun list(prefix: String): List<StoreKey> =
+        withContext(ioDispatcher) {
+            val results = mutableListOf<String>()
+            fun scanDir(dir: Path, relativePrefix: String) {
+                if (!fileSystem.exists(dir)) return
+                val children = runCatching {
+                    fileSystem.list(dir)
+                }
+                    .getOrElse {
+                        return
+                    }
+                for (child in children) {
+                    val metadata = fileSystem.metadataOrNull(child)
+                    val relPath =
+                        if (relativePrefix.isEmpty()) child.name
+                        else "$relativePrefix/${child.name}"
+                    if (metadata?.isDirectory == true) {
+                        scanDir(child, relPath)
+                    } else if (metadata?.isRegularFile == true) {
+                        if (!child.name.contains(".tmp")) {
+                            results.add(relPath)
+                        }
+                    }
+                }
+            }
+            scanDir(rootDirectory, "")
+            results.filter { it.startsWith(prefix) }.sorted().map { StoreKey(it) }
+        }
 
     private fun generateUniqueTag(): String {
         val chars = "abcdefghijklmnopqrstuvwxyz0123456789"

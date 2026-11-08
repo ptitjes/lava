@@ -5,24 +5,34 @@ import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.repository.ContactCardState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
+import kotlin.time.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlin.time.Clock
 
 @Serializable
 public data object PeerKeyringScreen : Screen {
 
     public sealed interface Event : CircuitUiEvent {
         public data class AddContact(val contact: ContactCardState) : Event
+
         public data class RemoveContact(val userId: String) : Event
+
         public data class UpdateSearchQuery(val query: String) : Event
+
         public data class SelectContact(val contact: ContactCardItemState?) : Event
+
         public data object OpenShareDialog : Event
+
         public data object DismissShareDialog : Event
+
         public data object OpenImportDialog : Event
+
         public data object DismissImportDialog : Event
+
         public data object DismissDialog : Event
+
         public data class UpdateImportInput(val input: String) : Event
+
         public data class ImportContact(val rawUriOrText: String) : Event
     }
 
@@ -50,7 +60,8 @@ public data object PeerKeyringScreen : Screen {
         val dialog: Dialog? = null,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState {
-        public val contacts: List<ContactCardItemState> get() = contactItems
+        public val contacts: List<ContactCardItemState>
+            get() = contactItems
     }
 }
 
@@ -85,10 +96,11 @@ public fun parseContactCardUri(rawUriOrText: String): ContactCardState? {
     val trimmed = rawUriOrText.trim()
     if (trimmed.startsWith("lava:user?")) {
         val query = trimmed.substringAfter("lava:user?")
-        val params = query.split("&").associate { param ->
-            val parts = param.split("=", limit = 2)
-            if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
-        }
+        val params =
+            query.split("&").associate { param ->
+                val parts = param.split("=", limit = 2)
+                if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
+            }
         val id = params["id"]
         return if (id != null) {
             val name = params["name"]?.replace("%20", " ") ?: id
@@ -110,7 +122,8 @@ public fun parseContactCardUri(rawUriOrText: String): ContactCardState? {
     return if (trimmed.contains("{") && trimmed.contains("}")) {
         runCatching {
             contactJson.decodeFromString(ContactCardState.serializer(), trimmed)
-        }.getOrNull()
+        }
+            .getOrNull()
     } else {
         null
     }

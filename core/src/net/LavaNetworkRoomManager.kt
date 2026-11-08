@@ -35,8 +35,8 @@ import us.tractat.kuilt.session.SeamRoomFactory
 /**
  * Concrete implementation of [NetworkRoomManager].
  *
- * Manages [CompositeLoom] or direct [Loom] room lifecycles, deterministic `min(PeerId)`
- * host/joiner convergence, and entity-scoped [MuxSeam] creation for:
+ * Manages [CompositeLoom] or direct [Loom] room lifecycles, deterministic `min(PeerId)` host/joiner
+ * convergence, and entity-scoped [MuxSeam] creation for:
  * - User Channels (`lava:user:<userId>`)
  * - Root Channels (`lava:root:<rootId>`)
  * - Document Channels (`lava:doc:<docId>`)
@@ -63,7 +63,8 @@ public class LavaNetworkRoomManager(
     override val activeRooms: StateFlow<Map<String, Room>> = _activeRoomsState.asStateFlow()
 
     private fun updateActiveRoomsState() {
-        _activeRoomsState.value = roomFlows.mapNotNull { (k, v) -> v.value?.let { k to it } }.toMap()
+        _activeRoomsState.value =
+            roomFlows.mapNotNull { (k, v) -> v.value?.let { k to it } }.toMap()
     }
 
     override fun setChannelRoomKey(channelId: String, roomKey: String?) {
@@ -80,54 +81,58 @@ public class LavaNetworkRoomManager(
         val seamView: NonClosingSeamView,
     )
 
-    override suspend fun getOrCreateRoom(channelId: String): Room = withContext(dispatcher) {
-        val roomFlow = mutex.withLock {
-            roomFlows.getOrPut(channelId) {
-                MutableStateFlow<Room?>(null).also { flow ->
-                    startRoomLifecycle(channelId, flow)
+    override suspend fun getOrCreateRoom(channelId: String): Room =
+        withContext(dispatcher) {
+            val roomFlow = mutex.withLock {
+                roomFlows.getOrPut(channelId) {
+                    MutableStateFlow<Room?>(null).also { flow ->
+                        startRoomLifecycle(channelId, flow)
+                    }
+                }
+            }
+            roomFlow.first { it != null }!!
+        }
+
+    override suspend fun getOrCreateMuxSeam(channelId: String): MuxSeam =
+        withContext(dispatcher) {
+            val existing = mutex.withLock { muxSeams[channelId] }
+            if (existing != null) return@withContext existing
+
+            val rKey = mutex.withLock { channelRoomKeys[channelId] }
+            val pattern =
+                Pattern(
+                    sessionName = channelId,
+                    maxPeers = 16,
+                    roomKey = rKey,
+                )
+            val rawSeam = loom.weave(Rendezvous.New(pattern))
+            mutex.withLock {
+                muxSeams.getOrPut(channelId) {
+                    MuxSeam(rawSeam, scope)
                 }
             }
         }
-        roomFlow.first { it != null }!!
-    }
 
-    override suspend fun getOrCreateMuxSeam(channelId: String): MuxSeam = withContext(dispatcher) {
-        val existing = mutex.withLock { muxSeams[channelId] }
-        if (existing != null) return@withContext existing
-
-        val rKey = mutex.withLock { channelRoomKeys[channelId] }
-        val pattern = Pattern(
-            sessionName = channelId,
-            maxPeers = 16,
-            roomKey = rKey,
-        )
-        val rawSeam = loom.weave(Rendezvous.New(pattern))
-        mutex.withLock {
-            muxSeams.getOrPut(channelId) {
-                MuxSeam(rawSeam, scope)
+    override suspend fun closeRoom(channelId: String): Unit =
+        withContext(dispatcher) {
+            val resources = mutex.withLock {
+                val j = roomJobs.remove(channelId)
+                val rt = roomRuntimes.remove(channelId)
+                val flow = roomFlows.remove(channelId)
+                val mux = muxSeams.remove(channelId)
+                updateActiveRoomsState()
+                ClosedRoomResources(j, rt, flow, mux)
+            }
+            resources.muxSeam?.let { runSuspendCatching { it.closeBase() } }
+            resources.job?.cancel()
+            resources.runtime?.let { rt ->
+                rt.seamView.shutdown()
+                runSuspendCatching { rt.rawSeam.close(CloseReason.Normal) }
+            }
+            resources.roomFlow?.value?.let { room ->
+                runSuspendCatching { room.leave(LeaveReason.Normal) }
             }
         }
-    }
-
-    override suspend fun closeRoom(channelId: String): Unit = withContext(dispatcher) {
-        val resources = mutex.withLock {
-            val j = roomJobs.remove(channelId)
-            val rt = roomRuntimes.remove(channelId)
-            val flow = roomFlows.remove(channelId)
-            val mux = muxSeams.remove(channelId)
-            updateActiveRoomsState()
-            ClosedRoomResources(j, rt, flow, mux)
-        }
-        resources.muxSeam?.let { runSuspendCatching { it.closeBase() } }
-        resources.job?.cancel()
-        resources.runtime?.let { rt ->
-            rt.seamView.shutdown()
-            runSuspendCatching { rt.rawSeam.close(CloseReason.Normal) }
-        }
-        resources.roomFlow?.value?.let { room ->
-            runSuspendCatching { room.leave(LeaveReason.Normal) }
-        }
-    }
 
     private data class ClosedRoomResources(
         val job: Job?,
@@ -144,11 +149,12 @@ public class LavaNetworkRoomManager(
         roomJobs[channelId] = roomJob
 
         roomScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val pattern = Pattern(
-                sessionName = sessionName,
-                maxPeers = 16,
-                roomKey = null,
-            )
+            val pattern =
+                Pattern(
+                    sessionName = sessionName,
+                    maxPeers = 16,
+                    roomKey = null,
+                )
             val rawSeam = loom.weave(Rendezvous.New(pattern))
             val seamView = NonClosingSeamView(rawSeam, roomScope)
 
@@ -159,10 +165,12 @@ public class LavaNetworkRoomManager(
             var currentRoom: Room? = null
             var currentRole: String? = null
 
-            val singleLoom = object : Loom {
-                override fun capability() = rawSeam.capability.value
-                override suspend fun weave(rendezvous: Rendezvous) = seamView.nextGeneration()
-            }
+            val singleLoom =
+                object : Loom {
+                    override fun capability() = rawSeam.capability.value
+
+                    override suspend fun weave(rendezvous: Rendezvous) = seamView.nextGeneration()
+                }
             val roomFactory = SeamRoomFactory.systemClock(loom = singleLoom, scope = roomScope)
 
             try {
@@ -179,16 +187,18 @@ public class LavaNetworkRoomManager(
                         }
                         currentRole = targetRole
 
-                        val room = if (targetRole == "HOST") {
-                            roomFactory.host(pattern = pattern, memberName = peerId)
-                        } else {
-                            val tag = LavaTag(
-                                sessionName = pattern.sessionName,
-                                peerKey = electedHost.value,
-                                roomKey = "",
-                            )
-                            roomFactory.join(tag = tag, memberName = peerId)
-                        }
+                        val room =
+                            if (targetRole == "HOST") {
+                                roomFactory.host(pattern = pattern, memberName = peerId)
+                            } else {
+                                val tag =
+                                    LavaTag(
+                                        sessionName = pattern.sessionName,
+                                        peerKey = electedHost.value,
+                                        roomKey = "",
+                                    )
+                                roomFactory.join(tag = tag, memberName = peerId)
+                            }
 
                         currentRoom = room
                         roomFlow.value = room

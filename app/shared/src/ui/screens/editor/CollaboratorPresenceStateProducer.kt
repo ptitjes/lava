@@ -23,8 +23,8 @@ import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlinx.coroutines.launch
 import kotlin.time.Clock
+import kotlinx.coroutines.launch
 
 @Inject
 public class CollaboratorPresenceStateProducer(
@@ -48,7 +48,9 @@ public class CollaboratorPresenceStateProducer(
         val onToggleRosterPopover: () -> Unit = {},
         val onClearJumpHighlight: () -> Unit = {},
         val onDisengageFollow: () -> Unit = {},
-        val broadcastCaret: (offset: Int, selectionStart: Int?, selectionEnd: Int?) -> Unit = { _, _, _ -> },
+        val broadcastCaret: (offset: Int, selectionStart: Int?, selectionEnd: Int?) -> Unit =
+            { _, _, _ ->
+            },
     ) : CircuitUiState
 
     @Composable
@@ -60,13 +62,16 @@ public class CollaboratorPresenceStateProducer(
     ): State {
         val scope = rememberStableCoroutineScope()
 
-        val presenceState by presenceService.observePresenceState(docId).collectAsRetainedState(
-            PresenceState(
-                docId = docId,
-                localPeerId = presenceService.localPeerId,
-                remoteCarets = emptyList(),
-            ),
-        )
+        val presenceState by
+            presenceService
+                .observePresenceState(docId)
+                .collectAsRetainedState(
+                    PresenceState(
+                        docId = docId,
+                        localPeerId = presenceService.localPeerId,
+                        remoteCarets = emptyList(),
+                    ),
+                )
 
         var currentDensity by retain { mutableStateOf(PresenceDensity.FullAwareness) }
         var isIncognitoMode by retain { mutableStateOf(false) }
@@ -78,7 +83,9 @@ public class CollaboratorPresenceStateProducer(
         // Follow mode leader scroll tracking
         LaunchedEffect(currentFollowingPeerId, presenceState.remoteCarets, rope) {
             val followedId = currentFollowingPeerId ?: return@LaunchedEffect
-            val followedCaret = presenceState.remoteCarets.firstOrNull { it.peerId == followedId } ?: return@LaunchedEffect
+            val followedCaret =
+                presenceState.remoteCarets.firstOrNull { it.peerId == followedId }
+                    ?: return@LaunchedEffect
             val currentRope = rope ?: return@LaunchedEffect
             val resolvedIdx = followedCaret.resolveOffset(currentRope)
             if (currentRope.blocks.isNotEmpty()) {
@@ -92,52 +99,69 @@ public class CollaboratorPresenceStateProducer(
             }
         }
 
-        val (roster, markers) = remember(presenceState.remoteCarets, rope, currentFollowingPeerId) {
-            val currentRope = rope
-            val blockRanges = currentRope?.blocks?.map { b ->
-                val endExcl = if (b.charRange.isEmpty()) b.charRange.first + 1 else b.charRange.last + 2
-                b.id.id.toString() to (b.charRange.first until endExcl)
-            } ?: emptyList()
-            val now = Clock.System.now().toEpochMilliseconds()
-            val rosterItems = presenceState.remoteCarets.map { caret ->
-                val resolvedOffset = currentRope?.let { caret.resolveOffset(it) } ?: caret.offset
-                val lifecycle = PresenceLifecycleCalculator.computeState(caret.lastActiveTimestamp, now)
-                val targetBlockId = FollowModeCoordinator.findTargetBlockId(resolvedOffset, blockRanges)
-                CollaboratorRosterItem(
-                    peerId = caret.peerId,
-                    displayName = caret.displayName,
-                    colorSlot = caret.colorIndex,
-                    pingLatencyMs = caret.pingLatencyMs,
-                    activeBlockId = targetBlockId,
-                    cursorOffset = resolvedOffset,
-                    lastActiveTimestamp = caret.lastActiveTimestamp,
-                    lifecycleState = lifecycle,
-                    isFollowed = caret.peerId == currentFollowingPeerId,
-                )
+        val (roster, markers) =
+            remember(presenceState.remoteCarets, rope, currentFollowingPeerId) {
+                val currentRope = rope
+                val blockRanges =
+                    currentRope?.blocks?.map { b ->
+                        val endExcl =
+                            if (b.charRange.isEmpty()) b.charRange.first + 1
+                            else b.charRange.last + 2
+                        b.id.id.toString() to (b.charRange.first until endExcl)
+                    } ?: emptyList()
+                val now = Clock.System.now().toEpochMilliseconds()
+                val rosterItems =
+                    presenceState.remoteCarets.map { caret ->
+                        val resolvedOffset =
+                            currentRope?.let { caret.resolveOffset(it) } ?: caret.offset
+                        val lifecycle =
+                            PresenceLifecycleCalculator.computeState(caret.lastActiveTimestamp, now)
+                        val targetBlockId =
+                            FollowModeCoordinator.findTargetBlockId(resolvedOffset, blockRanges)
+                        CollaboratorRosterItem(
+                            peerId = caret.peerId,
+                            displayName = caret.displayName,
+                            colorSlot = caret.colorIndex,
+                            pingLatencyMs = caret.pingLatencyMs,
+                            activeBlockId = targetBlockId,
+                            cursorOffset = resolvedOffset,
+                            lastActiveTimestamp = caret.lastActiveTimestamp,
+                            lifecycleState = lifecycle,
+                            isFollowed = caret.peerId == currentFollowingPeerId,
+                        )
+                    }
+                val scrollbarMarkers =
+                    presenceState.remoteCarets.map { caret ->
+                        val resolvedOffset =
+                            currentRope?.let { caret.resolveOffset(it) } ?: caret.offset
+                        val normalizedPos =
+                            currentRope?.let {
+                                ScrollbarMarkerCalculator.calculateNormalizedPosition(
+                                    resolvedOffset,
+                                    it.length,
+                                )
+                            } ?: 0f
+                        val targetBlockId =
+                            FollowModeCoordinator.findTargetBlockId(resolvedOffset, blockRanges)
+                        ScrollbarMarker(
+                            peerId = caret.peerId,
+                            colorSlot = caret.colorIndex,
+                            normalizedPosition = normalizedPos,
+                            blockId = targetBlockId,
+                        )
+                    }
+                rosterItems to scrollbarMarkers
             }
-            val scrollbarMarkers = presenceState.remoteCarets.map { caret ->
-                val resolvedOffset = currentRope?.let { caret.resolveOffset(it) } ?: caret.offset
-                val normalizedPos = currentRope?.let {
-                    ScrollbarMarkerCalculator.calculateNormalizedPosition(resolvedOffset, it.length)
-                } ?: 0f
-                val targetBlockId = FollowModeCoordinator.findTargetBlockId(resolvedOffset, blockRanges)
-                ScrollbarMarker(
-                    peerId = caret.peerId,
-                    colorSlot = caret.colorIndex,
-                    normalizedPosition = normalizedPos,
-                    blockId = targetBlockId,
-                )
-            }
-            rosterItems to scrollbarMarkers
-        }
 
         // Presence Density Mode filtering
-        val filteredMarkers = remember(markers, currentDensity) {
-            when (currentDensity) {
-                PresenceDensity.FullAwareness, PresenceDensity.SubtleGutter -> markers
-                PresenceDensity.DistractionFree -> emptyList()
+        val filteredMarkers =
+            remember(markers, currentDensity) {
+                when (currentDensity) {
+                    PresenceDensity.FullAwareness,
+                    PresenceDensity.SubtleGutter -> markers
+                    PresenceDensity.DistractionFree -> emptyList()
+                }
             }
-        }
 
         val jumpToPeer: (String) -> Unit = { peerId ->
             val caret = presenceState.remoteCarets.firstOrNull { it.peerId == peerId }
@@ -186,7 +210,11 @@ public class CollaboratorPresenceStateProducer(
         var lastBroadcastEnd by retain { mutableStateOf<Int?>(null) }
 
         val broadcastCaret: (Int, Int?, Int?) -> Unit = { offset, start, end ->
-            if (offset != lastBroadcastOffset || start != lastBroadcastStart || end != lastBroadcastEnd) {
+            if (
+                offset != lastBroadcastOffset ||
+                    start != lastBroadcastStart ||
+                    end != lastBroadcastEnd
+            ) {
                 lastBroadcastOffset = offset
                 lastBroadcastStart = start
                 lastBroadcastEnd = end

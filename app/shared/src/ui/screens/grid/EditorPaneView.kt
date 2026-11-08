@@ -25,8 +25,8 @@ import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
- * An individual editor pane (a leaf node in the BSP grid) containing
- * its tab strip, active document viewport, and quadrant docking drop target.
+ * An individual editor pane (a leaf node in the BSP grid) containing its tab strip, active document
+ * viewport, and quadrant docking drop target.
  */
 @Composable
 public fun EditorPaneView(
@@ -58,33 +58,41 @@ public fun EditorPaneView(
         }
     }
 
-    val isThisLeafHovered = draggedTab != null && (hoveredLeafId == leaf.id || localHoveredQuadrant != null)
-    val activeQuadrant = if (isThisLeafHovered) (draggedTabQuadrant ?: localHoveredQuadrant) else null
+    val isThisLeafHovered =
+        draggedTab != null && (hoveredLeafId == leaf.id || localHoveredQuadrant != null)
+    val activeQuadrant =
+        if (isThisLeafHovered) (draggedTabQuadrant ?: localHoveredQuadrant) else null
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.surfaceContainer)
-            .onSizeChanged { paneSize = it }
-            .pointerInput(leaf.id, draggedTab) {
-                if (draggedTab != null) {
-                    detectDragGestures(
-                        onDrag = { change, _ ->
-                            val quadrant = calculateQuadrant(change.position, paneSize)
-                            localHoveredQuadrant = quadrant
-                            eventSink(EditorGridScreen.Event.UpdateTabDrag(leaf.id, quadrant))
-                        },
-                        onDragEnd = {
-                            eventSink(EditorGridScreen.Event.EndTabDrag(leaf.id, localHoveredQuadrant ?: DockQuadrant.CENTER))
-                            localHoveredQuadrant = null
-                        },
-                        onDragCancel = {
-                            eventSink(EditorGridScreen.Event.EndTabDrag(null, null))
-                            localHoveredQuadrant = null
-                        },
-                    )
-                }
-            }
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(colors.surfaceContainer)
+                .onSizeChanged { paneSize = it }
+                .pointerInput(leaf.id, draggedTab) {
+                    if (draggedTab != null) {
+                        detectDragGestures(
+                            onDrag = { change, _ ->
+                                val quadrant = calculateQuadrant(change.position, paneSize)
+                                localHoveredQuadrant = quadrant
+                                eventSink(EditorGridScreen.Event.UpdateTabDrag(leaf.id, quadrant))
+                            },
+                            onDragEnd = {
+                                eventSink(
+                                    EditorGridScreen.Event.EndTabDrag(
+                                        leaf.id,
+                                        localHoveredQuadrant ?: DockQuadrant.CENTER,
+                                    ),
+                                )
+                                localHoveredQuadrant = null
+                            },
+                            onDragCancel = {
+                                eventSink(EditorGridScreen.Event.EndTabDrag(null, null))
+                                localHoveredQuadrant = null
+                            },
+                        )
+                    }
+                },
     ) {
         // Tab Header Strip
         EditorTabBar(
@@ -95,10 +103,7 @@ public fun EditorPaneView(
 
         // Main Document Editor Content Area
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxSize()
-                .background(colors.surface),
+            modifier = Modifier.weight(1f).fillMaxSize().background(colors.surface),
             contentAlignment = Alignment.Center,
         ) {
             val activeTab = leaf.activeTab
@@ -107,7 +112,11 @@ public fun EditorPaneView(
                     editorContent(activeTab)
                 } else {
                     CircuitContent(
-                        screen = DocumentEditorScreen(rootId = activeTab.rootId, docId = activeTab.docId),
+                        screen =
+                            DocumentEditorScreen(
+                                rootId = activeTab.rootId,
+                                docId = activeTab.docId,
+                            ),
                         key = activeTab.id,
                     )
                 }

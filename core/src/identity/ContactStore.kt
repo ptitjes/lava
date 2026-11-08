@@ -30,9 +30,8 @@ import us.tractat.kuilt.crdt.ReplicaId
 /**
  * Storage and reactive management of verified contacts ([ContactCard]s).
  *
- * Models the Peer Keyring as an immutable Quilted [LWWMap] CRDT supporting
- * adding, removing, and causally merging verified contact cards, persisted
- * atomically to [DurableStore].
+ * Models the Peer Keyring as an immutable Quilted [LWWMap] CRDT supporting adding, removing, and
+ * causally merging verified contact cards, persisted atomically to [DurableStore].
  */
 public interface ContactStore : AutoCloseable {
     override fun close() {}
@@ -103,11 +102,15 @@ public class LavaContactStore(
     }
 
     private suspend fun resolveLocalDeviceId(): String {
-        cachedLocalDeviceId?.let { return it }
-        val id = runCatching {
-            val keyPair = identityStore.getLocalDeviceKeyPair()
-            keyPair.signingPublicKeyBytes.toHexString().take(16)
-        }.getOrNull() ?: "local-peer"
+        cachedLocalDeviceId?.let {
+            return it
+        }
+        val id =
+            runCatching {
+                val keyPair = identityStore.getLocalDeviceKeyPair()
+                keyPair.signingPublicKeyBytes.toHexString().take(16)
+            }
+                .getOrNull() ?: "local-peer"
         cachedLocalDeviceId = id
         return id
     }
@@ -126,16 +129,18 @@ public class LavaContactStore(
             if (bytes != null) {
                 val text = bytes.decodeToString()
                 try {
-                    map = json.decodeFromString(
-                        LWWMap.serializer(String.serializer(), ContactCard.serializer()),
-                        text,
-                    )
-                } catch (_: Exception) {
-                    try {
-                        val legacyList = json.decodeFromString(
-                            ListSerializer(ContactCardState.serializer()),
+                    map =
+                        json.decodeFromString(
+                            LWWMap.serializer(String.serializer(), ContactCard.serializer()),
                             text,
                         )
+                } catch (_: Exception) {
+                    try {
+                        val legacyList =
+                            json.decodeFromString(
+                                ListSerializer(ContactCardState.serializer()),
+                                text,
+                            )
                         val localDeviceId = resolveLocalDeviceId()
                         for (item in legacyList) {
                             val card = item.toCard()
@@ -162,10 +167,13 @@ public class LavaContactStore(
     }
 
     private suspend fun saveContactsInternal(map: LWWMap<String, ContactCard>) {
-        val bytes = json.encodeToString(
-            LWWMap.serializer(String.serializer(), ContactCard.serializer()),
-            map,
-        ).encodeToByteArray()
+        val bytes =
+            json
+                .encodeToString(
+                    LWWMap.serializer(String.serializer(), ContactCard.serializer()),
+                    map,
+                )
+                .encodeToByteArray()
         store.writeAtomically(StoreKey("identity/contacts.json"), bytes)
     }
 
@@ -174,7 +182,8 @@ public class LavaContactStore(
             ensureContactsLoaded()
             val localDeviceId = resolveLocalDeviceId()
             lamportClock++
-            val patch = _contacts.value.set(ReplicaId(localDeviceId), lamportClock, contact.userId, contact)
+            val patch =
+                _contacts.value.set(ReplicaId(localDeviceId), lamportClock, contact.userId, contact)
             val updated = _contacts.value.piece(patch.delta)
             _contacts.value = updated
             updateTrustedContactsState(updated)

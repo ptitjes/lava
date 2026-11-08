@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.TreeState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,10 +27,10 @@ import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
-import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Replicates a Root's [TreeState] over tag 0x00 of the Root Channel (`lava:root:<rootId>`) [MuxSeam].
+ * Replicates a Root's [TreeState] over tag 0x00 of the Root Channel (`lava:root:<rootId>`)
+ * [MuxSeam].
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -46,46 +47,52 @@ public class TreeReplicationService(
 
     private var treeQuilter: Quilter<TreeState<LavaNodeKind, LavaNodeMetadata>>? = null
     private val json = Json { ignoreUnknownKeys = true }
-    private val serializer = TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
+    private val serializer =
+        TreeState.serializer(LavaNodeKind.serializer(), LavaNodeMetadata.serializer())
 
     public companion object {
         public const val TAG_TREE: Byte = 0x00
     }
 
-    public suspend fun start(): Unit = withContext(dispatcher) {
-        mutex.withLock {
-            if (isStarted) return@withLock
-            isStarted = true
+    public suspend fun start(): Unit =
+        withContext(dispatcher) {
+            mutex.withLock {
+                if (isStarted) return@withLock
+                isStarted = true
 
-            val channelId = NetworkRoomManager.rootChannelId(rootId)
-            val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
-            val subSeam = muxSeam.channel(TAG_TREE)
+                val channelId = NetworkRoomManager.rootChannelId(rootId)
+                val muxSeam = networkRoomManager.getOrCreateMuxSeam(channelId)
+                val subSeam = muxSeam.channel(TAG_TREE)
 
-            setupTreeQuilter(subSeam)
+                setupTreeQuilter(subSeam)
+            }
         }
-    }
 
     private suspend fun setupTreeQuilter(seam: Seam) {
         val initialBytes = treeStore.encodeTreeState(rootId)
-        val initialTree = if (initialBytes != null) {
-            runCatching {
-                json.decodeFromString(serializer, initialBytes.decodeToString())
-            }.getOrDefault(TreeState())
-        } else {
-            TreeState()
-        }
+        val initialTree =
+            if (initialBytes != null) {
+                runCatching {
+                        json.decodeFromString(serializer, initialBytes.decodeToString())
+                    }
+                    .getOrDefault(TreeState())
+            } else {
+                TreeState()
+            }
 
-        val qConfig = QuilterConfig(
-            antiEntropyInterval = 50.milliseconds,
-            resendRetryInterval = 50.milliseconds,
-        )
-        val quilter = Quilter(
-            seam = seam,
-            initial = initialTree,
-            valueSerializer = serializer,
-            scope = scope,
-            config = qConfig,
-        )
+        val qConfig =
+            QuilterConfig(
+                antiEntropyInterval = 50.milliseconds,
+                resendRetryInterval = 50.milliseconds,
+            )
+        val quilter =
+            Quilter(
+                seam = seam,
+                initial = initialTree,
+                valueSerializer = serializer,
+                scope = scope,
+                config = qConfig,
+            )
         treeQuilter = quilter
 
         var isApplyingRemote = false
@@ -110,7 +117,8 @@ public class TreeReplicationService(
                     if (bytes != null) {
                         val current = runCatching {
                             json.decodeFromString(serializer, bytes.decodeToString())
-                        }.getOrNull()
+                        }
+                            .getOrNull()
                         if (current != null && current != quilter.state.value) {
                             runSuspendCatching {
                                 quilter.apply(Patch(current))

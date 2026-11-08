@@ -19,17 +19,29 @@ public data class RootAccessPolicyScreen(
 
     public sealed interface Event : CircuitUiEvent {
         public data class GrantRole(val userId: String, val role: AccessRole) : Event
+
         public data object OpenAddMemberDialog : Event
+
         public data object DismissAddMemberDialog : Event
+
         public data class UpdateAddMemberInput(val userId: String) : Event
+
         public data class UpdateAddMemberRole(val role: AccessRole) : Event
+
         public data class SelectContactToAdd(val contact: ContactCardItemState?) : Event
+
         public data class AddMember(val userId: String, val role: AccessRole) : Event
+
         public data object CopyInviteUri : Event
+
         public data class RequestRevokeMember(val member: MemberPolicyItemState) : Event
+
         public data object DismissRevokeConfirmation : Event
+
         public data class ConfirmRevokeMember(val userId: String) : Event
+
         public data object DismissDialog : Event
+
         public data object Dismiss : Event
     }
 
@@ -53,7 +65,9 @@ public data class RootAccessPolicyScreen(
         val revokedUserId: String,
         val encapsulatedMembers: List<String> = emptyList(),
     ) {
-        public constructor(ratchet: KeyRatchetState) : this(
+        public constructor(
+            ratchet: KeyRatchetState,
+        ) : this(
             newEpoch = ratchet.newEpoch,
             previousEpoch = ratchet.previousEpoch,
             revokedUserId = ratchet.revokedUserId,
@@ -76,17 +90,36 @@ public data class RootAccessPolicyScreen(
         val revocationExplanation: String = DEFAULT_REVOCATION_EXPLANATION,
         val eventSink: (Event) -> Unit,
     ) : CircuitUiState {
-        public val epochRotationFeedback: EpochRotationFeedback? get() = rotationFeedback
+        public val epochRotationFeedback: EpochRotationFeedback?
+            get() = rotationFeedback
 
-        public val isAddMemberDialogOpen: Boolean get() = dialog is Dialog.AddMember
-        public val addMemberUserIdInput: String get() = (dialog as? Dialog.AddMember)?.userIdInput ?: ""
-        public val addMemberRole: AccessRole get() = (dialog as? Dialog.AddMember)?.role ?: AccessRole.Editor
-        public val selectedContactToAdd: ContactCardItemState? get() = (dialog as? Dialog.AddMember)?.selectedContact
-        public val revocationTarget: MemberPolicyItemState? get() = (dialog as? Dialog.ConfirmRevoke)?.target
-        public val isRevoking: Boolean get() = (dialog as? Dialog.ConfirmRevoke)?.isRevoking ?: false
-        public val lastRatchetResult: KeyRatchetState? get() = rotationFeedback?.let {
-            KeyRatchetState(it.newEpoch, it.previousEpoch, it.revokedUserId, it.encapsulatedMembers)
-        }
+        public val isAddMemberDialogOpen: Boolean
+            get() = dialog is Dialog.AddMember
+
+        public val addMemberUserIdInput: String
+            get() = (dialog as? Dialog.AddMember)?.userIdInput ?: ""
+
+        public val addMemberRole: AccessRole
+            get() = (dialog as? Dialog.AddMember)?.role ?: AccessRole.Editor
+
+        public val selectedContactToAdd: ContactCardItemState?
+            get() = (dialog as? Dialog.AddMember)?.selectedContact
+
+        public val revocationTarget: MemberPolicyItemState?
+            get() = (dialog as? Dialog.ConfirmRevoke)?.target
+
+        public val isRevoking: Boolean
+            get() = (dialog as? Dialog.ConfirmRevoke)?.isRevoking ?: false
+
+        public val lastRatchetResult: KeyRatchetState?
+            get() = rotationFeedback?.let {
+                KeyRatchetState(
+                    it.newEpoch,
+                    it.previousEpoch,
+                    it.revokedUserId,
+                    it.encapsulatedMembers,
+                )
+            }
     }
 }
 

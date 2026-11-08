@@ -10,7 +10,8 @@ import us.tractat.kuilt.core.Tag
 import us.tractat.kuilt.websocket.WebSocketAdvertisement
 
 /**
- * Authoritative bearer secret derivation and [Pattern]/[Tag] construction for Lava network sessions.
+ * Authoritative bearer secret derivation and [Pattern]/[Tag] construction for Lava network
+ * sessions.
  */
 public object LavaRendezvous {
     public const val SERVICE_TYPE: String = "_lava._tcp"
@@ -18,8 +19,8 @@ public object LavaRendezvous {
     public typealias ParsedRootInviteUri = RootInviteState
 
     /**
-     * Derives a deterministic roomKey bearer secret from an ephemeral rendezvous token
-     * during Device Pairing.
+     * Derives a deterministic roomKey bearer secret from an ephemeral rendezvous token during
+     * Device Pairing.
      */
     @OptIn(ExperimentalStdlibApi::class)
     public fun derivePairingRoomKey(rendezvousToken: String): String {
@@ -29,8 +30,8 @@ public object LavaRendezvous {
     }
 
     /**
-     * Derives a deterministic roomKey bearer secret from the active Root Content Key
-     * and Key Epoch digest during Shared Root synchronization.
+     * Derives a deterministic roomKey bearer secret from the active Root Content Key and Key Epoch
+     * digest during Shared Root synchronization.
      */
     @OptIn(ExperimentalStdlibApi::class)
     public fun deriveSharedRootRoomKey(
@@ -40,7 +41,8 @@ public object LavaRendezvous {
     ): String {
         require(rootId.isNotBlank()) { "rootId must not be blank" }
         require(contentKey.isNotEmpty()) { "contentKey must not be empty" }
-        val input = "lava:root:$rootId:epoch:$keyEpoch:key:${contentKey.toHexString()}".encodeToByteArray()
+        val input =
+            "lava:root:$rootId:epoch:$keyEpoch:key:${contentKey.toHexString()}".encodeToByteArray()
         return sha256(input).toHexString()
     }
 
@@ -107,22 +109,32 @@ public object LavaRendezvous {
         val base = "lava:pair?r=$rendezvousToken&k=$publicKeyHex&exp=$expiresAt"
         val withFp = if (deviceFingerprint.isNotBlank()) "$base&fp=$deviceFingerprint" else base
         val withSas = if (sasCode.isNotBlank()) "$withFp&sas=$sasCode" else withFp
-        return if (!wsEndpoint.isNullOrBlank()) "$withSas&addr=${wsEndpoint.replace(" ", "%20")}" else withSas
+        return if (!wsEndpoint.isNullOrBlank()) "$withSas&addr=${wsEndpoint.replace(" ", "%20")}"
+        else withSas
     }
 
-    public fun parsePairingUri(uriOrText: String): io.github.ptitjes.lava.core.repository.PairingPayloadState? {
+    public fun parsePairingUri(
+        uriOrText: String,
+    ): io.github.ptitjes.lava.core.repository.PairingPayloadState? {
         val trimmed = uriOrText.trim()
         if (!trimmed.startsWith("lava:pair?")) return null
         val query = trimmed.substringAfter("lava:pair?")
-        val params = query.split("&").associate { param ->
-            val parts = param.split("=", limit = 2)
-            if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
-        }
+        val params =
+            query.split("&").associate { param ->
+                val parts = param.split("=", limit = 2)
+                if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
+            }
         val token = params["r"]?.takeIf { it.isNotBlank() } ?: return null
         val key = params["k"]?.takeIf { it.isNotBlank() } ?: return null
         val exp = params["exp"]?.toLongOrNull() ?: 0L
-        val fp = params["fp"] ?: (if (key.length >= 16) key.take(16).chunked(4).joinToString("-").uppercase() else "")
-        val sas = params["sas"] ?: (if (key.length >= 8) key.take(8).chunked(4).joinToString("-").uppercase() else "")
+        val fp =
+            params["fp"]
+                ?: (if (key.length >= 16) key.take(16).chunked(4).joinToString("-").uppercase()
+                else "")
+        val sas =
+            params["sas"]
+                ?: (if (key.length >= 8) key.take(8).chunked(4).joinToString("-").uppercase()
+                else "")
         return io.github.ptitjes.lava.core.repository.PairingPayloadState(
             rendezvousToken = token,
             masterPublicKeyHex = key,
@@ -137,11 +149,12 @@ public object LavaRendezvous {
         rootId: String,
         name: String,
         roomKey: String,
-    ): String = formatRootInviteUri(
-        rootId = rootId,
-        rootName = name,
-        roomKey = roomKey,
-    )
+    ): String =
+        formatRootInviteUri(
+            rootId = rootId,
+            rootName = name,
+            roomKey = roomKey,
+        )
 
     public fun formatRootInviteUri(
         rootId: String,
@@ -151,17 +164,19 @@ public object LavaRendezvous {
     ): String {
         val encodedName = rootName.replace(" ", "%20")
         val base = "lava:root?id=$rootId&name=$encodedName&key=$roomKey"
-        return if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}" else base
+        return if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}"
+        else base
     }
 
     public fun parseRootInviteUri(uriOrText: String): RootInviteState? {
         val trimmed = uriOrText.trim()
         if (!trimmed.startsWith("lava:root?")) return null
         val query = trimmed.substringAfter("lava:root?")
-        val params = query.split("&").associate { param ->
-            val parts = param.split("=", limit = 2)
-            if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
-        }
+        val params =
+            query.split("&").associate { param ->
+                val parts = param.split("=", limit = 2)
+                if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
+            }
         val id = params["id"]?.takeIf { it.isNotBlank() } ?: return null
         val name = params["name"]?.replace("%20", " ")?.takeIf { it.isNotBlank() } ?: id
         val key = params["key"] ?: ""
@@ -178,8 +193,9 @@ public object LavaRendezvous {
 
     /**
      * Create a [Rendezvous.Existing] for joining a shared root from its invite parameters.
-     * Populates [WebSocketAdvertisement] with the host's [hostPeerId] (`serverPeerId`) and [roomKey]
-     * so `KtorClientLoom` handshake validation succeeds when dialing another peer's Peer Host Endpoint.
+     * Populates [WebSocketAdvertisement] with the host's [hostPeerId] (`serverPeerId`) and
+     * [roomKey] so `KtorClientLoom` handshake validation succeeds when dialing another peer's Peer
+     * Host Endpoint.
      */
     public fun createExistingRendezvous(
         rootId: String,
@@ -188,8 +204,12 @@ public object LavaRendezvous {
         hostPeerId: String? = null,
     ): Rendezvous.Existing {
         val sessionName = if (rootId.startsWith("lava:")) rootId else "lava:root:$rootId"
-        val resolvedPeerId = hostPeerId?.takeIf { it.isNotBlank() } ?: "host-${rootId.removePrefix("lava:root:")}"
-        return if (!wsEndpoint.isNullOrBlank() && (wsEndpoint.startsWith("ws://") || wsEndpoint.startsWith("wss://"))) {
+        val resolvedPeerId =
+            hostPeerId?.takeIf { it.isNotBlank() } ?: "host-${rootId.removePrefix("lava:root:")}"
+        return if (
+            !wsEndpoint.isNullOrBlank() &&
+                (wsEndpoint.startsWith("ws://") || wsEndpoint.startsWith("wss://"))
+        ) {
             Rendezvous.Existing(
                 WebSocketAdvertisement(
                     url = wsEndpoint,
@@ -209,9 +229,7 @@ public object LavaRendezvous {
         }
     }
 
-    /**
-     * Create a [Rendezvous.Existing] directly from a parsed [RootInviteState].
-     */
+    /** Create a [Rendezvous.Existing] directly from a parsed [RootInviteState]. */
     public fun createExistingRendezvous(invite: RootInviteState): Rendezvous.Existing =
         createExistingRendezvous(
             rootId = invite.rootId,
@@ -220,9 +238,7 @@ public object LavaRendezvous {
             hostPeerId = invite.hostPeerId,
         )
 
-    /**
-     * Append query parameters `room` and `session` to a WebSocket URL if not already present.
-     */
+    /** Append query parameters `room` and `session` to a WebSocket URL if not already present. */
     public fun enrichWebSocketUrl(
         url: String,
         roomKey: String?,
@@ -247,9 +263,7 @@ public object LavaRendezvous {
     }
 }
 
-/**
- * Standard [Tag] implementation holding session credentials and bearer secrets.
- */
+/** Standard [Tag] implementation holding session credentials and bearer secrets. */
 public data class LavaTag(
     override val sessionName: String,
     override val peerKey: String,
@@ -264,11 +278,14 @@ public data class RootInviteState(
     public val wsEndpoint: String? = null,
     public val hostPeerId: String? = null,
 ) {
-    public val rootName: String get() = name
+    public val rootName: String
+        get() = name
+
     public val inviteUri: String
-        get() = LavaRendezvous.formatRootInviteUri(
-            rootId = rootId,
-            rootName = name,
-            roomKey = roomKey,
-        )
+        get() =
+            LavaRendezvous.formatRootInviteUri(
+                rootId = rootId,
+                rootName = name,
+                roomKey = roomKey,
+            )
 }

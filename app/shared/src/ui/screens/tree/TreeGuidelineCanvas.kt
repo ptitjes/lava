@@ -27,9 +27,7 @@ public fun TreeGuidelineCanvas(
     val totalWidth = indentStep * depth
 
     Canvas(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(totalWidth)
+        modifier = modifier.fillMaxHeight().width(totalWidth),
     ) {
         val stepPx = indentStep.toPx()
         val h = size.height

@@ -1,12 +1,10 @@
 package io.github.ptitjes.lava.core.navigation
 
-import kotlinx.serialization.Serializable
 import kotlin.math.abs
 import kotlin.time.Clock
+import kotlinx.serialization.Serializable
 
-/**
- * A snapshot position within a document navigation history.
- */
+/** A snapshot position within a document navigation history. */
 @Serializable
 public data class NavPosition(
     val rootId: String,
@@ -20,12 +18,12 @@ public data class NavPosition(
 )
 
 /**
- * Manages bidirectional navigation history (`backStack` and `forwardStack`)
- * with spatial and temporal coalescing rules.
+ * Manages bidirectional navigation history (`backStack` and `forwardStack`) with spatial and
+ * temporal coalescing rules.
  *
- * Consecutive navigation / scrolls within the same document inside a 10-second window
- * or within 3 adjacent blocks coalesce into a single history entry, preventing stack flooding
- * while preserving intentional jumps across documents or sections.
+ * Consecutive navigation / scrolls within the same document inside a 10-second window or within 3
+ * adjacent blocks coalesce into a single history entry, preventing stack flooding while preserving
+ * intentional jumps across documents or sections.
  */
 public class NavigationHistoryManager(
     public val maxHistorySize: Int = 100,
@@ -36,16 +34,22 @@ public class NavigationHistoryManager(
     private val _forwardStack = mutableListOf<NavPosition>()
     private var _currentPosition: NavPosition? = null
 
-    public val backStack: List<NavPosition> get() = _backStack.toList()
-    public val forwardStack: List<NavPosition> get() = _forwardStack.toList()
-    public val currentPosition: NavPosition? get() = _currentPosition
+    public val backStack: List<NavPosition>
+        get() = _backStack.toList()
 
-    public val canGoBack: Boolean get() = _backStack.isNotEmpty()
-    public val canGoForward: Boolean get() = _forwardStack.isNotEmpty()
+    public val forwardStack: List<NavPosition>
+        get() = _forwardStack.toList()
 
-    /**
-     * Record a new navigation position, applying spatial and temporal coalescing rules.
-     */
+    public val currentPosition: NavPosition?
+        get() = _currentPosition
+
+    public val canGoBack: Boolean
+        get() = _backStack.isNotEmpty()
+
+    public val canGoForward: Boolean
+        get() = _forwardStack.isNotEmpty()
+
+    /** Record a new navigation position, applying spatial and temporal coalescing rules. */
     public fun recordNavigation(
         position: NavPosition,
         now: Long = position.timestamp,
@@ -57,19 +61,21 @@ public class NavigationHistoryManager(
         }
 
         // If identical position, do not modify stack
-        if (current.rootId == position.rootId &&
-            current.docId == position.docId &&
-            current.blockId == position.blockId &&
-            current.headingFragment == position.headingFragment &&
-            current.scrollOffset == position.scrollOffset &&
-            current.blockIndex == position.blockIndex
+        if (
+            current.rootId == position.rootId &&
+                current.docId == position.docId &&
+                current.blockId == position.blockId &&
+                current.headingFragment == position.headingFragment &&
+                current.scrollOffset == position.scrollOffset &&
+                current.blockIndex == position.blockIndex
         ) {
             return
         }
 
         val isSameDoc = current.rootId == position.rootId && current.docId == position.docId
         val isWithinTime = (now - current.timestamp) in 0..coalescingWindowMs
-        val isWithinBlockDistance = abs(position.blockIndex - current.blockIndex) <= coalescingBlockDistance
+        val isWithinBlockDistance =
+            abs(position.blockIndex - current.blockIndex) <= coalescingBlockDistance
         val shouldCoalesce = isSameDoc && (isWithinTime || isWithinBlockDistance)
 
         if (shouldCoalesce) {
@@ -118,9 +124,7 @@ public class NavigationHistoryManager(
         return next
     }
 
-    /**
-     * Get MRU list of unique visited documents (for quick switching / Ctrl+Tab / Cmd+E).
-     */
+    /** Get MRU list of unique visited documents (for quick switching / Ctrl+Tab / Cmd+E). */
     public fun recentDocuments(): List<NavPosition> {
         val all = mutableListOf<NavPosition>()
         _currentPosition?.let { all.add(it) }
@@ -129,9 +133,7 @@ public class NavigationHistoryManager(
         return all.distinctBy { "${it.rootId}:${it.docId}" }
     }
 
-    /**
-     * Clear all navigation history.
-     */
+    /** Clear all navigation history. */
     public fun clear() {
         _backStack.clear()
         _forwardStack.clear()

@@ -52,31 +52,35 @@ public class PeerKeyringPresenter(
             )
         }
 
-        val filteredContacts = remember(contactsState.contactItems, searchQuery) {
-            if (searchQuery.isBlank()) {
-                contactsState.contactItems
-            } else {
-                val q = searchQuery.trim().lowercase()
-                contactsState.contactItems.filter { item ->
-                    item.displayName.lowercase().contains(q) ||
-                        item.userId.lowercase().contains(q) ||
-                        item.formattedFingerprint.lowercase().contains(q)
+        val filteredContacts =
+            remember(contactsState.contactItems, searchQuery) {
+                if (searchQuery.isBlank()) {
+                    contactsState.contactItems
+                } else {
+                    val q = searchQuery.trim().lowercase()
+                    contactsState.contactItems.filter { item ->
+                        item.displayName.lowercase().contains(q) ||
+                            item.userId.lowercase().contains(q) ||
+                            item.formattedFingerprint.lowercase().contains(q)
+                    }
                 }
             }
-        }
 
-        val dialog = when (activeDialog) {
-            ActiveDialog.SHARE -> PeerKeyringScreen.Dialog.ShareCard(
-                uri = contactsState.localContactCardUri,
-                fingerprint = contactsState.localFingerprint,
-            )
-            ActiveDialog.IMPORT -> PeerKeyringScreen.Dialog.ImportCard(
-                form = importFormState,
-                inputText = importFormState.inputText,
-                errorMessage = importFormState.errorMessage,
-            )
-            null -> null
-        }
+        val dialog =
+            when (activeDialog) {
+                ActiveDialog.SHARE ->
+                    PeerKeyringScreen.Dialog.ShareCard(
+                        uri = contactsState.localContactCardUri,
+                        fingerprint = contactsState.localFingerprint,
+                    )
+                ActiveDialog.IMPORT ->
+                    PeerKeyringScreen.Dialog.ImportCard(
+                        form = importFormState,
+                        inputText = importFormState.inputText,
+                        errorMessage = importFormState.errorMessage,
+                    )
+                null -> null
+            }
 
         return PeerKeyringScreen.State(
             localUser = contactsState.localUser,

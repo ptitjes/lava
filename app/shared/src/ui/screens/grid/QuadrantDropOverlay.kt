@@ -14,9 +14,7 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
-/**
- * Visual quadrant docking overlay displayed when a tab is being dragged over a leaf pane.
- */
+/** Visual quadrant docking overlay displayed when a tab is being dragged over a leaf pane. */
 @Composable
 public fun QuadrantDropOverlay(
     activeQuadrant: DockQuadrant?,
@@ -33,50 +31,50 @@ public fun QuadrantDropOverlay(
         when (activeQuadrant) {
             DockQuadrant.CENTER -> {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(highlightColor, shape)
-                        .border(2.dp, borderColor, shape)
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .background(highlightColor, shape)
+                            .border(2.dp, borderColor, shape),
                 )
             }
             DockQuadrant.TOP -> {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.5f)
-                        .background(highlightColor, shape)
-                        .border(2.dp, borderColor, shape)
+                    modifier =
+                        Modifier.align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.5f)
+                            .background(highlightColor, shape)
+                            .border(2.dp, borderColor, shape),
                 )
             }
             DockQuadrant.BOTTOM -> {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.5f)
-                        .background(highlightColor, shape)
-                        .border(2.dp, borderColor, shape)
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.5f)
+                            .background(highlightColor, shape)
+                            .border(2.dp, borderColor, shape),
                 )
             }
             DockQuadrant.LEFT -> {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.5f)
-                        .background(highlightColor, shape)
-                        .border(2.dp, borderColor, shape)
+                    modifier =
+                        Modifier.align(Alignment.CenterStart)
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.5f)
+                            .background(highlightColor, shape)
+                            .border(2.dp, borderColor, shape),
                 )
             }
             DockQuadrant.RIGHT -> {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.5f)
-                        .background(highlightColor, shape)
-                        .border(2.dp, borderColor, shape)
+                    modifier =
+                        Modifier.align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .fillMaxWidth(0.5f)
+                            .background(highlightColor, shape)
+                            .border(2.dp, borderColor, shape),
                 )
             }
         }

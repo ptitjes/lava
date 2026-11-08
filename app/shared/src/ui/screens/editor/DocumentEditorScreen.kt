@@ -21,28 +21,29 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import kotlinx.serialization.Serializable
 
-/**
- * Sealed stage-specific controller wrapper exposed in [DocumentEditorScreen.State].
- */
+/** Sealed stage-specific controller wrapper exposed in [DocumentEditorScreen.State]. */
 public sealed interface StageEditorController {
     public val baseController: BaseEditorController<*, *, *, *>
 
     public data class TextStage(
         public val controller: TextEditorController,
     ) : StageEditorController {
-        override val baseController: BaseEditorController<*, *, *, *> get() = controller
+        override val baseController: BaseEditorController<*, *, *, *>
+            get() = controller
     }
 
     public data class MarkdownStage(
         public val controller: MdEditorController,
     ) : StageEditorController {
-        override val baseController: BaseEditorController<*, *, *, *> get() = controller
+        override val baseController: BaseEditorController<*, *, *, *>
+            get() = controller
     }
 
     public data class MdldStage(
         public val controller: MdldEditorController,
     ) : StageEditorController {
-        override val baseController: BaseEditorController<*, *, *, *> get() = controller
+        override val baseController: BaseEditorController<*, *, *, *>
+            get() = controller
     }
 }
 
@@ -55,29 +56,49 @@ public data class DocumentEditorScreen(
 
     public sealed interface Event : CircuitUiEvent {
         public data class InsertText(val offset: Int, val text: String) : Event
+
         public data class DeleteText(val offset: Int, val length: Int) : Event
+
         public data class UpdateCaret(
             val offset: Int,
             val selectionStart: Int? = null,
             val selectionEnd: Int? = null,
         ) : Event
+
         public data class SetEditorMode(val mode: EditorMode) : Event
+
         public data class RenameDocument(val newTitle: String) : Event
+
         public data object Undo : Event
+
         public data object Redo : Event
+
         public data object Save : Event
+
         public data class RevealHeading(val blockId: BlockId) : Event
+
         public data class RevealEntity(val iriOrFragment: String) : Event
+
         public data class JumpToCollaborator(val peerId: String) : Event
+
         public data class FollowCollaborator(val peerId: String) : Event
+
         public data object StopFollowingCollaborator : Event
+
         public data class SetPresenceDensity(val density: PresenceDensity) : Event
+
         public data class ToggleIncognito(val enabled: Boolean) : Event
+
         public data object ToggleRosterPopover : Event
+
         public data object ClearJumpHighlight : Event
+
         public data class NavigateToFragment(val fragment: String) : Event
+
         public data class CopyCanonicalUrl(val fragment: String? = null) : Event
+
         public data class CopyPathAlias(val fragment: String? = null) : Event
+
         public data class UpdateActiveHeading(val heading: String?) : Event
     }
 

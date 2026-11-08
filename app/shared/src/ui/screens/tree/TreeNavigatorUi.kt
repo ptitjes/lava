@@ -70,29 +70,26 @@ public fun TreeNavigatorUi(
         }
     }
 
-    val selectedRow = remember(state.linearizedItems, state.selectedNodeId) {
-        state.linearizedItems.firstOrNull { it.id == state.selectedNodeId }
-    }
+    val selectedRow =
+        remember(state.linearizedItems, state.selectedNodeId) {
+            state.linearizedItems.firstOrNull { it.id == state.selectedNodeId }
+        }
     val activeRootId = selectedRow?.rootId ?: state.roots.firstOrNull()?.rootId ?: ""
-    val activeFolderId = when (selectedRow) {
-        is TreeItemRow.FolderRow -> selectedRow.id
-        is TreeItemRow.DocRefRow -> selectedRow.parentId
-        is TreeItemRow.DocAliasRow -> selectedRow.parentId
-        else -> null
-    }
+    val activeFolderId =
+        when (selectedRow) {
+            is TreeItemRow.FolderRow -> selectedRow.id
+            is TreeItemRow.DocRefRow -> selectedRow.parentId
+            is TreeItemRow.DocAliasRow -> selectedRow.parentId
+            else -> null
+        }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.surfaceSidebar)
+            modifier = Modifier.fillMaxSize().background(colors.surfaceSidebar),
         ) {
             // Toolbar header with quick tree controls
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(30.dp)
-                    .padding(horizontal = spacing.md),
+                modifier = Modifier.fillMaxWidth().height(30.dp).padding(horizontal = spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -108,12 +105,14 @@ public fun TreeNavigatorUi(
                 ) {
                     // Join Shared Root
                     Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .clickable { state.eventSink(TreeNavigatorScreen.Event.OpenJoinRootDialog) }
-                            .padding(2.dp)
-                            .testTag("btn_join_shared_root"),
+                        modifier =
+                            Modifier.size(20.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .clickable {
+                                    state.eventSink(TreeNavigatorScreen.Event.OpenJoinRootDialog)
+                                }
+                                .padding(2.dp)
+                                .testTag("btn_join_shared_root"),
                         contentAlignment = Alignment.Center,
                     ) {
                         TreeShareIcon(tint = colors.textMuted, size = 14.dp)
@@ -121,21 +120,21 @@ public fun TreeNavigatorUi(
 
                     // New Document
                     Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .clickable {
-                                if (activeRootId.isNotBlank()) {
-                                    state.eventSink(
-                                        TreeNavigatorScreen.Event.CreateDocument(
-                                            rootId = activeRootId,
-                                            parentFolderId = activeFolderId,
+                        modifier =
+                            Modifier.size(20.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .clickable {
+                                    if (activeRootId.isNotBlank()) {
+                                        state.eventSink(
+                                            TreeNavigatorScreen.Event.CreateDocument(
+                                                rootId = activeRootId,
+                                                parentFolderId = activeFolderId,
+                                            ),
                                         )
-                                    )
+                                    }
                                 }
-                            }
-                            .padding(2.dp)
-                            .testTag("btn_new_document"),
+                                .padding(2.dp)
+                                .testTag("btn_new_document"),
                         contentAlignment = Alignment.Center,
                     ) {
                         TreeNewDocumentIcon(tint = colors.textMuted, size = 14.dp)
@@ -143,21 +142,21 @@ public fun TreeNavigatorUi(
 
                     // New Folder
                     Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .clickable {
-                                if (activeRootId.isNotBlank()) {
-                                    state.eventSink(
-                                        TreeNavigatorScreen.Event.CreateFolder(
-                                            rootId = activeRootId,
-                                            parentFolderId = activeFolderId,
+                        modifier =
+                            Modifier.size(20.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .clickable {
+                                    if (activeRootId.isNotBlank()) {
+                                        state.eventSink(
+                                            TreeNavigatorScreen.Event.CreateFolder(
+                                                rootId = activeRootId,
+                                                parentFolderId = activeFolderId,
+                                            ),
                                         )
-                                    )
+                                    }
                                 }
-                            }
-                            .padding(2.dp)
-                            .testTag("btn_new_folder"),
+                                .padding(2.dp)
+                                .testTag("btn_new_folder"),
                         contentAlignment = Alignment.Center,
                     ) {
                         TreeNewFolderIcon(tint = colors.textMuted, size = 14.dp)
@@ -165,12 +164,12 @@ public fun TreeNavigatorUi(
 
                     // Expand All
                     Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .clickable { state.eventSink(TreeNavigatorScreen.Event.ExpandAll) }
-                            .padding(2.dp)
-                            .testTag("btn_expand_all"),
+                        modifier =
+                            Modifier.size(20.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .clickable { state.eventSink(TreeNavigatorScreen.Event.ExpandAll) }
+                                .padding(2.dp)
+                                .testTag("btn_expand_all"),
                         contentAlignment = Alignment.Center,
                     ) {
                         ChevronDownIcon(tint = colors.textMuted, size = 12.dp)
@@ -178,12 +177,14 @@ public fun TreeNavigatorUi(
 
                     // Collapse All
                     Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .clickable { state.eventSink(TreeNavigatorScreen.Event.CollapseAll) }
-                            .padding(2.dp)
-                            .testTag("btn_collapse_all"),
+                        modifier =
+                            Modifier.size(20.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .clickable {
+                                    state.eventSink(TreeNavigatorScreen.Event.CollapseAll)
+                                }
+                                .padding(2.dp)
+                                .testTag("btn_collapse_all"),
                         contentAlignment = Alignment.Center,
                     ) {
                         ChevronRightIcon(tint = colors.textMuted, size = 12.dp)
@@ -196,19 +197,26 @@ public fun TreeNavigatorUi(
                 Box(modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xxs)) {
                     OutlinedTextField(
                         value = state.searchQuery,
-                        onValueChange = { state.eventSink(TreeNavigatorScreen.Event.UpdateSearchFilter(it)) },
-                        placeholder = { Text("Filter files...", style = typography.bodySmall, color = colors.textMuted) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(28.dp)
-                            .testTag("tree_filter_input"),
+                        onValueChange = {
+                            state.eventSink(TreeNavigatorScreen.Event.UpdateSearchFilter(it))
+                        },
+                        placeholder = {
+                            Text(
+                                "Filter files...",
+                                style = typography.bodySmall,
+                                color = colors.textMuted,
+                            )
+                        },
+                        modifier =
+                            Modifier.fillMaxWidth().height(28.dp).testTag("tree_filter_input"),
                         textStyle = typography.bodySmall.copy(fontSize = 11.sp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.surfaceContainer,
-                            unfocusedContainerColor = colors.surfaceContainer,
-                            focusedBorderColor = colors.accentPrimary,
-                            unfocusedBorderColor = colors.borderSubtle,
-                        ),
+                        colors =
+                            OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.surfaceContainer,
+                                unfocusedContainerColor = colors.surfaceContainer,
+                                focusedBorderColor = colors.accentPrimary,
+                                unfocusedBorderColor = colors.borderSubtle,
+                            ),
                         singleLine = true,
                         shape = RoundedCornerShape(4.dp),
                     )
@@ -220,19 +228,25 @@ public fun TreeNavigatorUi(
                 state = lazyListState,
                 contentPadding = PaddingValues(horizontal = spacing.xs, vertical = spacing.xxs),
                 verticalArrangement = Arrangement.spacedBy(1.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusRequester(focusRequester)
-                    .focusable()
-                    .onKeyEvent { keyEvent ->
+                modifier =
+                    Modifier.fillMaxSize().focusRequester(focusRequester).focusable().onKeyEvent {
+                        keyEvent ->
                         if (keyEvent.type != KeyEventType.KeyDown) return@onKeyEvent false
                         when (keyEvent.key) {
                             Key.DirectionDown -> {
-                                state.eventSink(TreeNavigatorScreen.Event.NavigateDown(extendSelection = keyEvent.isShiftPressed))
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.NavigateDown(
+                                        extendSelection = keyEvent.isShiftPressed,
+                                    ),
+                                )
                                 true
                             }
                             Key.DirectionUp -> {
-                                state.eventSink(TreeNavigatorScreen.Event.NavigateUp(extendSelection = keyEvent.isShiftPressed))
+                                state.eventSink(
+                                    TreeNavigatorScreen.Event.NavigateUp(
+                                        extendSelection = keyEvent.isShiftPressed,
+                                    ),
+                                )
                                 true
                             }
                             Key.DirectionRight -> {
@@ -254,23 +268,26 @@ public fun TreeNavigatorUi(
                             Key.F2 -> {
                                 val selectedId = state.selectedNodeId
                                 if (selectedId != null && state.renaming == null) {
-                                    state.eventSink(TreeNavigatorScreen.Event.StartRenaming(selectedId))
+                                    state.eventSink(
+                                        TreeNavigatorScreen.Event.StartRenaming(selectedId),
+                                    )
                                     true
                                 } else false
                             }
                             else -> false
                         }
-                    }
+                    },
             ) {
                 items(
                     items = state.linearizedItems,
                     key = { it.id },
                 ) { row ->
-                    val isSelected = state.selectedNodeId == row.id || state.selectedNodeIds.contains(row.id)
-                    val isPreview = state.previewDocId != null && (
-                        (row is TreeItemRow.DocRefRow && row.docId == state.previewDocId) ||
-                        (row is TreeItemRow.DocAliasRow && row.docId == state.previewDocId)
-                    )
+                    val isSelected =
+                        state.selectedNodeId == row.id || state.selectedNodeIds.contains(row.id)
+                    val isPreview =
+                        state.previewDocId != null &&
+                            ((row is TreeItemRow.DocRefRow && row.docId == state.previewDocId) ||
+                                (row is TreeItemRow.DocAliasRow && row.docId == state.previewDocId))
                     val renaming = state.renaming
                     val isRenaming = renaming?.nodeId == row.id
                     val drag = state.drag
@@ -290,16 +307,30 @@ public fun TreeNavigatorUi(
                         renamingSelectionStart = if (isRenaming) renaming.selectionStart else 0,
                         renamingSelectionEnd = if (isRenaming) renaming.selectionEnd else 0,
                         onRenameSubmit = { newName ->
-                            state.eventSink(TreeNavigatorScreen.Event.SubmitRenaming(row.rootId, row.id, newName))
+                            state.eventSink(
+                                TreeNavigatorScreen.Event.SubmitRenaming(
+                                    row.rootId,
+                                    row.id,
+                                    newName,
+                                ),
+                            )
                         },
                         onRenameCancel = {
                             state.eventSink(TreeNavigatorScreen.Event.CancelRenaming)
                         },
                         onRelinkAlias = { newTargetDocId ->
-                            state.eventSink(TreeNavigatorScreen.Event.RelinkAlias(row.rootId, row.id, newTargetDocId))
+                            state.eventSink(
+                                TreeNavigatorScreen.Event.RelinkAlias(
+                                    row.rootId,
+                                    row.id,
+                                    newTargetDocId,
+                                ),
+                            )
                         },
                         onRemoveAlias = {
-                            state.eventSink(TreeNavigatorScreen.Event.RemoveBrokenAlias(row.rootId, row.id))
+                            state.eventSink(
+                                TreeNavigatorScreen.Event.RemoveBrokenAlias(row.rootId, row.id),
+                            )
                         },
                         onShareRoot = {
                             state.eventSink(TreeNavigatorScreen.Event.OpenShareRoot(row.rootId))
@@ -333,29 +364,35 @@ private fun JoinSharedRootDialog(
     val typography = LavaTheme.typography
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.5f))
-            .clickable { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) }
-            .testTag("join_shared_root_dialog"),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clickable { eventSink(TreeNavigatorScreen.Event.DismissJoinRootDialog) }
+                .testTag("join_shared_root_dialog"),
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier
-                .width(440.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
-                .clickable(enabled = false) {}
-                .padding(spacing.xl),
+            modifier =
+                Modifier.width(440.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(12.dp))
+                    .clickable(enabled = false) {}
+                    .padding(spacing.xl),
         ) {
             Text(
                 text = "Join Shared Root",
-                style = typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                style =
+                    typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    ),
             )
             Spacer(modifier = Modifier.height(spacing.xs))
             Text(
-                text = "Paste a lava:root?... invite link to mount the shared workspace and connect live sync.",
+                text =
+                    "Paste a lava:root?... invite link to mount the shared workspace and connect live sync.",
                 style = typography.bodySmall.copy(color = colors.textSecondary),
             )
 
@@ -364,17 +401,19 @@ private fun JoinSharedRootDialog(
             OutlinedTextField(
                 value = dialogState.uriInput,
                 onValueChange = { eventSink(TreeNavigatorScreen.Event.UpdateJoinRootUriInput(it)) },
-                placeholder = { Text("lava:root?id=...&name=...&addr=...&key=...", style = typography.bodySmall) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("join_root_input_field"),
-                textStyle = typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.surfaceContainer,
-                    unfocusedContainerColor = colors.surfaceContainer,
-                    focusedBorderColor = colors.accentPrimary,
-                    unfocusedBorderColor = colors.borderDefault,
-                ),
+                placeholder = {
+                    Text("lava:root?id=...&name=...&addr=...&key=...", style = typography.bodySmall)
+                },
+                modifier = Modifier.fillMaxWidth().testTag("join_root_input_field"),
+                textStyle =
+                    typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceContainer,
+                        unfocusedContainerColor = colors.surfaceContainer,
+                        focusedBorderColor = colors.accentPrimary,
+                        unfocusedBorderColor = colors.borderDefault,
+                    ),
                 shape = RoundedCornerShape(6.dp),
             )
 
@@ -400,16 +439,24 @@ private fun JoinSharedRootDialog(
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.padding(end = spacing.sm),
                 ) {
-                    Text(text = "Cancel", style = typography.bodyMedium.copy(color = colors.textPrimary))
+                    Text(
+                        text = "Cancel",
+                        style = typography.bodyMedium.copy(color = colors.textPrimary),
+                    )
                 }
 
                 Button(
-                    onClick = { eventSink(TreeNavigatorScreen.Event.SubmitJoinRoot(dialogState.uriInput)) },
+                    onClick = {
+                        eventSink(TreeNavigatorScreen.Event.SubmitJoinRoot(dialogState.uriInput))
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentPrimary),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.testTag("btn_submit_join_root"),
                 ) {
-                    Text(text = "Join Root", style = typography.bodyMedium.copy(color = colors.textOnAccent))
+                    Text(
+                        text = "Join Root",
+                        style = typography.bodyMedium.copy(color = colors.textOnAccent),
+                    )
                 }
             }
         }

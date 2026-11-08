@@ -4,13 +4,18 @@ import io.github.ptitjes.lava.core.repository.DevicePairingSession
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 
 /**
- * Top-level coordinator for interactive device pairing, QR generation, SAS code verification,
- * and cryptographic delegation over ephemeral pairing rooms.
+ * Top-level coordinator for interactive device pairing, QR generation, SAS code verification, and
+ * cryptographic delegation over ephemeral pairing rooms.
  */
 public interface DevicePairingCoordinator : AutoCloseable {
     public suspend fun generatePairingPayload(ttlSeconds: Long = 180): PairingPayloadState
+
     public suspend fun startPairingHostSession(payload: PairingPayloadState): DevicePairingSession
-    public suspend fun createPairingJoinerSession(payload: PairingPayloadState): DevicePairingSession
+
+    public suspend fun createPairingJoinerSession(
+        payload: PairingPayloadState,
+    ): DevicePairingSession
+
     public suspend fun createPairingJoinerSession(pairingUri: String): DevicePairingSession
 
     public suspend fun executeHost(

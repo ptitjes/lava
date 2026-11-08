@@ -4,8 +4,8 @@ import io.github.ptitjes.lava.core.crdt.RichText
 import kotlinx.serialization.Serializable
 
 /**
- * Serializes a [RichText] sequence with [MDLDPayload] anchors back into
- * valid CommonMark MD-LD text for interoperability with external tools.
+ * Serializes a [RichText] sequence with [MDLDPayload] anchors back into valid CommonMark MD-LD text
+ * for interoperability with external tools.
  *
  * The serializer walks the [RichText] sequence and emits:
  * - Plain text characters as-is
@@ -53,8 +53,8 @@ public class MDLDSerializer {
     }
 
     /**
-     * Serialize a [RichText] sequence to a list of MD-LD quad tuples
-     * for insertion into the Quad Store projection.
+     * Serialize a [RichText] sequence to a list of MD-LD quad tuples for insertion into the Quad
+     * Store projection.
      *
      * Each active entity span produces quads based on its payload:
      * - Subject: the entity IRI
@@ -83,42 +83,50 @@ public class MDLDSerializer {
 
             // Add class quads
             for (cls in payload.classes) {
-                quads.add(Quad(
-                    subject = subject,
-                    predicate = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
-                    obj = cls,
-                    graph = docId,
-                ))
+                quads.add(
+                    Quad(
+                        subject = subject,
+                        predicate = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+                        obj = cls,
+                        graph = docId,
+                    ),
+                )
             }
 
             // Add predicate quads
             for (pred in payload.predicates) {
-                quads.add(Quad(
-                    subject = subject,
-                    predicate = pred.predicate,
-                    obj = pred.explicitObject.ifEmpty { textCarrier },
-                    graph = docId,
-                ))
+                quads.add(
+                    Quad(
+                        subject = subject,
+                        predicate = pred.predicate,
+                        obj = pred.explicitObject.ifEmpty { textCarrier },
+                        graph = docId,
+                    ),
+                )
             }
 
             // Add label quad if present
             if (payload.label.isNotEmpty()) {
-                quads.add(Quad(
-                    subject = subject,
-                    predicate = "http://www.w3.org/2000/01/rdf-schema#label",
-                    obj = payload.label,
-                    graph = docId,
-                ))
+                quads.add(
+                    Quad(
+                        subject = subject,
+                        predicate = "http://www.w3.org/2000/01/rdf-schema#label",
+                        obj = payload.label,
+                        graph = docId,
+                    ),
+                )
             }
 
             // Add comment quad if present
             if (payload.comment.isNotEmpty()) {
-                quads.add(Quad(
-                    subject = subject,
-                    predicate = "http://www.w3.org/2000/01/rdf-schema#comment",
-                    obj = payload.comment,
-                    graph = docId,
-                ))
+                quads.add(
+                    Quad(
+                        subject = subject,
+                        predicate = "http://www.w3.org/2000/01/rdf-schema#comment",
+                        obj = payload.comment,
+                        graph = docId,
+                    ),
+                )
             }
         }
 

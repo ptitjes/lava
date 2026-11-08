@@ -36,9 +36,7 @@ import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.roundToInt
 
-/**
- * Top-level host for the multi-pane editor grid and detached floating windows.
- */
+/** Top-level host for the multi-pane editor grid and detached floating windows. */
 @Composable
 public fun MultiWindowEditorHost(
     state: EditorGridScreen.State,
@@ -85,29 +83,30 @@ public fun DetachedFloatingWindowView(
     val windowHeight = (window.bounds.height.dp).coerceAtLeast(240.dp).coerceAtMost(600.dp)
 
     Box(
-        modifier = modifier
-            .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-            .size(windowWidth, windowHeight)
-            .shadow(16.dp, RoundedCornerShape(8.dp))
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+        modifier =
+            modifier
+                .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                .size(windowWidth, windowHeight)
+                .shadow(16.dp, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp)),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Window Title & Drag Bar
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(spacing.titleBarHeightDesktop)
-                    .background(colors.surfaceElevated)
-                    .pointerInput(window.windowId) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            offsetX += dragAmount.x
-                            offsetY += dragAmount.y
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(spacing.titleBarHeightDesktop)
+                        .background(colors.surfaceElevated)
+                        .pointerInput(window.windowId) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                offsetX += dragAmount.x
+                                offsetY += dragAmount.y
+                            }
                         }
-                    }
-                    .padding(horizontal = spacing.md),
+                        .padding(horizontal = spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -121,16 +120,14 @@ public fun DetachedFloatingWindowView(
 
                 // Re-dock into main grid button
                 Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable {
+                    modifier =
+                        Modifier.size(22.dp).clip(RoundedCornerShape(4.dp)).clickable {
                             eventSink(
                                 EditorGridScreen.Event.DockDetachedWindow(
                                     windowId = window.windowId,
                                     targetLeafId = targetLeafId,
                                     quadrant = DockQuadrant.CENTER,
-                                )
+                                ),
                             )
                         },
                     contentAlignment = Alignment.Center,
@@ -140,11 +137,15 @@ public fun DetachedFloatingWindowView(
 
                 // Close detached window button
                 Box(
-                    modifier = Modifier
-                        .padding(start = spacing.xs)
-                        .size(22.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { eventSink(EditorGridScreen.Event.CloseDetachedWindow(window.windowId)) },
+                    modifier =
+                        Modifier.padding(start = spacing.xs)
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable {
+                                eventSink(
+                                    EditorGridScreen.Event.CloseDetachedWindow(window.windowId),
+                                )
+                            },
                     contentAlignment = Alignment.Center,
                 ) {
                     CloseIcon(tint = colors.textSecondary, size = 11.dp)
@@ -153,9 +154,7 @@ public fun DetachedFloatingWindowView(
 
             // Window Inner Editor Grid
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 EditorGridView(
                     node = window.rootPane,

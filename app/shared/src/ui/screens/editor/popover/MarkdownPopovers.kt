@@ -70,20 +70,23 @@ public fun SlashCommandPopup(
 
     val content: @Composable () -> Unit = {
         Column(
-            modifier = modifier
-                .width(260.dp)
-                .heightIn(max = 280.dp)
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceElevated)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                .padding(vertical = spacing.xs)
-                .verticalScroll(rememberScrollState())
-                .testTag("slash_command_menu"),
+            modifier =
+                modifier
+                    .width(260.dp)
+                    .heightIn(max = 280.dp)
+                    .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                    .padding(vertical = spacing.xs)
+                    .verticalScroll(rememberScrollState())
+                    .testTag("slash_command_menu"),
         ) {
             Text(
-                text = if (state.query.isEmpty()) "Blocks & Commands" else "Filter: /${state.query}",
-                style = typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                text =
+                    if (state.query.isEmpty()) "Blocks & Commands" else "Filter: /${state.query}",
+                style =
+                    typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                 color = colors.textMuted,
                 modifier = Modifier.padding(horizontal = spacing.md, vertical = 2.dp),
             )
@@ -91,20 +94,22 @@ public fun SlashCommandPopup(
             for ((idx, item) in state.items.withIndex()) {
                 val isSelected = idx == state.selectedIndex
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (isSelected) colors.accentSelected else colors.surfaceElevated)
-                        .clickable { onSelectItem(item) }
-                        .padding(horizontal = spacing.md, vertical = spacing.xs)
-                        .testTag("slash_item_${item.id}"),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .background(
+                                if (isSelected) colors.accentSelected else colors.surfaceElevated,
+                            )
+                            .clickable { onSelectItem(item) }
+                            .padding(horizontal = spacing.md, vertical = spacing.xs)
+                            .testTag("slash_item_${item.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surfaceContainer),
+                        modifier =
+                            Modifier.size(26.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -133,13 +138,14 @@ public fun SlashCommandPopup(
     if (anchorRectInWindow != null && viewportBoundsInWindow != null) {
         val gapPx = with(density) { 4.dp.roundToPx() }
         val marginPx = with(density) { 8.dp.roundToPx() }
-        val provider = EditorOverlayPositionProvider(
-            anchorRectInWindow = anchorRectInWindow.toIntRect(),
-            viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
-            preferredPlacement = OverlayPreferredPlacement.BelowStart,
-            verticalGapPx = gapPx,
-            horizontalMarginPx = marginPx,
-        )
+        val provider =
+            EditorOverlayPositionProvider(
+                anchorRectInWindow = anchorRectInWindow.toIntRect(),
+                viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
+                preferredPlacement = OverlayPreferredPlacement.BelowStart,
+                verticalGapPx = gapPx,
+                horizontalMarginPx = marginPx,
+            )
         Popup(
             popupPositionProvider = provider,
             onDismissRequest = onDismiss,
@@ -153,7 +159,8 @@ public fun SlashCommandPopup(
 }
 
 /**
- * Link editor / viewer popover anchored via [EditorOverlayPositionProvider] (`OverlayPreferredPlacement.BelowCenter`).
+ * Link editor / viewer popover anchored via [EditorOverlayPositionProvider]
+ * (`OverlayPreferredPlacement.BelowCenter`).
  */
 @Composable
 public fun LinkEditorPopover(
@@ -177,31 +184,33 @@ public fun LinkEditorPopover(
 
     val content: @Composable () -> Unit = {
         Column(
-            modifier = modifier
-                .width(300.dp)
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.surfaceElevated)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
-                .padding(spacing.md)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown) {
-                        when (event.key) {
-                            Key.Enter, Key.NumPadEnter -> {
-                                onApply(url, title, carrier)
-                                true
+            modifier =
+                modifier
+                    .width(300.dp)
+                    .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.borderDefault, RoundedCornerShape(8.dp))
+                    .padding(spacing.md)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                            when (event.key) {
+                                Key.Enter,
+                                Key.NumPadEnter -> {
+                                    onApply(url, title, carrier)
+                                    true
+                                }
+                                Key.Escape -> {
+                                    onDismiss()
+                                    true
+                                }
+                                else -> false
                             }
-                            Key.Escape -> {
-                                onDismiss()
-                                true
-                            }
-                            else -> false
+                        } else {
+                            false
                         }
-                    } else {
-                        false
                     }
-                }
-                .testTag("link_editor_popover"),
+                    .testTag("link_editor_popover"),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             Text(
@@ -223,13 +232,13 @@ public fun LinkEditorPopover(
                         singleLine = true,
                         textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
                         cursorBrush = SolidColor(colors.accentPrimary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(colors.surface)
-                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                            .testTag("link_carrier_input"),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                                .testTag("link_carrier_input"),
                     )
                 }
             }
@@ -246,13 +255,13 @@ public fun LinkEditorPopover(
                     singleLine = true,
                     textStyle = typography.bodyMedium.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.accentPrimary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surface)
-                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
-                        .padding(horizontal = spacing.sm, vertical = spacing.xs)
-                        .testTag("link_url_input"),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.surface)
+                            .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs)
+                            .testTag("link_url_input"),
                 )
             }
 
@@ -298,13 +307,14 @@ public fun LinkEditorPopover(
     if (anchorRectInWindow != null && viewportBoundsInWindow != null) {
         val gapPx = with(density) { 4.dp.roundToPx() }
         val marginPx = with(density) { 8.dp.roundToPx() }
-        val provider = EditorOverlayPositionProvider(
-            anchorRectInWindow = anchorRectInWindow.toIntRect(),
-            viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
-            preferredPlacement = OverlayPreferredPlacement.BelowCenter,
-            verticalGapPx = gapPx,
-            horizontalMarginPx = marginPx,
-        )
+        val provider =
+            EditorOverlayPositionProvider(
+                anchorRectInWindow = anchorRectInWindow.toIntRect(),
+                viewportBoundsInWindow = viewportBoundsInWindow.toIntRect(),
+                preferredPlacement = OverlayPreferredPlacement.BelowCenter,
+                verticalGapPx = gapPx,
+                horizontalMarginPx = marginPx,
+            )
         Popup(
             popupPositionProvider = provider,
             onDismissRequest = onDismiss,
