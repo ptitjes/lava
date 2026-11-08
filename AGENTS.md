@@ -15,3 +15,17 @@ Operational guidelines and conventions for agents working in this repository.
 - **Domain Vocabulary**: [`CONTEXT.md`](CONTEXT.md) — Authoritative domain terminology and explicit forbidden terms.
 - **Architectural Decisions**: [`docs/adr/`](docs/adr/) — Authoritative decision records (`0001` through `0020`).
 - **Technical Specification**: [`.scratch/<feature-slug>/spec.md`](docs/agents/issue-tracker.md) and [`.scratch/<feature-slug>/map.md`](docs/agents/issue-tracker.md) — Active feature specification, issues, and effort map.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked via GitHub Issues using the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Canonical triage label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout with `CONTEXT.md` and `docs/adr/` at the repository root. See `docs/agents/domain.md`.
