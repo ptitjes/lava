@@ -201,7 +201,9 @@ private object PureSha256Digest : Digest, Hasher {
         override fun reset() {
             buffer = ByteArray(0)
         }
-        override fun close() {}
+        override fun close() {
+            buffer = ByteArray(0)
+        }
     }
 }
 
@@ -264,7 +266,9 @@ private object PureEdDsa : EdDSA {
                 override fun reset() {
                     buffer = ByteArray(0)
                 }
-                override fun close() {}
+                override fun close() {
+                    buffer = ByteArray(0)
+                }
             }
         }
     }
@@ -290,7 +294,9 @@ private object PureEdDsa : EdDSA {
                 override fun reset() {
                     buffer = ByteArray(0)
                 }
-                override fun close() {}
+                override fun close() {
+                    buffer = ByteArray(0)
+                }
             }
         }
     }

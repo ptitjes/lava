@@ -120,7 +120,9 @@ public class LavaDevicePairingCoordinator(
                 private val _state = MutableStateFlow<DevicePairingState>(DevicePairingState.Failed("Invalid pairing URI format"))
                 override val state: StateFlow<DevicePairingState> = _state.asStateFlow()
                 override suspend fun awaitCompletion(timeout: Duration): Result<Unit> = Result.failure(IllegalArgumentException("Invalid pairing URI format"))
-                override fun close() {}
+                override fun close() {
+                    // No-op for failed session with no allocated resources.
+                }
             }
             return failedSession
         }

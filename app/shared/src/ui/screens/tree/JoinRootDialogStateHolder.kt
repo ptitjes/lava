@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.tree.TreeStore
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -45,7 +46,7 @@ public class JoinRootDialogStateHolder(
     public fun submit(uri: String = uriInput) {
         coroutineScope.launch {
             isJoining = true
-            try {
+            val result = runSuspendCatching {
                 val rawUri = uri.ifBlank { uriInput }.trim()
                 val parsed = LavaRendezvous.parseRootInviteUri(rawUri)
                 val (targetRootId, targetRootName) = if (parsed != null) {
@@ -61,13 +62,11 @@ public class JoinRootDialogStateHolder(
                 onRootJoined(resultRoot.rootId)
                 isOpen = false
                 uriInput = ""
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to join root"
-            } finally {
-                isJoining = false
             }
+            result.onFailure { e ->
+                errorMessage = e.message ?: "Failed to join root"
+            }
+            isJoining = false
         }
     }
 

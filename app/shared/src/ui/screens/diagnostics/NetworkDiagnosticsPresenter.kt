@@ -17,6 +17,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
+import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.CancellationException
@@ -61,17 +62,18 @@ public class NetworkDiagnosticsPresenter(
         ) {
             scope.launch {
                 maintenanceStatus = inFlightStatus
-                try {
-                    val successMessage = action()
-                    maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Completed(successMessage)
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (e: Exception) {
-                    maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Failed(
-                        message = "$failurePrefix: ${e.message}",
-                        cause = e,
-                    )
-                }
+                val result = runSuspendCatching { action() }
+                result.fold(
+                    onSuccess = { successMessage ->
+                        maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Completed(successMessage)
+                    },
+                    onFailure = { e ->
+                        maintenanceStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Failed(
+                            message = "$failurePrefix: ${e.message}",
+                            cause = e,
+                        )
+                    },
+                )
             }
         }
 

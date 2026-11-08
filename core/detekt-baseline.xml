@@ -82,12 +82,6 @@
     <ID>CyclomaticComplexMethod:SemanticLinkRouter.kt$public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLocation?</ID>
     <ID>CyclomaticComplexMethod:TextEditorController.kt$BaseEditorController$protected open fun onDocumentRopeUpdated(newRope: R)</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:LavaNetworkRoomManager.kt$LavaNetworkRoomManager$val (job, runtime, roomFlow, muxSeam) = mutex.withLock { val j = roomJobs.remove(channelId) val rt = roomRuntimes.remove(channelId) val flow = roomFlows.remove(channelId) val mux = muxSeams.remove(channelId) updateActiveRoomsState() Tuple4(j, rt, flow, mux) }</ID>
-    <ID>EmptyFunctionBlock:ContactStore.kt$LavaContactStore${ }</ID>
-    <ID>EmptyFunctionBlock:KuiltCryptoProvider.kt$PureEdDsa.PureEdDsaPrivateKey.&lt;no name provided&gt;.&lt;no name provided&gt;${}</ID>
-    <ID>EmptyFunctionBlock:KuiltCryptoProvider.kt$PureEdDsa.PureEdDsaPublicKey.&lt;no name provided&gt;.&lt;no name provided&gt;${}</ID>
-    <ID>EmptyFunctionBlock:KuiltCryptoProvider.kt$PureSha256Digest.&lt;no name provided&gt;${}</ID>
-    <ID>EmptyFunctionBlock:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.&lt;no name provided&gt;${}</ID>
-    <ID>EmptyFunctionBlock:LavaSyncCoordinator.kt$LavaSyncCoordinator${}</ID>
     <ID>LargeClass:MdEditorController.kt$MdEditorController : BaseEditorController</ID>
     <ID>LargeClass:MdldEditorController.kt$MdldEditorController : BaseEditorController</ID>
     <ID>LargeClass:MetricBTree.kt$MetricBTree&lt;E, M&gt; : Iterable</ID>
@@ -547,8 +541,6 @@
     <ID>ReturnCount:UndoManager.kt$UndoManager$private fun shouldCoalesce(op: O): Boolean</ID>
     <ID>ReturnCount:UndoableFugue.kt$UndoableFugue$public fun toList(): List&lt;V&gt;</ID>
     <ID>ReturnCount:WorkspaceGeometry.kt$public fun PaneNode.tearOffTab( tabId: String, bounds: WindowBounds = WindowBounds(), ): Pair&lt;PaneNode, DetachedWindow?&gt;</ID>
-    <ID>ThrowsCount:Identity.kt$PairingQRCode.Companion$public fun parsePayload(payload: String): PairingQRPayload</ID>
-    <ID>ThrowsCount:Identity.kt$public fun parseContactCardUri(uri: String): ContactCard</ID>
     <ID>TooGenericExceptionCaught:Coroutines.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingHoster$e: Exception</ID>
     <ID>TooGenericExceptionCaught:LavaDevicePairingCoordinator.kt$LavaDevicePairingCoordinator.CoordinatorPairingJoiner$e: Exception</ID>
@@ -605,9 +597,7 @@
     <ID>TooManyFunctions:UndoableFugue.kt$UndoableFugue&lt;V : Any&gt; : Quilted</ID>
     <ID>TooManyFunctions:WorkspaceGeometry.kt$io.github.ptitjes.lava.core.workspace.WorkspaceGeometry.kt</ID>
     <ID>UnusedParameter:BTreeRichTextRope.kt$BTreeRichTextRope$expand: ExpandBehavior = ExpandBehavior.Both</ID>
-    <ID>UnusedParameter:Identity.kt$PairingQRCode.Companion$deviceKeyPair: DeviceKeyPair</ID>
     <ID>UnusedParameter:MetricBTree.kt$MetricBTree.Companion$minDegree: Int</ID>
     <ID>UnusedParameter:RichTextCrdt.kt$RichTextCrdt$replicaId: ReplicaId</ID>
-    <ID>VariableNaming:Identity.kt$var val_ = 0</ID>
   </CurrentIssues>
 </SmellBaseline>

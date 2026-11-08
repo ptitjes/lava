@@ -89,26 +89,31 @@ public fun parseContactCardUri(rawUriOrText: String): ContactCardState? {
             val parts = param.split("=", limit = 2)
             if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
         }
-        val id = params["id"] ?: return null
-        val name = params["name"]?.replace("%20", " ") ?: id
-        val key = params["key"] ?: ""
-        val enc = params["enc"] ?: ""
-        val rendezvous = params["rendezvous"]?.replace("%20", " ")
-        return ContactCardState(
-            userId = id,
-            displayName = name,
-            masterPublicKeyHex = key,
-            encryptionPublicKeyHex = enc,
-            rendezvousHint = rendezvous,
-            verifiedAt = Clock.System.now().toEpochMilliseconds(),
-        )
+        val id = params["id"]
+        return if (id != null) {
+            val name = params["name"]?.replace("%20", " ") ?: id
+            val key = params["key"] ?: ""
+            val enc = params["enc"] ?: ""
+            val rendezvous = params["rendezvous"]?.replace("%20", " ")
+            ContactCardState(
+                userId = id,
+                displayName = name,
+                masterPublicKeyHex = key,
+                encryptionPublicKeyHex = enc,
+                rendezvousHint = rendezvous,
+                verifiedAt = Clock.System.now().toEpochMilliseconds(),
+            )
+        } else {
+            null
+        }
     }
-    if (trimmed.contains("{") && trimmed.contains("}")) {
-        try {
-            return contactJson.decodeFromString(ContactCardState.serializer(), trimmed)
-        } catch (_: Exception) {}
+    return if (trimmed.contains("{") && trimmed.contains("}")) {
+        runCatching {
+            contactJson.decodeFromString(ContactCardState.serializer(), trimmed)
+        }.getOrNull()
+    } else {
+        null
     }
-    return null
 }
 
 public data class ContactCardItemState(

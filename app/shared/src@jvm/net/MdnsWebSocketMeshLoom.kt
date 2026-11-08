@@ -278,7 +278,7 @@ internal class MdnsWebSocketMeshSeam(
             if (discoverer != null) {
                 flows.add(discoverer.discoveries())
             }
-            merge(*flows.toTypedArray()).collect { ad ->
+            flows.merge().collect { ad ->
                 if (isClosed.get()) return@collect
                 val sessionMatches = ad.sessionName == sessionName ||
                     ad.sessionName.startsWith("$sessionName (") ||

@@ -411,7 +411,7 @@ public class PairingQRCode(
          */
         public fun generate(
             userIdentity: UserIdentity,
-            deviceKeyPair: DeviceKeyPair,
+            @Suppress("UnusedParameter") deviceKeyPair: DeviceKeyPair,
             ttlMillis: Long = DEFAULT_PAIRING_TTL_MILLIS,
         ): PairingQRCode = generate(
             rendezvousHint = userIdentity.userId,
@@ -428,9 +428,10 @@ public class PairingQRCode(
                 val parts = it.split('=', limit = 2)
                 parts[0] to (parts.getOrNull(1) ?: "")
             }
-            val k = params["k"] ?: throw IllegalArgumentException("Missing 'k' parameter in pairing URI")
-            val r = params["r"] ?: throw IllegalArgumentException("Missing 'r' parameter in pairing URI")
-            val t = params["t"] ?: throw IllegalArgumentException("Missing 't' parameter in pairing URI")
+            val k = params["k"]
+            val r = params["r"]
+            val t = params["t"]
+            require(k != null && r != null && t != null) { "Missing required parameter in pairing URI: $payload" }
             val expiresAtMillis = t.toLong(36)
             return PairingQRPayload(k, r, expiresAtMillis)
         }
@@ -926,9 +927,12 @@ public fun parseContactCardUri(uri: String): ContactCard {
         val parts = it.split('=', limit = 2)
         parts[0] to (parts.getOrNull(1) ?: "")
     }
-    val u = params["u"] ?: throw IllegalArgumentException("Missing 'u' (userId) parameter")
-    val k = params["k"] ?: throw IllegalArgumentException("Missing 'k' (publicKey) parameter")
-    val n = params["n"] ?: throw IllegalArgumentException("Missing 'n' (displayName) parameter")
+    val u = params["u"]
+    val k = params["k"]
+    val n = params["n"]
+    require(u != null && k != null && n != null) {
+        "Missing required parameter (userId, publicKey, or displayName) in contact card URI: $uri"
+    }
     val r = params["r"]
     return ContactCard(
         userId = u,
@@ -968,11 +972,11 @@ private fun ByteArray.toBase32(): String {
     var i = 0
     while (i < bits.length) {
         val chunk = bits.substring(i, i + 5)
-        var val_ = 0
+        var value = 0
         for (c in chunk) {
-            val_ = (val_ shl 1) or (c - '0')
+            value = (value shl 1) or (c - '0')
         }
-        result.append(BASE32_CHARSET[val_])
+        result.append(BASE32_CHARSET[value])
         i += 5
     }
     return result.toString()

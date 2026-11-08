@@ -263,13 +263,9 @@
     <ID>ReturnCount:EditorOverlayPositionProvider.kt$VisibleBlockLayoutRegistry$public fun spanBoundsInWindow(blockId: BlockId, spanId: SpanId, localRange: IntRange): Rect?</ID>
     <ID>ReturnCount:MdEditorView.kt$private fun handleMdHardwareKeyEvent( event: KeyEvent, controller: MdEditorController, onCopyToClipboard: (String) -&gt; Unit, onReadFromClipboard: () -&gt; String?, ): Boolean</ID>
     <ID>ReturnCount:MdldEditorView.kt$private fun handleMdldHardwareKeyEvent( event: KeyEvent, controller: MdldEditorController, onCopyToClipboard: (String) -&gt; Unit, onReadFromClipboard: () -&gt; String?, ): Boolean</ID>
-    <ID>ReturnCount:PeerKeyringScreen.kt$public fun parseContactCardUri(rawUriOrText: String): ContactCardState?</ID>
     <ID>ReturnCount:TextEditorView.kt$public fun handleEditorHardwareKeyEvent( event: KeyEvent, controller: BaseEditorController&lt;*, *, *, *&gt;, onCopyToClipboard: (String) -&gt; Unit, onReadFromClipboard: () -&gt; String?, onCustomShortcut: ((KeyEvent) -&gt; Boolean)? = null, ): Boolean</ID>
     <ID>ReturnCount:TreeDropOperations.kt$public suspend fun executeTreeDrop( treeStore: TreeStore, linearizedItems: List&lt;TreeItemRow&gt;, draggedNodeId: String, target: TreeDropTarget, isAltPressed: Boolean = false, )</ID>
     <ID>ReturnCount:TreeNavigatorModel.kt$public fun isAncestorOf( nodes: List&lt;TreeNodeItemState&gt;, ancestorId: String, candidateDescendantId: String, ): Boolean</ID>
-    <ID>SpreadOperator:MdnsWebSocketMeshLoom.kt$MdnsWebSocketMeshSeam$(*flows.toTypedArray())</ID>
-    <ID>TooGenericExceptionCaught:JoinRootDialogStateHolder.kt$JoinRootDialogStateHolder$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:NetworkDiagnosticsPresenter.kt$NetworkDiagnosticsPresenter$e: Exception</ID>
     <ID>TooManyFunctions:DevicePairingUi.kt$io.github.ptitjes.lava.ui.screens.pairing.DevicePairingUi.kt</ID>
     <ID>TooManyFunctions:DocumentSession.kt$DefaultDocumentSession : DocumentSession</ID>
     <ID>TooManyFunctions:DocumentSession.kt$DocumentSession</ID>

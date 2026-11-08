@@ -424,7 +424,9 @@ public class LavaSyncCoordinator(
 
     override fun getPresenceChannel(docId: String): PresenceChannel? = null
 
-    override fun disconnectPresenceChannel(docId: String) {}
+    override fun disconnectPresenceChannel(docId: String) {
+        // No-op: PresenceChannel is automatically cleaned up when the room closes or scope cancels.
+    }
 
     override suspend fun triggerAntiEntropyResync(rootId: String) {
         val state = treeStore.encodeTreeState(rootId)
