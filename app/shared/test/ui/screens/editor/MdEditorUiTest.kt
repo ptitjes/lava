@@ -1,9 +1,11 @@
 package io.github.ptitjes.lava.editor
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
@@ -91,6 +93,49 @@ val MdEditorUiTest by testSuite {
                 waitForIdle()
                 val checkedAfterViewClick = (ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as BlockWrapper.ListItem).checked
                 assertEquals(true, checkedAfterViewClick)
+            }
+
+            ctrl.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("restores focus to editor viewport after toolbar formatting buttons and inline action bar clicks.") {
+            val doc = MarkdownCodec.parse("peer-a", "Markdown text")
+            val ctrl = MdEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+
+            runComposeUiTest {
+                setContent { LavaTheme { MdEditorView(controller = ctrl) } }
+
+                waitForIdle()
+                onNodeWithTag("md_editor_viewport").performClick()
+                waitForIdle()
+
+                // Select text and click bold in toolbar
+                ctrl.setSelection(0, 8, triggerInlineBarSettle = false)
+                onNodeWithTag("toolbar_bold").performClick()
+                waitForIdle()
+
+                // Viewport should retain/restore focus and accept typing directly
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    keyDown(Key.A)
+                    keyUp(Key.A)
+                }
+                waitForIdle()
+                assertTrue(ctrl.rope.value.text().startsWith("a") || ctrl.rope.value.text().startsWith("A"))
+
+                // Inline action bar clear formatting
+                ctrl.setSelection(0, 5, triggerInlineBarSettle = false)
+                ctrl.showInlineActionBar()
+                waitForIdle()
+                onNodeWithTag("inline_clear").performClick()
+                waitForIdle()
+
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    keyDown(Key.Z)
+                    keyUp(Key.Z)
+                }
+                waitForIdle()
+                assertTrue(ctrl.rope.value.text().startsWith("z") || ctrl.rope.value.text().startsWith("Z"))
             }
 
             ctrl.close()

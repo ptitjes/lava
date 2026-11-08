@@ -95,6 +95,11 @@ public fun MdldEditorView(
     val spacing = LavaTheme.spacing
     @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
+    val onRequestFocus: () -> Unit = {
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
 
     val rope by controller.rope.collectAsState()
     val mode by controller.mode.collectAsState()
@@ -169,9 +174,18 @@ public fun MdldEditorView(
                 mode = mode,
                 canUndo = canUndo,
                 canRedo = canRedo,
-                onUndo = { controller.undo() },
-                onRedo = { controller.redo() },
-                onModeChange = { controller.setMode(it) },
+                onUndo = {
+                    controller.undo()
+                    onRequestFocus()
+                },
+                onRedo = {
+                    controller.redo()
+                    onRequestFocus()
+                },
+                onModeChange = {
+                    controller.setMode(it)
+                    onRequestFocus()
+                },
                 formattingActions = {
                     EditorToolbarDivider()
                     EditorToolbarButton(
@@ -180,7 +194,10 @@ public fun MdldEditorView(
                         isActive = MdSpanStyle.Bold in activeStyles,
                         fontWeight = FontWeight.Bold,
                         testTag = "toolbar_bold",
-                        onClick = { controller.toggleStyle(MdSpanStyle.Bold) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.Bold)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "I",
@@ -188,7 +205,10 @@ public fun MdldEditorView(
                         isActive = MdSpanStyle.Italic in activeStyles,
                         fontStyle = FontStyle.Italic,
                         testTag = "toolbar_italic",
-                        onClick = { controller.toggleStyle(MdSpanStyle.Italic) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.Italic)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "U",
@@ -196,7 +216,10 @@ public fun MdldEditorView(
                         isActive = MdSpanStyle.Underline in activeStyles,
                         textDecoration = TextDecoration.Underline,
                         testTag = "toolbar_underline",
-                        onClick = { controller.toggleStyle(MdSpanStyle.Underline) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.Underline)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "S",
@@ -204,7 +227,10 @@ public fun MdldEditorView(
                         isActive = MdSpanStyle.Strikethrough in activeStyles,
                         textDecoration = TextDecoration.LineThrough,
                         testTag = "toolbar_strikethrough",
-                        onClick = { controller.toggleStyle(MdSpanStyle.Strikethrough) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.Strikethrough)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "</>",
@@ -212,7 +238,10 @@ public fun MdldEditorView(
                         isActive = MdSpanStyle.InlineCode in activeStyles,
                         fontFamily = FontFamily.Monospace,
                         testTag = "toolbar_inline_code",
-                        onClick = { controller.toggleStyle(MdSpanStyle.InlineCode) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.InlineCode)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "Link",
@@ -229,20 +258,29 @@ public fun MdldEditorView(
                             tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
                             isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
                             testTag = "toolbar_h$lvl",
-                            onClick = { controller.toggleHeading(lvl) },
+                            onClick = {
+                                controller.toggleHeading(lvl)
+                                onRequestFocus()
+                            },
                         )
                     }
                     EditorToolbarButton(
                         label = "• List",
                         tooltip = "Bulleted List",
                         testTag = "toolbar_bullet_list",
-                        onClick = { controller.toggleListItem(BlockListKind.Bullet) },
+                        onClick = {
+                            controller.toggleListItem(BlockListKind.Bullet)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "☑ Task",
                         tooltip = "Task List",
                         testTag = "toolbar_task_list",
-                        onClick = { controller.toggleListItem(BlockListKind.Task) },
+                        onClick = {
+                            controller.toggleListItem(BlockListKind.Task)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "Code",
@@ -255,6 +293,7 @@ public fun MdldEditorView(
                             } else {
                                 controller.setBlockKind(BlockKind.CodeBlock(""))
                             }
+                            onRequestFocus()
                         },
                     )
 
@@ -265,6 +304,7 @@ public fun MdldEditorView(
                         testTag = "toolbar_semantic_subject",
                         onClick = {
                             controller.annotateSelectionWithSemanticRole(SemanticRole.Subject)
+                            onRequestFocus()
                         },
                     )
                     EditorToolbarButton(
@@ -273,6 +313,7 @@ public fun MdldEditorView(
                         testTag = "toolbar_semantic_predicate",
                         onClick = {
                             controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate)
+                            onRequestFocus()
                         },
                     )
                     EditorToolbarButton(
@@ -283,6 +324,7 @@ public fun MdldEditorView(
                             controller.annotateSelectionWithSemanticRole(
                                 SemanticRole.ClassAnnotation,
                             )
+                            onRequestFocus()
                         },
                     )
                 },
@@ -463,16 +505,22 @@ public fun MdldEditorView(
                             controller.cutSelectionMdld()?.let {
                                 clipboardManager.setText(AnnotatedString(it))
                             }
+                            onRequestFocus()
                         },
                         onCopy = {
                             controller.copySelectionMdld()?.let {
                                 clipboardManager.setText(AnnotatedString(it))
                             }
+                            onRequestFocus()
                         },
                         onPaste = {
                             clipboardManager.getText()?.text?.let { controller.pasteMdld(it) }
+                            onRequestFocus()
                         },
-                        onSelectAll = { controller.selectAll() },
+                        onSelectAll = {
+                            controller.selectAll()
+                            onRequestFocus()
+                        },
                         inlineFormattingActions = {
                             EditorToolbarButton(
                                 label = "B",
@@ -480,7 +528,10 @@ public fun MdldEditorView(
                                 isActive = MdSpanStyle.Bold in activeStyles,
                                 fontWeight = FontWeight.Bold,
                                 testTag = "inline_bold",
-                                onClick = { controller.toggleStyle(MdSpanStyle.Bold) },
+                                onClick = {
+                                    controller.toggleStyle(MdSpanStyle.Bold)
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarButton(
                                 label = "I",
@@ -488,7 +539,10 @@ public fun MdldEditorView(
                                 isActive = MdSpanStyle.Italic in activeStyles,
                                 fontStyle = FontStyle.Italic,
                                 testTag = "inline_italic",
-                                onClick = { controller.toggleStyle(MdSpanStyle.Italic) },
+                                onClick = {
+                                    controller.toggleStyle(MdSpanStyle.Italic)
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarButton(
                                 label = "</>",
@@ -496,7 +550,10 @@ public fun MdldEditorView(
                                 isActive = MdSpanStyle.InlineCode in activeStyles,
                                 fontFamily = FontFamily.Monospace,
                                 testTag = "inline_code",
-                                onClick = { controller.toggleStyle(MdSpanStyle.InlineCode) },
+                                onClick = {
+                                    controller.toggleStyle(MdSpanStyle.InlineCode)
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarButton(
                                 label = "Link",
@@ -513,6 +570,7 @@ public fun MdldEditorView(
                                     controller.annotateSelectionWithSemanticRole(
                                         SemanticRole.Subject,
                                     )
+                                    onRequestFocus()
                                 },
                             )
                             EditorToolbarButton(
@@ -523,6 +581,7 @@ public fun MdldEditorView(
                                     controller.annotateSelectionWithSemanticRole(
                                         SemanticRole.Predicate,
                                     )
+                                    onRequestFocus()
                                 },
                             )
                             EditorToolbarButton(
@@ -533,6 +592,7 @@ public fun MdldEditorView(
                                     controller.annotateSelectionWithSemanticRole(
                                         SemanticRole.ClassAnnotation,
                                     )
+                                    onRequestFocus()
                                 },
                             )
                             EditorToolbarDivider()
@@ -550,8 +610,14 @@ public fun MdldEditorView(
                             state = overlay.state,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
-                            onSelectItem = { controller.executeSelectedSlashCommand(it) },
-                            onDismiss = { controller.dismissOverlay() },
+                            onSelectItem = {
+                                controller.executeSelectedSlashCommand(it)
+                                onRequestFocus()
+                            },
+                            onDismiss = {
+                                controller.dismissOverlay()
+                                onRequestFocus()
+                            },
                         )
                     }
                 }
@@ -568,8 +634,12 @@ public fun MdldEditorView(
                             viewportBoundsInWindow = vpBounds,
                             onSelectCandidate = {
                                 controller.acceptSelectedCompletionCandidate(it)
+                                onRequestFocus()
                             },
-                            onDismiss = { controller.dismissOverlay() },
+                            onDismiss = {
+                                controller.dismissOverlay()
+                                onRequestFocus()
+                            },
                         )
                     }
                 }
@@ -592,6 +662,7 @@ public fun MdldEditorView(
                             viewportBoundsInWindow = vpBounds,
                             onApply = { url, title, carrier ->
                                 controller.applyLinkPopover(url, title, carrier)
+                                onRequestFocus()
                             },
                             onRemove = {
                                 val sId = overlay.state.spanId
@@ -599,9 +670,13 @@ public fun MdldEditorView(
                                 if (sId != null) {
                                     controller.document.edit(coalesce = false) { removeSpan(sId) }
                                 }
+                                onRequestFocus()
                             },
                             onOpenUrl = { dispatchSemanticNavigation(it) },
-                            onDismiss = { controller.dismissOverlay() },
+                            onDismiss = {
+                                controller.dismissOverlay()
+                                onRequestFocus()
+                            },
                         )
                     }
                 }
@@ -639,13 +714,22 @@ public fun MdldEditorView(
                             rope = rope,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
-                            onApply = { controller.applyQuadInspectorPayload(it) },
-                            onRemove = { controller.removeQuadInspectorAnnotation() },
+                            onApply = {
+                                controller.applyQuadInspectorPayload(it)
+                                onRequestFocus()
+                            },
+                            onRemove = {
+                                controller.removeQuadInspectorAnnotation()
+                                onRequestFocus()
+                            },
                             onNavigateToEntity = { iri ->
                                 controller.dismissOverlay()
                                 dispatchSemanticNavigation(iri)
                             },
-                            onDismiss = { controller.dismissOverlay() },
+                            onDismiss = {
+                                controller.dismissOverlay()
+                                onRequestFocus()
+                            },
                         )
                     }
                 }
@@ -667,8 +751,12 @@ public fun MdldEditorView(
                             viewportBoundsInWindow = vpBounds,
                             onSelectLanguage = { lang ->
                                 controller.setCodeBlockLanguage(overlay.blockId, lang)
+                                onRequestFocus()
                             },
-                            onDismiss = { controller.dismissOverlay() },
+                            onDismiss = {
+                                controller.dismissOverlay()
+                                onRequestFocus()
+                            },
                         )
                     }
                 }

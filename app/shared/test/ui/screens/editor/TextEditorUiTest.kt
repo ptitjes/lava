@@ -113,5 +113,44 @@ val TextEditorUiTest by testSuite {
 
             controller.close()
         }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("restores focus to editor viewport after toolbar and inline action bar clicks.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "Hello World") }
+            val controller = TextEditorController(document = doc, inlineActionBarDebounceMs = 10L)
+
+            runComposeUiTest {
+                setContent { LavaTheme { TextEditorView(controller = controller) } }
+
+                waitForIdle()
+                onNodeWithTag("text_editor_viewport").performClick()
+                waitForIdle()
+
+                onNodeWithTag("toolbar_undo").performClick()
+                waitForIdle()
+
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.X)
+                    keyUp(Key.X)
+                }
+                waitForIdle()
+                assertTrue(controller.rope.value.text().contains("x") || controller.rope.value.text().contains("X"))
+
+                controller.showInlineActionBar()
+                waitForIdle()
+                onNodeWithTag("inline_select_all").performClick()
+                waitForIdle()
+
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.Y)
+                    keyUp(Key.Y)
+                }
+                waitForIdle()
+                assertEquals("y", controller.rope.value.text().lowercase())
+            }
+
+            controller.close()
+        }
     }
 }

@@ -101,6 +101,11 @@ public fun TextEditorView(
     val typography = LavaTheme.typography
     @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
+    val onRequestFocus: () -> Unit = {
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
 
     val rope by controller.rope.collectAsState()
     val mode by controller.mode.collectAsState()
@@ -141,9 +146,18 @@ public fun TextEditorView(
                 mode = mode,
                 canUndo = canUndo,
                 canRedo = canRedo,
-                onUndo = { controller.undo() },
-                onRedo = { controller.redo() },
-                onModeChange = { controller.setMode(it) },
+                onUndo = {
+                    controller.undo()
+                    onRequestFocus()
+                },
+                onRedo = {
+                    controller.redo()
+                    onRequestFocus()
+                },
+                onModeChange = {
+                    controller.setMode(it)
+                    onRequestFocus()
+                },
                 trailingActions = trailingToolbarActions,
             )
         }
@@ -276,16 +290,22 @@ public fun TextEditorView(
                             controller.cutSelection()?.let {
                                 clipboardManager.setText(AnnotatedString(it))
                             }
+                            onRequestFocus()
                         },
                         onCopy = {
                             controller.copySelection()?.let {
                                 clipboardManager.setText(AnnotatedString(it))
                             }
+                            onRequestFocus()
                         },
                         onPaste = {
                             clipboardManager.getText()?.text?.let { controller.pastePlainText(it) }
+                            onRequestFocus()
                         },
-                        onSelectAll = { controller.selectAll() },
+                        onSelectAll = {
+                            controller.selectAll()
+                            onRequestFocus()
+                        },
                     )
                 }
                 else -> {}

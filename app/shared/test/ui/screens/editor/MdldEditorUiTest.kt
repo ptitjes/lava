@@ -1,9 +1,11 @@
 package io.github.ptitjes.lava.editor
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -93,6 +95,46 @@ val MdldEditorUiTest by testSuite {
                 waitForIdle()
                 onNodeWithTag("quad_inspector_popover").assertExists()
                 onNodeWithTag("inspector_apply_button").assertDoesNotExist()
+            }
+
+            ctrl.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("restores focus to editor viewport after toolbar and inline action bar clicks.") {
+            val doc = MDLDCodec.parse("peer-a", "Semantic document")
+            val ctrl = MdldEditorController(document = doc, docId = "doc-1", inlineActionBarDebounceMs = 10L)
+
+            runComposeUiTest {
+                setContent { LavaTheme { MdldEditorView(controller = ctrl) } }
+
+                waitForIdle()
+                onNodeWithTag("mdld_editor_viewport").performClick()
+                waitForIdle()
+
+                // Click toolbar heading button
+                onNodeWithTag("toolbar_h1").performClick()
+                waitForIdle()
+
+                // Viewport should retain/restore focus and accept typing directly
+                onNodeWithTag("mdld_editor_viewport").performKeyInput {
+                    keyDown(Key.H)
+                    keyUp(Key.H)
+                }
+                waitForIdle()
+                assertTrue(ctrl.rope.value.text().contains("h", ignoreCase = true))
+
+                // Annotate semantic role via toolbar and type
+                ctrl.setSelection(0, 1, triggerInlineBarSettle = false)
+                onNodeWithTag("toolbar_semantic_subject").performClick()
+                waitForIdle()
+
+                onNodeWithTag("mdld_editor_viewport").performKeyInput {
+                    keyDown(Key.A)
+                    keyUp(Key.A)
+                }
+                waitForIdle()
+                assertTrue(ctrl.rope.value.text().contains("a", ignoreCase = true))
             }
 
             ctrl.close()

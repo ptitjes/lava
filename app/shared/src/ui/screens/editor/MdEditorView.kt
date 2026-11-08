@@ -90,6 +90,11 @@ public fun MdEditorView(
     val spacing = LavaTheme.spacing
     @Suppress("DEPRECATION") val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
+    val onRequestFocus: () -> Unit = {
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
 
     val rope by controller.rope.collectAsState()
     val mode by controller.mode.collectAsState()
@@ -146,9 +151,18 @@ public fun MdEditorView(
                 mode = mode,
                 canUndo = canUndo,
                 canRedo = canRedo,
-                onUndo = { controller.undo() },
-                onRedo = { controller.redo() },
-                onModeChange = { controller.setMode(it) },
+                onUndo = {
+                    controller.undo()
+                    onRequestFocus()
+                },
+                onRedo = {
+                    controller.redo()
+                    onRequestFocus()
+                },
+                onModeChange = {
+                    controller.setMode(it)
+                    onRequestFocus()
+                },
                 formattingActions = {
                     EditorToolbarDivider()
                     EditorToolbarButton(
@@ -157,7 +171,10 @@ public fun MdEditorView(
                         isActive = MdSpanStyle.Bold in activeStyles,
                         fontWeight = FontWeight.Bold,
                         testTag = "toolbar_bold",
-                        onClick = { controller.toggleStyle(MdSpanStyle.Bold) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.Bold)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "I",
@@ -165,7 +182,10 @@ public fun MdEditorView(
                         isActive = MdSpanStyle.Italic in activeStyles,
                         fontStyle = FontStyle.Italic,
                         testTag = "toolbar_italic",
-                        onClick = { controller.toggleStyle(MdSpanStyle.Italic) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.Italic)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "U",
@@ -173,7 +193,10 @@ public fun MdEditorView(
                         isActive = MdSpanStyle.Underline in activeStyles,
                         textDecoration = TextDecoration.Underline,
                         testTag = "toolbar_underline",
-                        onClick = { controller.toggleStyle(MdSpanStyle.Underline) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.Underline)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "S",
@@ -181,7 +204,10 @@ public fun MdEditorView(
                         isActive = MdSpanStyle.Strikethrough in activeStyles,
                         textDecoration = TextDecoration.LineThrough,
                         testTag = "toolbar_strikethrough",
-                        onClick = { controller.toggleStyle(MdSpanStyle.Strikethrough) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.Strikethrough)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "</>",
@@ -189,7 +215,10 @@ public fun MdEditorView(
                         isActive = MdSpanStyle.InlineCode in activeStyles,
                         fontFamily = FontFamily.Monospace,
                         testTag = "toolbar_inline_code",
-                        onClick = { controller.toggleStyle(MdSpanStyle.InlineCode) },
+                        onClick = {
+                            controller.toggleStyle(MdSpanStyle.InlineCode)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "Link",
@@ -206,32 +235,47 @@ public fun MdEditorView(
                             tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
                             isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
                             testTag = "toolbar_h$lvl",
-                            onClick = { controller.toggleHeading(lvl) },
+                            onClick = {
+                                controller.toggleHeading(lvl)
+                                onRequestFocus()
+                            },
                         )
                     }
                     EditorToolbarButton(
                         label = "• List",
                         tooltip = "Bulleted List",
                         testTag = "toolbar_bullet_list",
-                        onClick = { controller.toggleListItem(BlockListKind.Bullet) },
+                        onClick = {
+                            controller.toggleListItem(BlockListKind.Bullet)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "1. List",
                         tooltip = "Numbered List",
                         testTag = "toolbar_ordered_list",
-                        onClick = { controller.toggleListItem(BlockListKind.Ordered) },
+                        onClick = {
+                            controller.toggleListItem(BlockListKind.Ordered)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "☑ Task",
                         tooltip = "Task List",
                         testTag = "toolbar_task_list",
-                        onClick = { controller.toggleListItem(BlockListKind.Task) },
+                        onClick = {
+                            controller.toggleListItem(BlockListKind.Task)
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "Quote",
                         tooltip = "Blockquote",
                         testTag = "toolbar_quote",
-                        onClick = { controller.toggleQuoteWrapper() },
+                        onClick = {
+                            controller.toggleQuoteWrapper()
+                            onRequestFocus()
+                        },
                     )
                     EditorToolbarButton(
                         label = "Callout",
@@ -239,6 +283,7 @@ public fun MdEditorView(
                         testTag = "toolbar_callout",
                         onClick = {
                             controller.wrapInCallout(BlockCalloutKind.Note, toggleIfSame = true)
+                            onRequestFocus()
                         },
                     )
                     EditorToolbarButton(
@@ -252,6 +297,7 @@ public fun MdEditorView(
                             } else {
                                 controller.setBlockKind(BlockKind.CodeBlock(""))
                             }
+                            onRequestFocus()
                         },
                     )
                 },
@@ -395,16 +441,22 @@ public fun MdEditorView(
                             controller.cutSelectionMarkdown()?.let {
                                 clipboardManager.setText(AnnotatedString(it))
                             }
+                            onRequestFocus()
                         },
                         onCopy = {
                             controller.copySelectionMarkdown()?.let {
                                 clipboardManager.setText(AnnotatedString(it))
                             }
+                            onRequestFocus()
                         },
                         onPaste = {
                             clipboardManager.getText()?.text?.let { controller.pasteMarkdown(it) }
+                            onRequestFocus()
                         },
-                        onSelectAll = { controller.selectAll() },
+                        onSelectAll = {
+                            controller.selectAll()
+                            onRequestFocus()
+                        },
                         inlineFormattingActions = {
                             EditorToolbarButton(
                                 label = "B",
@@ -412,7 +464,10 @@ public fun MdEditorView(
                                 isActive = MdSpanStyle.Bold in activeStyles,
                                 fontWeight = FontWeight.Bold,
                                 testTag = "inline_bold",
-                                onClick = { controller.toggleStyle(MdSpanStyle.Bold) },
+                                onClick = {
+                                    controller.toggleStyle(MdSpanStyle.Bold)
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarButton(
                                 label = "I",
@@ -420,7 +475,10 @@ public fun MdEditorView(
                                 isActive = MdSpanStyle.Italic in activeStyles,
                                 fontStyle = FontStyle.Italic,
                                 testTag = "inline_italic",
-                                onClick = { controller.toggleStyle(MdSpanStyle.Italic) },
+                                onClick = {
+                                    controller.toggleStyle(MdSpanStyle.Italic)
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarButton(
                                 label = "U",
@@ -428,7 +486,10 @@ public fun MdEditorView(
                                 isActive = MdSpanStyle.Underline in activeStyles,
                                 textDecoration = TextDecoration.Underline,
                                 testTag = "inline_underline",
-                                onClick = { controller.toggleStyle(MdSpanStyle.Underline) },
+                                onClick = {
+                                    controller.toggleStyle(MdSpanStyle.Underline)
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarButton(
                                 label = "S",
@@ -436,7 +497,10 @@ public fun MdEditorView(
                                 isActive = MdSpanStyle.Strikethrough in activeStyles,
                                 textDecoration = TextDecoration.LineThrough,
                                 testTag = "inline_strikethrough",
-                                onClick = { controller.toggleStyle(MdSpanStyle.Strikethrough) },
+                                onClick = {
+                                    controller.toggleStyle(MdSpanStyle.Strikethrough)
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarButton(
                                 label = "</>",
@@ -444,7 +508,10 @@ public fun MdEditorView(
                                 isActive = MdSpanStyle.InlineCode in activeStyles,
                                 fontFamily = FontFamily.Monospace,
                                 testTag = "inline_code",
-                                onClick = { controller.toggleStyle(MdSpanStyle.InlineCode) },
+                                onClick = {
+                                    controller.toggleStyle(MdSpanStyle.InlineCode)
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarButton(
                                 label = "Link",
@@ -457,7 +524,10 @@ public fun MdEditorView(
                                 label = "Clear",
                                 tooltip = "Clear Formatting",
                                 testTag = "inline_clear",
-                                onClick = { controller.clearFormatting() },
+                                onClick = {
+                                    controller.clearFormatting()
+                                    onRequestFocus()
+                                },
                             )
                             EditorToolbarDivider()
                         },
@@ -474,8 +544,14 @@ public fun MdEditorView(
                             state = overlay.state,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
-                            onSelectItem = { controller.executeSelectedSlashCommand(it) },
-                            onDismiss = { controller.dismissOverlay() },
+                            onSelectItem = {
+                                controller.executeSelectedSlashCommand(it)
+                                onRequestFocus()
+                            },
+                            onDismiss = {
+                                controller.dismissOverlay()
+                                onRequestFocus()
+                            },
                         )
                     }
                 }
@@ -498,10 +574,17 @@ public fun MdEditorView(
                             viewportBoundsInWindow = vpBounds,
                             onApply = { url, title, carrier ->
                                 controller.applyLinkPopover(url, title, carrier)
+                                onRequestFocus()
                             },
-                            onRemove = { controller.removeActiveLink() },
+                            onRemove = {
+                                controller.removeActiveLink()
+                                onRequestFocus()
+                            },
                             onOpenUrl = onNavigateToUrl,
-                            onDismiss = { controller.dismissOverlay() },
+                            onDismiss = {
+                                controller.dismissOverlay()
+                                onRequestFocus()
+                            },
                         )
                     }
                 }
@@ -523,8 +606,12 @@ public fun MdEditorView(
                             viewportBoundsInWindow = vpBounds,
                             onSelectLanguage = { lang ->
                                 controller.setCodeBlockLanguage(overlay.blockId, lang)
+                                onRequestFocus()
                             },
-                            onDismiss = { controller.dismissOverlay() },
+                            onDismiss = {
+                                controller.dismissOverlay()
+                                onRequestFocus()
+                            },
                         )
                     }
                 }
