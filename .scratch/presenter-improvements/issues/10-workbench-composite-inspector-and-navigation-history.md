@@ -41,3 +41,12 @@
   - Result: 529/529 tests passed across 275 containers in 14.7 seconds.
 - Command: `TESTBALLOON_INCLUDE_PATTERNS='*PlatformCompositeLoomTest*' ./kotlin test -m shared -p jvm`
   - Result: 8/8 end-to-end multi-instance tests passed.
+
+## Comments
+
+### Code Review Findings & Remediation (Commit 4dfc228)
+Following implementation in commit `e7cfb77`, `/code-review` identified four refinement areas:
+1. **Durable Startup Bootstrapping (`DefaultWorkspaceBootstrapper.kt`)**: Workspace root and welcome document creation ran in the caller's coroutine context. To prevent partial state corruption if the UI scope cancelled prematurely during initial launch, the initialization sequence was wrapped in `withContext(NonCancellable)`.
+2. **Component Factoring & Theme Tokens (`SecondaryInspectorPanel.kt`)**: Collaborator rows duplicated layout between local and remote peers and used raw dimension literals (`4.dp`, `10.dp`). Refactored into a reusable `CollaboratorItemRow` component utilizing `LavaTheme.spacing.xs` and `LavaTheme.spacing.md + LavaTheme.spacing.xxs`.
+3. **Spec Alignment on Presence Observation (`SecondaryInspectorPresenter.kt`)**: Presence state was being queried unconditionally even when the secondary inspector panel was closed. Adjusted to observe presence only when the inspector is visible and an active document ID is present.
+4. **Test Naming Standards (`WorkbenchCircuitTest.kt`)**: TestBalloon test names were missing trailing periods, violating `docs/agents/testing.md` conventions. Trailing periods were appended to all test cases.

@@ -37,7 +37,7 @@ override suspend fun revokeAccess(rootId: String, targetPeerId: String): Unit =
     }.await()
 ```
 
-- **`NonCancellable` Only for Teardown**: Use the repository's `scope` for business mutations so `close()` and test teardown remain able to cancel work; reserve `withContext(NonCancellable)` strictly for `finally` cleanup.
+- **Delineate Business Mutations vs. Atomic Bootstrapping**: Ongoing repository business operations (such as editing documents, moving nodes, or changing permissions) should run on the repository's `scope` rather than `NonCancellable`, so that component teardown or `close()` can cancel work. Conversely, atomic startup and workspace bootstrapping procedures—such as initializing an unseeded default `Root`, welcome `DocRef`, or database tables during app/screen launch (e.g., `DefaultWorkspaceBootstrapper`)—must run under `withContext(NonCancellable)` so that early UI unmounts or navigation cannot cancel the sequence midway and leave partial or corrupted state. Reserve `withContext(NonCancellable)` outside of startup strictly for suspending `finally` cleanup (see Section 5).
 
 ---
 

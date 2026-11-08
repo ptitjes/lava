@@ -12,8 +12,8 @@ ready-for-agent  ──►  claimed  ──►  verifying  ──►  resolved
 
 1. **`ready-for-agent`**: The ticket is open, unblocked, and waiting for an agent.
 2. **`claimed`**: An agent has actively claimed the ticket and is implementing changes.
-3. **`verifying`**: Implementation is finished; the agent is running test suites, `/code-review`, and verifying empirical convergence.
-4. **`resolved`**: All acceptance criteria are checked `[x]`, test proof is documented in `## Resolution`, and `.scratch/<feature-slug>/map.md` (if present) is updated.
+3. **`verifying`**: Implementation is finished; the agent is running test suites, `/code-review`, logging review findings in `## Comments`, and verifying empirical convergence.
+4. **`resolved`**: All acceptance criteria are checked `[x]`, review critiques are documented under `## Comments`, test proof is documented in `## Resolution`, and `.scratch/<feature-slug>/map.md` (if present) is updated.
 
 ---
 
@@ -61,6 +61,7 @@ ready-for-agent  ──►  claimed  ──►  verifying  ──►  resolved
    ```
 3. Validate multi-peer convergence and persistence recovery per [`testing.md`](testing.md).
 4. Execute `/code-review` by spawning both the **Standards Reviewer** and **Spec Reviewer** subagents in parallel against the committed diff, and fix all hard violations and spec divergences before resolving the ticket.
+5. **Persist Review Feedback**: Append a concise markdown summary of findings from `/code-review` (standards critique, spec compliance, and remediation commits) under a `## Comments` heading in the ticket file (`.scratch/<feature-slug>/issues/<NN>-<slug>.md`). Preserving review comments directly on the ticket ensures critique and rationale remain accessible to future agents rather than remaining ephemeral subagent output.
 
 ### 5. Document Resolution
 
@@ -69,7 +70,8 @@ ready-for-agent  ──►  claimed  ──►  verifying  ──►  resolved
    - [x] Criterion 1
    - [x] Criterion 2
    ```
-2. Append a `## Resolution` section at the end of the ticket:
+2. Verify that `/code-review` feedback and remediation commits are documented under `## Comments`.
+3. Append a `## Resolution` section at the end of the ticket:
    ```markdown
    ## Resolution
 
