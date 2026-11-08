@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.TextRope
@@ -176,9 +177,33 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
             val textLen = layout.textLayoutResult.layoutInput.text.length
             val localStart = (s - bStart).coerceIn(0, textLen)
             val localEnd = (e - bStart).coerceIn(localStart, textLen)
-            if (localStart >= localEnd) continue
+            val density = layout.textLayoutResult.layoutInput.density
+            val verticalPaddingPx =
+                with(density) { DEFAULT_SELECTION_VERTICAL_PADDING_DP.dp.toPx() }
 
-            for (rect in computeLineSegmentRects(layout.textLayoutResult, localStart, localEnd)) {
+            if (localStart >= localEnd) {
+                if (layout.charRange.isEmpty() && bStart in s..<e) {
+                    val widthPx = with(density) { DEFAULT_EMPTY_BLOCK_SELECTION_WIDTH_DP.dp.toPx() }
+                    val rect =
+                        computeEmptyBlockSelectionRect(
+                            textLayoutResult = layout.textLayoutResult,
+                            verticalPaddingPx = verticalPaddingPx,
+                            widthPx = widthPx,
+                        )
+                    val topLeftInVp =
+                        vpCoords.localPositionOf(layout.canvasCoordinates, rect.topLeft)
+                    result.add(topLeftInVp to rect.size)
+                }
+                continue
+            }
+
+            for (rect in
+                computeLineSegmentRects(
+                    textLayoutResult = layout.textLayoutResult,
+                    localStart = localStart,
+                    localEnd = localEnd,
+                    verticalPaddingPx = verticalPaddingPx,
+                )) {
                 val topLeftInVp = vpCoords.localPositionOf(layout.canvasCoordinates, rect.topLeft)
                 result.add(topLeftInVp to rect.size)
             }
@@ -212,7 +237,33 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
             val textLen = layout.textLayoutResult.layoutInput.text.length
             val localStart = (selStart - bStart).coerceIn(0, textLen)
             val localEnd = (selEndExclusive - bStart).coerceIn(localStart, textLen)
-            val lineRects = computeLineSegmentRects(layout.textLayoutResult, localStart, localEnd)
+            val density = layout.textLayoutResult.layoutInput.density
+            val verticalPaddingPx =
+                with(density) { DEFAULT_SELECTION_VERTICAL_PADDING_DP.dp.toPx() }
+
+            if (localStart >= localEnd) {
+                if (layout.charRange.isEmpty() && bStart in selStart..<selEndExclusive) {
+                    val widthPx = with(density) { DEFAULT_EMPTY_BLOCK_SELECTION_WIDTH_DP.dp.toPx() }
+                    val lr =
+                        computeEmptyBlockSelectionRect(
+                            textLayoutResult = layout.textLayoutResult,
+                            verticalPaddingPx = verticalPaddingPx,
+                            widthPx = widthPx,
+                        )
+                    val winRect = localRectToWindow(layout.canvasCoordinates, lr)
+                    if (firstRect == null) firstRect = winRect
+                    lastRect = winRect
+                }
+                continue
+            }
+
+            val lineRects =
+                computeLineSegmentRects(
+                    textLayoutResult = layout.textLayoutResult,
+                    localStart = localStart,
+                    localEnd = localEnd,
+                    verticalPaddingPx = verticalPaddingPx,
+                )
             for (lr in lineRects) {
                 val winRect = localRectToWindow(layout.canvasCoordinates, lr)
                 if (firstRect == null) firstRect = winRect
@@ -420,15 +471,21 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
     }
 
     public companion object {
+        public const val DEFAULT_SELECTION_VERTICAL_PADDING_DP: Float = 2f
+        public const val DEFAULT_EMPTY_BLOCK_SELECTION_WIDTH_DP: Float = 8f
+        private const val MIN_SELECTION_DIMENSION_PX: Float = 2f
+
         /**
          * Group contiguous characters in `[localStart, localEnd)` on the same visual line into
-         * horizontal segment [Rect]s.
+         * horizontal segment [Rect]s, applying vertical padding to the outer edges of the selection
+         * range to avoid double-blending overlaps between adjacent lines.
          */
         public fun computeLineSegmentRects(
             textLayoutResult: TextLayoutResult,
             localStart: Int,
             localEnd: Int,
             verticalInsetPx: Float = 0f,
+            verticalPaddingPx: Float = 0f,
         ): List<Rect> {
             val textLen = textLayoutResult.layoutInput.text.length
             val s = localStart.coerceIn(0, textLen)
@@ -447,13 +504,34 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
                 val firstBox = textLayoutResult.getBoundingBox(segStart)
                 val lastBox = textLayoutResult.getBoundingBox((segEnd - 1).coerceAtLeast(segStart))
                 val left = minOf(firstBox.left, lastBox.left)
-                val right = maxOf(firstBox.right, lastBox.right).coerceAtLeast(left + 2f)
-                val top = textLayoutResult.getLineTop(line) + verticalInsetPx
+                val right =
+                    maxOf(firstBox.right, lastBox.right)
+                        .coerceAtLeast(left + MIN_SELECTION_DIMENSION_PX)
+
+                val lineTopPad = if (line == startLine) verticalPaddingPx else 0f
+                val lineBottomPad = if (line == endLine) verticalPaddingPx else 0f
+
+                val top = textLayoutResult.getLineTop(line) + verticalInsetPx - lineTopPad
                 val bottom =
-                    (textLayoutResult.getLineBottom(line) - verticalInsetPx).coerceAtLeast(top + 2f)
+                    (textLayoutResult.getLineBottom(line) - verticalInsetPx + lineBottomPad)
+                        .coerceAtLeast(top + MIN_SELECTION_DIMENSION_PX)
                 rects.add(Rect(left = left, top = top, right = right, bottom = bottom))
             }
             return rects
+        }
+
+        /** Compute a placeholder selection [Rect] for an empty block inside an active selection. */
+        public fun computeEmptyBlockSelectionRect(
+            textLayoutResult: TextLayoutResult,
+            verticalPaddingPx: Float = 0f,
+            widthPx: Float = 0f,
+        ): Rect {
+            val lineTop = textLayoutResult.getLineTop(0) - verticalPaddingPx
+            val lineBottom =
+                (textLayoutResult.getLineBottom(0) + verticalPaddingPx).coerceAtLeast(
+                    lineTop + MIN_SELECTION_DIMENSION_PX,
+                )
+            return Rect(left = 0f, top = lineTop, right = widthPx, bottom = lineBottom)
         }
     }
 }

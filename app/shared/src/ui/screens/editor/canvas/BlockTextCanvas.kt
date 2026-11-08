@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -257,18 +256,43 @@ public fun BlockTextCanvas(
                     val localSelStart = (selStart - blockStart).coerceIn(0, textLen)
                     val localSelEnd =
                         (selEndExclusive - blockStart).coerceIn(localSelStart, textLen)
+                    val verticalPaddingPx =
+                        with(density) {
+                            VisibleBlockLayoutRegistry.DEFAULT_SELECTION_VERTICAL_PADDING_DP.dp
+                                .toPx()
+                        }
                     if (localSelStart < localSelEnd) {
-                        val path = textLayoutResult.getPathForRange(localSelStart, localSelEnd)
-                        drawPath(
-                            path = path,
-                            color = colors.highlightBackground,
-                        )
+                        val selRects =
+                            VisibleBlockLayoutRegistry.computeLineSegmentRects(
+                                textLayoutResult = textLayoutResult,
+                                localStart = localSelStart,
+                                localEnd = localSelEnd,
+                                verticalPaddingPx = verticalPaddingPx,
+                            )
+                        for (rect in selRects) {
+                            drawRect(
+                                color = colors.highlightBackground,
+                                topLeft = rect.topLeft,
+                                size = rect.size,
+                            )
+                        }
                     } else if (charRange.isEmpty() && blockStart in selStart..<selEndExclusive) {
                         // Highlight empty line inside multi-block selection
+                        val widthPx =
+                            with(density) {
+                                VisibleBlockLayoutRegistry.DEFAULT_EMPTY_BLOCK_SELECTION_WIDTH_DP.dp
+                                    .toPx()
+                            }
+                        val emptyRect =
+                            VisibleBlockLayoutRegistry.computeEmptyBlockSelectionRect(
+                                textLayoutResult = textLayoutResult,
+                                verticalPaddingPx = verticalPaddingPx,
+                                widthPx = widthPx,
+                            )
                         drawRect(
                             color = colors.highlightBackground,
-                            topLeft = Offset.Zero,
-                            size = Size(8.dp.toPx(), size.height),
+                            topLeft = emptyRect.topLeft,
+                            size = emptyRect.size,
                         )
                     }
                 }
