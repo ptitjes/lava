@@ -82,10 +82,28 @@ public class DocumentEditorPresenter(
     private fun rememberStageController(
         docId: String,
         docState: DocumentState,
+        treeNodes: List<TreeNodeItemState> = emptyList(),
     ): StageEditorController {
         val hasLiveDoc = documentStore.peekDocument(docId) != null
+        val treeDocTypeId =
+            treeNodes
+                .firstOrNull {
+                    when (it) {
+                        is TreeNodeItemState.DocRef -> it.docId == docId
+                        is TreeNodeItemState.DocAlias -> it.docId == docId
+                        else -> false
+                    }
+                }
+                ?.let {
+                    when (it) {
+                        is TreeNodeItemState.DocRef -> it.docTypeId
+                        is TreeNodeItemState.DocAlias -> it.docTypeId
+                        else -> null
+                    }
+                }
         val effectiveDocTypeId =
             docState.docTypeId.takeIf { docState.isLoaded }
+                ?: treeDocTypeId
                 ?: documentStore.peekDocTypeId(docId)
                 ?: DocTypeIds.MARKDOWN_LD
 
@@ -194,7 +212,7 @@ public class DocumentEditorPresenter(
                 }
                 .collectAsRetainedState(initial = emptyList())
 
-        val stageController = rememberStageController(screen.docId, docState)
+        val stageController = rememberStageController(screen.docId, docState, treeNodes)
         val baseController = stageController.baseController
         val rope by baseController.rope.collectAsState()
         val mode by baseController.mode.collectAsState()

@@ -12,6 +12,7 @@ import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
@@ -252,13 +253,28 @@ private class FakeTreeStore(
             _roots.value = _roots.value.map { if (it.rootId == rootId) it.copy(name = newName) else it }
             return true
         }
+        val inferredDocTypeId =
+            when {
+                newName.endsWith(".txt", ignoreCase = true) -> DocTypeIds.TEXT
+                newName.endsWith(".md", ignoreCase = true) -> DocTypeIds.MARKDOWN
+                newName.endsWith(".mdld", ignoreCase = true) -> DocTypeIds.MARKDOWN_LD
+                else -> null
+            }
         val flow = treeFlows[rootId] ?: return false
         flow.value = flow.value.map { item ->
             if (item.nodeId == nodeId) {
                 when (item) {
                     is TreeNodeItemState.Folder -> item.copy(name = newName)
-                    is TreeNodeItemState.DocRef -> item.copy(name = newName)
-                    is TreeNodeItemState.DocAlias -> item.copy(name = newName)
+                    is TreeNodeItemState.DocRef ->
+                        item.copy(
+                            name = newName,
+                            docTypeId = inferredDocTypeId ?: item.docTypeId,
+                        )
+                    is TreeNodeItemState.DocAlias ->
+                        item.copy(
+                            name = newName,
+                            docTypeId = inferredDocTypeId ?: item.docTypeId,
+                        )
                 }
             } else item
         }
@@ -539,6 +555,86 @@ val TreeNavigatorCircuitTest by testSuite {
                 assertTrue(joinedState.roots.any { it.rootId == "shared-root" && it.name == "Shared Root" })
                 assertTrue(joinedState.expandedNodeIds.contains("shared-root"))
                 assertTrue(joinedState.linearizedItems.any { it.id == "shared-doc-1" && it.name == "SharedNote.md" })
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+        test("creates typed documents and updates docTypeId when renaming file extension") {
+            val fakeRepo =
+                FakeTreeStore(
+                    initialRoots =
+                        listOf(
+                            RootItemState(rootId = "root-1", name = "Primary Root"),
+                        ),
+                    initialNodes =
+                        mapOf(
+                            "root-1" to
+                                listOf(
+                                    TreeNodeItemState.DocRef(
+                                        nodeId = "d1",
+                                        rootId = "root-1",
+                                        parentId = null,
+                                        name = "Doc.mdld",
+                                        docId = "doc-1",
+                                        docTypeId = DocTypeIds.MARKDOWN_LD,
+                                        sortOrder = 0.0,
+                                    ),
+                                ),
+                        ),
+                )
+
+            val fakeNav = FakeNavigator(TreeNavigatorScreen(initialRootId = "root-1"))
+            val presenter =
+                TreeNavigatorPresenter(
+                    treeStore = fakeRepo,
+                    treeViewStateStore = LavaTreeViewStateStore(),
+                    screen = TreeNavigatorScreen(initialRootId = "root-1"),
+                    navigator = fakeNav,
+                )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.linearizedItems.size < 2) {
+                    state = awaitItem()
+                }
+
+                // Create Plain Text Document
+                state.eventSink(
+                    CreateDocument(
+                        rootId = "root-1",
+                        title = "Untitled.txt",
+                        docTypeId = DocTypeIds.TEXT,
+                    ),
+                )
+                val textScreen = fakeNav.awaitNextScreen()
+                assertIs<DocumentEditorScreen>(textScreen)
+                var txtDoc = fakeRepo.observeTree("root-1").value.find { it.name == "Untitled.txt" }
+                while (txtDoc == null) {
+                    awaitItem()
+                    txtDoc = fakeRepo.observeTree("root-1").value.find { it.name == "Untitled.txt" }
+                }
+                assertIs<TreeNodeItemState.DocRef>(txtDoc)
+                assertEquals(DocTypeIds.TEXT, txtDoc.docTypeId)
+
+                // Rename d1 to .txt and verify docTypeId updates
+                state.eventSink(SubmitRenaming("root-1", "d1", "Doc.txt"))
+                var d1Doc = fakeRepo.observeTree("root-1").value.find { it.nodeId == "d1" }
+                while (d1Doc?.name != "Doc.txt") {
+                    awaitItem()
+                    d1Doc = fakeRepo.observeTree("root-1").value.find { it.nodeId == "d1" }
+                }
+                assertIs<TreeNodeItemState.DocRef>(d1Doc)
+                assertEquals(DocTypeIds.TEXT, d1Doc.docTypeId)
+
+                // Rename d1 back to .md and verify docTypeId updates
+                state.eventSink(SubmitRenaming("root-1", "d1", "Doc.md"))
+                while (d1Doc?.name != "Doc.md") {
+                    awaitItem()
+                    d1Doc = fakeRepo.observeTree("root-1").value.find { it.nodeId == "d1" }
+                }
+                assertIs<TreeNodeItemState.DocRef>(d1Doc)
+                assertEquals(DocTypeIds.MARKDOWN, d1Doc.docTypeId)
 
                 cancelAndIgnoreRemainingEvents()
             }
@@ -976,6 +1072,41 @@ val TreeNavigatorCircuitTest by testSuite {
 
                 onNodeWithTag("btn_submit_join_root").performClick()
                 events.assertEvent(SubmitJoinRoot("lava:root?id=123&name=Shared"))
+            }
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("renders new document dropdown and emits typed creation events") {
+            val events = TestEventSink<TreeNavigatorScreen.Event>()
+            val state =
+                TreeNavigatorScreen.State(
+                    roots = listOf(RootItemState(rootId = "root-1", name = "Test Root")),
+                    selectedNodeId = "root-1",
+                    expandedNodeIds = setOf("root-1"),
+                    eventSink = events::invoke,
+                )
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        TreeNavigatorUi(state = state)
+                    }
+                }
+
+                // Click dropdown trigger
+                onNodeWithTag("btn_new_document_dropdown").performClick()
+                onNodeWithTag("menu_new_document_types").assertExists()
+
+                // Click Markdown Plain item
+                onNodeWithTag("menu_item_new_md").performClick()
+                events.assertEvent(
+                    CreateDocument(
+                        rootId = "root-1",
+                        title = "Untitled.md",
+                        docTypeId = DocTypeIds.MARKDOWN,
+                        parentFolderId = null,
+                    ),
+                )
             }
         }
     }

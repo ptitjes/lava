@@ -13,6 +13,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.TreeViewStateStore
@@ -325,11 +326,34 @@ public class TreeNavigatorPresenter(
                         scope.launch {
                             val randomSuffix = Random.nextInt(1000, 9999)
                             val docId = "doc-${randomSuffix}"
+                            val effectiveDocTypeId =
+                                when {
+                                    event.docTypeId != DocTypeIds.MARKDOWN_LD -> event.docTypeId
+                                    event.title.endsWith(".txt", ignoreCase = true) ->
+                                        DocTypeIds.TEXT
+                                    event.title.endsWith(".md", ignoreCase = true) ->
+                                        DocTypeIds.MARKDOWN
+                                    event.title.endsWith(".mdld", ignoreCase = true) ->
+                                        DocTypeIds.MARKDOWN_LD
+                                    else -> event.docTypeId
+                                }
+                            val effectiveTitle =
+                                when {
+                                    (event.title == "Untitled.mdld" || event.title == "Untitled") &&
+                                        effectiveDocTypeId == DocTypeIds.TEXT -> "Untitled.txt"
+                                    (event.title == "Untitled.mdld" || event.title == "Untitled") &&
+                                        effectiveDocTypeId == DocTypeIds.MARKDOWN -> "Untitled.md"
+                                    (event.title == "Untitled.mdld" || event.title == "Untitled") &&
+                                        effectiveDocTypeId == DocTypeIds.MARKDOWN_LD ->
+                                        "Untitled.mdld"
+                                    else -> event.title
+                                }
                             val newDoc =
                                 treeStore.createDocRef(
                                     rootId = event.rootId,
                                     docId = docId,
-                                    name = event.title,
+                                    name = effectiveTitle,
+                                    docTypeId = effectiveDocTypeId,
                                     parentFolderId = event.parentFolderId,
                                 )
                             navigator.goTo(

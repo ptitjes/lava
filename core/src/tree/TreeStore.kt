@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.document.DocumentMetadata
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
@@ -688,6 +689,19 @@ public class LavaTreeStore(
             val docRef =
                 root.createDocRef(name, docId, effectiveDocTypeId, effectiveParent, sortOrder)
 
+            val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
+            if (metaBytes == null) {
+                store.write(
+                    DurableStoreKeys.docMeta(docId),
+                    json
+                        .encodeToString(
+                            DocumentMetadata.serializer(),
+                            DocumentMetadata(effectiveDocTypeId),
+                        )
+                        .encodeToByteArray(),
+                )
+            }
+
             val nodes = buildTreeNodesFromRoot(root)
             val (flow, _) = getOrCreateTreeFlow(rootId)
             flow.update { nodes }
@@ -735,6 +749,19 @@ public class LavaTreeStore(
         withContext(dispatcher) {
             val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
             val alias = root.createDocAlias(name, docId, docTypeId, parentFolderId, sortOrder)
+
+            val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
+            if (metaBytes == null) {
+                store.write(
+                    DurableStoreKeys.docMeta(docId),
+                    json
+                        .encodeToString(
+                            DocumentMetadata.serializer(),
+                            DocumentMetadata(docTypeId),
+                        )
+                        .encodeToByteArray(),
+                )
+            }
 
             val nodes = buildTreeNodesFromRoot(root)
             val (flow, _) = getOrCreateTreeFlow(rootId)
@@ -985,8 +1012,30 @@ public class LavaTreeStore(
                 val docNode = root.getNode(targetId)
                 val docId =
                     when (docNode) {
-                        is LavaTreeNode.DocRefNode -> docNode.docId
-                        is LavaTreeNode.DocAliasNode -> docNode.docId
+                        is LavaTreeNode.DocRefNode -> {
+                            store.write(
+                                DurableStoreKeys.docMeta(docNode.docId),
+                                json
+                                    .encodeToString(
+                                        DocumentMetadata.serializer(),
+                                        DocumentMetadata(docNode.docTypeId),
+                                    )
+                                    .encodeToByteArray(),
+                            )
+                            docNode.docId
+                        }
+                        is LavaTreeNode.DocAliasNode -> {
+                            store.write(
+                                DurableStoreKeys.docMeta(docNode.docId),
+                                json
+                                    .encodeToString(
+                                        DocumentMetadata.serializer(),
+                                        DocumentMetadata(docNode.docTypeId),
+                                    )
+                                    .encodeToByteArray(),
+                            )
+                            docNode.docId
+                        }
                         else -> null
                     }
                 _treeEvents.tryEmit(

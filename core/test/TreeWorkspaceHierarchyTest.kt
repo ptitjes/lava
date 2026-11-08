@@ -1,10 +1,14 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.DocumentMetadata
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.kotest.assertions.nondeterministic.until
+import kotlinx.serialization.json.Json
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -339,6 +343,69 @@ val TreeWorkspaceHierarchyTest by testSuite {
             val deleted = treeStore.deleteNode(rootDst.rootId, alias.nodeId)
             assertTrue(deleted)
             until(5.seconds) { dstFlow.value.isEmpty() }
+
+            treeStore.close()
+        }
+    }
+
+    testSuite("Document types and extension renaming") {
+        test("persists metadata for text, markdown, and mdld documents and updates docTypeId on rename.") {
+            val store = InMemoryDurableStore()
+            val treeStore = LavaTreeStore(store = store, peerId = "peer-test-1")
+            val root = treeStore.createRoot("Docs Root", rootId = "root-docs")
+
+            val docTxt =
+                treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = "doc-txt-1",
+                    name = "Notes.txt",
+                    docTypeId = DocTypeIds.TEXT,
+                )
+            val docMd =
+                treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = "doc-md-1",
+                    name = "Guide.md",
+                    docTypeId = DocTypeIds.MARKDOWN,
+                )
+            val docMdld =
+                treeStore.createDocRef(
+                    rootId = root.rootId,
+                    docId = "doc-mdld-1",
+                    name = "Spec.mdld",
+                    docTypeId = DocTypeIds.MARKDOWN_LD,
+                )
+
+            // Verify metadata persisted in DurableStore
+            val txtMetaBytes = store.read(DurableStoreKeys.docMeta("doc-txt-1"))
+            assertNotNull(txtMetaBytes)
+            val txtMeta = Json.decodeFromString(DocumentMetadata.serializer(), txtMetaBytes.decodeToString())
+            assertEquals(DocTypeIds.TEXT, txtMeta.docTypeId)
+
+            val mdMetaBytes = store.read(DurableStoreKeys.docMeta("doc-md-1"))
+            assertNotNull(mdMetaBytes)
+            val mdMeta = Json.decodeFromString(DocumentMetadata.serializer(), mdMetaBytes.decodeToString())
+            assertEquals(DocTypeIds.MARKDOWN, mdMeta.docTypeId)
+
+            val mdldMetaBytes = store.read(DurableStoreKeys.docMeta("doc-mdld-1"))
+            assertNotNull(mdldMetaBytes)
+            val mdldMeta = Json.decodeFromString(DocumentMetadata.serializer(), mdldMetaBytes.decodeToString())
+            assertEquals(DocTypeIds.MARKDOWN_LD, mdldMeta.docTypeId)
+
+            // Rename Notes.txt -> Notes.md
+            val renamedToMd = treeStore.renameNode(root.rootId, docTxt.nodeId, "Notes.md")
+            assertTrue(renamedToMd)
+
+            val treeFlow = treeStore.observeTree(root.rootId)
+            until(5.seconds) {
+                treeFlow.value.find { it.nodeId == docTxt.nodeId }?.name == "Notes.md" &&
+                    (treeFlow.value.find { it.nodeId == docTxt.nodeId } as? TreeNodeItemState.DocRef)?.docTypeId == DocTypeIds.MARKDOWN
+            }
+
+            val updatedTxtMetaBytes = store.read(DurableStoreKeys.docMeta("doc-txt-1"))
+            assertNotNull(updatedTxtMetaBytes)
+            val updatedTxtMeta = Json.decodeFromString(DocumentMetadata.serializer(), updatedTxtMetaBytes.decodeToString())
+            assertEquals(DocTypeIds.MARKDOWN, updatedTxtMeta.docTypeId)
 
             treeStore.close()
         }

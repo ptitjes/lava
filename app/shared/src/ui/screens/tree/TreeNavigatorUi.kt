@@ -16,18 +16,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(TreeNavigatorScreen::class, AppScope::class)
@@ -118,26 +125,133 @@ public fun TreeNavigatorUi(
                         TreeShareIcon(tint = colors.textMuted, size = 14.dp)
                     }
 
-                    // New Document
+                    // New Document Options
+                    var isNewDocMenuOpen by remember { mutableStateOf(false) }
+
                     Box(
-                        modifier =
-                            Modifier.size(20.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .clickable {
-                                    if (activeRootId.isNotBlank()) {
-                                        state.eventSink(
-                                            TreeNavigatorScreen.Event.CreateDocument(
-                                                rootId = activeRootId,
-                                                parentFolderId = activeFolderId,
-                                            ),
-                                        )
-                                    }
-                                }
-                                .padding(2.dp)
-                                .testTag("btn_new_document"),
-                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.wrapContentSize(Alignment.TopStart),
                     ) {
-                        TreeNewDocumentIcon(tint = colors.textMuted, size = 14.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier.size(20.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .clickable {
+                                            if (activeRootId.isNotBlank()) {
+                                                state.eventSink(
+                                                    TreeNavigatorScreen.Event.CreateDocument(
+                                                        rootId = activeRootId,
+                                                        parentFolderId = activeFolderId,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                        .padding(2.dp)
+                                        .testTag("btn_new_document"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TreeNewDocumentIcon(tint = colors.textMuted, size = 14.dp)
+                            }
+
+                            Box(
+                                modifier =
+                                    Modifier.size(16.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .clickable {
+                                            if (activeRootId.isNotBlank()) {
+                                                isNewDocMenuOpen = true
+                                            }
+                                        }
+                                        .padding(1.dp)
+                                        .testTag("btn_new_document_dropdown"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ChevronDownIcon(tint = colors.textMuted, size = 8.dp)
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = isNewDocMenuOpen,
+                            onDismissRequest = { isNewDocMenuOpen = false },
+                            modifier =
+                                Modifier.background(colors.surfaceElevated)
+                                    .testTag("menu_new_document_types"),
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Markdown Linked Data (.mdld)",
+                                        style = typography.bodySmall,
+                                        color = colors.textPrimary,
+                                    )
+                                },
+                                leadingIcon = {
+                                    TreeDocumentIcon(tint = colors.accentPrimary, size = 14.dp)
+                                },
+                                onClick = {
+                                    isNewDocMenuOpen = false
+                                    state.eventSink(
+                                        TreeNavigatorScreen.Event.CreateDocument(
+                                            rootId = activeRootId,
+                                            title = "Untitled.mdld",
+                                            docTypeId = DocTypeIds.MARKDOWN_LD,
+                                            parentFolderId = activeFolderId,
+                                        ),
+                                    )
+                                },
+                                modifier = Modifier.testTag("menu_item_new_mdld"),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Markdown (.md)",
+                                        style = typography.bodySmall,
+                                        color = colors.textPrimary,
+                                    )
+                                },
+                                leadingIcon = {
+                                    TreeDocumentIcon(tint = colors.accentPrimary, size = 14.dp)
+                                },
+                                onClick = {
+                                    isNewDocMenuOpen = false
+                                    state.eventSink(
+                                        TreeNavigatorScreen.Event.CreateDocument(
+                                            rootId = activeRootId,
+                                            title = "Untitled.md",
+                                            docTypeId = DocTypeIds.MARKDOWN,
+                                            parentFolderId = activeFolderId,
+                                        ),
+                                    )
+                                },
+                                modifier = Modifier.testTag("menu_item_new_md"),
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Plain Text (.txt)",
+                                        style = typography.bodySmall,
+                                        color = colors.textPrimary,
+                                    )
+                                },
+                                leadingIcon = {
+                                    TreeDocumentIcon(tint = colors.accentPrimary, size = 14.dp)
+                                },
+                                onClick = {
+                                    isNewDocMenuOpen = false
+                                    state.eventSink(
+                                        TreeNavigatorScreen.Event.CreateDocument(
+                                            rootId = activeRootId,
+                                            title = "Untitled.txt",
+                                            docTypeId = DocTypeIds.TEXT,
+                                            parentFolderId = activeFolderId,
+                                        ),
+                                    )
+                                },
+                                modifier = Modifier.testTag("menu_item_new_txt"),
+                            )
+                        }
                     }
 
                     // New Folder

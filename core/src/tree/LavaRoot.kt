@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.tree
 
 import io.github.ptitjes.lava.core.projection.CanonicalUrlResolution
 import io.github.ptitjes.lava.core.projection.PathAliasResolution
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -192,6 +193,29 @@ internal constructor(
     public suspend fun renameNode(nodeId: String, newName: String): Boolean {
         mutationMutex.withLock {
             val currentMeta = tree.getMetadata(nodeId) ?: return false
+            val currentKind = tree.getKind(nodeId)
+            val inferredDocTypeId =
+                when {
+                    newName.endsWith(".txt", ignoreCase = true) -> DocTypeIds.TEXT
+                    newName.endsWith(".md", ignoreCase = true) -> DocTypeIds.MARKDOWN
+                    newName.endsWith(".mdld", ignoreCase = true) -> DocTypeIds.MARKDOWN_LD
+                    else -> null
+                }
+            if (inferredDocTypeId != null) {
+                when (currentKind) {
+                    is LavaNodeKind.DocRef -> {
+                        if (currentKind.docTypeId != inferredDocTypeId) {
+                            tree.updateKind(nodeId, currentKind.copy(docTypeId = inferredDocTypeId))
+                        }
+                    }
+                    is LavaNodeKind.DocAlias -> {
+                        if (currentKind.docTypeId != inferredDocTypeId) {
+                            tree.updateKind(nodeId, currentKind.copy(docTypeId = inferredDocTypeId))
+                        }
+                    }
+                    else -> {}
+                }
+            }
             tree.updateMetadata(nodeId, currentMeta.copy(name = newName))
             persist()
             return true

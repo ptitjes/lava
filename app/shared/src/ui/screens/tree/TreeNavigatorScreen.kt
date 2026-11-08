@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.ui.screens.tree
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootItemState
 import kotlinx.serialization.Serializable
 
@@ -49,7 +50,8 @@ public data class TreeNavigatorScreen(
         public data class CreateDocument(
             val rootId: String,
             val parentFolderId: String? = null,
-            val title: String = "Untitled.md",
+            val title: String = "Untitled.mdld",
+            val docTypeId: String = DocTypeIds.MARKDOWN_LD,
         ) : Event
 
         public data class CreateFolder(
