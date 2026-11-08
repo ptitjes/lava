@@ -538,9 +538,11 @@ public fun QuadInspectorPopover(
                     )
                 } else {
                     for (q in liveQuads.take(4)) {
+                        val subj = q.subject.substringAfterLast('/').substringAfterLast('#')
+                        val pred = q.predicate.substringAfterLast('/').substringAfterLast('#')
+                        val obj = q.obj.take(24)
                         Text(
-                            text =
-                                "${q.subject.substringAfterLast('/').substringAfterLast('#')} → ${q.predicate.substringAfterLast('/').substringAfterLast('#')} → ${q.obj.take(24)}",
+                            text = "$subj → $pred → $obj",
                             style = typography.codeMono.copy(fontSize = 10.sp),
                             color = colors.textSecondary,
                         )

@@ -478,7 +478,8 @@ public class LavaSearchQueryService(
             driver.executeQuery(
                 identifier = null,
                 sql =
-                    "SELECT root_id, node_id, parent_id, name, type, doc_type_id, path FROM tree_nodes WHERE doc_id = '${docId.replace("'", "''")}' LIMIT 1",
+                    "SELECT root_id, node_id, parent_id, name, type, doc_type_id, path " +
+                        "FROM tree_nodes WHERE doc_id = '${docId.replace("'", "''")}' LIMIT 1",
                 mapper = { cur ->
                     if (cur.next().value) {
                         val rootId = cur.getString(0) ?: ""
@@ -515,7 +516,8 @@ public class LavaSearchQueryService(
             driver.executeQuery(
                 identifier = null,
                 sql =
-                    "SELECT node_id, parent_id, name, type, doc_id, doc_type_id FROM tree_nodes WHERE path = '${path.replace("'", "''")}' LIMIT 1",
+                    "SELECT node_id, parent_id, name, type, doc_id, doc_type_id " +
+                        "FROM tree_nodes WHERE path = '${path.replace("'", "''")}' LIMIT 1",
                 mapper = { cur ->
                     if (cur.next().value) {
                         val nodeId = cur.getString(0) ?: ""

@@ -73,7 +73,8 @@ public class SqliteTreeExpansionStorage(
             driver.executeQuery(
                 identifier = null,
                 sql =
-                    "SELECT node_id FROM tree_expansion_states WHERE root_id = '${rootId.replace("'", "''")}' AND is_expanded = 1",
+                    "SELECT node_id FROM tree_expansion_states " +
+                        "WHERE root_id = '${rootId.replace("'", "''")}' AND is_expanded = 1",
                 mapper = { cur ->
                     while (cur.next().value) {
                         val nId = cur.getString(0) ?: continue
@@ -101,7 +102,9 @@ public class SqliteTreeExpansionStorage(
                 driver.execute(
                     identifier = null,
                     sql =
-                        "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', 1, $now)",
+                        "INSERT OR REPLACE INTO tree_expansion_states " +
+                            "(root_id, node_id, is_expanded, updated_at) " +
+                            "VALUES ('$escRoot', '$escNode', 1, $now)",
                     parameters = 0,
                 )
             }
@@ -121,7 +124,9 @@ public class SqliteTreeExpansionStorage(
             driver.execute(
                 identifier = null,
                 sql =
-                    "INSERT OR REPLACE INTO tree_expansion_states (root_id, node_id, is_expanded, updated_at) VALUES ('$escRoot', '$escNode', $expandedInt, $now)",
+                    "INSERT OR REPLACE INTO tree_expansion_states " +
+                        "(root_id, node_id, is_expanded, updated_at) " +
+                        "VALUES ('$escRoot', '$escNode', $expandedInt, $now)",
                 parameters = 0,
             )
         }

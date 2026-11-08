@@ -83,7 +83,8 @@ public class LavaInviteService : InviteService {
     }
 
     override fun formatPairingPayload(payload: PairingPayload): String {
-        return "lava:pair?token=${payload.rendezvousToken}&key=${payload.masterPublicKeyHex}&exp=${payload.expiresAt}&sas=${payload.sasCode}&fp=${payload.deviceFingerprint}"
+        return "lava:pair?token=${payload.rendezvousToken}&key=${payload.masterPublicKeyHex}" +
+            "&exp=${payload.expiresAt}&sas=${payload.sasCode}&fp=${payload.deviceFingerprint}"
     }
 
     override fun parsePairingPayload(uriOrText: String): PairingPayload? {

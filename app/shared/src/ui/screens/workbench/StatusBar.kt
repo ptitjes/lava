@@ -75,9 +75,9 @@ public fun StatusBar(
             }
 
             // Topology & Collaborators
+            val peerSuffix = if (state.collaboratorCount != 1) "s" else ""
             Text(
-                text =
-                    "${state.networkTopology} • ${state.collaboratorCount} peer${if (state.collaboratorCount != 1) "s" else ""}",
+                text = "${state.networkTopology} • ${state.collaboratorCount} peer$peerSuffix",
                 style = typography.labelSmall,
                 color = colors.textMuted,
             )

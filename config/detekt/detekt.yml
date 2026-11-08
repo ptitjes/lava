@@ -28,7 +28,11 @@ style:
   MagicNumber:
     active: false
   MaxLineLength:
-    active: false
+    maxLineLength: 120
+    excludePackageStatements: true
+    excludeImportStatements: true
+    excludeCommentStatements: true
+    excludeRawStrings: true
   ReturnCount:
     active: false
   UnusedPrivateMember:

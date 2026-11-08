@@ -24,7 +24,8 @@ public class NwPlatformLoom(
     override suspend fun weave(rendezvous: Rendezvous): Seam {
         if (!isAvailable()) {
             error(
-                "kuilt-nw's JVM bridge is macOS-only (Apple Network.framework over a native dylib); it loads only on a macOS-arm64 host.",
+                "kuilt-nw's JVM bridge is macOS-only (Apple Network.framework over a native dylib); " +
+                    "it loads only on a macOS-arm64 host.",
             )
         }
         return when (rendezvous) {
@@ -42,7 +43,8 @@ public class NwPlatformLoom(
                     FabricAvailability.Available
                 } else {
                     FabricAvailability.Unavailable(
-                        "kuilt-nw's JVM bridge is macOS-only (Apple Network.framework over a native dylib); it loads only on a macOS-arm64 host.",
+                        "kuilt-nw's JVM bridge is macOS-only (Apple Network.framework over a native dylib); " +
+                            "it loads only on a macOS-arm64 host.",
                     )
                 },
         )

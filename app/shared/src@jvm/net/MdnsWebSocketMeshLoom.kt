@@ -321,8 +321,8 @@ internal class MdnsWebSocketMeshSeam(
     private suspend fun connectToPeer(ad: MDNSAdvertisement) {
         if (isClosed.get() || links.containsKey(ad.serverPeerId)) return
         val targetHost = if (ad.host == "0.0.0.0" || ad.host.isBlank()) "127.0.0.1" else ad.host
-        val url =
-            "ws://$targetHost:${ad.port}${ad.wsPath}?peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}"
+        val query = "peer=${selfId.value}&session=${sessionName}&room=${roomKey.orEmpty()}"
+        val url = "ws://$targetHost:${ad.port}${ad.wsPath}?$query"
         var attempts = 0
         while (
             currentCoroutineContext().isActive &&

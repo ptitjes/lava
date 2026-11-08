@@ -113,7 +113,8 @@ internal data class RichBlockRangeImpl<out Block>(
     override val attributes: Block,
 ) : RichBlockRange<Block> {
     override fun toString(): String =
-        "RichBlockRange(id=$id, blockIndex=$blockIndex, charRange=$charRange, lineRange=$lineRange, attributes=$attributes)"
+        "RichBlockRange(id=$id, blockIndex=$blockIndex, charRange=$charRange, " +
+            "lineRange=$lineRange, attributes=$attributes)"
 }
 
 internal fun <Block> RichBlockRange(

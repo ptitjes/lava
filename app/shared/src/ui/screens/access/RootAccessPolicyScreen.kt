@@ -10,7 +10,9 @@ import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import kotlinx.serialization.Serializable
 
 public const val DEFAULT_REVOCATION_EXPLANATION: String =
-    "Revoking this collaborator will generate fresh security keys for this Shared Root. They will immediately lose access to all future edits and additions, while historical edits already synced will remain on their device."
+    "Revoking this collaborator will generate fresh security keys for this Shared Root. " +
+        "They will immediately lose access to all future edits and additions, " +
+        "while historical edits already synced will remain on their device."
 
 @Serializable
 public data class RootAccessPolicyScreen(

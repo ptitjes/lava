@@ -796,7 +796,8 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     }
 
     override fun toString(): String =
-        "RichTextCrdt(text='${text()}', blocks=${blockAttributes.size}, spans=${spanAttributes.size}, deleted=${allDeletedIds().size})"
+        "RichTextCrdt(text='${text()}', blocks=${blockAttributes.size}, " +
+            "spans=${spanAttributes.size}, deleted=${allDeletedIds().size})"
 
     public companion object {
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> empty():
