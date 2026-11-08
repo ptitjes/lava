@@ -90,6 +90,33 @@ val TextEditorUiTest by testSuite {
         }
 
         @OptIn(ExperimentalTestApi::class)
+        test("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
+            val doc = Text(replicaId = "peer-a")
+            val controller = TextEditorController(document = doc)
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        TextEditorView(controller = controller)
+                    }
+                }
+
+                waitForIdle()
+
+                // Keyboard input works immediately without clicking the viewport
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.A)
+                    keyUp(Key.A)
+                }
+                waitForIdle()
+
+                assertEquals("a", controller.rope.value.text().lowercase())
+            }
+
+            controller.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
         test("does not insert character when Shift or modifier keys are pressed.") {
             val doc = Text(replicaId = "peer-a")
             val controller = TextEditorController(document = doc)

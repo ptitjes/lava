@@ -96,6 +96,10 @@ public fun MdEditorView(
         } catch (_: Exception) {}
     }
 
+    LaunchedEffect(controller) {
+        onRequestFocus()
+    }
+
     val rope by controller.rope.collectAsState()
     val mode by controller.mode.collectAsState()
     val selection by controller.selection.collectAsState()
@@ -113,6 +117,7 @@ public fun MdEditorView(
 
     LaunchedEffect(revealRequest) {
         val req = revealRequest ?: return@LaunchedEffect
+        onRequestFocus()
         val targetBlock = rope.blockById(req.blockId) ?: return@LaunchedEffect
         pulsedBlockId = req.blockId
         val itemIdx =
