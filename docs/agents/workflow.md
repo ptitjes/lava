@@ -47,7 +47,11 @@ ready-for-agent  ──►  claimed  ──►  verifying  ──►  resolved
    ./kotlin build -m <module> -p jvm
    TESTBALLOON_INCLUDE_PATTERNS='*<SuiteName>*' ./kotlin test -m <module> -p jvm
    ```
-6. Commit progress atomically per completed acceptance criterion following [`git.md`](git.md).
+6. Format modified sources with `ktfmt` before committing:
+   ```bash
+   ./kotlin do ktfmtFormat -m <module>
+   ```
+7. Commit progress atomically per completed acceptance criterion following [`git.md`](git.md).
 
 ### 4. Verify
 
@@ -55,13 +59,17 @@ ready-for-agent  ──►  claimed  ──►  verifying  ──►  resolved
    ```markdown
    Status: verifying
    ```
-2. Run the module and multiplatform test suites per [`testing.md`](testing.md):
+2. Verify code formatting across all modules:
+   ```bash
+   ./kotlin do ktfmtCheck
+   ```
+3. Run the module and multiplatform test suites per [`testing.md`](testing.md):
    ```bash
    TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test
    ```
-3. Validate multi-peer convergence and persistence recovery per [`testing.md`](testing.md).
-4. Execute `/code-review` by spawning both the **Standards Reviewer** and **Spec Reviewer** subagents in parallel against the committed diff, and fix all hard violations and spec divergences before resolving the ticket.
-5. **Persist Review Feedback**: Append a concise markdown summary of findings from `/code-review` (standards critique, spec compliance, and remediation commits) under a `## Comments` heading in the ticket file (`.scratch/<feature-slug>/issues/<NN>-<slug>.md`). Preserving review comments directly on the ticket ensures critique and rationale remain accessible to future agents rather than remaining ephemeral subagent output.
+4. Validate multi-peer convergence and persistence recovery per [`testing.md`](testing.md).
+5. Execute `/code-review` by spawning both the **Standards Reviewer** and **Spec Reviewer** subagents in parallel against the committed diff, and fix all hard violations and spec divergences before resolving the ticket.
+6. **Persist Review Feedback**: Append a concise markdown summary of findings from `/code-review` (standards critique, spec compliance, and remediation commits) under a `## Comments` heading in the ticket file (`.scratch/<feature-slug>/issues/<NN>-<slug>.md`). Preserving review comments directly on the ticket ensures critique and rationale remain accessible to future agents rather than remaining ephemeral subagent output.
 
 ### 5. Document Resolution
 

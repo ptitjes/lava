@@ -36,14 +36,36 @@ Use the affected module as the scope to maintain clear architectural boundaries:
 
 ---
 
+## Code Formatting: ktfmt
+
+All Kotlin sources are formatted with [ktfmt](https://github.com/facebook/ktfmt) using `kotlinlang` style (4-space indent, 120 max width, trailing commas managed, unused imports removed).
+
+### Formatting Commands
+- **Auto-format modified module**:
+  ```bash
+  ./kotlin do ktfmtFormat -m <module>
+  ```
+- **Auto-format whole project**:
+  ```bash
+  ./kotlin do ktfmtFormat
+  ```
+- **Check formatting without writing changes**:
+  ```bash
+  ./kotlin do ktfmtCheck -m <module>
+  ./kotlin do ktfmtCheck
+  ```
+
+---
+
 ## Commit Cadence: Atomic Criteria Commits
 
 1. **Commit per Criterion**: Commit logically as each acceptance criterion in the active ticket is fulfilled and verified.
-2. **Always Green**: Run the targeted test suite before committing:
+2. **Always Green & Cleanly Formatted**: Auto-format code and run the targeted test suite before committing:
    ```bash
+   ./kotlin do ktfmtFormat -m <module>
    TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test -m <module> -p jvm
    ```
-   Do not commit broken or uncompilable code.
+   Do not commit broken, unformatted, or uncompilable code.
 3. **Bisectable History**: Keep commits focused on a single change so regressions can be isolated cleanly.
 
 ---

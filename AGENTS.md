@@ -5,7 +5,7 @@ Operational guidelines and conventions for agents working in this repository.
 ## Context Pointers
 
 - **Tickets & Workflow**: [`docs/agents/workflow.md`](docs/agents/workflow.md) — Read before claiming, implementing, verifying, or resolving any issue in `.scratch/<feature>/issues/`.
-- **Git & Commits**: [`docs/agents/git.md`](docs/agents/git.md) — Read before staging changes, drafting commit messages, applying module scopes, or structuring trailers.
+- **Git & Commits**: [`docs/agents/git.md`](docs/agents/git.md) — Read before staging changes, formatting code with ktfmt, drafting commit messages, applying module scopes, or structuring trailers.
 - **CRDT & Architecture**: [`docs/agents/crdt-engineering.md`](docs/agents/crdt-engineering.md) — Read when modifying `core` CRDT types (`Quilted` / `OpLogCrdt`), delta `Patch` mutators, causal compaction, Paired Anchors, or replicators.
 - **Coroutines**: [`docs/agents/coroutines.md`](docs/agents/coroutines.md) — Read when injecting `CoroutineScope` / `CoroutineDispatcher`, writing `suspend` I/O or repository mutations, handling `CancellationException`, exposing `Flow` state, or closing scoped resources.
 - **Libraries**: [`docs/agents/libraries.md`](docs/agents/libraries.md) — Read before searching candidate libraries or inspecting external dependency APIs and sources.

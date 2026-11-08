@@ -7,7 +7,7 @@ This directory contains the operational execution playbook for autonomous coding
 | Leading Word | Document | Primary Trigger / When to Read |
 |---|---|---|
 | **Workflow** | [`workflow.md`](workflow.md) | Picking up a ticket, transitioning states, verifying completion criteria, and updating tracking maps. |
-| **Git** | [`git.md`](git.md) | Staging changes, drafting Conventional Commits, formatting module scopes, and structuring trailers. |
+| **Git** | [`git.md`](git.md) | Staging changes, formatting code with ktfmt, drafting Conventional Commits, formatting module scopes, and structuring trailers. |
 | **Engineering** | [`crdt-engineering.md`](crdt-engineering.md) | Authoring `core` CRDT data structures, package layout, Lamport causality, and paired anchors. |
 | **Coroutines** | [`coroutines.md`](coroutines.md) | Injecting `CoroutineScope` / `CoroutineDispatcher`, writing `suspend` I/O or repository mutations, handling `CancellationException`, exposing `Flow` state, and closing scoped resources. |
 | **Libraries** | [`libraries.md`](libraries.md) | Searching candidate libraries via Klibs MCP, and inspecting dependency APIs, signatures, and sources via Kotlin Lib MCP. |

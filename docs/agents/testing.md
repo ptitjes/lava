@@ -103,6 +103,11 @@ Any ticket introducing durable state changes (backed by `DurableStore` / `kuilt-
   ```bash
   ./kotlin build -m <module> -p jvm
   ```
+- **Code Formatting**: Auto-format or verify formatting with `ktfmt` (see [`git.md`](git.md)):
+  ```bash
+  ./kotlin do ktfmtFormat -m <module>
+  ./kotlin do ktfmtCheck -m <module>
+  ```
 - **Targeted Test Execution**: Run tests scoped to the module and suite/test currently being modified:
   ```bash
   TESTBALLOON_INCLUDE_PATTERNS='<filter>' ./kotlin test -m <module> -p jvm
@@ -115,8 +120,9 @@ Any ticket introducing durable state changes (backed by `DurableStore` / `kuilt-
     - **Note on inner `testSuite("...")` names**: TestBalloon replaces ASCII spaces in inner `testSuite("...")` display names with non-breaking spaces (`\u00a0`). When matching an inner suite name, either use `*` instead of spaces (`*Canonical*URL*resolution*`) or match directly from the root suite name to the leaf `test("...")` name (`*TreeProjectionTest*resolves lava:doc:<docId>*`).
 
 ### 2. Pre-Resolution Gate
-Before marking any ticket `Status: verifying` or `Status: resolved`, the agent must execute and pass the full project test suite:
+Before marking any ticket `Status: verifying` or `Status: resolved`, the agent must verify formatting and execute the full project test suite:
 ```bash
+./kotlin do ktfmtCheck
 TESTBALLOON_INCLUDE_PATTERNS='*' ./kotlin test
 ```
-Ticket resolution is strictly blocked if any module test fails.
+Ticket resolution is strictly blocked if formatting check or any module test fails.
