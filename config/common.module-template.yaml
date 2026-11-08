@@ -5,5 +5,7 @@ settings:
       - "-XXLanguage:+UnnamedLocalVariables"
 
 plugins:
-  detekt-plugin:
+  detekt:
     enabled: true
+    configFile: detekt/detekt.yml
+    buildUponDefaultConfig: true

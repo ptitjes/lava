@@ -4,8 +4,8 @@ modules:
   - app/iosApp
   - app/shared
   - app/webApp
+  - build-logic/detekt
   - core
-  - plugins/detekt-plugin
 
 plugins:
-  - //plugins/detekt-plugin
+  - //build-logic/detekt
