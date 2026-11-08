@@ -422,8 +422,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
 
         // Cross into adjacent block if visible in registry
         val adjBlockIndex = block.blockIndex + (if (direction < 0) -1 else 1)
-        if (adjBlockIndex < 0) return 0
-        if (adjBlockIndex >= rope.blockCount) return rope.length
+        if (adjBlockIndex < 0 || adjBlockIndex >= rope.blockCount) return currentIndex
         val adjBlock = rope.blockByIndex(adjBlockIndex)
         val adjLayout = get(adjBlock.id) ?: return null
         val adjTlr = adjLayout.textLayoutResult

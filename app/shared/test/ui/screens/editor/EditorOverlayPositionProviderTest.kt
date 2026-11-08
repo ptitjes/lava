@@ -281,6 +281,16 @@ val EditorOverlayPositionProviderTest by testSuite {
                 val anchorBounds = registry.selectionAnchorBoundsInWindow(rope, 0..rope.length)
                 assertNotNull(anchorBounds)
                 assertTrue(anchorBounds.topLineRect.top <= anchorBounds.bottomLineRect.bottom)
+
+                // 3. Visual vertical navigation boundary handling
+                registry.activeRope = rope
+                // Moving Up from middle of block 0 (index 5) should stay at index 5 and not jump to 0
+                val moveUpAtTop = registry.resolveVerticalMove(currentIndex = 5, direction = -1, preferredX = 50f)
+                assertEquals(5, moveUpAtTop)
+
+                // Moving Down from middle of last block (block 2 starts at index 13, so index 17) should stay at index 17 and not jump to rope.length
+                val moveDownAtBottom = registry.resolveVerticalMove(currentIndex = 17, direction = 1, preferredX = 50f)
+                assertEquals(17, moveDownAtBottom)
             }
         }
     }

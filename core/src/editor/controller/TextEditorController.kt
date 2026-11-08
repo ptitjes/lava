@@ -663,8 +663,8 @@ public open class BaseEditorController<
                 ?: run {
                     val targetLine = currentPos.line + direction
                     when {
-                        targetLine < 0 -> 0
-                        targetLine >= currentRope.lineCount -> currentRope.length
+                        targetLine < 0 -> focusIdx
+                        targetLine >= currentRope.lineCount -> focusIdx
                         else -> {
                             val lineRange = currentRope.lineRange(targetLine)
                             val lineLen =

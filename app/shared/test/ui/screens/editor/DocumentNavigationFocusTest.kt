@@ -291,4 +291,152 @@ val DocumentNavigationFocusTest by testSuite {
             ctrl.close()
         }
     }
+
+    testSuite("Vertical Arrow Boundary Navigation") {
+        test("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in TextEditorView") {
+            val doc = Text(replicaId = "peer-a").apply {
+                edit { insert(0, "0123456789\nLine Two\n0123456789") }
+            }
+            val ctrl = TextEditorController(document = doc)
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        TextEditorView(controller = ctrl)
+                    }
+                }
+                waitForIdle()
+
+                // Set collapsed caret at index 5 of first line
+                ctrl.setCollapsedCaret(5)
+                assertEquals(5, ctrl.selection.value.focus.index)
+
+                // Press Up on first line -> should remain at index 5
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionUp)
+                    keyUp(Key.DirectionUp)
+                }
+                waitForIdle()
+                assertEquals(5, ctrl.selection.value.focus.index)
+
+                // Press Shift+Up on first line -> focus should remain at index 5
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.ShiftLeft)
+                    keyDown(Key.DirectionUp)
+                    keyUp(Key.DirectionUp)
+                    keyUp(Key.ShiftLeft)
+                }
+                waitForIdle()
+                assertEquals(5, ctrl.selection.value.focus.index)
+
+                // Set collapsed caret at index 25 (column 5 of last line)
+                ctrl.setCollapsedCaret(25)
+                assertEquals(25, ctrl.selection.value.focus.index)
+
+                // Press Down on last line -> should remain at index 25
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionDown)
+                    keyUp(Key.DirectionDown)
+                }
+                waitForIdle()
+                assertEquals(25, ctrl.selection.value.focus.index)
+
+                // Press Shift+Down on last line -> focus should remain at index 25
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.ShiftLeft)
+                    keyDown(Key.DirectionDown)
+                    keyUp(Key.DirectionDown)
+                    keyUp(Key.ShiftLeft)
+                }
+                waitForIdle()
+                assertEquals(25, ctrl.selection.value.focus.index)
+            }
+
+            ctrl.close()
+        }
+
+        test("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in MdEditorView") {
+            val doc = MarkdownCodec.parse("peer-a", "# Heading One\n\nSecond paragraph\n\nLast paragraph")
+            val ctrl = MdEditorController(document = doc)
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        MdEditorView(controller = ctrl)
+                    }
+                }
+                waitForIdle()
+
+                // Set collapsed caret at index 5 of first block
+                ctrl.setCollapsedCaret(5)
+                assertEquals(5, ctrl.selection.value.focus.index)
+
+                // Press Up on first line -> should remain at index 5
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionUp)
+                    keyUp(Key.DirectionUp)
+                }
+                waitForIdle()
+                assertEquals(5, ctrl.selection.value.focus.index)
+
+                // Move to last block and place caret in the middle
+                val lastBlock = ctrl.rope.value.blocks.last()
+                val lastBlockMid = lastBlock.charRange.first + 4
+                ctrl.setCollapsedCaret(lastBlockMid)
+                assertEquals(lastBlockMid, ctrl.selection.value.focus.index)
+
+                // Press Down on last block -> should remain at lastBlockMid
+                onNodeWithTag("md_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionDown)
+                    keyUp(Key.DirectionDown)
+                }
+                waitForIdle()
+                assertEquals(lastBlockMid, ctrl.selection.value.focus.index)
+            }
+
+            ctrl.close()
+        }
+
+        test("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in MdldEditorView") {
+            val doc = MDLDCodec.parse("peer-a", "First block\n\nSecond block\n\nThird block")
+            val ctrl = MdldEditorController(document = doc)
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        MdldEditorView(controller = ctrl)
+                    }
+                }
+                waitForIdle()
+
+                // Set collapsed caret at index 5 of first block
+                ctrl.setCollapsedCaret(5)
+                assertEquals(5, ctrl.selection.value.focus.index)
+
+                // Press Up on first line -> should remain at index 5
+                onNodeWithTag("mdld_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionUp)
+                    keyUp(Key.DirectionUp)
+                }
+                waitForIdle()
+                assertEquals(5, ctrl.selection.value.focus.index)
+
+                // Move to last block and place caret in the middle
+                val lastBlock = ctrl.rope.value.blocks.last()
+                val lastBlockMid = lastBlock.charRange.first + 4
+                ctrl.setCollapsedCaret(lastBlockMid)
+                assertEquals(lastBlockMid, ctrl.selection.value.focus.index)
+
+                // Press Down on last block -> should remain at lastBlockMid
+                onNodeWithTag("mdld_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionDown)
+                    keyUp(Key.DirectionDown)
+                }
+                waitForIdle()
+                assertEquals(lastBlockMid, ctrl.selection.value.focus.index)
+            }
+
+            ctrl.close()
+        }
+    }
 }

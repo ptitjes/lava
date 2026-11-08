@@ -162,6 +162,38 @@ val TextEditorControllerTest by testSuite {
             wordCtrl.close()
         }
 
+        test("maintains horizontal position and does not jump to document boundaries when moving vertically past top or bottom.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) {
+                insert(0, "0123456789\nLine Two\n0123456789")
+            }
+            val controller = TextEditorController(document = doc)
+
+            // 1. Move Up from line 0
+            controller.setCollapsedCaret(5)
+            assertEquals(5, controller.selection.value.focus.index)
+            controller.moveVertical(direction = -1, extendSelection = false)
+            // Caret must remain at index 5 and not jump to index 0!
+            assertEquals(5, controller.selection.value.focus.index)
+
+            // Shift+Up from line 0 must keep selection focus at index 5
+            controller.moveVertical(direction = -1, extendSelection = true)
+            assertEquals(5, controller.selection.value.focus.index)
+
+            // 2. Move Down from last line (line 2 starts at index 20, index 25 is column 5)
+            controller.setCollapsedCaret(25)
+            assertEquals(25, controller.selection.value.focus.index)
+            controller.moveVertical(direction = 1, extendSelection = false)
+            // Caret must remain at index 25 and not jump to rope.length (30)!
+            assertEquals(25, controller.selection.value.focus.index)
+
+            // Shift+Down from last line must keep selection focus at index 25
+            controller.moveVertical(direction = 1, extendSelection = true)
+            assertEquals(25, controller.selection.value.focus.index)
+
+            controller.close()
+        }
+
         test("typing fast does not insert letters at the left of the cursor.") {
             val doc = io.github.ptitjes.lava.core.crdt.mdld.mdldRichText(replicaId = "peer-a")
             val controller = io.github.ptitjes.lava.core.editor.controller.MdldEditorController(document = doc)
