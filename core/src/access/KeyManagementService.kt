@@ -10,7 +10,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.identity.IdentityStore
-import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.StoreKey
@@ -52,16 +51,6 @@ public class LavaKeyManagementService(
 ) : KeyManagementService {
 
     private val mutex = Mutex()
-
-    private val xdh = run {
-        KuiltCryptoProviderInitializer.init()
-        CryptographyProvider.Default.get(XDH)
-    }
-
-    private val chacha = run {
-        KuiltCryptoProviderInitializer.init()
-        CryptographyProvider.Default.get(ChaCha20Poly1305)
-    }
 
     private fun contentKeyStoreKey(rootId: String): StoreKey =
         DurableStoreKeys.rootContentKey(rootId)
@@ -120,11 +109,13 @@ public class LavaKeyManagementService(
         recipientEncryptionPublicKey: ByteArray,
     ): EncryptedKeyBox =
         withContext(dispatcher) {
-            val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val xdh = CryptographyProvider.Default.get(XDH)
+            val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
+            val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
 
             val recipientPublicKey =
                 xdh.publicKeyDecoder(XDH.Curve.X25519)
-                    .decodeFromByteArrayBlocking(
+                    .decodeFromByteArray(
                         XDH.PublicKey.Format.RAW,
                         recipientEncryptionPublicKey,
                     )
@@ -132,23 +123,23 @@ public class LavaKeyManagementService(
             val sharedSecret =
                 ephemeralKeyPair.privateKey
                     .sharedSecretGenerator()
-                    .generateSharedSecretBlocking(recipientPublicKey)
+                    .generateSharedSecret(recipientPublicKey)
 
             val cipher =
                 chacha
                     .keyDecoder()
-                    .decodeFromByteArrayBlocking(
+                    .decodeFromByteArray(
                         ChaCha20Poly1305.Key.Format.RAW,
                         sharedSecret.toByteArray(),
                     )
 
             val nonceBytes = ByteArray(12).also { Random.nextBytes(it) }
-            val ciphertext = cipher.cipher().encryptWithIvBlocking(nonceBytes, rootContentKey)
+            val ciphertext = cipher.cipher().encryptWithIv(nonceBytes, rootContentKey)
 
             EncryptedKeyBox(
                 epoch = epoch,
                 ephemeralSenderPubKey =
-                    ephemeralKeyPair.publicKey.encodeToByteArrayBlocking(
+                    ephemeralKeyPair.publicKey.encodeToByteArray(
                         XDH.PublicKey.Format.RAW,
                     ),
                 ciphertext = ciphertext,
@@ -167,29 +158,32 @@ public class LavaKeyManagementService(
                     recipientPrivateKey
                         ?: identityStore.getLocalDeviceKeyPair().encryptionPrivateKeyBytes
 
+                val xdh = CryptographyProvider.Default.get(XDH)
+                val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
+
                 val privateKey =
                     xdh.privateKeyDecoder(XDH.Curve.X25519)
-                        .decodeFromByteArrayBlocking(XDH.PrivateKey.Format.RAW, privateKeyBytes)
+                        .decodeFromByteArray(XDH.PrivateKey.Format.RAW, privateKeyBytes)
 
                 val senderPublicKey =
                     xdh.publicKeyDecoder(XDH.Curve.X25519)
-                        .decodeFromByteArrayBlocking(
+                        .decodeFromByteArray(
                             XDH.PublicKey.Format.RAW,
                             keyBox.ephemeralSenderPubKey,
                         )
 
                 val sharedSecret =
-                    privateKey.sharedSecretGenerator().generateSharedSecretBlocking(senderPublicKey)
+                    privateKey.sharedSecretGenerator().generateSharedSecret(senderPublicKey)
 
                 val cipher =
                     chacha
                         .keyDecoder()
-                        .decodeFromByteArrayBlocking(
+                        .decodeFromByteArray(
                             ChaCha20Poly1305.Key.Format.RAW,
                             sharedSecret.toByteArray(),
                         )
 
-                cipher.cipher().decryptWithIvBlocking(keyBox.nonce, keyBox.ciphertext)
+                cipher.cipher().decryptWithIv(keyBox.nonce, keyBox.ciphertext)
             }
                 .getOrNull()
         }

@@ -4,7 +4,6 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.ChaCha20Poly1305
 import dev.whyoleg.cryptography.algorithms.XDH
-import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
 import kotlin.jvm.JvmName
 import kotlin.random.Random
 import kotlinx.io.bytestring.ByteString
@@ -209,15 +208,6 @@ public data class RootAccessPolicy(
         return a.size.compareTo(b.size)
     }
 
-    private val xdh = run {
-        KuiltCryptoProviderInitializer.init()
-        CryptographyProvider.Default.get(XDH)
-    }
-    private val chacha = run {
-        KuiltCryptoProviderInitializer.init()
-        CryptographyProvider.Default.get(ChaCha20Poly1305)
-    }
-
     /** The hex-encoded owner public key for display and serialization. */
     public val ownerIdHex: String = ownerId.toHexString()
 
@@ -237,7 +227,7 @@ public data class RootAccessPolicy(
      * @param rootContentKey the symmetric Root Content Key to encrypt for the member
      * @return the newly created [EncryptedKeyBox] for this member
      */
-    public fun addMember(
+    public suspend fun addMember(
         replicaId: String,
         memberEncryptionPublicKey: ByteArray,
         role: AccessRole,
@@ -327,7 +317,7 @@ public data class RootAccessPolicy(
      * @return a [KeyRatchetResult] containing the new epoch, new key, and key boxes for remaining
      *   members
      */
-    public fun revokeMemberWithRatchet(
+    public suspend fun revokeMemberWithRatchet(
         replicaId: String,
         memberKeyHex: String,
         newRootContentKey: ByteArray,
@@ -445,33 +435,33 @@ public data class RootAccessPolicy(
      * @return the decrypted Root Content Key bytes, or null if decryption fails
      */
     @OptIn(DelicateCryptographyApi::class)
-    public fun decryptKeyBox(
+    public suspend fun decryptKeyBox(
         keyBox: EncryptedKeyBox,
         recipientPrivateKey: XDH.PrivateKey,
     ): ByteArray? {
         return runCatching {
+            val xdh = CryptographyProvider.Default.get(XDH)
+            val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
             val senderPublicKey =
                 xdh.publicKeyDecoder(XDH.Curve.X25519)
-                    .decodeFromByteArrayBlocking(
+                    .decodeFromByteArray(
                         XDH.PublicKey.Format.RAW,
                         keyBox.ephemeralSenderPubKey,
                     )
 
             val sharedSecret =
-                recipientPrivateKey
-                    .sharedSecretGenerator()
-                    .generateSharedSecretBlocking(senderPublicKey)
+                recipientPrivateKey.sharedSecretGenerator().generateSharedSecret(senderPublicKey)
 
             val contentKey = deriveContentKey(sharedSecret)
             val cipher =
                 chacha
                     .keyDecoder()
-                    .decodeFromByteArrayBlocking(
+                    .decodeFromByteArray(
                         ChaCha20Poly1305.Key.Format.RAW,
                         contentKey,
                     )
 
-            cipher.cipher().decryptWithIvBlocking(keyBox.nonce, keyBox.ciphertext)
+            cipher.cipher().decryptWithIv(keyBox.nonce, keyBox.ciphertext)
         }
             .getOrNull()
     }
@@ -550,39 +540,41 @@ public data class RootAccessPolicy(
 
     /** Encrypt the Root Content Key for a recipient using X25519 ECDH + ChaCha20-Poly1305. */
     @OptIn(DelicateCryptographyApi::class)
-    private fun encryptKeyBox(
+    private suspend fun encryptKeyBox(
         rootContentKey: ByteArray,
         epoch: Long,
         recipientPublicKeyBytes: ByteArray,
     ): EncryptedKeyBox {
-        val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+        val xdh = CryptographyProvider.Default.get(XDH)
+        val chacha = CryptographyProvider.Default.get(ChaCha20Poly1305)
+        val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
 
         val recipientPublicKey =
             xdh.publicKeyDecoder(XDH.Curve.X25519)
-                .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, recipientPublicKeyBytes)
+                .decodeFromByteArray(XDH.PublicKey.Format.RAW, recipientPublicKeyBytes)
 
         val sharedSecret =
             ephemeralKeyPair.privateKey
                 .sharedSecretGenerator()
-                .generateSharedSecretBlocking(recipientPublicKey)
+                .generateSharedSecret(recipientPublicKey)
 
         val contentKey = deriveContentKey(sharedSecret)
         val cipher =
             chacha
                 .keyDecoder()
-                .decodeFromByteArrayBlocking(
+                .decodeFromByteArray(
                     ChaCha20Poly1305.Key.Format.RAW,
                     contentKey,
                 )
 
         val nonceBytes = ByteArray(12).also { Random.nextBytes(it) }
 
-        val ciphertext = cipher.cipher().encryptWithIvBlocking(nonceBytes, rootContentKey)
+        val ciphertext = cipher.cipher().encryptWithIv(nonceBytes, rootContentKey)
 
         return EncryptedKeyBox(
             epoch = epoch,
             ephemeralSenderPubKey =
-                ephemeralKeyPair.publicKey.encodeToByteArrayBlocking(
+                ephemeralKeyPair.publicKey.encodeToByteArray(
                     XDH.PublicKey.Format.RAW,
                 ),
             ciphertext = ciphertext,
@@ -634,12 +626,11 @@ public data class RootAccessPolicy(
         }
 
         /** Generate a fresh 32-byte symmetric Root Content Key. */
-        public fun generateRootContentKey(): ByteArray {
-            KuiltCryptoProviderInitializer.init()
+        public suspend fun generateRootContentKey(): ByteArray {
             return CryptographyProvider.Default.get(ChaCha20Poly1305)
                 .keyGenerator()
-                .generateKeyBlocking()
-                .encodeToByteArrayBlocking(ChaCha20Poly1305.Key.Format.RAW)
+                .generateKey()
+                .encodeToByteArray(ChaCha20Poly1305.Key.Format.RAW)
         }
 
         /** Serialize the policy state to JSON bytes for durable storage or replication. */

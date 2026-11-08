@@ -3,20 +3,18 @@ package io.github.ptitjes.lava.core.access
 import de.infix.testBalloon.framework.core.testSuite
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.XDH
-import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 val RootAccessPolicyTest by testSuite {
-    KuiltCryptoProviderInitializer.init()
 
     testSuite("Policy creation") {
         test("creates a policy with the owner as the sole member.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -38,12 +36,12 @@ val RootAccessPolicyTest by testSuite {
     testSuite("Member management") {
         test("adds an editor member and produces an encrypted key box.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -68,12 +66,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("adds a viewer member with read-only access.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val viewerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -96,12 +94,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("updates a member role from Viewer to Editor.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -129,12 +127,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("removes a member from the policy.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -162,8 +160,8 @@ val RootAccessPolicyTest by testSuite {
 
         test("returns false when removing a non-existent member.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -183,12 +181,12 @@ val RootAccessPolicyTest by testSuite {
     testSuite("Key box encryption and decryption") {
         test("authorized member decrypts the key box and recovers the Root Content Key.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -214,15 +212,15 @@ val RootAccessPolicyTest by testSuite {
 
         test("non-member cannot decrypt the key box with a different private key.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val eavesdropperKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -249,12 +247,12 @@ val RootAccessPolicyTest by testSuite {
     testSuite("Policy serialization") {
         test("serializes and deserializes policy state with members and key boxes.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -283,12 +281,12 @@ val RootAccessPolicyTest by testSuite {
     testSuite("Key epoch ratcheting") {
         test("revoking a member advances the key epoch.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -321,12 +319,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("revoked member is marked as revoked but remains in the policy.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -356,16 +354,16 @@ val RootAccessPolicyTest by testSuite {
 
         test("remaining members receive new key boxes after ratcheting.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val viewerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -411,12 +409,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("revoked member's key box is removed.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -443,12 +441,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("active member keys exclude revoked members.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -480,8 +478,8 @@ val RootAccessPolicyTest by testSuite {
     testSuite("Commit authorization") {
         test("authorizes an owner to write.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -495,12 +493,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("authorizes an editor to write.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -522,12 +520,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("rejects a viewer from writing.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val viewerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -550,12 +548,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("rejects a non-member from writing.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val intruderKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val intruderPubKey = intruderKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val intruderPubKey = intruderKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -570,12 +568,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("rejects a revoked member from writing.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -612,12 +610,12 @@ val RootAccessPolicyTest by testSuite {
     testSuite("Forward secrecy") {
         test("evicted peer cannot decrypt new epoch key boxes.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -656,16 +654,16 @@ val RootAccessPolicyTest by testSuite {
 
         test("multiple revocations advance epoch sequentially.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editor1KeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editor1PubKey = editor1KeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editor1PubKey = editor1KeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editor2KeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editor2PubKey = editor2KeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editor2PubKey = editor2KeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -714,8 +712,8 @@ val RootAccessPolicyTest by testSuite {
     testSuite("Epoch key serialization") {
         test("serializes and deserializes policy with epoch key store.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -734,12 +732,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("serializes and deserializes policy with revoked members.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -774,16 +772,16 @@ val RootAccessPolicyTest by testSuite {
     testSuite("Multi-peer convergence") {
         test("concurrent member additions converge to identical policy state.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val viewerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val viewerPubKey = viewerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
@@ -835,12 +833,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("concurrent role updates converge with last-writer-wins semantics.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
@@ -893,12 +891,12 @@ val RootAccessPolicyTest by testSuite {
 
         test("key box decryption works after policy merge across peers.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val contentKey = RootAccessPolicy.generateRootContentKey()
 
@@ -941,12 +939,12 @@ val RootAccessPolicyTest by testSuite {
     testSuite("RootAccessPolicy causal compaction") {
         test("compacts revoked members and key distributions when causally stable.") {
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",

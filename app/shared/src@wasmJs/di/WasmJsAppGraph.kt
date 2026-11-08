@@ -6,7 +6,6 @@ import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.createGraphFactory
-import io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -50,7 +49,6 @@ public object WasmJsAppGraphs {
         loom: Loom? = null,
         dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): WasmJsAppGraph {
-        KuiltCryptoProviderInitializer.init()
         val activeLoom = loom ?: createDefaultLoom(peerId)
         val factory = createGraphFactory<WasmJsAppGraph.Factory>()
         val graph = factory.create(

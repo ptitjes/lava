@@ -23,7 +23,7 @@ public object LavaRendezvous {
      * Device Pairing.
      */
     @OptIn(ExperimentalStdlibApi::class)
-    public fun derivePairingRoomKey(rendezvousToken: String): String {
+    public suspend fun derivePairingRoomKey(rendezvousToken: String): String {
         require(rendezvousToken.isNotBlank()) { "rendezvousToken must not be blank" }
         val digest = sha256("lava:pair:$rendezvousToken".encodeToByteArray())
         return digest.toHexString()
@@ -34,7 +34,7 @@ public object LavaRendezvous {
      * digest during Shared Root synchronization.
      */
     @OptIn(ExperimentalStdlibApi::class)
-    public fun deriveSharedRootRoomKey(
+    public suspend fun deriveSharedRootRoomKey(
         rootId: String,
         contentKey: ByteArray,
         keyEpoch: Long,
@@ -46,7 +46,7 @@ public object LavaRendezvous {
         return sha256(input).toHexString()
     }
 
-    public fun createPairingPattern(
+    public suspend fun createPairingPattern(
         sessionName: String,
         rendezvousToken: String,
         maxPeers: Int = 2,
@@ -58,7 +58,7 @@ public object LavaRendezvous {
         )
     }
 
-    public fun createPairingTag(
+    public suspend fun createPairingTag(
         sessionName: String,
         peerKey: String,
         rendezvousToken: String,
@@ -70,7 +70,7 @@ public object LavaRendezvous {
         )
     }
 
-    public fun createSharedRootPattern(
+    public suspend fun createSharedRootPattern(
         sessionName: String,
         rootId: String,
         contentKey: ByteArray,
@@ -84,7 +84,7 @@ public object LavaRendezvous {
         )
     }
 
-    public fun createSharedRootTag(
+    public suspend fun createSharedRootTag(
         sessionName: String,
         peerKey: String,
         rootId: String,
@@ -256,10 +256,9 @@ public object LavaRendezvous {
         return result
     }
 
-    private fun sha256(data: ByteArray): ByteArray {
-        io.github.ptitjes.lava.core.identity.KuiltCryptoProviderInitializer.init()
+    private suspend fun sha256(data: ByteArray): ByteArray {
         val hasher = CryptographyProvider.Default.get(SHA256).hasher()
-        return hasher.hashBlocking(data)
+        return hasher.hash(data)
     }
 }
 

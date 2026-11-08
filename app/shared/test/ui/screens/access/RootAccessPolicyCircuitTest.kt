@@ -64,8 +64,6 @@ val RootAccessPolicyCircuitTest by testSuite {
 
                 val presenter = RootAccessPolicyPresenter(
                     accessPolicyStore = accessPolicyStore,
-                    keyManagementService = keyManagementService,
-                    inviteService = inviteService,
                     identityStore = identityStore,
                     contactStore = contactStore,
                     screen = screen,

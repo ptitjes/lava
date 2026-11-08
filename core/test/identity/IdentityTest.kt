@@ -20,7 +20,7 @@ val IdentityTest by testSuite {
 
         test("produces a stable userId across repeated generations of the same keypair.") {
             val identity = UserIdentity.generate()
-            val sameIdentity = UserIdentity(identity.keyPair)
+            val sameIdentity = UserIdentity(identity.keyPair, identity.publicKeyBytes, identity.privateKeyBytes)
             assertEquals(identity.userId, sameIdentity.userId)
             assertTrue(identity.publicKeyBytes.contentEquals(sameIdentity.publicKeyBytes))
         }
@@ -52,7 +52,7 @@ val IdentityTest by testSuite {
 
             assertEquals(64, signature.size)
             assertTrue(
-                deviceKeys.signingKeyPair.publicKey.signatureVerifier().tryVerifySignatureBlocking(data, signature),
+                deviceKeys.signingKeyPair.publicKey.signatureVerifier().tryVerifySignature(data, signature),
                 "Device signature must verify against its own public key"
             )
         }
@@ -73,7 +73,7 @@ val IdentityTest by testSuite {
             val data = "test document content".encodeToByteArray()
             val signature = restored.sign(data)
             assertTrue(
-                restored.signingKeyPair.publicKey.signatureVerifier().tryVerifySignatureBlocking(data, signature)
+                restored.signingKeyPair.publicKey.signatureVerifier().tryVerifySignature(data, signature)
             )
         }
     }
@@ -239,7 +239,7 @@ val IdentityTest by testSuite {
             // Ephemeral key is a fresh X25519 keypair
             assertEquals(
                 32,
-                qrCode.encryptionKeyPair.publicKey.encodeToByteArrayBlocking(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW).size,
+                qrCode.encryptionKeyPair.publicKey.encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW).size,
                 "Ephemeral public key must be 32 bytes (X25519)"
             )
         }
@@ -332,7 +332,7 @@ val IdentityTest by testSuite {
                 ephemeralKeyPair = qrCode.encryptionKeyPair,
             )
             val initiatorEphemeralPubKey = initiator.ephemeralKeyPair.publicKey
-                .encodeToByteArrayBlocking(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
+                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
             val sharedSecretB = responder.deriveSharedSecret(initiatorEphemeralPubKey)
 
             assertTrue(
@@ -401,7 +401,7 @@ val IdentityTest by testSuite {
                 ephemeralKeyPair = qrCode.encryptionKeyPair,
             )
             val initiatorEphemeralPubKey = initiator.ephemeralKeyPair.publicKey
-                .encodeToByteArrayBlocking(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
+                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
             val sharedSecretResponder = responder.deriveSharedSecret(initiatorEphemeralPubKey)
 
             // Existing device prepares a symmetric Root Content Key
@@ -437,11 +437,11 @@ val IdentityTest by testSuite {
             // Enrolling device responds with its ephemeral keypair to complete ECDH
             val enrollingResponder = PairingProtocol.Responder(
                 deviceEncryptionPublicKeyBytes = enrollingDeviceQR.encryptionKeyPair.publicKey
-                    .encodeToByteArrayBlocking(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW),
+                    .encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW),
                 ephemeralKeyPair = enrollingDeviceQR.encryptionKeyPair,
             )
             val existingEphemeralPubKey = existingInitiator.ephemeralKeyPair.publicKey
-                .encodeToByteArrayBlocking(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
+                .encodeToByteArray(dev.whyoleg.cryptography.algorithms.XDH.PublicKey.Format.RAW)
             val sharedSecretEnrolling = enrollingResponder.deriveSharedSecret(existingEphemeralPubKey)
 
             assertTrue(

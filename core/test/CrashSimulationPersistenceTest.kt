@@ -110,12 +110,12 @@ val CrashSimulationPersistenceTest by testSuite {
         test("persists access policy and restores active members and key distributions") {
             val store = InMemoryDurableStore()
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val editorKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val editorPubKey = editorKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val editorPubKey = editorKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val identityStore = LavaIdentityStore(store = store)
             val keyManagementService = LavaKeyManagementService(store = store, identityStore = identityStore)
@@ -178,12 +178,12 @@ val CrashSimulationPersistenceTest by testSuite {
             val store = InMemoryDurableStore()
 
             val ownerKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val ownerPubKey = ownerKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             val memberKeyPair = CryptographyProvider.Default
-                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
-            val memberPubKey = memberKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                .get(XDH).keyPairGenerator(XDH.Curve.X25519).generateKey()
+            val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             var ws = TestLavaWorkspace(store = store, peerId = "peer-a")
             ws.treeStore.createRoot("Compaction Project", "root-compact")

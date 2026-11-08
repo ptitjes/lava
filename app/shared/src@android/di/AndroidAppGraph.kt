@@ -15,6 +15,7 @@ import io.ktor.client.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import us.tractat.kuilt.core.Loom
@@ -67,7 +68,7 @@ public object AndroidAppGraphs {
     ): AndroidAppGraph {
         val storePath = Path(filesDir, "store")
         val store = FileSystemDurableStore(storePath, SystemFileSystem, ioDispatcher = Dispatchers.IO)
-        val storedIdentity = IdentityStore.bootstrapSync(storePath, SystemFileSystem)
+        val storedIdentity = runBlocking { IdentityStore.bootstrapSync(storePath, SystemFileSystem) }
         val peerId = storedIdentity.peerId
         val activeLoom = loom ?: createDefaultLoom(peerId)
 

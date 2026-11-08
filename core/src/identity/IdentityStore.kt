@@ -90,7 +90,7 @@ public interface IdentityStore : AutoCloseable {
     ): Boolean
 
     public companion object {
-        public fun bootstrapSync(
+        public suspend fun bootstrapSync(
             rootDirectory: kotlinx.io.files.Path,
             fileSystem: kotlinx.io.files.FileSystem = kotlinx.io.files.SystemFileSystem,
         ): StoredProfileIdentity = LavaIdentityStore.bootstrapSync(rootDirectory, fileSystem)
@@ -155,12 +155,11 @@ public class LavaIdentityStore(
         encryptionPubKeyHex: String,
     ): DeviceCertificate {
         val (userIdentity, _) = getOrLoadIdentity()
-        KuiltCryptoProviderInitializer.init()
         val eddsa = CryptographyProvider.Default.get(EdDSA)
         val deviceSigningKey =
             eddsa
                 .publicKeyDecoder(EdDSA.Curve.Ed25519)
-                .decodeFromByteArrayBlocking(
+                .decodeFromByteArray(
                     EdDSA.PublicKey.Format.RAW,
                     signingPubKeyHex.hexToByteArray(),
                 )
@@ -168,7 +167,7 @@ public class LavaIdentityStore(
         val xdh = CryptographyProvider.Default.get(XDH)
         val deviceEncryptionKey =
             xdh.publicKeyDecoder(XDH.Curve.X25519)
-                .decodeFromByteArrayBlocking(
+                .decodeFromByteArray(
                     XDH.PublicKey.Format.RAW,
                     encryptionPubKeyHex.hexToByteArray(),
                 )
@@ -380,7 +379,7 @@ public class LavaIdentityStore(
         newSecret
     }
 
-    override suspend fun setPersonalSyncSecret(secret: ByteArray) = identityMutex.withLock {
+    override suspend fun setPersonalSyncSecret(secret: ByteArray): Unit = identityMutex.withLock {
         val key = StoreKey("identity/personal_sync_secret")
         store.writeAtomically(key, secret)
     }
@@ -404,7 +403,7 @@ public class LavaIdentityStore(
     }
 
     public companion object {
-        public fun bootstrapSync(
+        public suspend fun bootstrapSync(
             rootDirectory: kotlinx.io.files.Path,
             fileSystem: kotlinx.io.files.FileSystem = kotlinx.io.files.SystemFileSystem,
         ): StoredProfileIdentity {

@@ -20,6 +20,7 @@ import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import us.tractat.kuilt.core.Loom
@@ -93,7 +94,9 @@ public object JvmAppGraphs {
         val driver = JdbcSqliteDriver("jdbc:sqlite:$dbPath")
 
         // Bootstrap persistent identity and peerId
-        val storedIdentity = IdentityStore.bootstrapSync(storePath, SystemFileSystem)
+        val storedIdentity = runBlocking {
+            IdentityStore.bootstrapSync(storePath, SystemFileSystem)
+        }
         val peerId = storedIdentity.peerId
         val createdDefaultLoom = if (loom == null) createDefaultLoom(peerId) else null
         val activeLoom = loom ?: createdDefaultLoom!!

@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.identity
 
+import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.CryptographyProviderApi
 import dev.whyoleg.cryptography.algorithms.AES
 import dev.whyoleg.cryptography.algorithms.EdDSA
@@ -16,16 +17,10 @@ import kotlinx.serialization.json.Json
  */
 public class UserIdentity(
     public val keyPair: EdDSA.KeyPair,
+    public val publicKeyBytes: ByteArray,
+    public val privateKeyBytes: ByteArray,
 ) {
-    private val eddsa = KuiltCryptoProviderInitializer.ensureRegistered().get(EdDSA)
-
-    /** The user's permanent Ed25519 public key (32 bytes raw). */
-    public val publicKeyBytes: ByteArray =
-        keyPair.publicKey.encodeToByteArrayBlocking(EdDSA.PublicKey.Format.RAW)
-
-    /** The user's permanent Ed25519 private key (32 bytes raw seed). */
-    public val privateKeyBytes: ByteArray =
-        keyPair.privateKey.encodeToByteArrayBlocking(EdDSA.PrivateKey.Format.RAW)
+    private val eddsa = CryptographyProvider.Default.get(EdDSA)
 
     /** Human-readable identifier derived from the public key (first 16 hex chars). */
     public val userId: String = publicKeyBytes.toHexString().take(16)
@@ -36,20 +31,20 @@ public class UserIdentity(
      * The certificate is signed by the user's master private key, binding the device's Ed25519
      * signing key and X25519 encryption key to this user identity.
      */
-    public fun issueDeviceCertificate(
+    public suspend fun issueDeviceCertificate(
         deviceSigningPublicKey: EdDSA.PublicKey,
         deviceEncryptionPublicKey: XDH.PublicKey,
     ): DeviceCertificate {
         return issueDeviceCertificate(
             deviceSigningPublicKeyBytes =
-                deviceSigningPublicKey.encodeToByteArrayBlocking(EdDSA.PublicKey.Format.RAW),
+                deviceSigningPublicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW),
             deviceEncryptionPublicKeyBytes =
-                deviceEncryptionPublicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW),
+                deviceEncryptionPublicKey.encodeToByteArray(XDH.PublicKey.Format.RAW),
         )
     }
 
     /** Issue a [DeviceCertificate] delegating authority to a device's raw public key bytes. */
-    public fun issueDeviceCertificate(
+    public suspend fun issueDeviceCertificate(
         deviceSigningPublicKeyBytes: ByteArray,
         deviceEncryptionPublicKeyBytes: ByteArray,
     ): DeviceCertificate {
@@ -61,8 +56,7 @@ public class UserIdentity(
             )
 
         val payloadBytes = Json.encodeToString(certPayload).encodeToByteArray()
-        val signatureBytes =
-            keyPair.privateKey.signatureGenerator().generateSignatureBlocking(payloadBytes)
+        val signatureBytes = keyPair.privateKey.signatureGenerator().generateSignature(payloadBytes)
 
         return DeviceCertificate(
             payload = certPayload,
@@ -76,7 +70,7 @@ public class UserIdentity(
      * The [certificate] must have been issued by this user (checked via signature verification
      * against the master public key).
      */
-    public fun verifyDeviceSignature(
+    public suspend fun verifyDeviceSignature(
         data: ByteArray,
         signature: ByteArray,
         certificate: DeviceCertificate,
@@ -88,60 +82,61 @@ public class UserIdentity(
         val devicePublicKey =
             eddsa
                 .publicKeyDecoder(EdDSA.Curve.Ed25519)
-                .decodeFromByteArrayBlocking(
+                .decodeFromByteArray(
                     EdDSA.PublicKey.Format.RAW,
                     certificate.payload.deviceSigningPublicKey,
                 )
 
-        return devicePublicKey.signatureVerifier().tryVerifySignatureBlocking(data, signature)
+        return devicePublicKey.signatureVerifier().tryVerifySignature(data, signature)
     }
 
     /** Verify that a [DeviceCertificate] was signed by this user's master key. */
-    public fun verifyCertificateSignature(certificate: DeviceCertificate): Boolean {
+    public suspend fun verifyCertificateSignature(certificate: DeviceCertificate): Boolean {
         val payloadBytes = Json.encodeToString(certificate.payload).encodeToByteArray()
         return keyPair.publicKey
             .signatureVerifier()
-            .tryVerifySignatureBlocking(payloadBytes, certificate.signature)
+            .tryVerifySignature(payloadBytes, certificate.signature)
     }
 
     public companion object {
         /** Generate a new User Master Identity with a fresh Ed25519 keypair. */
-        public fun generate(): UserIdentity {
+        public suspend fun generate(): UserIdentity {
             val keyPair =
-                KuiltCryptoProviderInitializer.ensureRegistered()
-                    .get(EdDSA)
+                CryptographyProvider.Default.get(EdDSA)
                     .keyPairGenerator(EdDSA.Curve.Ed25519)
-                    .generateKeyBlocking()
-            return UserIdentity(keyPair)
+                    .generateKey()
+            val publicKeyBytes = keyPair.publicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW)
+            val privateKeyBytes = keyPair.privateKey.encodeToByteArray(EdDSA.PrivateKey.Format.RAW)
+            return UserIdentity(keyPair, publicKeyBytes, privateKeyBytes)
         }
 
         /**
          * Restore a User Master Identity from raw Ed25519 private key seed and public key bytes.
          */
         @OptIn(CryptographyProviderApi::class)
-        public fun fromKeyBytes(
+        public suspend fun fromKeyBytes(
             privateKeyBytes: ByteArray,
             publicKeyBytes: ByteArray,
         ): UserIdentity {
-            val eddsa = KuiltCryptoProviderInitializer.ensureRegistered().get(EdDSA)
+            val eddsa = CryptographyProvider.Default.get(EdDSA)
             val privateKey =
                 eddsa
                     .privateKeyDecoder(EdDSA.Curve.Ed25519)
-                    .decodeFromByteArrayBlocking(EdDSA.PrivateKey.Format.RAW, privateKeyBytes)
+                    .decodeFromByteArray(EdDSA.PrivateKey.Format.RAW, privateKeyBytes)
             val publicKey =
                 eddsa
                     .publicKeyDecoder(EdDSA.Curve.Ed25519)
-                    .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, publicKeyBytes)
+                    .decodeFromByteArray(EdDSA.PublicKey.Format.RAW, publicKeyBytes)
             val keyPair =
                 object : EdDSA.KeyPair {
                     override val publicKey: EdDSA.PublicKey = publicKey
                     override val privateKey: EdDSA.PrivateKey = privateKey
                 }
-            return UserIdentity(keyPair)
+            return UserIdentity(keyPair, publicKeyBytes, privateKeyBytes)
         }
 
         /** Restore a User Master Identity from a 32-byte raw Ed25519 private key seed. */
-        public fun fromPrivateKeyBytes(
+        public suspend fun fromPrivateKeyBytes(
             privateKeyBytes: ByteArray,
             publicKeyBytes: ByteArray,
         ): UserIdentity {
@@ -149,19 +144,19 @@ public class UserIdentity(
         }
 
         /** Verify that a [DeviceCertificate] was signed by a user master public key. */
-        public fun verifyCertificateSignature(
+        public suspend fun verifyCertificateSignature(
             masterPublicKeyBytes: ByteArray,
             certificate: DeviceCertificate,
         ): Boolean {
-            val eddsa = KuiltCryptoProviderInitializer.ensureRegistered().get(EdDSA)
+            val eddsa = CryptographyProvider.Default.get(EdDSA)
             val publicKey =
                 eddsa
                     .publicKeyDecoder(EdDSA.Curve.Ed25519)
-                    .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, masterPublicKeyBytes)
+                    .decodeFromByteArray(EdDSA.PublicKey.Format.RAW, masterPublicKeyBytes)
             val payloadBytes = Json.encodeToString(certificate.payload).encodeToByteArray()
             return publicKey
                 .signatureVerifier()
-                .tryVerifySignatureBlocking(payloadBytes, certificate.signature)
+                .tryVerifySignature(payloadBytes, certificate.signature)
         }
     }
 }
@@ -175,75 +170,76 @@ public class UserIdentity(
 public class DeviceKeyPair(
     public val signingKeyPair: EdDSA.KeyPair,
     public val encryptionKeyPair: XDH.KeyPair,
+    public val signingPublicKeyBytes: ByteArray,
+    public val encryptionPublicKeyBytes: ByteArray,
+    public val signingPrivateKeyBytes: ByteArray,
+    public val encryptionPrivateKeyBytes: ByteArray,
 ) {
-    /** The device's Ed25519 signing public key (32 bytes raw). */
-    public val signingPublicKeyBytes: ByteArray =
-        signingKeyPair.publicKey.encodeToByteArrayBlocking(EdDSA.PublicKey.Format.RAW)
-
-    /** The device's X25519 encryption public key (32 bytes raw). */
-    public val encryptionPublicKeyBytes: ByteArray =
-        encryptionKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
-
-    /** The device's Ed25519 signing private key (32 bytes raw seed). */
-    public val signingPrivateKeyBytes: ByteArray =
-        signingKeyPair.privateKey.encodeToByteArrayBlocking(EdDSA.PrivateKey.Format.RAW)
-
-    /** The device's X25519 encryption private key (32 bytes raw). */
-    public val encryptionPrivateKeyBytes: ByteArray =
-        encryptionKeyPair.privateKey.encodeToByteArrayBlocking(XDH.PrivateKey.Format.RAW)
-
     /** Sign arbitrary data with the device's Ed25519 private key. */
-    public fun sign(data: ByteArray): ByteArray {
-        return signingKeyPair.privateKey.signatureGenerator().generateSignatureBlocking(data)
+    public suspend fun sign(data: ByteArray): ByteArray {
+        return signingKeyPair.privateKey.signatureGenerator().generateSignature(data)
     }
 
     public companion object {
         /** Generate a new Device KeyPair with fresh Ed25519 and X25519 keypairs. */
-        public fun generate(): DeviceKeyPair {
+        public suspend fun generate(): DeviceKeyPair {
             val signingKeyPair =
-                KuiltCryptoProviderInitializer.ensureRegistered()
-                    .get(EdDSA)
+                CryptographyProvider.Default.get(EdDSA)
                     .keyPairGenerator(EdDSA.Curve.Ed25519)
-                    .generateKeyBlocking()
+                    .generateKey()
             val encryptionKeyPair =
-                KuiltCryptoProviderInitializer.ensureRegistered()
-                    .get(XDH)
+                CryptographyProvider.Default.get(XDH)
                     .keyPairGenerator(XDH.Curve.X25519)
-                    .generateKeyBlocking()
-            return DeviceKeyPair(signingKeyPair, encryptionKeyPair)
+                    .generateKey()
+            val signingPublicKeyBytes =
+                signingKeyPair.publicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW)
+            val encryptionPublicKeyBytes =
+                encryptionKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
+            val signingPrivateKeyBytes =
+                signingKeyPair.privateKey.encodeToByteArray(EdDSA.PrivateKey.Format.RAW)
+            val encryptionPrivateKeyBytes =
+                encryptionKeyPair.privateKey.encodeToByteArray(XDH.PrivateKey.Format.RAW)
+            return DeviceKeyPair(
+                signingKeyPair = signingKeyPair,
+                encryptionKeyPair = encryptionKeyPair,
+                signingPublicKeyBytes = signingPublicKeyBytes,
+                encryptionPublicKeyBytes = encryptionPublicKeyBytes,
+                signingPrivateKeyBytes = signingPrivateKeyBytes,
+                encryptionPrivateKeyBytes = encryptionPrivateKeyBytes,
+            )
         }
 
         /** Restore a Device KeyPair from raw private and public key bytes. */
         @OptIn(CryptographyProviderApi::class)
-        public fun fromKeyBytes(
+        public suspend fun fromKeyBytes(
             signingPrivateKeyBytes: ByteArray,
             signingPublicKeyBytes: ByteArray,
             encryptionPrivateKeyBytes: ByteArray,
             encryptionPublicKeyBytes: ByteArray,
         ): DeviceKeyPair {
-            val eddsa = KuiltCryptoProviderInitializer.ensureRegistered().get(EdDSA)
+            val eddsa = CryptographyProvider.Default.get(EdDSA)
             val signingPrivateKey =
                 eddsa
                     .privateKeyDecoder(EdDSA.Curve.Ed25519)
-                    .decodeFromByteArrayBlocking(
+                    .decodeFromByteArray(
                         EdDSA.PrivateKey.Format.RAW,
                         signingPrivateKeyBytes,
                     )
             val signingPublicKey =
                 eddsa
                     .publicKeyDecoder(EdDSA.Curve.Ed25519)
-                    .decodeFromByteArrayBlocking(EdDSA.PublicKey.Format.RAW, signingPublicKeyBytes)
+                    .decodeFromByteArray(EdDSA.PublicKey.Format.RAW, signingPublicKeyBytes)
 
-            val xdh = KuiltCryptoProviderInitializer.ensureRegistered().get(XDH)
+            val xdh = CryptographyProvider.Default.get(XDH)
             val encryptionPrivateKey =
                 xdh.privateKeyDecoder(XDH.Curve.X25519)
-                    .decodeFromByteArrayBlocking(
+                    .decodeFromByteArray(
                         XDH.PrivateKey.Format.RAW,
                         encryptionPrivateKeyBytes,
                     )
             val encryptionPublicKey =
                 xdh.publicKeyDecoder(XDH.Curve.X25519)
-                    .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, encryptionPublicKeyBytes)
+                    .decodeFromByteArray(XDH.PublicKey.Format.RAW, encryptionPublicKeyBytes)
 
             val signingKeyPair =
                 object : EdDSA.KeyPair {
@@ -255,11 +251,18 @@ public class DeviceKeyPair(
                     override val publicKey: XDH.PublicKey = encryptionPublicKey
                     override val privateKey: XDH.PrivateKey = encryptionPrivateKey
                 }
-            return DeviceKeyPair(signingKeyPair, encryptionKeyPair)
+            return DeviceKeyPair(
+                signingKeyPair = signingKeyPair,
+                encryptionKeyPair = encryptionKeyPair,
+                signingPublicKeyBytes = signingPublicKeyBytes,
+                encryptionPublicKeyBytes = encryptionPublicKeyBytes,
+                signingPrivateKeyBytes = signingPrivateKeyBytes,
+                encryptionPrivateKeyBytes = encryptionPrivateKeyBytes,
+            )
         }
 
         /** Restore a Device KeyPair from raw private and public key bytes. */
-        public fun fromPrivateKeyBytes(
+        public suspend fun fromPrivateKeyBytes(
             signingPrivateKeyBytes: ByteArray,
             signingPublicKeyBytes: ByteArray,
             encryptionPrivateKeyBytes: ByteArray,
@@ -385,15 +388,15 @@ public class PairingQRCode(
          * @param rendezvousHint rendezvous listener hint or address (default "local")
          * @param ttlMillis time-to-live in milliseconds (default 60s)
          */
-        public fun generate(
+        public suspend fun generate(
             rendezvousHint: String = "local",
             ttlMillis: Long = DEFAULT_PAIRING_TTL_MILLIS,
         ): PairingQRCode {
-            val xdh = KuiltCryptoProviderInitializer.ensureRegistered().get(XDH)
-            val encryptionKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+            val xdh = CryptographyProvider.Default.get(XDH)
+            val encryptionKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
 
             val ephemeralPubKey =
-                encryptionKeyPair.publicKey.encodeToByteArrayBlocking(XDH.PublicKey.Format.RAW)
+                encryptionKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
             val k = ephemeralPubKey.toBase32()
             val r = rendezvousHint
             val now = Clock.System.now().toEpochMilliseconds()
@@ -411,7 +414,7 @@ public class PairingQRCode(
          * @param deviceKeyPair the existing device's keypair
          * @param ttlMillis time-to-live in milliseconds (default 60s)
          */
-        public fun generate(
+        public suspend fun generate(
             userIdentity: UserIdentity,
             @Suppress("UnusedParameter") deviceKeyPair: DeviceKeyPair,
             ttlMillis: Long = DEFAULT_PAIRING_TTL_MILLIS,
@@ -552,26 +555,24 @@ public data class PairingHandshake(
 public object PairingProtocol {
 
     /** Encrypt a symmetric Root Content Key using AES-256-GCM with the derived shared secret. */
-    public fun encryptRootContentKey(
+    public suspend fun encryptRootContentKey(
         sharedSecret: ByteArray,
         rootKey: RootContentKey,
     ): EncryptedRootKeyBox {
-        val aes = KuiltCryptoProviderInitializer.ensureRegistered().get(AES.GCM)
-        val cipher =
-            aes.keyDecoder().decodeFromByteArrayBlocking(AES.Key.Format.RAW, sharedSecret).cipher()
-        val ciphertext = cipher.encryptBlocking(rootKey.keyBytes)
+        val aes = CryptographyProvider.Default.get(AES.GCM)
+        val cipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, sharedSecret).cipher()
+        val ciphertext = cipher.encrypt(rootKey.keyBytes)
         return EncryptedRootKeyBox(rootKey.rootId, ciphertext)
     }
 
     /** Decrypt a symmetric Root Content Key using AES-256-GCM with the derived shared secret. */
-    public fun decryptRootContentKey(
+    public suspend fun decryptRootContentKey(
         sharedSecret: ByteArray,
         box: EncryptedRootKeyBox,
     ): RootContentKey {
-        val aes = KuiltCryptoProviderInitializer.ensureRegistered().get(AES.GCM)
-        val cipher =
-            aes.keyDecoder().decodeFromByteArrayBlocking(AES.Key.Format.RAW, sharedSecret).cipher()
-        val decrypted = cipher.decryptBlocking(box.ciphertext)
+        val aes = CryptographyProvider.Default.get(AES.GCM)
+        val cipher = aes.keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, sharedSecret).cipher()
+        val decrypted = cipher.decrypt(box.ciphertext)
         return RootContentKey(box.rootId, decrypted)
     }
 
@@ -584,13 +585,13 @@ public object PairingProtocol {
         deviceKeyPair: DeviceKeyPair,
         public val ephemeralKeyPair: XDH.KeyPair,
     ) {
-        private val xdh = KuiltCryptoProviderInitializer.ensureRegistered().get(XDH)
+        private val xdh = CryptographyProvider.Default.get(XDH)
 
         /** Derive the shared secret from the handshake using X25519 ECDH. */
-        public fun deriveSharedSecret(handshake: PairingHandshake): ByteArray {
+        public suspend fun deriveSharedSecret(handshake: PairingHandshake): ByteArray {
             val responderPubKey =
                 xdh.publicKeyDecoder(XDH.Curve.X25519)
-                    .decodeFromByteArrayBlocking(
+                    .decodeFromByteArray(
                         XDH.PublicKey.Format.RAW,
                         handshake.responderEphemeralPubKey,
                     )
@@ -598,7 +599,7 @@ public object PairingProtocol {
             val sharedSecret =
                 ephemeralKeyPair.privateKey
                     .sharedSecretGenerator()
-                    .generateSharedSecretBlocking(responderPubKey)
+                    .generateSharedSecret(responderPubKey)
 
             return sharedSecret.toByteArray()
         }
@@ -607,7 +608,7 @@ public object PairingProtocol {
          * Encrypt a symmetric Root Content Key for transmission to the peer using the shared
          * secret.
          */
-        public fun encryptRootContentKey(
+        public suspend fun encryptRootContentKey(
             sharedSecret: ByteArray,
             rootKey: RootContentKey,
         ): EncryptedRootKeyBox = PairingProtocol.encryptRootContentKey(sharedSecret, rootKey)
@@ -615,24 +616,24 @@ public object PairingProtocol {
         /**
          * Decrypt a symmetric Root Content Key transmitted from the peer using the shared secret.
          */
-        public fun decryptRootContentKey(
+        public suspend fun decryptRootContentKey(
             sharedSecret: ByteArray,
             box: EncryptedRootKeyBox,
         ): RootContentKey = PairingProtocol.decryptRootContentKey(sharedSecret, box)
 
         public companion object {
             /** Create an initiator and initiate a pairing handshake from a QR code. */
-            public fun initiate(
+            public suspend fun initiate(
                 qrCode: PairingQRCode,
                 deviceKeyPair: DeviceKeyPair,
             ): Pair<Initiator, PairingHandshake> {
                 require(qrCode.isValid()) { "QR code has expired" }
 
-                val xdh = KuiltCryptoProviderInitializer.ensureRegistered().get(XDH)
-                val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+                val xdh = CryptographyProvider.Default.get(XDH)
+                val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
 
                 val responderPubKeyBytes =
-                    qrCode.encryptionKeyPair.publicKey.encodeToByteArrayBlocking(
+                    qrCode.encryptionKeyPair.publicKey.encodeToByteArray(
                         XDH.PublicKey.Format.RAW,
                     )
 
@@ -643,14 +644,14 @@ public object PairingProtocol {
             }
 
             /** Create an initiator and initiate a pairing handshake from a parsed QR payload. */
-            public fun initiate(
+            public suspend fun initiate(
                 payload: PairingQRPayload,
                 deviceKeyPair: DeviceKeyPair,
             ): Pair<Initiator, PairingHandshake> {
                 require(payload.isValid()) { "QR code has expired" }
 
-                val xdh = KuiltCryptoProviderInitializer.ensureRegistered().get(XDH)
-                val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKeyBlocking()
+                val xdh = CryptographyProvider.Default.get(XDH)
+                val ephemeralKeyPair = xdh.keyPairGenerator(XDH.Curve.X25519).generateKey()
 
                 val responderPubKeyBytes = payload.decodePublicKeyBytes()
                 val initiator = Initiator(deviceKeyPair, ephemeralKeyPair)
@@ -660,7 +661,7 @@ public object PairingProtocol {
             }
 
             /** Create an initiator and initiate a pairing handshake from a QR code URI string. */
-            public fun initiate(
+            public suspend fun initiate(
                 uri: String,
                 deviceKeyPair: DeviceKeyPair,
             ): Pair<Initiator, PairingHandshake> {
@@ -674,18 +675,18 @@ public object PairingProtocol {
         private val deviceEncryptionPublicKeyBytes: ByteArray,
         public val ephemeralKeyPair: XDH.KeyPair,
     ) {
-        private val xdh = KuiltCryptoProviderInitializer.ensureRegistered().get(XDH)
+        private val xdh = CryptographyProvider.Default.get(XDH)
 
         /** Derive the shared secret from the initiator's ephemeral public key. */
-        public fun deriveSharedSecret(initiatorEphemeralPubKey: ByteArray): ByteArray {
+        public suspend fun deriveSharedSecret(initiatorEphemeralPubKey: ByteArray): ByteArray {
             val initiatorPubKey =
                 xdh.publicKeyDecoder(XDH.Curve.X25519)
-                    .decodeFromByteArrayBlocking(XDH.PublicKey.Format.RAW, initiatorEphemeralPubKey)
+                    .decodeFromByteArray(XDH.PublicKey.Format.RAW, initiatorEphemeralPubKey)
 
             val sharedSecret =
                 ephemeralKeyPair.privateKey
                     .sharedSecretGenerator()
-                    .generateSharedSecretBlocking(initiatorPubKey)
+                    .generateSharedSecret(initiatorPubKey)
 
             return sharedSecret.toByteArray()
         }
@@ -694,7 +695,7 @@ public object PairingProtocol {
          * Encrypt a symmetric Root Content Key for transmission to the peer using the shared
          * secret.
          */
-        public fun encryptRootContentKey(
+        public suspend fun encryptRootContentKey(
             sharedSecret: ByteArray,
             rootKey: RootContentKey,
         ): EncryptedRootKeyBox = PairingProtocol.encryptRootContentKey(sharedSecret, rootKey)
@@ -702,7 +703,7 @@ public object PairingProtocol {
         /**
          * Decrypt a symmetric Root Content Key transmitted from the peer using the shared secret.
          */
-        public fun decryptRootContentKey(
+        public suspend fun decryptRootContentKey(
             sharedSecret: ByteArray,
             box: EncryptedRootKeyBox,
         ): RootContentKey = PairingProtocol.decryptRootContentKey(sharedSecret, box)
@@ -737,19 +738,18 @@ public data class SignedDeviceRevocation(
 )
 
 /** Extension on [UserIdentity] to publish a signed revocation statement. */
-public fun UserIdentity.revokeDevice(
+public suspend fun UserIdentity.revokeDevice(
     deviceSigningPublicKey: EdDSA.PublicKey,
 ): SignedDeviceRevocation {
     val revocation =
         DeviceRevocation(
             userId = userId,
             revokedDeviceSigningPublicKey =
-                deviceSigningPublicKey.encodeToByteArrayBlocking(EdDSA.PublicKey.Format.RAW),
+                deviceSigningPublicKey.encodeToByteArray(EdDSA.PublicKey.Format.RAW),
             revocationTimestamp = Clock.System.now().toEpochMilliseconds(),
         )
     val payloadBytes = Json.encodeToString(revocation).encodeToByteArray()
-    val signatureBytes =
-        keyPair.privateKey.signatureGenerator().generateSignatureBlocking(payloadBytes)
+    val signatureBytes = keyPair.privateKey.signatureGenerator().generateSignature(payloadBytes)
     return SignedDeviceRevocation(revocation, signatureBytes)
 }
 
@@ -757,14 +757,14 @@ public fun UserIdentity.revokeDevice(
  * Verify that a [SignedDeviceRevocation] was signed by the user whose identity matches the
  * revocation's [DeviceRevocation.userId].
  */
-public fun UserIdentity.verifyRevocation(revocation: SignedDeviceRevocation): Boolean {
+public suspend fun UserIdentity.verifyRevocation(revocation: SignedDeviceRevocation): Boolean {
     // The revocation must reference this user
     if (revocation.revocation.userId != userId) return false
 
     val payloadBytes = Json.encodeToString(revocation.revocation).encodeToByteArray()
     return keyPair.publicKey
         .signatureVerifier()
-        .tryVerifySignatureBlocking(payloadBytes, revocation.signature)
+        .tryVerifySignature(payloadBytes, revocation.signature)
 }
 
 // -----------------------------------------------------------------------
@@ -801,7 +801,7 @@ public class RevocationList(
  *
  * Returns `true` if the commit is from a non-revoked device and the signature verifies.
  */
-public fun RevocationList.verifyCommitNotRevoked(
+public suspend fun RevocationList.verifyCommitNotRevoked(
     commit: SignedCommit,
     userIdentity: UserIdentity,
 ): Boolean {

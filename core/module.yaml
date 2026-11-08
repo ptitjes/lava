@@ -15,6 +15,7 @@ dependencies:
   - $libs.kuilt.websocket: exported
   - $libs.ktor.client.core
   - $libs.cryptography.core
+  - $libs.cryptography.provider.optimal
   - $libs.sqldelight.runtime
   - $libs.kotlinx.coroutines.core
   - $libs.kotlinx.serialization.core
@@ -25,7 +26,6 @@ dependencies:
   - $libs.jetbrains.markdown
 
 dependencies@jvm:
-  - $libs.cryptography.provider.jdk
   - $libs.kuilt.mdns
   - $libs.kuilt.nw
 
