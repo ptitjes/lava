@@ -6,7 +6,7 @@ tasks:
         sources: ${module.kotlinJavaSources}
         moduleClasspath: []
         detektClasspath:
-          - io.gitlab.arturbosch.detekt:detekt-cli:1.23.8
+          - dev.detekt:detekt-cli:2.0.0-alpha.6
       baselineFile: ${module.rootDir}/detekt/baseline.xml
       outputXmlReport: ${taskOutputDir}/report.xml
 

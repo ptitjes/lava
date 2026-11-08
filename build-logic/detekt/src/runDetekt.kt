@@ -54,7 +54,7 @@ private fun runDetekt(
     }
 
     val inputDirs = existingSourceDirs
-        .joinToString(",") { it.toAbsolutePath().pathString }
+        .joinToString(File.pathSeparator) { it.toAbsolutePath().pathString }
 
     outputXmlReport?.createParentDirectories()
 
@@ -95,7 +95,7 @@ private fun runDetekt(
 
         if (outputXmlReport != null) {
             add("--report")
-            add("xml:${outputXmlReport}")
+            add("checkstyle:${outputXmlReport}")
         }
     }
 
@@ -131,4 +131,4 @@ private fun runDetekt(
     }
 }
 
-private const val DETEKT_MAIN_CLASS = "io.gitlab.arturbosch.detekt.cli.Main"
+private const val DETEKT_MAIN_CLASS = "dev.detekt.cli.Main"
