@@ -101,6 +101,29 @@ val MdldEditorUiTest by testSuite {
         }
 
         @OptIn(ExperimentalTestApi::class)
+        test("automatically requests focus on initial mount, enabling immediate keyboard input without mouse click.") {
+            val doc = MDLDCodec.parse("peer-a", "Initial")
+            val ctrl = MdldEditorController(document = doc, docId = "doc-1")
+
+            runComposeUiTest {
+                setContent { LavaTheme { MdldEditorView(controller = ctrl) } }
+
+                waitForIdle()
+
+                // Keyboard input works immediately without clicking the viewport
+                onNodeWithTag("mdld_editor_viewport").performKeyInput {
+                    keyDown(Key.A)
+                    keyUp(Key.A)
+                }
+                waitForIdle()
+
+                assertTrue(ctrl.rope.value.text().startsWith("a", ignoreCase = true))
+            }
+
+            ctrl.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
         test("restores focus to editor viewport after toolbar and inline action bar clicks.") {
             val doc = MDLDCodec.parse("peer-a", "Semantic document")
             val ctrl = MdldEditorController(document = doc, docId = "doc-1", inlineActionBarDebounceMs = 10L)
