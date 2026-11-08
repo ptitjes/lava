@@ -333,7 +333,9 @@ public fun handleEditorHardwareKeyEvent(
         return true
     }
 
-    val isCommand = event.isCtrlPressed || event.isMetaPressed
+    val isCtrl = event.isCtrlPressed
+    val isMeta = event.isMetaPressed
+    val isCommand = isCtrl || isMeta
     val isShift = event.isShiftPressed
     val isAlt = event.isAltPressed
 
@@ -382,14 +384,6 @@ public fun handleEditorHardwareKeyEvent(
                 controller.redo()
                 return true
             }
-            Key.DirectionLeft -> {
-                controller.moveLineStart(extendSelection = isShift)
-                return true
-            }
-            Key.DirectionRight -> {
-                controller.moveLineEnd(extendSelection = isShift)
-                return true
-            }
             else -> {}
         }
     }
@@ -397,18 +391,18 @@ public fun handleEditorHardwareKeyEvent(
     // Navigation keys
     when (event.key) {
         Key.DirectionLeft -> {
-            if (isAlt || isCommand) {
-                controller.moveByWord(direction = -1, extendSelection = isShift)
-            } else {
-                controller.moveHorizontal(delta = -1, extendSelection = isShift)
+            when {
+                isMeta -> controller.moveLineStart(extendSelection = isShift)
+                isCtrl || isAlt -> controller.moveByWord(direction = -1, extendSelection = isShift)
+                else -> controller.moveHorizontal(delta = -1, extendSelection = isShift)
             }
             return true
         }
         Key.DirectionRight -> {
-            if (isAlt || isCommand) {
-                controller.moveByWord(direction = 1, extendSelection = isShift)
-            } else {
-                controller.moveHorizontal(delta = 1, extendSelection = isShift)
+            when {
+                isMeta -> controller.moveLineEnd(extendSelection = isShift)
+                isCtrl || isAlt -> controller.moveByWord(direction = 1, extendSelection = isShift)
+                else -> controller.moveHorizontal(delta = 1, extendSelection = isShift)
             }
             return true
         }

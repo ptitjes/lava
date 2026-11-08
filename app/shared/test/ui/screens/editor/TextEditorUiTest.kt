@@ -179,5 +179,166 @@ val TextEditorUiTest by testSuite {
 
             controller.close()
         }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("navigates word-by-word with Ctrl/Alt and line start/end with Home/End/Meta, including Shift selection extension.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) { insert(0, "First word second word\nThird line here") }
+            val controller = TextEditorController(document = doc)
+
+            runComposeUiTest {
+                setContent { LavaTheme { TextEditorView(controller = controller) } }
+
+                waitForIdle()
+                onNodeWithTag("text_editor_viewport").performClick()
+                waitForIdle()
+
+                // Caret at index 0 initially
+                controller.setCollapsedCaret(0)
+                waitForIdle()
+
+                // Ctrl + Right moves forward by word
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.CtrlLeft)
+                    keyDown(Key.DirectionRight)
+                    keyUp(Key.DirectionRight)
+                    keyUp(Key.CtrlLeft)
+                }
+                waitForIdle()
+                assertEquals(5, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Ctrl + Right again moves to next word
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.CtrlLeft)
+                    keyDown(Key.DirectionRight)
+                    keyUp(Key.DirectionRight)
+                    keyUp(Key.CtrlLeft)
+                }
+                waitForIdle()
+                assertEquals(10, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Ctrl + Left moves backward by word
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.CtrlLeft)
+                    keyDown(Key.DirectionLeft)
+                    keyUp(Key.DirectionLeft)
+                    keyUp(Key.CtrlLeft)
+                }
+                waitForIdle()
+                assertEquals(6, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Ctrl + Shift + Right extends selection forward by word
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.CtrlLeft)
+                    keyDown(Key.ShiftLeft)
+                    keyDown(Key.DirectionRight)
+                    keyUp(Key.DirectionRight)
+                    keyUp(Key.ShiftLeft)
+                    keyUp(Key.CtrlLeft)
+                }
+                waitForIdle()
+                assertEquals(6, controller.selection.value.anchor.index)
+                assertEquals(10, controller.selection.value.focus.index)
+
+                // Move to line start with MoveHome (or Home)
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.MoveHome)
+                    keyUp(Key.MoveHome)
+                }
+                waitForIdle()
+                assertEquals(0, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Move to line end with MoveEnd (or End)
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.MoveEnd)
+                    keyUp(Key.MoveEnd)
+                }
+                waitForIdle()
+                assertEquals(22, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Shift + MoveHome extends selection to line start
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.ShiftLeft)
+                    keyDown(Key.MoveHome)
+                    keyUp(Key.MoveHome)
+                    keyUp(Key.ShiftLeft)
+                }
+                waitForIdle()
+                assertEquals(22, controller.selection.value.anchor.index)
+                assertEquals(0, controller.selection.value.focus.index)
+
+                // Collapse caret at middle of line
+                controller.setCollapsedCaret(10)
+                waitForIdle()
+
+                // Meta + Left moves to line start
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.MetaLeft)
+                    keyDown(Key.DirectionLeft)
+                    keyUp(Key.DirectionLeft)
+                    keyUp(Key.MetaLeft)
+                }
+                waitForIdle()
+                assertEquals(0, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Meta + Right moves to line end
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.MetaLeft)
+                    keyDown(Key.DirectionRight)
+                    keyUp(Key.DirectionRight)
+                    keyUp(Key.MetaLeft)
+                }
+                waitForIdle()
+                assertEquals(22, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Meta + Shift + Left extends selection to line start
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.MetaLeft)
+                    keyDown(Key.ShiftLeft)
+                    keyDown(Key.DirectionLeft)
+                    keyUp(Key.DirectionLeft)
+                    keyUp(Key.ShiftLeft)
+                    keyUp(Key.MetaLeft)
+                }
+                waitForIdle()
+                assertEquals(22, controller.selection.value.anchor.index)
+                assertEquals(0, controller.selection.value.focus.index)
+
+                // Alt + Right moves forward by word
+                controller.setCollapsedCaret(0)
+                waitForIdle()
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.AltLeft)
+                    keyDown(Key.DirectionRight)
+                    keyUp(Key.DirectionRight)
+                    keyUp(Key.AltLeft)
+                }
+                waitForIdle()
+                assertEquals(5, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Alt + Shift + Right extends selection forward by word
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.AltLeft)
+                    keyDown(Key.ShiftLeft)
+                    keyDown(Key.DirectionRight)
+                    keyUp(Key.DirectionRight)
+                    keyUp(Key.ShiftLeft)
+                    keyUp(Key.AltLeft)
+                }
+                waitForIdle()
+                assertEquals(5, controller.selection.value.anchor.index)
+                assertEquals(10, controller.selection.value.focus.index)
+            }
+
+            controller.close()
+        }
     }
 }
