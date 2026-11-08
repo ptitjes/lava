@@ -431,7 +431,7 @@ val RichTextTest by testSuite {
             assertEquals(headingAttr, state.blockAttribute(newBlockId))
 
             val updatedBlockAttr = BlockAttributes.heading(3, lamport = 11L, replicaId = replica)
-            val res9 = state.updateBlock(replica, newBlockId, updatedBlockAttr)
+            val res9 = state.updateBlock(newBlockId, updatedBlockAttr)
             assertEquals(state.piece(res9.patch.delta), res9.state)
             state = res9.state
             assertEquals(updatedBlockAttr, state.blockAttribute(newBlockId))
@@ -1518,7 +1518,7 @@ val RichTextTest by testSuite {
 
             // Also insert a block break at the end and update HEAD block attributes
             val headAttr = BlockAttributes.heading(1, lamport = 1L, replicaId = peerA)
-            crdt = crdt.updateBlock(peerA, BlockId.HEAD, headAttr).state
+            crdt = crdt.updateBlock(BlockId.HEAD, headAttr).state
             val splitRes = crdt.insertBlockBreak(
                 peerA,
                 crdt.entityCount,

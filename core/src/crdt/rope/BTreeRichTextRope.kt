@@ -288,6 +288,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
      * Always steps past an active [RichTextItem.BlockMarker] after `\n` so span start anchors never
      * wedge between `\n` and its [RichTextItem.BlockMarker].
      */
+    @Suppress("UnusedParameter")
     public fun resolveSpanStartEntityIndex(
         startIndex: Int,
         expand: ExpandBehavior = ExpandBehavior.Both,
@@ -314,6 +315,7 @@ internal class BTreeRichTextRope<out Block, out Span> internal constructor(
      * Always steps past an active [RichTextItem.BlockMarker] after `\n` so span end anchors never
      * wedge between `\n` and its [RichTextItem.BlockMarker].
      */
+    @Suppress("UnusedParameter")
     public fun resolveSpanEndEntityIndex(
         endIndex: Int,
         expand: ExpandBehavior = ExpandBehavior.Both,

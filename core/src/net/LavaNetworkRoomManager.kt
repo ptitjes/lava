@@ -110,26 +110,31 @@ public class LavaNetworkRoomManager(
     }
 
     override suspend fun closeRoom(channelId: String): Unit = withContext(dispatcher) {
-        val (job, runtime, roomFlow, muxSeam) = mutex.withLock {
+        val resources = mutex.withLock {
             val j = roomJobs.remove(channelId)
             val rt = roomRuntimes.remove(channelId)
             val flow = roomFlows.remove(channelId)
             val mux = muxSeams.remove(channelId)
             updateActiveRoomsState()
-            Tuple4(j, rt, flow, mux)
+            ClosedRoomResources(j, rt, flow, mux)
         }
-        muxSeam?.let { runSuspendCatching { it.closeBase() } }
-        job?.cancel()
-        runtime?.let { rt ->
+        resources.muxSeam?.let { runSuspendCatching { it.closeBase() } }
+        resources.job?.cancel()
+        resources.runtime?.let { rt ->
             rt.seamView.shutdown()
             runSuspendCatching { rt.rawSeam.close(CloseReason.Normal) }
         }
-        roomFlow?.value?.let { room ->
+        resources.roomFlow?.value?.let { room ->
             runSuspendCatching { room.leave(LeaveReason.Normal) }
         }
     }
 
-    private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private data class ClosedRoomResources(
+        val job: Job?,
+        val runtime: RoomRuntime?,
+        val roomFlow: MutableStateFlow<Room?>?,
+        val muxSeam: MuxSeam?,
+    )
 
     private fun startRoomLifecycle(channelId: String, roomFlow: MutableStateFlow<Room?>) {
         val sessionName = channelId

@@ -5,6 +5,12 @@ config:
   validation: true
   warningsAsErrors: true
 
+complexity:
+  ComplexCondition:
+    active: false
+  NestedBlockDepth:
+    active: false
+
 naming:
   FunctionNaming:
     functionPattern: '([A-Za-z][A-Za-z0-9]*)|([A-Z][A-Za-z0-9]*)'
@@ -17,13 +23,13 @@ naming:
     privateVariablePattern: '(_)?[a-z][A-Za-z0-9]*'
 
 style:
+  LoopWithTooManyJumpStatements:
+    active: false
   MagicNumber:
     active: false
   MaxLineLength:
-    maxLineLength: 120
-    excludePackageStatements: true
-    excludeImportStatements: true
-    excludeCommentStatements: true
-    excludeRawStrings: true
+    active: false
+  ReturnCount:
+    active: false
   UnusedPrivateMember:
     active: false

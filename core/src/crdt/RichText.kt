@@ -529,7 +529,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 else -> attributes
             }
 
-            val res = workingState.updateBlock(replicaId, blockId, effectiveNewAttrs)
+            val res = workingState.updateBlock(blockId, effectiveNewAttrs)
             if (!res.value) return false
             workingState = res.state
             val mergedAttr = workingState.blockAttributes[blockId] ?: effectiveNewAttrs
@@ -631,7 +631,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             editorMethodCallCount++
             forceAtomicGroup = true
             val previousPayload = workingState.spanAttributes[spanId]
-            val res = workingState.updateSpan(replicaId, spanId, attributes)
+            val res = workingState.updateSpan(spanId, attributes)
             if (!res.value) return false
 
             workingState = res.state

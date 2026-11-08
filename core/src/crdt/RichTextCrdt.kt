@@ -313,7 +313,6 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
      * Update the block attributes for [blockId] in [blockAttributes] using lattice-merge [AttributeMap.put].
      */
     public fun updateBlock(
-        replicaId: ReplicaId,
         blockId: BlockId,
         newAttributes: Block,
     ): EditResult<RichTextCrdt<Block, Span>, Boolean> {
@@ -550,7 +549,6 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
      * Update the span attribute payload for [spanId] in [spanAttributes] using lattice-merge [AttributeMap.put].
      */
     public fun updateSpan(
-        replicaId: ReplicaId,
         spanId: SpanId,
         newPayload: Span,
     ): EditResult<RichTextCrdt<Block, Span>, Boolean> {

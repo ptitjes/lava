@@ -1194,7 +1194,7 @@ internal class MetricBTree<E, M> private constructor(
             val maxCap = 2 * minDegree
             val leaves = ArrayList<Node<E, M>>((elements.size + maxCap - 1) / maxCap)
 
-            val leafSizes = partitionSizes(elements.size, minDegree, maxCap)
+            val leafSizes = partitionSizes(elements.size, maxCap)
             var offset = 0
             for (chunkSize in leafSizes) {
                 val chunkItems = ArrayList<E>(chunkSize)
@@ -1213,7 +1213,7 @@ internal class MetricBTree<E, M> private constructor(
 
             var currentLevel: List<Node<E, M>> = leaves
             while (currentLevel.size > 1) {
-                val parentSizes = partitionSizes(currentLevel.size, minDegree, maxCap)
+                val parentSizes = partitionSizes(currentLevel.size, maxCap)
                 val nextLevel = ArrayList<Node<E, M>>(parentSizes.size)
                 var childOffset = 0
                 val childHeight = currentLevel[0].height
@@ -1253,7 +1253,7 @@ internal class MetricBTree<E, M> private constructor(
          * Partition [total] items into chunks where every chunk has size in `minDegree..maxCap`
          * (or a single chunk of size `total` if `total <= maxCap`).
          */
-        private fun partitionSizes(total: Int, minDegree: Int, maxCap: Int): IntArray {
+        private fun partitionSizes(total: Int, maxCap: Int): IntArray {
             if (total <= maxCap) {
                 return intArrayOf(total)
             }

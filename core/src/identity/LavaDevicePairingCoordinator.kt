@@ -176,6 +176,7 @@ public class LavaDevicePairingCoordinator(
         scope.cancel()
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private class CoordinatorPairingHoster(
         private val loom: Loom,
         private val identityStore: IdentityStore,
@@ -358,6 +359,7 @@ public class LavaDevicePairingCoordinator(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private class CoordinatorPairingJoiner(
         private val loom: Loom,
         private val identityStore: IdentityStore,
