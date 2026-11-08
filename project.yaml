@@ -5,7 +5,9 @@ modules:
   - app/shared
   - app/webApp
   - build-logic/detekt
+  - build-logic/ktfmt
   - core
 
 plugins:
   - //build-logic/detekt
+  - //build-logic/ktfmt

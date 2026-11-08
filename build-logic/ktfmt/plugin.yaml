@@ -1,0 +1,24 @@
+tasks:
+  check:
+    action: !org.jetbrains.amper.plugins.ktfmt.runKtfmtForCheck
+      commonParameters:
+        settings: ${pluginSettings}
+        sources: ${module.kotlinJavaSources}
+        ktfmtClasspath:
+          - org.jetbrains.kotlinx:ktfmt:0.65
+      outputReport: ${taskOutputDir}/report.txt
+
+  format:
+    action: !org.jetbrains.amper.plugins.ktfmt.runKtfmtForFormat
+      commonParameters: ${check.action.commonParameters}
+      outputReport: ${taskOutputDir}/report.txt
+
+checks:
+  - performedBy: check
+    name: ktfmt
+
+commands:
+  - name: ktfmtFormat
+    performedBy: format
+  - name: ktfmtCheck
+    performedBy: check

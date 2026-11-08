@@ -15,6 +15,7 @@ ktor = "3.5.2"
 circuit = "0.39.0"
 markdown = "0.7.18"
 detekt = "1.23.8"
+ktfmt = "0.65"
 
 [libraries]
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
@@ -66,3 +67,4 @@ circuit-serialization-reflect = { module = "com.slack.circuit:circuit-serializat
 jetbrains-markdown = { module = "org.jetbrains:markdown", version.ref = "markdown" }
 detekt-cli = { module = "io.gitlab.arturbosch.detekt:detekt-cli", version.ref = "detekt" }
 detekt-tooling = { module = "io.gitlab.arturbosch.detekt:detekt-tooling", version.ref = "detekt" }
+ktfmt = { module = "org.jetbrains.kotlinx:ktfmt", version.ref = "ktfmt" }

@@ -9,3 +9,9 @@ plugins:
     enabled: true
     configFile: detekt/detekt.yml
     buildUponDefaultConfig: true
+  ktfmt:
+    enabled: true
+    style: kotlinlang
+    maxWidth: 120
+    removeUnusedImports: true
+    manageTrailingCommas: true
