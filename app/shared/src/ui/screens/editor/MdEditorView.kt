@@ -57,6 +57,7 @@ import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.ui.screens.editor.canvas.RichBlockRow
+import io.github.ptitjes.lava.ui.screens.editor.canvas.rememberCaretBlinkAlpha
 import io.github.ptitjes.lava.ui.screens.editor.ime.editorTextInput
 import io.github.ptitjes.lava.ui.screens.editor.layout.BlockBadgeKind
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
@@ -354,6 +355,8 @@ public fun MdEditorView(
                     }
                     .testTag("md_editor_viewport"),
         ) {
+            val caretAlpha = rememberCaretBlinkAlpha(enabled = mode == EditorMode.Edit)
+
             LazyColumn(
                 state = listState,
                 modifier =
@@ -413,6 +416,7 @@ public fun MdEditorView(
                         },
                         highlightPulseAlpha = if (isPulsed) pulseAlpha.value else 0f,
                         isBlockPulsed = isPulsed,
+                        caretAlpha = caretAlpha,
                     )
                 }
 

@@ -69,6 +69,7 @@ import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.ui.screens.editor.canvas.BlockTextCanvas
+import io.github.ptitjes.lava.ui.screens.editor.canvas.rememberCaretBlinkAlpha
 import io.github.ptitjes.lava.ui.screens.editor.ime.editorTextInput
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
@@ -201,6 +202,8 @@ public fun TextEditorView(
                     }
                     .testTag("text_editor_viewport"),
         ) {
+            val caretAlpha = rememberCaretBlinkAlpha(enabled = mode == EditorMode.Edit)
+
             LazyColumn(
                 state = listState,
                 modifier =
@@ -262,6 +265,7 @@ public fun TextEditorView(
                         layoutCache = controller.layoutCache,
                         layoutRegistry = layoutRegistry,
                         modifier = pulseMod,
+                        caretAlpha = caretAlpha,
                     )
                 }
 

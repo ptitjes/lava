@@ -60,6 +60,7 @@ import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.navigation.SemanticNavigationTarget
 import io.github.ptitjes.lava.core.editor.style.SemanticRole
 import io.github.ptitjes.lava.ui.screens.editor.canvas.RichBlockRow
+import io.github.ptitjes.lava.ui.screens.editor.canvas.rememberCaretBlinkAlpha
 import io.github.ptitjes.lava.ui.screens.editor.ime.editorTextInput
 import io.github.ptitjes.lava.ui.screens.editor.layout.BlockBadgeKind
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
@@ -408,6 +409,8 @@ public fun MdldEditorView(
                     }
                     .testTag("mdld_editor_viewport"),
         ) {
+            val caretAlpha = rememberCaretBlinkAlpha(enabled = mode == EditorMode.Edit)
+
             LazyColumn(
                 state = listState,
                 modifier =
@@ -477,6 +480,7 @@ public fun MdldEditorView(
                         highlightedSpanId = pulsedSpanId,
                         highlightPulseAlpha = pulseAlpha.value,
                         isBlockPulsed = isBlockPulsed,
+                        caretAlpha = caretAlpha,
                     )
                 }
 

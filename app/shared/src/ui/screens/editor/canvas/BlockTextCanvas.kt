@@ -62,6 +62,38 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.math.max
 
 /**
+ * Hoisted caret blink animation state shared across all visible blocks in the editor viewport.
+ *
+ * Maintains a continuous 1000ms blink cycle (500ms on, 500ms off) synchronized across block
+ * boundaries so moving the cursor does not reset the blink phase to 0ms. Returns 0f when [enabled]
+ * is `false` (e.g., in [EditorMode.View] mode).
+ */
+@Composable
+public fun rememberCaretBlinkAlpha(enabled: Boolean = true): Float {
+    if (!enabled) return 0f
+    val infiniteTransition = rememberInfiniteTransition(label = "editor_caret_blink")
+    val caretAlpha by
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation =
+                        keyframes {
+                            durationMillis = 1000
+                            1f at 0
+                            1f at 499
+                            0f at 500
+                            0f at 1000
+                        },
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "caret_alpha",
+        )
+    return caretAlpha
+}
+
+/**
  * Lightweight custom `Canvas` composable for a single virtualized block (`BlockRange` or
  * `RichBlockRange`).
  *
@@ -90,6 +122,7 @@ public fun BlockTextCanvas(
     placeholderText: String? = null,
     highlightedSpanId: SpanId? = null,
     highlightPulseAlpha: Float = 0f,
+    caretAlpha: Float = 1f,
     textMeasurer: TextMeasurer = rememberTextMeasurer(),
 ) {
     val colors = LavaTheme.colors
@@ -106,7 +139,7 @@ public fun BlockTextCanvas(
             )
         }
 
-    // Blinking caret animation when in Edit mode and caret is inside this block
+    // Caret inside this block check
     val blockStart = charRange.first
     val blockEndInclusive = if (charRange.isEmpty()) blockStart else charRange.last + 1
     val caretInThisBlock =
@@ -117,30 +150,6 @@ public fun BlockTextCanvas(
             // ends at focus.index
             (charRange.isEmpty() && selection.focus.index == blockStart ||
                 !charRange.isEmpty() && selection.focus.index in blockStart..charRange.last + 1)
-
-    val infiniteTransition = rememberInfiniteTransition(label = "caret_blink")
-    val caretAlpha by
-        if (caretInThisBlock) {
-            infiniteTransition.animateFloat(
-                initialValue = 1f,
-                targetValue = 0f,
-                animationSpec =
-                    infiniteRepeatable(
-                        animation =
-                            keyframes {
-                                durationMillis = 1000
-                                1f at 0
-                                1f at 499
-                                0f at 500
-                                0f at 1000
-                            },
-                        repeatMode = RepeatMode.Restart,
-                    ),
-                label = "caret_alpha",
-            )
-        } else {
-            remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-        }
 
     DisposableEffect(blockId) {
         onDispose {

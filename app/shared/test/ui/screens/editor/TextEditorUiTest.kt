@@ -340,5 +340,92 @@ val TextEditorUiTest by testSuite {
 
             controller.close()
         }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("navigates cursor across block boundaries with zero layout cache misses and immediate selection dispatch.") {
+            val doc = Text(replicaId = "peer-a")
+            doc.edit(coalesce = false) {
+                insert(0, "Alpha\nBeta\nGamma\nDelta")
+            }
+            val controller = TextEditorController(document = doc)
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        TextEditorView(controller = controller)
+                    }
+                }
+
+                waitForIdle()
+                onNodeWithText("Alpha").assertExists()
+                onNodeWithText("Beta").assertExists()
+                onNodeWithText("Gamma").assertExists()
+                onNodeWithText("Delta").assertExists()
+
+                // Initial layout pass measures 4 blocks
+                assertEquals(4, controller.layoutCache.size)
+                val initialMisses = controller.layoutCache.missCount
+                val initialHits = controller.layoutCache.hitCount
+
+                // Move caret across lines via keyboard navigation
+                onNodeWithTag("text_editor_viewport").performClick()
+                waitForIdle()
+
+                controller.setCollapsedCaret(0)
+                waitForIdle()
+
+                // Down arrow to Beta
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionDown)
+                    keyUp(Key.DirectionDown)
+                }
+                waitForIdle()
+                assertEquals(6, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Down arrow to Gamma
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionDown)
+                    keyUp(Key.DirectionDown)
+                }
+                waitForIdle()
+                assertEquals(11, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Down arrow to Delta
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionDown)
+                    keyUp(Key.DirectionDown)
+                }
+                waitForIdle()
+                assertEquals(17, controller.selection.value.focus.index)
+                assertTrue(controller.selection.value.isCollapsed)
+
+                // Up arrow back to Gamma
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.DirectionUp)
+                    keyUp(Key.DirectionUp)
+                }
+                waitForIdle()
+                assertEquals(11, controller.selection.value.focus.index)
+
+                // Extending selection across blocks with Shift + Down
+                onNodeWithTag("text_editor_viewport").performKeyInput {
+                    keyDown(Key.ShiftLeft)
+                    keyDown(Key.DirectionDown)
+                    keyUp(Key.DirectionDown)
+                    keyUp(Key.ShiftLeft)
+                }
+                waitForIdle()
+                assertEquals(11, controller.selection.value.anchor.index)
+                assertEquals(17, controller.selection.value.focus.index)
+
+                // Moving the cursor and extending selection did NOT cause any cache misses
+                assertEquals(initialMisses, controller.layoutCache.missCount)
+                assertTrue(controller.layoutCache.hitCount >= initialHits)
+            }
+
+            controller.close()
+        }
     }
 }
