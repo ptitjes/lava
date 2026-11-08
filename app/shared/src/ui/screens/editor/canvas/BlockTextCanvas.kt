@@ -42,7 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
@@ -389,9 +391,9 @@ private fun DrawScope.drawSemanticPillDecorations(
     for (rect in rects) {
         val padded =
             Rect(
-                left = (rect.left - 2.dp.toPx()).coerceAtLeast(0f),
+                left = rect.left.coerceAtLeast(0f),
                 top = rect.top,
-                right = rect.right + 2.dp.toPx(),
+                right = rect.right,
                 bottom = rect.bottom,
             )
         drawRoundRect(
@@ -492,6 +494,7 @@ public fun buildBlockAnnotatedString(
                         run.semanticRole != null -> FontWeight.Medium
                         else -> null
                     }
+                val letterSpacing = if (run.semanticRole != null) 0.5.sp else TextUnit.Unspecified
                 addStyle(
                     SpanStyle(
                         color = fgColor,
@@ -500,6 +503,7 @@ public fun buildBlockAnnotatedString(
                         fontStyle = if (run.italic) FontStyle.Italic else null,
                         fontFamily = if (run.inlineCode) FontFamily.Monospace else null,
                         textDecoration = combinedDecoration,
+                        letterSpacing = letterSpacing,
                     ),
                     s,
                     e,

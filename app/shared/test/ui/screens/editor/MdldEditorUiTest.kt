@@ -162,6 +162,57 @@ val MdldEditorUiTest by testSuite {
 
             ctrl.close()
         }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("aligns caret and semantic pill bounds so cursor renders outside pill highlight at span boundaries and inside when navigating span.") {
+            val mdld = "Maintained by [Alice] {+ex:alice ?schema:maintainer .schema:Person}."
+            val doc = MDLDCodec.parse("peer-a", mdld)
+            val ctrl = MdldEditorController(document = doc, docId = "doc-1")
+            val registry = VisibleBlockLayoutRegistry()
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        MdldEditorView(
+                            controller = ctrl,
+                            layoutRegistry = registry,
+                        )
+                    }
+                }
+
+                waitForIdle()
+
+                val block = ctrl.rope.value.blockByIndex(0)
+                val aliceSpan = ctrl.rope.value.spansIn(block.charRange)
+                    .first { it.payload is MdldSpan.Semantic }
+                val blockLayout = registry[block.id]
+                assertNotNull(blockLayout)
+
+                val pillRects = blockLayout.semanticPillRectsInCanvas[aliceSpan.spanId]
+                assertNotNull(pillRects)
+                assertTrue(pillRects.isNotEmpty())
+                val pillRect = pillRects.first()
+
+                val spanStartInBlock = aliceSpan.start - block.charRange.first
+                val spanEndInBlock = aliceSpan.end - block.charRange.first
+
+                // 1. Caret at start boundary: cursor X matches pillRect.left (drawn outside/at the left edge, not inside highlight)
+                val cursorStart = blockLayout.textLayoutResult.getCursorRect(spanStartInBlock)
+                assertEquals(pillRect.left, cursorStart.left, absoluteTolerance = 0.5f)
+
+                // 2. Caret at end boundary: cursor X matches pillRect.right (drawn outside/at the right edge, not inside highlight)
+                val cursorEnd = blockLayout.textLayoutResult.getCursorRect(spanEndInBlock)
+                assertEquals(pillRect.right, cursorEnd.left, absoluteTolerance = 0.5f)
+
+                // 3. Caret strictly inside span: cursor X is between left and right bounds
+                for (offset in (spanStartInBlock + 1) until spanEndInBlock) {
+                    val cursorInside = blockLayout.textLayoutResult.getCursorRect(offset)
+                    assertTrue(cursorInside.left > pillRect.left && cursorInside.left < pillRect.right)
+                }
+            }
+
+            ctrl.close()
+        }
     }
 }
 
