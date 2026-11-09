@@ -47,8 +47,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.RichBlockRange
+import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
 import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.block.BlockListKind
+import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -69,10 +71,18 @@ import io.github.ptitjes.lava.ui.screens.editor.popover.LinkEditorPopover
 import io.github.ptitjes.lava.ui.screens.editor.popover.MdldCompletionPopup
 import io.github.ptitjes.lava.ui.screens.editor.popover.QuadInspectorPopover
 import io.github.ptitjes.lava.ui.screens.editor.popover.SlashCommandPopup
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.BulletListIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.CalloutIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.ClearFormattingIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.CodeBlockIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorToolbarButton
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorToolbarDivider
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.LinkIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.OrderedListIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.QuoteIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.TaskListIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.delay
 
@@ -193,143 +203,211 @@ public fun MdldEditorView(
                     onRequestFocus()
                 },
                 formattingActions = {
-                    EditorToolbarDivider()
-                    EditorToolbarButton(
-                        label = "B",
-                        tooltip = "Bold (Ctrl+B / Cmd+B)",
-                        isActive = MdSpanStyle.Bold in activeStyles,
-                        fontWeight = FontWeight.Bold,
-                        testTag = "toolbar_bold",
-                        onClick = {
-                            controller.toggleStyle(MdSpanStyle.Bold)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = "I",
-                        tooltip = "Italic (Ctrl+I / Cmd+I)",
-                        isActive = MdSpanStyle.Italic in activeStyles,
-                        fontStyle = FontStyle.Italic,
-                        testTag = "toolbar_italic",
-                        onClick = {
-                            controller.toggleStyle(MdSpanStyle.Italic)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = "U",
-                        tooltip = "Underline (Ctrl+U / Cmd+U)",
-                        isActive = MdSpanStyle.Underline in activeStyles,
-                        textDecoration = TextDecoration.Underline,
-                        testTag = "toolbar_underline",
-                        onClick = {
-                            controller.toggleStyle(MdSpanStyle.Underline)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = "S",
-                        tooltip = "Strikethrough (Ctrl+Shift+X / Cmd+Shift+X)",
-                        isActive = MdSpanStyle.Strikethrough in activeStyles,
-                        textDecoration = TextDecoration.LineThrough,
-                        testTag = "toolbar_strikethrough",
-                        onClick = {
-                            controller.toggleStyle(MdSpanStyle.Strikethrough)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = "</>",
-                        tooltip = "Inline Code (Ctrl+` / Cmd+`)",
-                        isActive = MdSpanStyle.InlineCode in activeStyles,
-                        fontFamily = FontFamily.Monospace,
-                        testTag = "toolbar_inline_code",
-                        onClick = {
-                            controller.toggleStyle(MdSpanStyle.InlineCode)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = "Link",
-                        tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
-                        isActive = activeStyles.any { it is MdSpanStyle.Link },
-                        testTag = "toolbar_link",
-                        onClick = { controller.openLinkPopover() },
-                    )
-
-                    EditorToolbarDivider()
-                    for (lvl in 1..3) {
+                    if (!selection.isCollapsed) {
+                        EditorToolbarDivider()
                         EditorToolbarButton(
-                            label = "H$lvl",
-                            tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
-                            isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
-                            testTag = "toolbar_h$lvl",
+                            label = "B",
+                            tooltip = "Bold (Ctrl+B / Cmd+B)",
+                            isActive = MdSpanStyle.Bold in activeStyles,
+                            fontWeight = FontWeight.Bold,
+                            testTag = "toolbar_bold",
                             onClick = {
-                                controller.toggleHeading(lvl)
+                                controller.toggleStyle(MdSpanStyle.Bold)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            label = "I",
+                            tooltip = "Italic (Ctrl+I / Cmd+I)",
+                            isActive = MdSpanStyle.Italic in activeStyles,
+                            fontStyle = FontStyle.Italic,
+                            testTag = "toolbar_italic",
+                            onClick = {
+                                controller.toggleStyle(MdSpanStyle.Italic)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            label = "U",
+                            tooltip = "Underline (Ctrl+U / Cmd+U)",
+                            isActive = MdSpanStyle.Underline in activeStyles,
+                            textDecoration = TextDecoration.Underline,
+                            testTag = "toolbar_underline",
+                            onClick = {
+                                controller.toggleStyle(MdSpanStyle.Underline)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            label = "S",
+                            tooltip = "Strikethrough (Ctrl+Shift+X / Cmd+Shift+X)",
+                            isActive = MdSpanStyle.Strikethrough in activeStyles,
+                            textDecoration = TextDecoration.LineThrough,
+                            testTag = "toolbar_strikethrough",
+                            onClick = {
+                                controller.toggleStyle(MdSpanStyle.Strikethrough)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            label = "C",
+                            tooltip = "Inline Code (Ctrl+` / Cmd+`)",
+                            isActive = MdSpanStyle.InlineCode in activeStyles,
+                            fontFamily = FontFamily.Monospace,
+                            testTag = "toolbar_inline_code",
+                            onClick = {
+                                controller.toggleStyle(MdSpanStyle.InlineCode)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            icon = { LinkIcon() },
+                            tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
+                            isActive = activeStyles.any { it is MdSpanStyle.Link },
+                            testTag = "toolbar_link",
+                            onClick = { controller.openLinkPopover() },
+                        )
+                        EditorToolbarButton(
+                            icon = { ClearFormattingIcon() },
+                            tooltip = "Clear Formatting",
+                            testTag = "toolbar_clear",
+                            onClick = {
+                                controller.clearFormatting()
+                                onRequestFocus()
+                            },
+                        )
+
+                        EditorToolbarDivider()
+                        EditorToolbarButton(
+                            label = "=S",
+                            tooltip = "Semantic Subject",
+                            fontFamily = FontFamily.Monospace,
+                            testTag = "toolbar_semantic_subject",
+                            onClick = {
+                                controller.annotateSelectionWithSemanticRole(SemanticRole.Subject)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            label = "?P",
+                            tooltip = "Semantic Predicate",
+                            fontFamily = FontFamily.Monospace,
+                            testTag = "toolbar_semantic_predicate",
+                            onClick = {
+                                controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            label = ".C",
+                            tooltip = "Semantic Class",
+                            fontFamily = FontFamily.Monospace,
+                            testTag = "toolbar_semantic_class",
+                            onClick = {
+                                controller.annotateSelectionWithSemanticRole(
+                                    SemanticRole.ClassAnnotation,
+                                )
                                 onRequestFocus()
                             },
                         )
                     }
+
+                    val isCodeBlock = activeBlock.attributes.kind is BlockKind.CodeBlock
+                    if (!isCodeBlock) {
+                        EditorToolbarDivider()
+                        for (lvl in 1..3) {
+                            EditorToolbarButton(
+                                label = "H$lvl",
+                                tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
+                                isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
+                                testTag = "toolbar_h$lvl",
+                                onClick = {
+                                    controller.toggleHeading(lvl)
+                                    onRequestFocus()
+                                },
+                            )
+                        }
+                        EditorToolbarButton(
+                            icon = { BulletListIcon() },
+                            tooltip = "Bulleted List",
+                            isActive =
+                                activeBlock.attributes.wrappers.any {
+                                    it is BlockWrapper.ListItem && it.kind == BlockListKind.Bullet
+                                },
+                            testTag = "toolbar_bullet_list",
+                            onClick = {
+                                controller.toggleListItem(BlockListKind.Bullet)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            icon = { OrderedListIcon() },
+                            tooltip = "Numbered List",
+                            isActive =
+                                activeBlock.attributes.wrappers.any {
+                                    it is BlockWrapper.ListItem && it.kind == BlockListKind.Ordered
+                                },
+                            testTag = "toolbar_ordered_list",
+                            onClick = {
+                                controller.toggleListItem(BlockListKind.Ordered)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            icon = { TaskListIcon() },
+                            tooltip = "Task List",
+                            isActive =
+                                activeBlock.attributes.wrappers.any {
+                                    it is BlockWrapper.ListItem && it.kind == BlockListKind.Task
+                                },
+                            testTag = "toolbar_task_list",
+                            onClick = {
+                                controller.toggleListItem(BlockListKind.Task)
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            icon = { QuoteIcon() },
+                            tooltip = "Blockquote",
+                            isActive =
+                                activeBlock.attributes.wrappers.any {
+                                    it is BlockWrapper.Blockquote
+                                },
+                            testTag = "toolbar_quote",
+                            onClick = {
+                                controller.toggleQuoteWrapper()
+                                onRequestFocus()
+                            },
+                        )
+                        EditorToolbarButton(
+                            icon = { CalloutIcon() },
+                            tooltip = "Callout Note",
+                            isActive =
+                                activeBlock.attributes.wrappers.any {
+                                    it is BlockWrapper.Callout
+                                },
+                            testTag = "toolbar_callout",
+                            onClick = {
+                                controller.wrapInCallout(BlockCalloutKind.Note, toggleIfSame = true)
+                                onRequestFocus()
+                            },
+                        )
+                    }
+
+                    if (isCodeBlock) {
+                        EditorToolbarDivider()
+                    }
                     EditorToolbarButton(
-                        label = "• List",
-                        tooltip = "Bulleted List",
-                        testTag = "toolbar_bullet_list",
-                        onClick = {
-                            controller.toggleListItem(BlockListKind.Bullet)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = "☑ Task",
-                        tooltip = "Task List",
-                        testTag = "toolbar_task_list",
-                        onClick = {
-                            controller.toggleListItem(BlockListKind.Task)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = "Code",
+                        icon = { CodeBlockIcon() },
                         tooltip = "Code Block",
-                        isActive = activeBlock.attributes.kind is BlockKind.CodeBlock,
+                        isActive = isCodeBlock,
                         testTag = "toolbar_code_block",
                         onClick = {
-                            if (activeBlock.attributes.kind is BlockKind.CodeBlock) {
+                            if (isCodeBlock) {
                                 controller.setBlockKind(BlockKind.Paragraph)
                             } else {
                                 controller.setBlockKind(BlockKind.CodeBlock(""))
                             }
-                            onRequestFocus()
-                        },
-                    )
-
-                    EditorToolbarDivider()
-                    EditorToolbarButton(
-                        label = "=Subj",
-                        tooltip = "Semantic Subject",
-                        testTag = "toolbar_semantic_subject",
-                        onClick = {
-                            controller.annotateSelectionWithSemanticRole(SemanticRole.Subject)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = "?Pred",
-                        tooltip = "Semantic Predicate",
-                        testTag = "toolbar_semantic_predicate",
-                        onClick = {
-                            controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate)
-                            onRequestFocus()
-                        },
-                    )
-                    EditorToolbarButton(
-                        label = ".Class",
-                        tooltip = "Semantic Class",
-                        testTag = "toolbar_semantic_class",
-                        onClick = {
-                            controller.annotateSelectionWithSemanticRole(
-                                SemanticRole.ClassAnnotation,
-                            )
                             onRequestFocus()
                         },
                     )
@@ -554,7 +632,7 @@ public fun MdldEditorView(
                                 },
                             )
                             EditorToolbarButton(
-                                label = "</>",
+                                label = "C",
                                 tooltip = "Inline Code (Ctrl+` / Cmd+`)",
                                 isActive = MdSpanStyle.InlineCode in activeStyles,
                                 fontFamily = FontFamily.Monospace,
@@ -565,15 +643,25 @@ public fun MdldEditorView(
                                 },
                             )
                             EditorToolbarButton(
-                                label = "Link",
+                                icon = { LinkIcon() },
                                 tooltip = "Add or Edit Link (Ctrl+K / Cmd+K)",
                                 isActive = activeStyles.any { it is MdSpanStyle.Link },
                                 testTag = "inline_link",
                                 onClick = { controller.openLinkPopover() },
                             )
                             EditorToolbarButton(
-                                label = "=Subj",
+                                icon = { ClearFormattingIcon() },
+                                tooltip = "Clear Formatting",
+                                testTag = "inline_clear",
+                                onClick = {
+                                    controller.clearFormatting()
+                                    onRequestFocus()
+                                },
+                            )
+                            EditorToolbarButton(
+                                label = "=S",
                                 tooltip = "Semantic Subject",
+                                fontFamily = FontFamily.Monospace,
                                 testTag = "inline_semantic_subject",
                                 onClick = {
                                     controller.annotateSelectionWithSemanticRole(
@@ -583,8 +671,9 @@ public fun MdldEditorView(
                                 },
                             )
                             EditorToolbarButton(
-                                label = "?Pred",
+                                label = "?P",
                                 tooltip = "Semantic Predicate",
+                                fontFamily = FontFamily.Monospace,
                                 testTag = "inline_semantic_predicate",
                                 onClick = {
                                     controller.annotateSelectionWithSemanticRole(
@@ -594,8 +683,9 @@ public fun MdldEditorView(
                                 },
                             )
                             EditorToolbarButton(
-                                label = ".Class",
+                                label = ".C",
                                 tooltip = "Semantic Class",
+                                fontFamily = FontFamily.Monospace,
                                 testTag = "inline_semantic_class",
                                 onClick = {
                                     controller.annotateSelectionWithSemanticRole(
