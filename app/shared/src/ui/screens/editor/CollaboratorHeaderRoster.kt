@@ -31,8 +31,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
@@ -41,6 +46,9 @@ import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Follo
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.JumpToCollaborator
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.StopFollowingCollaborator
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleRosterPopover
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorToolbarButton
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.IncognitoIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.PresenceDensityIcon
 import io.github.ptitjes.lava.ui.theme.CollaboratorThemeColors
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -63,7 +71,7 @@ public fun CollaboratorHeaderRoster(
     val visibleCollaborators = collaborators.take(4)
     val overflowCount = collaborators.size - visibleCollaborators.size
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.zIndex(100f)) {
         Row(
             modifier =
                 Modifier.clip(RoundedCornerShape(spacing.lg))
@@ -108,14 +116,22 @@ public fun CollaboratorHeaderRoster(
 
         // Roster Popover
         if (isPopoverOpen) {
-            CollaboratorRosterPopover(
-                collaborators = collaborators,
-                onClose = { eventSink(ToggleRosterPopover) },
-                onJump = { peerId -> eventSink(JumpToCollaborator(peerId)) },
-                onFollow = { peerId -> eventSink(FollowCollaborator(peerId)) },
-                onStopFollow = { eventSink(StopFollowingCollaborator) },
-                modifier = Modifier.align(Alignment.TopEnd).offset(y = 36.dp),
-            )
+            val density = LocalDensity.current
+            val yOffset = with(density) { 36.dp.roundToPx() }
+            Popup(
+                alignment = Alignment.TopEnd,
+                offset = IntOffset(0, yOffset),
+                onDismissRequest = { eventSink(ToggleRosterPopover) },
+                properties = PopupProperties(focusable = true),
+            ) {
+                CollaboratorRosterPopover(
+                    collaborators = collaborators,
+                    onClose = { eventSink(ToggleRosterPopover) },
+                    onJump = { peerId -> eventSink(JumpToCollaborator(peerId)) },
+                    onFollow = { peerId -> eventSink(FollowCollaborator(peerId)) },
+                    onStopFollow = { eventSink(StopFollowingCollaborator) },
+                )
+            }
         }
     }
 }
@@ -399,69 +415,44 @@ public fun PresenceDensityToolbar(
     modifier: Modifier = Modifier,
 ) {
     val colors = LavaTheme.colors
-    val spacing = LavaTheme.spacing
-    val typography = LavaTheme.typography
+    val nextDensity =
+        when (currentDensity) {
+            PresenceDensity.FullAwareness -> PresenceDensity.SubtleGutter
+            PresenceDensity.SubtleGutter -> PresenceDensity.DistractionFree
+            PresenceDensity.DistractionFree -> PresenceDensity.FullAwareness
+        }
+    val densityTooltip =
+        when (currentDensity) {
+            PresenceDensity.FullAwareness -> "Presence: Full Awareness (click to cycle)"
+            PresenceDensity.SubtleGutter -> "Presence: Subtle Gutter (click to cycle)"
+            PresenceDensity.DistractionFree -> "Presence: Distraction Free (click to cycle)"
+        }
+    val incognitoTooltip =
+        if (isIncognito) "Incognito Mode (Click to make public)"
+        else "Public Presence (Click to go incognito)"
 
     Row(
         modifier =
             modifier
-                .clip(RoundedCornerShape(spacing.md))
+                .clip(RoundedCornerShape(4.dp))
                 .background(colors.surfaceElevated)
-                .border(1.dp, colors.borderDefault, RoundedCornerShape(spacing.md))
-                .padding(horizontal = spacing.xs, vertical = spacing.xs),
+                .border(1.dp, colors.borderDefault, RoundedCornerShape(4.dp))
+                .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        DensityButton(
-            label = "Full",
-            isActive = currentDensity == PresenceDensity.FullAwareness,
-            onClick = { onDensityChange(PresenceDensity.FullAwareness) },
+        EditorToolbarButton(
+            icon = { PresenceDensityIcon(currentDensity) },
+            tooltip = densityTooltip,
+            testTag = "toolbar_presence_density",
+            onClick = { onDensityChange(nextDensity) },
         )
-        DensityButton(
-            label = "Gutter",
-            isActive = currentDensity == PresenceDensity.SubtleGutter,
-            onClick = { onDensityChange(PresenceDensity.SubtleGutter) },
-        )
-        DensityButton(
-            label = "Focus",
-            isActive = currentDensity == PresenceDensity.DistractionFree,
-            onClick = { onDensityChange(PresenceDensity.DistractionFree) },
-        )
-
-        Box(
-            modifier = Modifier.height(14.dp).width(1.dp).background(colors.borderSubtle),
-        )
-
-        DensityButton(
-            label = if (isIncognito) "🕶 Incognito" else "👁 Public",
+        EditorToolbarButton(
+            icon = { IncognitoIcon(isIncognito) },
+            tooltip = incognitoTooltip,
             isActive = isIncognito,
+            testTag = "toolbar_presence_incognito",
             onClick = { onIncognitoToggle(!isIncognito) },
-        )
-    }
-}
-
-@Composable
-private fun DensityButton(
-    label: String,
-    isActive: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = LavaTheme.colors
-    val typography = LavaTheme.typography
-    val spacing = LavaTheme.spacing
-
-    Box(
-        modifier =
-            Modifier.clip(RoundedCornerShape(4.dp))
-                .background(if (isActive) colors.accentSelected else Color.Transparent)
-                .combinedClickable(onClick = onClick)
-                .padding(horizontal = spacing.sm, vertical = 2.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = typography.labelSmall,
-            color = if (isActive) colors.accentPrimary else colors.textMuted,
         )
     }
 }
