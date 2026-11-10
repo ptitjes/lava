@@ -348,10 +348,27 @@ public fun PaneNode.setSplitRatio(splitId: String, ratio: Float): PaneNode {
     }
 }
 
+private fun PaneNode.removeTabWithoutPruning(tabId: String): PaneNode {
+    return transformLeaves { leaf ->
+        if (leaf.tabs.none { it.id == tabId }) return@transformLeaves leaf
+        val newTabs = leaf.tabs.filter { it.id != tabId }
+        val newActiveId =
+            if (leaf.activeTabId == tabId) {
+                val closedIndex = leaf.tabs.indexOfFirst { it.id == tabId }
+                val nextTab = newTabs.getOrNull(closedIndex.coerceAtMost(newTabs.lastIndex))
+                nextTab?.id
+            } else {
+                leaf.activeTabId
+            }
+        leaf.copy(tabs = newTabs, activeTabId = newActiveId)
+    }
+}
+
 /**
  * Dock an [EditorTab] into a target leaf using visual quadrant docking.
  *
- * - [DockQuadrant.CENTER]: Appends tab into target leaf.
+ * - [DockQuadrant.CENTER]: Appends/activates tab into target leaf (or deduplicates if already
+ *   present).
  * - [DockQuadrant.LEFT] / [DockQuadrant.RIGHT]: Splits target leaf horizontally.
  * - [DockQuadrant.TOP] / [DockQuadrant.BOTTOM]: Splits target leaf vertically.
  */
@@ -360,61 +377,89 @@ public fun PaneNode.dockTab(
     targetLeafId: String,
     quadrant: DockQuadrant,
 ): PaneNode {
-    // If tab is already in the tree somewhere, remove it first
-    val withoutSource = if (allTabs().any { it.id == tab.id }) closeTab(tab.id) else this
-    val target =
-        withoutSource.findLeaf(targetLeafId)?.id
-            ?: withoutSource.allLeaves().firstOrNull()?.id
-            ?: targetLeafId
+    val target = findLeaf(targetLeafId) ?: allLeaves().firstOrNull() ?: return this
+    val sourceLeaf = findLeafContainingTab(tab.id)
 
-    return when (quadrant) {
-        DockQuadrant.CENTER -> {
-            withoutSource.transformLeaves { leaf ->
-                if (leaf.id == target) {
-                    val newTabs = leaf.tabs + tab
-                    leaf.copy(tabs = newTabs, activeTabId = tab.id)
-                } else {
-                    leaf
-                }
+    // Prevent no-op self-split when a single-tab leaf is dropped onto itself in a split quadrant
+    if (sourceLeaf?.id == target.id) {
+        if (sourceLeaf.tabs.size <= 1) {
+            return if (quadrant == DockQuadrant.CENTER) {
+                selectTab(target.id, tab.id)
+            } else {
+                this
             }
         }
-        DockQuadrant.LEFT -> {
-            val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
-            withoutSource.splitLeaf(
-                target,
-                SplitOrientation.HORIZONTAL,
-                newLeaf,
-                positionFirst = true,
-            )
-        }
-        DockQuadrant.RIGHT -> {
-            val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
-            withoutSource.splitLeaf(
-                target,
-                SplitOrientation.HORIZONTAL,
-                newLeaf,
-                positionFirst = false,
-            )
-        }
-        DockQuadrant.TOP -> {
-            val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
-            withoutSource.splitLeaf(
-                target,
-                SplitOrientation.VERTICAL,
-                newLeaf,
-                positionFirst = true,
-            )
-        }
-        DockQuadrant.BOTTOM -> {
-            val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
-            withoutSource.splitLeaf(
-                target,
-                SplitOrientation.VERTICAL,
-                newLeaf,
-                positionFirst = false,
-            )
+        if (quadrant == DockQuadrant.CENTER) {
+            return selectTab(target.id, tab.id)
         }
     }
+
+    val treeWithoutSource =
+        if (sourceLeaf != null) {
+            removeTabWithoutPruning(tab.id)
+        } else {
+            this
+        }
+
+    val dockedTree =
+        when (quadrant) {
+            DockQuadrant.CENTER -> {
+                treeWithoutSource.transformLeaves { leaf ->
+                    if (leaf.id == target.id) {
+                        val existingTab =
+                            leaf.tabs.firstOrNull {
+                                it.rootId == tab.rootId && it.docId == tab.docId
+                            }
+                        if (existingTab != null) {
+                            leaf.copy(activeTabId = existingTab.id)
+                        } else {
+                            val newTabs = leaf.tabs + tab
+                            leaf.copy(tabs = newTabs, activeTabId = tab.id)
+                        }
+                    } else {
+                        leaf
+                    }
+                }
+            }
+            DockQuadrant.LEFT -> {
+                val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+                treeWithoutSource.splitLeaf(
+                    target.id,
+                    SplitOrientation.HORIZONTAL,
+                    newLeaf,
+                    positionFirst = true,
+                )
+            }
+            DockQuadrant.RIGHT -> {
+                val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+                treeWithoutSource.splitLeaf(
+                    target.id,
+                    SplitOrientation.HORIZONTAL,
+                    newLeaf,
+                    positionFirst = false,
+                )
+            }
+            DockQuadrant.TOP -> {
+                val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+                treeWithoutSource.splitLeaf(
+                    target.id,
+                    SplitOrientation.VERTICAL,
+                    newLeaf,
+                    positionFirst = true,
+                )
+            }
+            DockQuadrant.BOTTOM -> {
+                val newLeaf = PaneNode.Leaf(tabs = listOf(tab), activeTabId = tab.id)
+                treeWithoutSource.splitLeaf(
+                    target.id,
+                    SplitOrientation.VERTICAL,
+                    newLeaf,
+                    positionFirst = false,
+                )
+            }
+        }
+
+    return dockedTree.pruneEmptyLeaves()
 }
 
 /** Dock a tab by identifier into a target leaf using visual quadrant docking. */
