@@ -1,22 +1,16 @@
 package io.github.ptitjes.lava.ui.screens.grid
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.slack.circuit.foundation.CircuitContent
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
@@ -41,58 +35,25 @@ public fun EditorPaneView(
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
 
-    var paneSize by remember { mutableStateOf(IntSize.Zero) }
-    var localHoveredQuadrant by remember { mutableStateOf<DockQuadrant?>(null) }
+    val boundsRegistry = LocalLeafBoundsRegistry.current
 
-    fun calculateQuadrant(offset: Offset, size: IntSize): DockQuadrant {
-        if (size.width <= 0 || size.height <= 0) return DockQuadrant.CENTER
-        val xRatio = offset.x / size.width.toFloat()
-        val yRatio = offset.y / size.height.toFloat()
-
-        return when {
-            yRatio < 0.25f -> DockQuadrant.TOP
-            yRatio > 0.75f -> DockQuadrant.BOTTOM
-            xRatio < 0.25f -> DockQuadrant.LEFT
-            xRatio > 0.75f -> DockQuadrant.RIGHT
-            else -> DockQuadrant.CENTER
+    DisposableEffect(leaf.id, boundsRegistry) {
+        onDispose {
+            boundsRegistry?.removeBounds(leaf.id)
         }
     }
 
-    val isThisLeafHovered =
-        draggedTab != null && (hoveredLeafId == leaf.id || localHoveredQuadrant != null)
-    val activeQuadrant =
-        if (isThisLeafHovered) (draggedTabQuadrant ?: localHoveredQuadrant) else null
+    val isThisLeafHovered = draggedTab != null && hoveredLeafId == leaf.id
+    val activeQuadrant = if (isThisLeafHovered) draggedTabQuadrant else null
 
     Column(
         modifier =
-            modifier
-                .fillMaxSize()
-                .background(colors.surfaceContainer)
-                .onSizeChanged { paneSize = it }
-                .pointerInput(leaf.id, draggedTab) {
-                    if (draggedTab != null) {
-                        detectDragGestures(
-                            onDrag = { change, _ ->
-                                val quadrant = calculateQuadrant(change.position, paneSize)
-                                localHoveredQuadrant = quadrant
-                                eventSink(EditorGridScreen.Event.UpdateTabDrag(leaf.id, quadrant))
-                            },
-                            onDragEnd = {
-                                eventSink(
-                                    EditorGridScreen.Event.EndTabDrag(
-                                        leaf.id,
-                                        localHoveredQuadrant ?: DockQuadrant.CENTER,
-                                    ),
-                                )
-                                localHoveredQuadrant = null
-                            },
-                            onDragCancel = {
-                                eventSink(EditorGridScreen.Event.EndTabDrag(null, null))
-                                localHoveredQuadrant = null
-                            },
-                        )
-                    }
-                },
+            modifier.fillMaxSize().background(colors.surfaceContainer).onGloballyPositioned {
+                coordinates ->
+                if (coordinates.isAttached) {
+                    boundsRegistry?.updateBounds(leaf.id, coordinates.boundsInRoot())
+                }
+            },
     ) {
         // Tab Header Strip
         EditorTabBar(
@@ -125,7 +86,7 @@ public fun EditorPaneView(
             }
 
             // Visual Quadrant Docking Overlay
-            if (draggedTab != null) {
+            if (draggedTab != null && isThisLeafHovered) {
                 QuadrantDropOverlay(activeQuadrant = activeQuadrant)
             }
         }

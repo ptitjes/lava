@@ -558,7 +558,7 @@ public class EditorGridStateHolder(
             )
     }
 
-    public fun endTabDrag(targetLeafId: String?, quadrant: DockQuadrant?) {
+    public fun endTabDrag(targetLeafId: String?, quadrant: DockQuadrant?): EditorTab? {
         val currentDrag = tabDrag
         val tab = currentDrag?.tab
         if (tab != null && targetLeafId != null && quadrant != null) {
@@ -568,16 +568,26 @@ public class EditorGridStateHolder(
                     targetLeafId = targetLeafId,
                     quadrant = quadrant,
                 )
-            val activeLeaf = updatedGrid.findLeafContainingTab(tab.id)
+            val activeLeaf =
+                updatedGrid.findLeafContainingTab(tab.id)
+                    ?: updatedGrid.findLeafForDoc(tab.rootId, tab.docId)
+                    ?: updatedGrid.findLeaf(targetLeafId)
+                    ?: updatedGrid.allLeaves().firstOrNull()
+            val nextActiveTab = activeLeaf?.activeTab
+            if (nextActiveTab != null) {
+                lastAppliedScreenDoc = nextActiveTab.rootId to nextActiveTab.docId
+            }
             updateStateAndPersist(
                 newRootPane = updatedGrid,
                 newDetachedWindows = detachedWindows,
                 newActiveLeafId = activeLeaf?.id,
-                newActiveTab = activeLeaf?.activeTab,
+                newActiveTab = nextActiveTab,
                 newTabDrag = null,
             )
+            return nextActiveTab
         } else {
             tabDrag = null
+            return activeTab
         }
     }
 

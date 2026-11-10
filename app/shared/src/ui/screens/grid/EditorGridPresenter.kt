@@ -199,7 +199,22 @@ public class EditorGridPresenter(
                     is StartTabDrag -> stateHolder.startTabDrag(event.tab)
                     is UpdateTabDrag ->
                         stateHolder.updateTabDrag(event.targetLeafId, event.quadrant)
-                    is EndTabDrag -> stateHolder.endTabDrag(event.targetLeafId, event.quadrant)
+                    is EndTabDrag -> {
+                        val nextActiveTab =
+                            stateHolder.endTabDrag(event.targetLeafId, event.quadrant)
+                        if (
+                            nextActiveTab != null &&
+                                event.targetLeafId != null &&
+                                event.quadrant != null
+                        ) {
+                            navigator?.goTo(
+                                DocumentEditorScreen(
+                                    rootId = nextActiveTab.rootId,
+                                    docId = nextActiveTab.docId,
+                                ),
+                            )
+                        }
+                    }
                     is TearOffTab -> stateHolder.tearOffTab(event.tabId, event.bounds)
                     is CloseDetachedWindow -> stateHolder.closeDetachedWindow(event.windowId)
                     is DockDetachedWindow ->

@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.slack.circuit.foundation.LocalCircuit
 import com.slack.circuit.test.FakeNavigator
@@ -301,6 +303,142 @@ val EditorGridCircuitTest by testSuite {
                 graph.close()
             }
         }
+
+        test("docks tab into empty split pane without premature pruning and synchronizes navigator.") {
+            val graph = getPlatformAppGraph()
+            try {
+                val storage = InMemoryWorkspaceGeometryStorage()
+                val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
+                val navigator = FakeNavigator(screen)
+                val presenter = EditorGridPresenter(
+                    documentStore = graph.documentStore,
+                    storage = storage,
+                    treeStore = graph.treeStore,
+                    screen = screen,
+                    navigator = navigator,
+                )
+
+                presenter.test {
+                    var initial = awaitItem()
+                    while (initial.activeTab?.docId != "Doc1.md") {
+                        initial = awaitItem()
+                    }
+                    val mainLeafId = requireNotNull(initial.activeLeafId)
+                    val tab1 = requireNotNull(initial.activeTab)
+
+                    // 1. Split main pane horizontally to create empty leaf
+                    initial.eventSink(SplitPane(mainLeafId, SplitOrientation.HORIZONTAL))
+                    var splitState = awaitItem()
+                    while (splitState.rootPane !is PaneNode.Split) {
+                        splitState = awaitItem()
+                    }
+                    val splitNode = splitState.rootPane
+                    val secondLeafId = splitNode.second.id
+
+                    // 2. Drag tab1 and drop into the empty second leaf (CENTER)
+                    splitState.eventSink(StartTabDrag(tab1))
+                    var dragging = awaitItem()
+                    while (dragging.tabDrag?.tab?.id != tab1.id) {
+                        dragging = awaitItem()
+                    }
+
+                    dragging.eventSink(UpdateTabDrag(secondLeafId, DockQuadrant.CENTER))
+                    var dragUpdated = awaitItem()
+                    while (dragUpdated.tabDrag?.hoveredLeafId != secondLeafId) {
+                        dragUpdated = awaitItem()
+                    }
+
+                    dragUpdated.eventSink(EndTabDrag(secondLeafId, DockQuadrant.CENTER))
+                    var docked = awaitItem()
+                    while (docked.tabDrag != null || docked.activeLeafId != secondLeafId) {
+                        docked = awaitItem()
+                    }
+
+                    // Empty source leaf was pruned; target second leaf remains populated
+                    assertEquals(1, docked.rootPane.allLeaves().size)
+                    assertEquals(secondLeafId, docked.activeLeafId)
+                    assertEquals("Doc1.md", docked.activeTab?.docId)
+
+                    // Navigator received DocumentEditorScreen for Doc1.md
+                    val lastNavigated = navigator.awaitNextScreen() as DocumentEditorScreen
+                    assertEquals("Doc1.md", lastNavigated.docId)
+
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                graph.close()
+            }
+        }
+
+        test("docks tab from one partition to another with CENTER quadrant and prunes source leaf.") {
+            val graph = getPlatformAppGraph()
+            try {
+                val storage = InMemoryWorkspaceGeometryStorage()
+                val screen = EditorGridScreen(initialRootId = "root-1", initialDocId = "Doc1.md")
+                val presenter = EditorGridPresenter(
+                    documentStore = graph.documentStore,
+                    storage = storage,
+                    treeStore = graph.treeStore,
+                    screen = screen,
+                )
+
+                presenter.test {
+                    var initial = awaitItem()
+                    while (initial.activeTab?.docId != "Doc1.md") {
+                        initial = awaitItem()
+                    }
+                    val leaf1Id = requireNotNull(initial.activeLeafId)
+                    val tab1 = requireNotNull(initial.activeTab)
+
+                    // Split to create leaf2
+                    initial.eventSink(SplitPane(leaf1Id, SplitOrientation.HORIZONTAL))
+                    var splitState = awaitItem()
+                    while (splitState.rootPane !is PaneNode.Split) {
+                        splitState = awaitItem()
+                    }
+                    val splitNode = splitState.rootPane
+                    val leaf2Id = splitNode.second.id
+
+                    // Open Doc2.md in leaf2
+                    splitState.eventSink(
+                        OpenTab(
+                            rootId = "root-1",
+                            docId = "Doc2.md",
+                            title = "Doc2.md",
+                            leafId = leaf2Id,
+                            isPinned = true,
+                        )
+                    )
+                    var withDoc2 = awaitItem()
+                    while (withDoc2.rootPane.allTabs().none { it.docId == "Doc2.md" }) {
+                        withDoc2 = awaitItem()
+                    }
+
+                    // Move tab1 from leaf1 into leaf2 (CENTER)
+                    withDoc2.eventSink(StartTabDrag(tab1))
+                    var dragging = awaitItem()
+                    while (dragging.tabDrag?.tab?.id != tab1.id) {
+                        dragging = awaitItem()
+                    }
+
+                    dragging.eventSink(EndTabDrag(leaf2Id, DockQuadrant.CENTER))
+                    var docked = awaitItem()
+                    while (docked.tabDrag != null || docked.rootPane !is PaneNode.Leaf) {
+                        docked = awaitItem()
+                    }
+
+                    // leaf1 was pruned; leaf2 now has both Doc2.md and Doc1.md
+                    val remainingLeaf = docked.rootPane
+                    assertEquals(leaf2Id, remainingLeaf.id)
+                    assertEquals(listOf("Doc2.md", "Doc1.md"), remainingLeaf.tabs.map { it.docId })
+                    assertEquals("Doc1.md", remainingLeaf.activeTab?.docId)
+
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                graph.close()
+            }
+        }
     }
 
     testSuite("Detached window tear-off and re-docking") {
@@ -518,6 +656,71 @@ val EditorGridCircuitTest by testSuite {
 
                     onNodeWithText("Document Two").performClick()
                     assertEquals("tab-2", selectedTabId)
+                }
+            } finally {
+                graph.close()
+            }
+        }
+
+        test("initiates and tracks drag gestures across partitions in Compose UI.") {
+            val graph = getPlatformAppGraph()
+            try {
+                val emittedEvents = mutableListOf<EditorGridScreen.Event>()
+                val tab1 = EditorTab("tab-1", "root-1", "doc1", "Document One")
+                val tab2 = EditorTab("tab-2", "root-1", "doc2", "Document Two")
+                val leaf1 = PaneNode.Leaf(id = "leaf-1", tabs = listOf(tab1), activeTabId = "tab-1")
+                val leaf2 = PaneNode.Leaf(id = "leaf-2", tabs = listOf(tab2), activeTabId = "tab-2")
+                val split = PaneNode.Split(
+                    orientation = SplitOrientation.HORIZONTAL,
+                    ratio = 0.5f,
+                    first = leaf1,
+                    second = leaf2,
+                )
+
+                var tabDragState by mutableStateOf<EditorGridScreen.TabDragState?>(null)
+
+                runComposeUiTest {
+                    setContent {
+                        val state =
+                            EditorGridScreen.State(
+                                rootPane = split,
+                                activeLeafId = "leaf-1",
+                                activeTab = tab1,
+                                tabDrag = tabDragState,
+                                eventSink = { event ->
+                                    emittedEvents.add(event)
+                                    if (event is StartTabDrag) {
+                                        tabDragState = EditorGridScreen.TabDragState(event.tab)
+                                    } else if (event is UpdateTabDrag) {
+                                        tabDragState =
+                                            tabDragState?.copy(
+                                                hoveredLeafId = event.targetLeafId,
+                                                quadrant = event.quadrant,
+                                            )
+                                    } else if (event is EndTabDrag) {
+                                        tabDragState = null
+                                    }
+                                },
+                            )
+
+                        CompositionLocalProvider(LocalCircuit provides graph.circuit) {
+                            LavaTheme {
+                                EditorGridUi(state = state)
+                            }
+                        }
+                    }
+
+                    onNodeWithText("Document One").assertExists()
+                    onNodeWithText("Document Two").assertExists()
+
+                    // Perform drag on Document One tab item
+                    onNodeWithText("Document One").performTouchInput {
+                        swipeRight(startX = 10f, endX = 300f, durationMillis = 200)
+                    }
+
+                    // Verify drag events were initiated and finished
+                    assertTrue(emittedEvents.any { it is StartTabDrag })
+                    assertTrue(emittedEvents.any { it is EndTabDrag })
                 }
             } finally {
                 graph.close()

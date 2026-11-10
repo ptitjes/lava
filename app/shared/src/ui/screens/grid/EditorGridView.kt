@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
@@ -24,15 +26,20 @@ public fun EditorGridView(
     modifier: Modifier = Modifier,
     editorContent: (@Composable (tab: EditorTab) -> Unit)? = null,
 ) {
-    EditorGridView(
-        node = node,
-        draggedTab = tabDrag?.tab,
-        hoveredLeafId = tabDrag?.hoveredLeafId,
-        draggedTabQuadrant = tabDrag?.quadrant,
-        eventSink = eventSink,
-        modifier = modifier,
-        editorContent = editorContent,
-    )
+    val existingRegistry = LocalLeafBoundsRegistry.current
+    val registry = existingRegistry ?: remember { LeafBoundsRegistry() }
+
+    CompositionLocalProvider(LocalLeafBoundsRegistry provides registry) {
+        EditorGridView(
+            node = node,
+            draggedTab = tabDrag?.tab,
+            hoveredLeafId = tabDrag?.hoveredLeafId,
+            draggedTabQuadrant = tabDrag?.quadrant,
+            eventSink = eventSink,
+            modifier = modifier,
+            editorContent = editorContent,
+        )
+    }
 }
 
 /** Recursive Compose container rendering a Binary Space Partitioning (BSP) editor grid. */

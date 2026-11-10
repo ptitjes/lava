@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.ui.screens.grid
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -19,13 +20,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.core.workspace.PaneNode
 import io.github.ptitjes.lava.core.workspace.SplitOrientation
@@ -69,6 +76,7 @@ public fun EditorTabBar(
                     onSelect = { eventSink(EditorGridScreen.Event.SelectTab(leaf.id, tab.id)) },
                     onClose = { eventSink(EditorGridScreen.Event.CloseTab(tab.id)) },
                     onUnpin = { eventSink(EditorGridScreen.Event.UnpinTab(tab.id)) },
+                    eventSink = eventSink,
                 )
             }
         }
@@ -130,10 +138,17 @@ public fun EditorTabItem(
     onClose: () -> Unit,
     onUnpin: () -> Unit,
     modifier: Modifier = Modifier,
+    eventSink: (EditorGridScreen.Event) -> Unit = {},
 ) {
     val colors = LavaTheme.colors
     val typography = LavaTheme.typography
     val spacing = LavaTheme.spacing
+
+    val boundsRegistry = LocalLeafBoundsRegistry.current
+    var itemCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var isDragging by remember { mutableStateOf(false) }
+    var lastHoveredLeafId by remember { mutableStateOf<String?>(null) }
+    var lastHoveredQuadrant by remember { mutableStateOf<DockQuadrant?>(null) }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -151,6 +166,70 @@ public fun EditorTabItem(
                 .fillMaxHeight()
                 .background(background)
                 .hoverable(interactionSource)
+                .onGloballyPositioned { itemCoordinates = it }
+                .pointerInput(tab.id) {
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            isDragging = true
+                            eventSink(EditorGridScreen.Event.StartTabDrag(tab))
+                            val coords = itemCoordinates
+                            if (coords != null && coords.isAttached) {
+                                val rootPos = coords.localToRoot(offset)
+                                val target = boundsRegistry?.findLeafAndQuadrant(rootPos)
+                                lastHoveredLeafId = target?.first
+                                lastHoveredQuadrant = target?.second
+                                eventSink(
+                                    EditorGridScreen.Event.UpdateTabDrag(
+                                        target?.first,
+                                        target?.second,
+                                    ),
+                                )
+                            }
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            val coords = itemCoordinates
+                            if (coords != null && coords.isAttached) {
+                                val rootPos = coords.localToRoot(change.position)
+                                val target = boundsRegistry?.findLeafAndQuadrant(rootPos)
+                                if (
+                                    target?.first != lastHoveredLeafId ||
+                                        target?.second != lastHoveredQuadrant
+                                ) {
+                                    lastHoveredLeafId = target?.first
+                                    lastHoveredQuadrant = target?.second
+                                    eventSink(
+                                        EditorGridScreen.Event.UpdateTabDrag(
+                                            target?.first,
+                                            target?.second,
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            if (isDragging) {
+                                eventSink(
+                                    EditorGridScreen.Event.EndTabDrag(
+                                        lastHoveredLeafId,
+                                        lastHoveredQuadrant,
+                                    ),
+                                )
+                                isDragging = false
+                                lastHoveredLeafId = null
+                                lastHoveredQuadrant = null
+                            }
+                        },
+                        onDragCancel = {
+                            if (isDragging) {
+                                eventSink(EditorGridScreen.Event.EndTabDrag(null, null))
+                                isDragging = false
+                                lastHoveredLeafId = null
+                                lastHoveredQuadrant = null
+                            }
+                        },
+                    )
+                }
                 .clickable { onSelect() }
                 .padding(start = spacing.sm, end = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
