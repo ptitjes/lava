@@ -152,8 +152,16 @@ public class EditorGridPresenter(
                         )
                     }
                     is CloseTab -> {
+                        val currentActiveTab = stateHolder.activeTab
                         val nextActiveTab = stateHolder.closeTab(event.tabId)
-                        if (nextActiveTab != null) {
+                        if (nextActiveTab == null) {
+                            navigator?.goTo(
+                                DocumentEditorScreen(
+                                    rootId = "",
+                                    docId = "",
+                                ),
+                            )
+                        } else if (currentActiveTab?.id == event.tabId) {
                             navigator?.goTo(
                                 DocumentEditorScreen(
                                     rootId = nextActiveTab.rootId,

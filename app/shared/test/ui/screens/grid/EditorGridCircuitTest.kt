@@ -672,6 +672,51 @@ val EditorGridCircuitTest by testSuite {
                     assertEquals(root.rootId, navFocus.rootId)
                     assertEquals("doc-uuid-2", navFocus.docId)
 
+                    // 8. Closing all tabs emits empty DocumentEditorScreen and leaves activeTab null without auto-reopening
+                    val tab1ToClose = state.rootPane.allTabs().first { it.docId == "doc-uuid-1" }
+                    val tab3ToClose = state.rootPane.allTabs().first { it.docId == "doc-uuid-3" }
+                    val tab2ToClose = state.rootPane.allTabs().first { it.docId == "doc-uuid-2" }
+
+                    // Close background tab in first leaf
+                    state.eventSink(CloseTab(tabId = tab1ToClose.id))
+                    while (state.rootPane.allTabs().size != 2) {
+                        state = awaitItem()
+                    }
+
+                    // Close active tab in second leaf -> activates remaining tab in first leaf
+                    state.eventSink(CloseTab(tabId = tab2ToClose.id))
+                    while (state.rootPane.allTabs().size != 1) {
+                        state = awaitItem()
+                    }
+                    val navAfterTab2 = navigator.awaitNextScreen()
+                    assertIs<DocumentEditorScreen>(navAfterTab2)
+                    assertEquals("doc-uuid-3", navAfterTab2.docId)
+
+                    // Close last remaining tab in first leaf -> clears active document
+                    state.eventSink(CloseTab(tabId = tab3ToClose.id))
+                    while (state.rootPane.allTabs().isNotEmpty() || state.activeTab != null) {
+                        state = awaitItem()
+                    }
+                    val navAfterLast = navigator.awaitNextScreen()
+                    assertIs<DocumentEditorScreen>(navAfterLast)
+                    assertEquals("", navAfterLast.docId)
+
+                    assertNull(state.activeTab)
+                    assertEquals(0, state.rootPane.allTabs().size)
+
+                    // 9. Reopening a document via screen selection opens it properly into the empty grid
+                    currentScreen =
+                        EditorGridScreen(
+                            initialRootId = root.rootId,
+                            initialDocId = docRef2.docId,
+                        )
+                    while (state.activeTab?.docId != docRef2.docId) {
+                        state = awaitItem()
+                    }
+                    assertEquals(docRef2.docId, state.activeTab.docId)
+                    assertEquals("Roadmap.md", state.activeTab.title)
+                    assertEquals(1, state.rootPane.allTabs().size)
+
                     cancelAndIgnoreRemainingEvents()
                 }
             } finally {

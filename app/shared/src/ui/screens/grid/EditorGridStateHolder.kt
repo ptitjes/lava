@@ -160,6 +160,7 @@ public class EditorGridStateHolder(
         activeLeafId = newActiveLeafId
         activeTab = newActiveTab
         tabDrag = newTabDrag
+        lastAppliedScreenDoc = newActiveTab?.rootId to newActiveTab?.docId
 
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             syncSessionHandles(newRootPane, newDetachedWindows)
@@ -237,7 +238,10 @@ public class EditorGridStateHolder(
             activeLeafId?.let { rootPane.findLeaf(it) } ?: rootPane.allLeaves().firstOrNull()
         val currentActive = currentLeaf?.activeTab
         if (currentActive?.rootId == targetRootId && currentActive.docId == targetDocId) {
-            val updatedPane = rootPane.updateTabTitle(targetRootId, targetDocId, resolvedTitle)
+            val titleToApply =
+                if (resolvedTitle != targetDocId && resolvedTitle.isNotBlank()) resolvedTitle
+                else currentActive.title
+            val updatedPane = rootPane.updateTabTitle(targetRootId, targetDocId, titleToApply)
             val updatedLeaf =
                 updatedPane.findLeaf(currentLeaf.id) ?: updatedPane.allLeaves().firstOrNull()
             updateStateAndPersist(
@@ -262,10 +266,13 @@ public class EditorGridStateHolder(
         if (leafWithDoc != null) {
             val existingTab =
                 leafWithDoc.tabs.first { it.rootId == targetRootId && it.docId == targetDocId }
+            val titleToApply =
+                if (resolvedTitle != targetDocId && resolvedTitle.isNotBlank()) resolvedTitle
+                else existingTab.title
             val selectedGrid =
                 rootPane
                     .selectTab(leafWithDoc.id, existingTab.id)
-                    .updateTabTitle(targetRootId, targetDocId, resolvedTitle)
+                    .updateTabTitle(targetRootId, targetDocId, titleToApply)
             val updatedLeaf = selectedGrid.findLeaf(leafWithDoc.id)
             updateStateAndPersist(
                 newRootPane = selectedGrid,

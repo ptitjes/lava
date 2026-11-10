@@ -153,6 +153,11 @@ public class NavigationHistoryState(
     /** Retrieve the MRU list of unique visited documents. */
     public fun recentDocuments(): List<NavPosition> = historyManager.recentDocuments()
 
+    /** Clear active document coordinates without wiping navigation history. */
+    public fun clearActiveDocument() {
+        coordinates = coordinates.copy(docId = null, heading = null)
+    }
+
     /** Clear all navigation history and active coordinates. */
     public fun clear() {
         historyManager.clear()

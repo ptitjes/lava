@@ -29,8 +29,8 @@ public data class WorkbenchScreen(
         public data class NavigateTo(val screen: Screen) : Event
 
         public data class SelectDocument(
-            val rootId: String,
-            val docId: String,
+            val rootId: String?,
+            val docId: String?,
             val initialFragment: String? = null,
         ) : Event
 

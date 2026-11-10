@@ -91,16 +91,34 @@ public class WorkbenchPresenter(
 
         // Reactive repository data
         val roots by treeStore.roots.collectAsRetainedState(initial = emptyList())
+        var hasBootstrapped by retain { mutableStateOf(false) }
 
         // Default workspace bootstrapping
         LaunchedEffect(roots) {
-            val coords =
-                defaultBootstrapper.bootstrapIfNeeded(
-                    activeRootId = navHistory.activeRootId,
-                    activeDocId = navHistory.activeDocId,
-                )
-            if (coords != null) {
-                navHistory.recordNavigation(coords.rootId, coords.docId)
+            if (!hasBootstrapped) {
+                if (roots.isEmpty()) {
+                    val coords =
+                        defaultBootstrapper.bootstrapIfNeeded(
+                            activeRootId = navHistory.activeRootId,
+                            activeDocId = navHistory.activeDocId,
+                        )
+                    if (coords != null) {
+                        hasBootstrapped = true
+                        navHistory.recordNavigation(coords.rootId, coords.docId)
+                    }
+                } else if (navHistory.activeDocId == null && screen.initialDocId == null) {
+                    val coords =
+                        defaultBootstrapper.bootstrapIfNeeded(
+                            activeRootId = navHistory.activeRootId,
+                            activeDocId = navHistory.activeDocId,
+                        )
+                    hasBootstrapped = true
+                    if (coords != null) {
+                        navHistory.recordNavigation(coords.rootId, coords.docId)
+                    }
+                } else {
+                    hasBootstrapped = true
+                }
             }
         }
 
@@ -119,8 +137,8 @@ public class WorkbenchPresenter(
         val syncState by networkDiagnosticsService.syncState.collectAsRetainedState(initial = null)
 
         val activeDocumentTitle =
-            activeDocState?.title?.ifBlank { navHistory.activeDocId ?: "Untitled" }
-                ?: (navHistory.activeDocId ?: "Untitled")
+            activeDocState?.title?.ifBlank { navHistory.activeDocId ?: "" }
+                ?: (navHistory.activeDocId ?: "")
 
         // Breadcrumbs calculation
         val breadcrumbSegments =
@@ -178,11 +196,15 @@ public class WorkbenchPresenter(
                         }
                     }
                     is WorkbenchScreen.Event.SelectDocument -> {
-                        navHistory.recordNavigation(
-                            rootId = event.rootId,
-                            docId = event.docId,
-                            headingFragment = event.initialFragment,
-                        )
+                        if (event.rootId != null && event.docId != null) {
+                            navHistory.recordNavigation(
+                                rootId = event.rootId,
+                                docId = event.docId,
+                                headingFragment = event.initialFragment,
+                            )
+                        } else if (event.docId == null) {
+                            navHistory.clearActiveDocument()
+                        }
                     }
                     is WorkbenchScreen.Event.NavigateBack -> {
                         navHistory.goBack()
