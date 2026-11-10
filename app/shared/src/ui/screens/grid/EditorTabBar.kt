@@ -35,11 +35,8 @@ import androidx.compose.ui.unit.dp
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.core.workspace.PaneNode
-import io.github.ptitjes.lava.core.workspace.SplitOrientation
 import io.github.ptitjes.lava.ui.screens.workbench.CloseIcon
 import io.github.ptitjes.lava.ui.screens.workbench.PinIcon
-import io.github.ptitjes.lava.ui.screens.workbench.SplitHorizontalIcon
-import io.github.ptitjes.lava.ui.screens.workbench.SplitVerticalIcon
 import io.github.ptitjes.lava.ui.screens.workbench.TearOffIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -81,14 +78,14 @@ public fun EditorTabBar(
             }
         }
 
-        // Action icons on trailing end: Split Horizontal, Split Vertical, Tear Off
-        Row(
-            modifier = Modifier.padding(horizontal = spacing.xs).fillMaxHeight(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            val activeTab = leaf.activeTab
-            if (activeTab != null) {
+        // Action icons on trailing end: Tear Off
+        val activeTab = leaf.activeTab
+        if (activeTab != null) {
+            Row(
+                modifier = Modifier.padding(horizontal = spacing.xs).fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 // Tear off tab to detached desktop window
                 Box(
                     modifier =
@@ -99,32 +96,6 @@ public fun EditorTabBar(
                 ) {
                     TearOffIcon(tint = colors.textSecondary, size = 13.dp)
                 }
-            }
-
-            // Split pane horizontally (side-by-side)
-            Box(
-                modifier =
-                    Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable {
-                        eventSink(
-                            EditorGridScreen.Event.SplitPane(leaf.id, SplitOrientation.HORIZONTAL),
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                SplitHorizontalIcon(tint = colors.textSecondary, size = 13.dp)
-            }
-
-            // Split pane vertically (stacked)
-            Box(
-                modifier =
-                    Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable {
-                        eventSink(
-                            EditorGridScreen.Event.SplitPane(leaf.id, SplitOrientation.VERTICAL),
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                SplitVerticalIcon(tint = colors.textSecondary, size = 13.dp)
             }
         }
     }
