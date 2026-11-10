@@ -96,28 +96,16 @@ public class WorkbenchPresenter(
         // Default workspace bootstrapping
         LaunchedEffect(roots) {
             if (!hasBootstrapped) {
-                if (roots.isEmpty()) {
+                hasBootstrapped = true
+                if (navHistory.activeDocId == null && screen.initialDocId == null) {
                     val coords =
                         defaultBootstrapper.bootstrapIfNeeded(
                             activeRootId = navHistory.activeRootId,
                             activeDocId = navHistory.activeDocId,
                         )
                     if (coords != null) {
-                        hasBootstrapped = true
                         navHistory.recordNavigation(coords.rootId, coords.docId)
                     }
-                } else if (navHistory.activeDocId == null && screen.initialDocId == null) {
-                    val coords =
-                        defaultBootstrapper.bootstrapIfNeeded(
-                            activeRootId = navHistory.activeRootId,
-                            activeDocId = navHistory.activeDocId,
-                        )
-                    hasBootstrapped = true
-                    if (coords != null) {
-                        navHistory.recordNavigation(coords.rootId, coords.docId)
-                    }
-                } else {
-                    hasBootstrapped = true
                 }
             }
         }

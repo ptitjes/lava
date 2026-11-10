@@ -229,6 +229,14 @@ public class EditorGridStateHolder(
         }
     }
 
+    private fun resolveFallbackTitle(
+        resolvedTitle: String,
+        targetDocId: String,
+        currentTitle: String,
+    ): String =
+        if (resolvedTitle != targetDocId && resolvedTitle.isNotBlank()) resolvedTitle
+        else currentTitle
+
     public fun applyDocumentSelection(
         targetRootId: String,
         targetDocId: String,
@@ -238,9 +246,7 @@ public class EditorGridStateHolder(
             activeLeafId?.let { rootPane.findLeaf(it) } ?: rootPane.allLeaves().firstOrNull()
         val currentActive = currentLeaf?.activeTab
         if (currentActive?.rootId == targetRootId && currentActive.docId == targetDocId) {
-            val titleToApply =
-                if (resolvedTitle != targetDocId && resolvedTitle.isNotBlank()) resolvedTitle
-                else currentActive.title
+            val titleToApply = resolveFallbackTitle(resolvedTitle, targetDocId, currentActive.title)
             val updatedPane = rootPane.updateTabTitle(targetRootId, targetDocId, titleToApply)
             val updatedLeaf =
                 updatedPane.findLeaf(currentLeaf.id) ?: updatedPane.allLeaves().firstOrNull()
@@ -266,9 +272,7 @@ public class EditorGridStateHolder(
         if (leafWithDoc != null) {
             val existingTab =
                 leafWithDoc.tabs.first { it.rootId == targetRootId && it.docId == targetDocId }
-            val titleToApply =
-                if (resolvedTitle != targetDocId && resolvedTitle.isNotBlank()) resolvedTitle
-                else existingTab.title
+            val titleToApply = resolveFallbackTitle(resolvedTitle, targetDocId, existingTab.title)
             val selectedGrid =
                 rootPane
                     .selectTab(leafWithDoc.id, existingTab.id)
