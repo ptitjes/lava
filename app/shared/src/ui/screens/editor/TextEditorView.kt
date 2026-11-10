@@ -93,7 +93,6 @@ public fun TextEditorView(
     listState: LazyListState = rememberLazyListState(),
     layoutRegistry: VisibleBlockLayoutRegistry = remember { VisibleBlockLayoutRegistry() },
     showTopToolbar: Boolean = true,
-    headerContent: (@Composable () -> Unit)? = null,
     viewportOverlayContent: (@Composable BoxScope.() -> Unit)? = null,
     trailingToolbarActions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -133,9 +132,7 @@ public fun TextEditorView(
         onRequestFocus()
         val targetBlock = rope.blockById(req.blockId) ?: return@LaunchedEffect
         pulsedBlockId = req.blockId
-        val itemIdx =
-            if (headerContent != null) targetBlock.blockIndex + 1 else targetBlock.blockIndex
-        listState.animateScrollToItem(itemIdx)
+        listState.animateScrollToItem(targetBlock.blockIndex)
         pulseAlpha.snapTo(0f)
         pulseAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
         delay(1200)
@@ -209,12 +206,6 @@ public fun TextEditorView(
                 modifier =
                     Modifier.fillMaxSize().padding(horizontal = spacing.xl, vertical = spacing.lg),
             ) {
-                if (headerContent != null) {
-                    item(key = "editor-header") {
-                        headerContent()
-                    }
-                }
-
                 items(
                     items = rope.blocks,
                     key = { block: BlockRange -> block.id },
