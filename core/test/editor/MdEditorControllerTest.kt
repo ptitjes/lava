@@ -303,6 +303,82 @@ val MdEditorControllerTest by testSuite {
             ctrl.close()
         }
 
+        test("pasting large markdown commits initial block synchronously before job join, converges fully, and reverts in a single undo step.") {
+            val doc = mdRichText("peer-a")
+            val ctrl = MdEditorController(document = doc)
+
+            val sb = StringBuilder()
+            sb.append("# Initial Immediate Heading\n\n")
+            for (i in 1..100) {
+                sb.append("## Heading $i\n\n")
+                sb.append("Paragraph $i with **bold text** and `code`.\n\n")
+                sb.append("- [ ] Task $i\n")
+                sb.append("- Bullet $i\n\n")
+            }
+
+            val job = ctrl.pasteMarkdown(sb.toString())
+
+            // 1. First-chunk emission: initial block is committed synchronously before job.join()
+            assertTrue(ctrl.rope.value.blockCount >= 1)
+            assertEquals(BlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertTrue(ctrl.rope.value.text().contains("Initial Immediate Heading"))
+
+            // 2. Complete document convergence after progressive streaming completes
+            job.join()
+            assertEquals(401, ctrl.rope.value.blockCount)
+            assertEquals(200, ctrl.rope.value.spans.size)
+
+            // 3. Single-step atomic undo: entire paste (all 401 blocks) is reverted in a single undo
+            assertTrue(ctrl.canUndo.value)
+            ctrl.undo()
+            assertEquals(1, ctrl.rope.value.blockCount)
+            assertEquals("", ctrl.rope.value.text())
+            assertTrue(ctrl.rope.value.spans.isEmpty())
+
+            // 4. Single-step redo restores the complete document
+            assertTrue(ctrl.canRedo.value)
+            ctrl.redo()
+            assertEquals(401, ctrl.rope.value.blockCount)
+            assertEquals(200, ctrl.rope.value.spans.size)
+
+            ctrl.close()
+        }
+
+        test("pasting over active selection commits initial block immediately and single undo restores replaced selection.") {
+            val doc = mdRichText("peer-a")
+            val ctrl = MdEditorController(document = doc)
+
+            ctrl.typeText("OriginalPrefix [ToReplace] OriginalSuffix")
+            ctrl.setSelection(anchorIndex = 15, focusIndex = 26) // selects "[ToReplace]"
+
+            val markdownPayload =
+                """
+                # Replacement Title
+                
+                Replacement Paragraph 1 with **bold**.
+                
+                Replacement Paragraph 2 with `code`.
+            """
+                    .trimIndent()
+
+            val job = ctrl.pasteMarkdown(markdownPayload)
+
+            // Initial block emitted immediately
+            assertTrue(ctrl.rope.value.text().contains("Replacement Title"))
+            assertFalse(ctrl.rope.value.text().contains("[ToReplace]"))
+
+            job.join()
+            assertEquals(3, ctrl.rope.value.blockCount)
+            assertTrue(ctrl.rope.value.text().contains("OriginalPrefix"))
+            assertTrue(ctrl.rope.value.text().contains("OriginalSuffix"))
+
+            // Single undo restores the exact original state with selection target text
+            ctrl.undo()
+            assertEquals("OriginalPrefix [ToReplace] OriginalSuffix", ctrl.rope.value.text())
+
+            ctrl.close()
+        }
+
         test("pasting inside code block falls back to plain text insertion.") {
             val doc = mdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
