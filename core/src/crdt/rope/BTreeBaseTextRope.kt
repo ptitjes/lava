@@ -360,54 +360,76 @@ internal abstract class BTreeBaseTextRope<
         return startCharIdx..<endExclusiveCharIdx
     }
 
-    override val blocks: List<R>
-        get() {
-            val count = blockCount
-            val result = ArrayList<R>(count)
-            var currentBlockId = BlockId.HEAD
-            var currentBlockIndex = 0
-            var currentStartChar = 0
-            var currentStartLine = 0
+    override val blocks: List<R> by
+        lazy(LazyThreadSafetyMode.PUBLICATION) {
+            computeBlocks()
+        }
 
+    override val blockIds: Set<BlockId> by
+        lazy(LazyThreadSafetyMode.PUBLICATION) {
+            val result = HashSet<BlockId>(blockCount)
+            result.add(BlockId.HEAD)
             tree.queryRange(
                 startIndex = 0,
                 endExclusive = tree.size,
                 shouldVisitSubtree = { _, _, summary -> summary.blockCount > 0 },
-                visitor = { entityIdx, entity, _ ->
+                visitor = { _, entity, _ ->
                     val nextBlockId = entity.openedBlockId
                     if (nextBlockId != null) {
-                        val prefixAfterNewline =
-                            prefixMetricAfterBlockNewline(
-                                splitterEntityIndex = entityIdx,
-                                prefixBeforeSplitter = tree.prefixSummary(entityIdx),
-                            )
-                        val endExclusiveChar = prefixAfterNewline.charCount - 1
-                        val endInclusiveLine = prefixAfterNewline.newlineCount - 1
-                        result.add(
-                            createBlockRange(
-                                id = currentBlockId,
-                                blockIndex = currentBlockIndex,
-                                charRange = currentStartChar..<endExclusiveChar,
-                                lineRange = currentStartLine..endInclusiveLine,
-                            ),
-                        )
-                        currentBlockId = nextBlockId
-                        currentBlockIndex++
-                        currentStartChar = prefixAfterNewline.charCount
-                        currentStartLine = prefixAfterNewline.newlineCount
+                        result.add(nextBlockId)
                     }
                 },
             )
-            result.add(
-                createBlockRange(
-                    id = currentBlockId,
-                    blockIndex = currentBlockIndex,
-                    charRange = currentStartChar..<length,
-                    lineRange = currentStartLine..(lineCount - 1),
-                ),
-            )
-            return result
+            result
         }
+
+    private fun computeBlocks(): List<R> {
+        val count = blockCount
+        val result = ArrayList<R>(count)
+        var currentBlockId = BlockId.HEAD
+        var currentBlockIndex = 0
+        var currentStartChar = 0
+        var currentStartLine = 0
+
+        tree.queryRange(
+            startIndex = 0,
+            endExclusive = tree.size,
+            shouldVisitSubtree = { _, _, summary -> summary.blockCount > 0 },
+            visitor = { entityIdx, entity, _ ->
+                val nextBlockId = entity.openedBlockId
+                if (nextBlockId != null) {
+                    val prefixAfterNewline =
+                        prefixMetricAfterBlockNewline(
+                            splitterEntityIndex = entityIdx,
+                            prefixBeforeSplitter = tree.prefixSummary(entityIdx),
+                        )
+                    val endExclusiveChar = prefixAfterNewline.charCount - 1
+                    val endInclusiveLine = prefixAfterNewline.newlineCount - 1
+                    result.add(
+                        createBlockRange(
+                            id = currentBlockId,
+                            blockIndex = currentBlockIndex,
+                            charRange = currentStartChar..<endExclusiveChar,
+                            lineRange = currentStartLine..endInclusiveLine,
+                        ),
+                    )
+                    currentBlockId = nextBlockId
+                    currentBlockIndex++
+                    currentStartChar = prefixAfterNewline.charCount
+                    currentStartLine = prefixAfterNewline.newlineCount
+                }
+            },
+        )
+        result.add(
+            createBlockRange(
+                id = currentBlockId,
+                blockIndex = currentBlockIndex,
+                charRange = currentStartChar..<length,
+                lineRange = currentStartLine..(lineCount - 1),
+            ),
+        )
+        return result
+    }
 
     override fun blockByIndex(blockIndex: Int): R {
         if (blockIndex < 0 || blockIndex >= blockCount) {

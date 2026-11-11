@@ -166,7 +166,7 @@ public open class BaseEditorController<
         _canRedo.value = document.canRedo()
 
         // Prune layout cache for any deleted BlockIds
-        layoutCache.retainAll(newRope.blocks.map { it.id }.toSet())
+        layoutCache.retainAll(newRope.blockIds)
 
         if (
             activeLocalEdits.load() == 0 &&

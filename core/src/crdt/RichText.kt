@@ -140,6 +140,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     override val blocks: List<RichBlockRange<Block>>
         get() = currentRope.blocks
 
+    override val blockIds: Set<BlockId>
+        get() = currentRope.blockIds
+
     override fun blockByIndex(blockIndex: Int): RichBlockRange<Block> =
         currentRope.blockByIndex(blockIndex)
 
@@ -208,6 +211,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
         override val blocks: List<RichBlockRange<Block>>
             get() = workingRope.blocks
+
+        override val blockIds: Set<BlockId>
+            get() = workingRope.blockIds
 
         override fun blockByIndex(blockIndex: Int): RichBlockRange<Block> =
             workingRope.blockByIndex(blockIndex)
