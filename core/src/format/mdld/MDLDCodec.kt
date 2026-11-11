@@ -1148,6 +1148,14 @@ public object MDLDCodec {
 /** Insert structured MD-LD content at [index] in this [MdldRichTextEditor]. */
 public fun MdldRichTextEditor.insertMdld(index: Int, mdldText: String) {
     val parsedBlocks = MDLDCodec.parseMdldBlocks(mdldText)
+    insertMdld(index = index, parsedBlocks = parsedBlocks)
+}
+
+/** Insert pre-parsed MD-LD content at [index] in this [MdldRichTextEditor]. */
+internal fun MdldRichTextEditor.insertMdld(
+    index: Int,
+    parsedBlocks: List<ParsedMdldBlock>,
+) {
     insertParsedRichBlocks(
         index = index,
         parsedBlocks = parsedBlocks,
