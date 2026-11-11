@@ -16,6 +16,7 @@ import io.github.ptitjes.lava.core.navigation.NavPosition
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -28,7 +29,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 val WorkbenchCircuitTest by testSuite {
 
-    test("bootstraps default workspace and welcome document when workspace is empty") {
+    test("bootstraps default workspace without documents when workspace is empty") {
         val ws = TestLavaWorkspace()
         try {
             val presenter = WorkbenchPresenter(
@@ -42,6 +43,7 @@ val WorkbenchCircuitTest by testSuite {
             presenter.test {
                 val state = awaitItem()
                 assertNotNull(state)
+                assertNull(state.activeDocId)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -426,26 +428,33 @@ val WorkbenchCircuitTest by testSuite {
         assertFalse(history.canGoForward)
     }
 
-    test("DefaultWorkspaceBootstrapper bootstraps empty workspace and resolves coordinates.") {
+    test("DefaultWorkspaceBootstrapper bootstraps empty workspace without documents.") {
         val ws = TestLavaWorkspace()
         try {
-            val bootstrapper = DefaultWorkspaceBootstrapper(ws.treeStore, ws.documentStore)
+            val bootstrapper = DefaultWorkspaceBootstrapper(ws.treeStore)
 
-            // When workspace is empty
+            // When workspace is empty, it creates MainWorkspace root but returns null coords
             val initialCoords = bootstrapper.bootstrapIfNeeded(null, null)
-            assertNotNull(initialCoords)
-            assertEquals("MainWorkspace", initialCoords.rootId)
-            assertEquals("Welcome.md", initialCoords.docId)
+            assertNull(initialCoords)
+
+            ws.treeStore.refreshRoots()
+            val roots = ws.treeStore.roots.value
+            assertEquals(1, roots.size)
+            assertEquals("MainWorkspace", roots[0].rootId)
+
+            val treeNodes = ws.treeStore.observeTree("MainWorkspace").value
+            assertTrue(treeNodes.none { it is TreeNodeItemState.DocRef })
 
             // When already bootstrapped and coordinates provided
-            val subsequentCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", "Welcome.md")
+            val subsequentCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", "doc-1")
             assertNull(subsequentCoords)
 
-            // When roots exist but activeDocId is null
+            // When roots exist with a document and activeDocId is null
+            ws.treeStore.createDocRef("MainWorkspace", "doc-1", "doc-1")
             val resolvedCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", null)
             assertNotNull(resolvedCoords)
             assertEquals("MainWorkspace", resolvedCoords.rootId)
-            assertEquals("Welcome.md", resolvedCoords.docId)
+            assertEquals("doc-1", resolvedCoords.docId)
         } finally {
             ws.close()
         }

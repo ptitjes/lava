@@ -59,7 +59,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -863,13 +862,6 @@ public class LavaDocumentStore(
             managed.observationJob?.cancel()
             managed.evictionJob?.cancel()
             managed.debounceJob?.cancel()
-        }
-        val _ = runCatching {
-            runBlocking(dispatcher) {
-                for ((_, managed) in allManaged) {
-                    flushPendingPersistence(managed, force = true)
-                }
-            }
         }
         scope.cancel()
         managedDocuments.store(emptyMap())

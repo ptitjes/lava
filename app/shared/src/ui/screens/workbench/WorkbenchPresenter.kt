@@ -55,7 +55,7 @@ public class WorkbenchPresenter(
                 collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
             ),
         breadcrumbProducer = BreadcrumbStateProducer(treeStore),
-        defaultBootstrapper = DefaultWorkspaceBootstrapper(treeStore, documentStore),
+        defaultBootstrapper = DefaultWorkspaceBootstrapper(treeStore),
         screen = screen,
     )
 

@@ -18,6 +18,7 @@ import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 val MetroAppGraphHierarchyTest by testSuite {
@@ -108,21 +109,22 @@ val MetroAppGraphHierarchyTest by testSuite {
             val bootstrapper =
                 io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(
                     treeStore = initialGraph.treeStore,
-                    documentStore = initialGraph.documentStore,
                 )
             val coords = bootstrapper.bootstrapIfNeeded(null, null)
-            assertNotNull(coords)
-            assertEquals("MainWorkspace", coords.rootId)
-            assertEquals("Welcome.md", coords.docId)
+            assertNull(coords)
+
+            initialGraph.treeStore.createDocRef("MainWorkspace", "Custom.md", "Custom.md")
+            initialGraph.documentStore.insertText("Custom.md", 0, "# Initial Title", "MainWorkspace")
 
             // User edits the document
-            val lease = initialGraph.documentStore.acquireLease("Welcome.md")
+            val lease = initialGraph.documentStore.acquireLease("Custom.md")
             try {
                 val doc = lease.document as io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
                 doc.edit(coalesce = false) {
                     delete(0..<doc.currentRope.length)
                     insertMdld(0, "# User Edited Title\n\nCustom user content that must not be lost.")
                 }
+                initialGraph.documentStore.saveDocument("Custom.md")
             } finally {
                 lease.release()
             }
@@ -136,11 +138,13 @@ val MetroAppGraphHierarchyTest by testSuite {
             val bootstrapper =
                 io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(
                     treeStore = reopenedGraph.treeStore,
-                    documentStore = reopenedGraph.documentStore,
                 )
-            bootstrapper.bootstrapIfNeeded(null, null)
+            val coords = bootstrapper.bootstrapIfNeeded(null, null)
+            assertNotNull(coords)
+            assertEquals("MainWorkspace", coords.rootId)
+            assertEquals("Custom.md", coords.docId)
 
-            val text = reopenedGraph.documentStore.readDocumentText("Welcome.md")
+            val text = reopenedGraph.documentStore.readDocumentText("Custom.md")
             assertEquals("# User Edited Title\n\nCustom user content that must not be lost.", text)
         } finally {
             reopenedGraph.close()
