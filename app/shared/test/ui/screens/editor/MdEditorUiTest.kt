@@ -15,6 +15,7 @@ import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.ui.screens.editor.MdEditorPreview
 import io.github.ptitjes.lava.ui.screens.editor.MdEditorView
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -162,6 +163,24 @@ val MdEditorUiTest by testSuite {
             }
 
             ctrl.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("MdEditorPreview renders the absurd kitchen appliance document with full Markdown CRDT formatting.") {
+            runComposeUiTest {
+                setContent {
+                    MdEditorPreview()
+                }
+
+                waitForIdle()
+                onNodeWithText("Hyper-Quantum Bagel Defabricator 9000™").assertExists()
+                onNodeWithText("Technical Specifications").assertExists()
+                onNodeWithText("Operating Instructions").assertExists()
+                onNodeWithText("Pre-Toast Safety Checklist").assertExists()
+                onNodeWithTag("callout_header_warning").assertExists()
+                onNodeWithTag("callout_header_tip").assertExists()
+                onNodeWithTag("callout_header_note").assertExists()
+            }
         }
     }
 }

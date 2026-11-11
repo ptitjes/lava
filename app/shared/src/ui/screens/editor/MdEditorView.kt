@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.tooling.preview.Preview
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.RichBlockRange
 import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
@@ -57,6 +58,7 @@ import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.ui.screens.editor.canvas.RichBlockRow
 import io.github.ptitjes.lava.ui.screens.editor.canvas.rememberCaretBlinkAlpha
 import io.github.ptitjes.lava.ui.screens.editor.ime.editorTextInput
@@ -80,6 +82,7 @@ import io.github.ptitjes.lava.ui.screens.editor.toolbar.TaskListIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import org.jetbrains.compose.reload.DevelopmentEntryPoint
 
 /**
  * Stage 2 Rich Text Markdown Editor composable (`lava:type:markdown`) backed by
@@ -790,4 +793,77 @@ private fun handleMdHardwareKeyEvent(
         onCopyToClipboard = { controller.copySelectionMarkdown()?.let(onCopyToClipboard) },
         onReadFromClipboard = onReadFromClipboard,
     )
+}
+
+/**
+ * Preview demonstrating Stage 2 Markdown CRDT (`MdCrdt`) formatting using an absurd kitchen
+ * appliance manual.
+ */
+@Composable
+@Preview
+@DevelopmentEntryPoint
+public fun MdEditorPreview() {
+    val sampleMarkdown =
+        """
+        # Hyper-Quantum Bagel Defabricator 9000™
+
+        The **Hyper-Quantum Bagel Defabricator 9000™** is an *interdimensional* countertop appliance designed to toast, slice, and <u>sub-atomically reassemble</u> your breakfast across parallel realities. Say goodbye to ~~uneven browning and cold butter~~ forever with zero-point thermodynamic resonance.
+
+        For warranty inquiries and temporal displacement insurance, visit our [Customer Support Portal](https://quantum-kitchen.dev/support "Galactic Consumer Protection").
+
+        ---
+
+        ## Technical Specifications
+
+        The Defabricator operates on a dual-core `tachyon-induction` grid with continuous wave-function collapse.
+
+        ```json
+        {
+          "model": "HQBD-9000-XT",
+          "power_output": "1.21 Gigawatts",
+          "plasma_containment": "Nominal",
+          "multiverse_sync_mhz": 432.88
+        }
+        ```
+
+        ## Operating Instructions
+
+        1. Place a standard multi-grain or everything bagel into the primary containment hopper.
+        2. Select your desired target quantum state:
+           - Superposed Toasting (both crispy and doughy until observed)
+           - Retro-Causal Warmth (toasted five minutes before insertion)
+        3. Engage the gravitational clutch and wait for the auditory chime.
+
+        ### Pre-Toast Safety Checklist
+
+        - [x] Antimatter crumb tray securely locked
+        - [x] Cream cheese phase-inverter calibrated
+        - [ ] Pets and small time travelers safely relocated outside the 5-meter event horizon
+        - [ ] Temporal flux capacitor properly grounded
+
+        > [!WARNING]
+        > Do not operate in reverse-entropy mode while toasting frozen pastries. Past incidents resulted in warm wheat dough returning to harvest year 1994.
+
+        > [!TIP]
+        > Smear butter across the event horizon before initiating tachyon pulse for atomic-level spreadability.
+
+        > [!NOTE]
+        > Schmear viscosity may vary across dimensional timelines.
+
+        > "A triumph of domestic physics, though my kitchen now smells faintly of ozone and blueberry."
+        > — *Cosmic Cuisine Review*
+        """
+            .trimIndent()
+
+    val controller = remember {
+        val document = MarkdownCodec.parse("preview-peer", sampleMarkdown)
+        MdEditorController(document = document)
+    }
+
+    LavaTheme {
+        MdEditorView(
+            controller = controller,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 }
