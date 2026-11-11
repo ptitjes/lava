@@ -2,6 +2,8 @@ package io.github.ptitjes.lava
 
 import com.slack.circuit.test.FakeNavigator
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.format.mdld.insertMdld
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
@@ -95,6 +97,53 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertEquals("Persistent Note Content", reopenedText)
         } finally {
             recreatedGraph.close()
+        }
+    }
+
+    test("preserves document edits across close and reopen via DefaultWorkspaceBootstrapper") {
+        val dir = Files.createTempDirectory("lava-bootstrapper-profile").toFile().absolutePath
+
+        val initialGraph = JvmAppGraphs.create(dataDir = dir)
+        try {
+            val bootstrapper =
+                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(
+                    treeStore = initialGraph.treeStore,
+                    documentStore = initialGraph.documentStore,
+                )
+            val coords = bootstrapper.bootstrapIfNeeded(null, null)
+            assertNotNull(coords)
+            assertEquals("MainWorkspace", coords.rootId)
+            assertEquals("Welcome.md", coords.docId)
+
+            // User edits the document
+            val lease = initialGraph.documentStore.acquireLease("Welcome.md")
+            try {
+                val doc = lease.document as io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+                doc.edit(coalesce = false) {
+                    delete(0..<doc.currentRope.length)
+                    insertMdld(0, "# User Edited Title\n\nCustom user content that must not be lost.")
+                }
+            } finally {
+                lease.release()
+            }
+        } finally {
+            initialGraph.close()
+        }
+
+        // Reopen app on same directory
+        val reopenedGraph = JvmAppGraphs.create(dataDir = dir)
+        try {
+            val bootstrapper =
+                io.github.ptitjes.lava.ui.screens.workbench.DefaultWorkspaceBootstrapper(
+                    treeStore = reopenedGraph.treeStore,
+                    documentStore = reopenedGraph.documentStore,
+                )
+            bootstrapper.bootstrapIfNeeded(null, null)
+
+            val text = reopenedGraph.documentStore.readDocumentText("Welcome.md")
+            assertEquals("# User Edited Title\n\nCustom user content that must not be lost.", text)
+        } finally {
+            reopenedGraph.close()
         }
     }
 

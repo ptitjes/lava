@@ -29,6 +29,7 @@ public class DefaultWorkspaceBootstrapper(
         activeRootId: String?,
         activeDocId: String?,
     ): Coordinates? {
+        treeStore.refreshRoots()
         val roots = treeStore.roots.value
         if (roots.isEmpty()) {
             withContext(NonCancellable) {
@@ -58,6 +59,7 @@ public class DefaultWorkspaceBootstrapper(
         } else if (activeRootId == null || activeDocId == null) {
             val firstRoot = roots.first()
             val targetRootId = activeRootId ?: firstRoot.rootId
+            treeStore.docIdsForRoot(targetRootId)
             val treeNodes = treeStore.observeTree(targetRootId).value
             val firstDoc = treeNodes.filterIsInstance<TreeNodeItemState.DocRef>().firstOrNull()
             val targetDocId = activeDocId ?: firstDoc?.docId

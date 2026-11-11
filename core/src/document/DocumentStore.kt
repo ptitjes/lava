@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -522,6 +523,11 @@ public class LavaDocumentStore(
         if (remaining <= 0) {
             managed.evictionJob?.cancel()
             if (evictionTimeoutMs > 0L) {
+                scope.launch(dispatcher) {
+                    val _ = runCatching {
+                        flushPendingPersistence(managed, force = true)
+                    }
+                }
                 managed.evictionJob =
                     scope.launch(dispatcher) {
                         delay(evictionTimeoutMs)
@@ -533,7 +539,7 @@ public class LavaDocumentStore(
                                 managed.observationJob?.cancel()
                                 managed.debounceJob?.cancel()
                                 val _ = runCatching {
-                                    flushPendingPersistence(managed)
+                                    flushPendingPersistence(managed, force = true)
                                 }
                                 managedDocuments.update { current ->
                                     if (current[managed.docId] === managed) current - managed.docId
@@ -546,6 +552,11 @@ public class LavaDocumentStore(
             } else {
                 managed.observationJob?.cancel()
                 managed.debounceJob?.cancel()
+                val _ = runCatching {
+                    scope.launch(dispatcher) {
+                        flushPendingPersistence(managed, force = true)
+                    }
+                }
                 managedDocuments.update { current ->
                     if (current[managed.docId] === managed) current - managed.docId else current
                 }
@@ -852,6 +863,13 @@ public class LavaDocumentStore(
             managed.observationJob?.cancel()
             managed.evictionJob?.cancel()
             managed.debounceJob?.cancel()
+        }
+        val _ = runCatching {
+            runBlocking(dispatcher) {
+                for ((_, managed) in allManaged) {
+                    flushPendingPersistence(managed, force = true)
+                }
+            }
         }
         scope.cancel()
         managedDocuments.store(emptyMap())
