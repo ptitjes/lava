@@ -25,10 +25,7 @@ import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
 import io.github.ptitjes.lava.core.format.markdown.UnderlineTagParser
 import io.github.ptitjes.lava.core.format.markdown.applyParsedRichBlocksAtStart
 import io.github.ptitjes.lava.core.format.markdown.closeDelimiter
-import io.github.ptitjes.lava.core.format.markdown.extractFirstBlockMarkdownSource
-import io.github.ptitjes.lava.core.format.markdown.insertInitialParsedRichBlock
 import io.github.ptitjes.lava.core.format.markdown.insertParsedRichBlocks
-import io.github.ptitjes.lava.core.format.markdown.insertSubsequentParsedRichBlocks
 import io.github.ptitjes.lava.core.format.markdown.openDelimiter
 import io.github.ptitjes.lava.core.format.markdown.priority
 import org.intellij.markdown.IElementType
@@ -1169,10 +1166,19 @@ internal fun MdldRichTextEditor.insertMdld(
                 it.prefixDeclaration == null
         },
         mergeFirstBlockWhenNonEmpty = { existing, incoming ->
-            if (incoming.ld == null && incoming.prefixDeclaration == null) {
+            val nextKind =
+                if (existing.kind == BlockKind.Paragraph && incoming.kind != BlockKind.Paragraph) {
+                    incoming.kind
+                } else {
+                    null
+                }
+            if (nextKind == null && incoming.ld == null && incoming.prefixDeclaration == null) {
                 null
             } else {
                 var updatedAttrs = existing
+                if (nextKind != null) {
+                    updatedAttrs = updatedAttrs.withKind(nextKind)
+                }
                 val newLd = incoming.ld
                 if (newLd != null) {
                     val currentLd = updatedAttrs.ld
@@ -1186,71 +1192,6 @@ internal fun MdldRichTextEditor.insertMdld(
                 updatedAttrs
             }
         },
-    )
-}
-
-/**
- * Extract the substring representing the initial block(s) from [text] for fast synchronous parsing.
- */
-internal fun extractFirstBlockMdldSource(text: String): String {
-    val trimmed = text.trimStart()
-    if (trimmed.isEmpty()) return text
-    if (trimmed.startsWith("[") && text.indexOf('\n') != -1) {
-        val firstLine = text.substring(0, text.indexOf('\n'))
-        if (MDLDCodec.PREFIX_DECL_REGEX.matches(firstLine.trim())) {
-            return firstLine
-        }
-    }
-    return extractFirstBlockMarkdownSource(text)
-}
-
-/** Insert the initial pre-parsed MD-LD block and return the updated insertion cursor. */
-internal fun MdldRichTextEditor.insertInitialMdld(
-    index: Int,
-    firstBlock: ParsedMdldBlock,
-    hasSubsequentBlocks: Boolean,
-): Int {
-    return insertInitialParsedRichBlock<MdldBlock, MdldSpan>(
-        index = index,
-        firstBlock = firstBlock,
-        isEmptyDefaultBlock = {
-            it.kind == BlockKind.Paragraph &&
-                it.wrappers.isEmpty() &&
-                it.ld == null &&
-                it.prefixDeclaration == null
-        },
-        hasSubsequentBlocks = hasSubsequentBlocks,
-        mergeFirstBlockWhenNonEmpty = { existing: MdldBlock, incoming: MdldBlock ->
-            if (incoming.ld == null && incoming.prefixDeclaration == null) {
-                null
-            } else {
-                var updatedAttrs = existing
-                val newLd = incoming.ld
-                if (newLd != null) {
-                    val currentLd = updatedAttrs.ld
-                    val mergedLd = if (currentLd == null) newLd else currentLd.piece(newLd)
-                    updatedAttrs = updatedAttrs.withLd(mergedLd)
-                }
-                val newPrefix = incoming.prefixDeclaration
-                if (newPrefix != null) {
-                    updatedAttrs = updatedAttrs.withPrefix(newPrefix)
-                }
-                updatedAttrs
-            }
-        },
-    )
-}
-
-/**
- * Insert subsequent pre-parsed MD-LD blocks starting at [startIndex] and return the updated cursor.
- */
-internal fun MdldRichTextEditor.insertSubsequentMdld(
-    startIndex: Int,
-    subsequentBlocks: List<ParsedMdldBlock>,
-): Int {
-    return insertSubsequentParsedRichBlocks<MdldBlock, MdldSpan>(
-        startIndex = startIndex,
-        subsequentBlocks = subsequentBlocks,
     )
 }
 
