@@ -21,6 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private data class TestBlockAttr(
@@ -928,6 +929,35 @@ val RichTextRopeTest by testSuite {
                     }
                 }
             }
+        }
+    }
+
+    testSuite("BlockRange caching and blockIds set") {
+        test("blocks property caches list instance across accesses on immutable snapshot.") {
+            var rope: BTreeRichTextRope<TestBlockAttr, TestSpanAttr> =
+                BTreeRichTextRope.empty(TestBlockAttr("default"))
+            val rId = ReplicaId("peer-a")
+            var nextLamport = 1L
+            fun nextId(): FugueId = FugueId(nextLamport, rId, nextLamport++)
+
+            rope = rope.insertEntity(0, nextId(), RichTextItem.Text('A'))
+            val nl1 = nextId()
+            rope = rope.insertEntity(1, nl1, RichTextItem.Text('\n'))
+            val marker1 = nextId()
+            rope = rope.insertEntity(2, marker1, RichTextItem.BlockMarker)
+            rope = rope.insertEntity(3, nextId(), RichTextItem.Text('B'))
+
+            assertEquals(2, rope.blockCount)
+            val blocks1 = rope.blocks
+            val blocks2 = rope.blocks
+            assertSame(blocks1, blocks2)
+            assertEquals(setOf(BlockId.HEAD, BlockId(nl1)), rope.blockIds)
+
+            // Mutating rope yields a new snapshot with distinct cached blocks
+            val newRope = rope.insertEntity(4, nextId(), RichTextItem.Text('C'))
+            assertFalse(rope === newRope)
+            val blocks3 = newRope.blocks
+            assertSame(blocks3, newRope.blocks)
         }
     }
 }

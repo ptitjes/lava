@@ -16,6 +16,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 val MdEditorControllerTest by testSuite {
@@ -385,6 +387,46 @@ val MdEditorControllerTest by testSuite {
             assertEquals(BlockKind.CodeBlock("kotlin"), ctrl.rope.value.blockByIndex(0).attributes.kind)
             assertEquals("# Not A Heading\n**Not bold**", ctrl.rope.value.text())
             assertTrue(ctrl.rope.value.spans.isEmpty())
+
+            ctrl.close()
+        }
+    }
+
+    testSuite("MdEditorController table of contents updates") {
+        test("TOC updates correctly on document edits and activeTocEntry tracks cursor movement without recomputing TOC lists.") {
+            val doc = mdRichText("peer-a")
+            val ctrl = MdEditorController(document = doc)
+
+            ctrl.typeText("Title Section")
+            ctrl.toggleHeading(1)
+            ctrl.insertNewline()
+            ctrl.typeText("Some body text.")
+            ctrl.insertNewline()
+            ctrl.typeText("Sub Section")
+            ctrl.toggleHeading(2)
+            ctrl.insertNewline()
+            ctrl.typeText("Sub body text.")
+
+            assertEquals(2, ctrl.toc.value.size)
+            assertEquals("Title Section", ctrl.toc.value[0].title)
+            assertEquals("Sub Section", ctrl.toc.value[1].title)
+
+            val initialTocList = ctrl.toc.value
+            val initialTocTree = ctrl.tocTree.value
+
+            // Move cursor to start of document (before first heading body)
+            ctrl.setCollapsedCaret(0)
+            assertEquals("Title Section", ctrl.activeTocEntry.value?.title)
+            // Moving cursor should not recreate the TOC list or tree instances
+            assertSame(initialTocList, ctrl.toc.value)
+            assertSame(initialTocTree, ctrl.tocTree.value)
+
+            // Move cursor inside second heading section
+            val subHeadingOffset = ctrl.rope.value.blockByIndex(2).charRange.first
+            ctrl.setCollapsedCaret(subHeadingOffset)
+            assertEquals("Sub Section", ctrl.activeTocEntry.value?.title)
+            assertSame(initialTocList, ctrl.toc.value)
+            assertSame(initialTocTree, ctrl.tocTree.value)
 
             ctrl.close()
         }

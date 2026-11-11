@@ -189,6 +189,9 @@ public interface TextRope : CharSequence {
 
     val blocks: List<BlockRange>
 
+    public val blockIds: Set<BlockId>
+        get() = blocks.map { it.id }.toSet()
+
     fun blockById(blockId: BlockId): BlockRange?
 
     fun blockByIndex(blockIndex: Int): BlockRange

@@ -185,6 +185,14 @@ internal constructor(
     private fun blockAttrFor(blockId: BlockId): Block =
         blockAttributes[blockId] ?: defaultBlockAttributes
 
+    override val blockIds: Set<BlockId> by
+        lazy(LazyThreadSafetyMode.PUBLICATION) {
+            val set = HashSet<BlockId>(blockMarkerEntityIndexByBlockId.size + 1)
+            set.add(BlockId.HEAD)
+            set.addAll(blockMarkerEntityIndexByBlockId.keys)
+            set
+        }
+
     override fun createBlockRange(
         id: BlockId,
         blockIndex: Int,

@@ -119,6 +119,9 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     override val blocks: List<BlockRange>
         get() = currentRope.blocks
 
+    override val blockIds: Set<BlockId>
+        get() = currentRope.blockIds
+
     override fun blockByIndex(blockIndex: Int): BlockRange = currentRope.blockByIndex(blockIndex)
 
     override fun blockAt(index: Int): BlockRange = currentRope.blockAt(index)
@@ -301,6 +304,9 @@ internal abstract class BaseEditorTransaction<
 
     override val blocks: List<BlockRange>
         get() = workingRope.blocks
+
+    override val blockIds: Set<BlockId>
+        get() = workingRope.blockIds
 
     override fun blockByIndex(blockIndex: Int): BlockRange = workingRope.blockByIndex(blockIndex)
 
