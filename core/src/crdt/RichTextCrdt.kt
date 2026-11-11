@@ -420,12 +420,58 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         return EditResult(newState, Patch(delta), true)
     }
 
+    /** Mark multiple entities with [ids] as deleted by [replicaId]. */
+    public fun deleteByIds(
+        replicaId: ReplicaId,
+        ids: Collection<FugueId>,
+    ): EditResult<RichTextCrdt<Block, Span>, Boolean> {
+        if (ids.isEmpty()) return EditResult(this, Patch(empty()), false)
+        val (newFugue, patch) = fugue.deleteAll(replicaId, nextLamport(), ids)
+        val newState =
+            RichTextCrdt(
+                fugue = newFugue,
+                blockAttributes = blockAttributes,
+                spanAttributes = spanAttributes,
+            )
+        val delta =
+            RichTextCrdt<Block, Span>(
+                baseSequence = Fugue.empty(),
+                blockAttributes = AttributeMap.empty(),
+                spanAttributes = AttributeMap.empty(),
+                deletions = patch.delta,
+            )
+        return EditResult(newState, Patch(delta), true)
+    }
+
     /** Clear the deletion mark for an entity with [id] by [replicaId]. */
     public fun undeleteById(
         replicaId: ReplicaId,
         id: FugueId,
     ): EditResult<RichTextCrdt<Block, Span>, Boolean> {
         val (newFugue, patch) = fugue.undelete(replicaId, nextLamport(), id)
+        val newState =
+            RichTextCrdt(
+                fugue = newFugue,
+                blockAttributes = blockAttributes,
+                spanAttributes = spanAttributes,
+            )
+        val delta =
+            RichTextCrdt<Block, Span>(
+                baseSequence = Fugue.empty(),
+                blockAttributes = AttributeMap.empty(),
+                spanAttributes = AttributeMap.empty(),
+                deletions = patch.delta,
+            )
+        return EditResult(newState, Patch(delta), true)
+    }
+
+    /** Clear the deletion mark for multiple entities with [ids] by [replicaId]. */
+    public fun undeleteByIds(
+        replicaId: ReplicaId,
+        ids: Collection<FugueId>,
+    ): EditResult<RichTextCrdt<Block, Span>, Boolean> {
+        if (ids.isEmpty()) return EditResult(this, Patch(empty()), false)
+        val (newFugue, patch) = fugue.undeleteAll(replicaId, nextLamport(), ids)
         val newState =
             RichTextCrdt(
                 fugue = newFugue,

@@ -146,6 +146,32 @@ private constructor(
     }
 
     /**
+     * Record deletion intent for multiple element [ids] authored by [replicaId] at [lamport].
+     *
+     * @return updated [ReversibleDeletions] state and a minimal delta [Patch]
+     */
+    public fun deleteAll(
+        replicaId: ReplicaId,
+        lamport: Long,
+        ids: Collection<Id>,
+    ): Pair<ReversibleDeletions<Id>, Patch<ReversibleDeletions<Id>>> {
+        if (ids.isEmpty()) return this to Patch(empty())
+        val record = DeletionRecord(deleted = true, lamport = lamport)
+        val deltaRecords = HashMap<Id, Map<ReplicaId, DeletionRecord>>(ids.size)
+        for (id in ids) {
+            val currentPeerMap = records[id] ?: emptyMap()
+            val prevRecord = currentPeerMap[replicaId]
+            if (prevRecord == null || !prevRecord.deleted || prevRecord.lamport < lamport) {
+                deltaRecords[id] = mapOf(replicaId to record)
+            }
+        }
+        if (deltaRecords.isEmpty()) return this to Patch(empty())
+        val delta = ReversibleDeletions(deltaRecords)
+        val newState = piece(delta)
+        return newState to Patch(delta)
+    }
+
+    /**
      * Clear deletion intent for [id] authored by [replicaId] at [lamport].
      *
      * @return updated [ReversibleDeletions] state and a minimal delta [Patch]
@@ -163,6 +189,32 @@ private constructor(
 
         val record = DeletionRecord(deleted = false, lamport = lamport)
         val delta = of(id, replicaId, record)
+        val newState = piece(delta)
+        return newState to Patch(delta)
+    }
+
+    /**
+     * Clear deletion intent for multiple element [ids] authored by [replicaId] at [lamport].
+     *
+     * @return updated [ReversibleDeletions] state and a minimal delta [Patch]
+     */
+    public fun undeleteAll(
+        replicaId: ReplicaId,
+        lamport: Long,
+        ids: Collection<Id>,
+    ): Pair<ReversibleDeletions<Id>, Patch<ReversibleDeletions<Id>>> {
+        if (ids.isEmpty()) return this to Patch(empty())
+        val record = DeletionRecord(deleted = false, lamport = lamport)
+        val deltaRecords = HashMap<Id, Map<ReplicaId, DeletionRecord>>(ids.size)
+        for (id in ids) {
+            val currentPeerMap = records[id] ?: emptyMap()
+            val prevRecord = currentPeerMap[replicaId]
+            if (prevRecord != null && (prevRecord.deleted || prevRecord.lamport < lamport)) {
+                deltaRecords[id] = mapOf(replicaId to record)
+            }
+        }
+        if (deltaRecords.isEmpty()) return this to Patch(empty())
+        val delta = ReversibleDeletions(deltaRecords)
         val newState = piece(delta)
         return newState to Patch(delta)
     }

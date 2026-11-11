@@ -163,6 +163,24 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     }
 
     /**
+     * Execute an undo operation on the entire top [UndoGroup].
+     *
+     * Flushes any active group, pops the top [UndoGroup] from the undo stack, applies inversion via
+     * [invertGroup], and pushes the group to the redo stack.
+     *
+     * @param invertGroup function that inverts all operations in the popped group
+     * @return true if an undo group was processed, false if no undo group was available
+     */
+    public fun undoGroup(invertGroup: (List<O>) -> Unit): Boolean {
+        flushActiveGroup()
+        if (undoStack.isEmpty()) return false
+        val group = undoStack.removeAt(undoStack.size - 1)
+        invertGroup(group.operations)
+        redoStack.add(group)
+        return true
+    }
+
+    /**
      * Execute an undo operation.
      *
      * Flushes any active group, pops the top [UndoGroup] from the undo stack, applies inversion in
@@ -171,14 +189,27 @@ internal class UndoManager<O : UndoOperation<E>, E>(
      * @param invertOperation function that inverts an operation
      * @return true if an undo group was processed, false if no undo group was available
      */
-    public fun undo(invertOperation: (O) -> Unit): Boolean {
-        flushActiveGroup()
-        if (undoStack.isEmpty()) return false
-        val group = undoStack.removeAt(undoStack.size - 1)
-        for (i in group.operations.indices.reversed()) {
-            invertOperation(group.operations[i])
+    public fun undo(invertOperation: (O) -> Unit): Boolean = undoGroup { ops ->
+        for (i in ops.indices.reversed()) {
+            invertOperation(ops[i])
         }
-        redoStack.add(group)
+    }
+
+    /**
+     * Execute a redo operation on the entire top [UndoGroup].
+     *
+     * Pops the top [UndoGroup] from the redo stack, applies re-execution via [reapplyGroup], and
+     * pushes the group back to the undo stack.
+     *
+     * @param reapplyGroup function that re-applies all operations in the popped group
+     * @return true if a redo group was processed, false if no redo group was available
+     */
+    public fun redoGroup(reapplyGroup: (List<O>) -> Unit): Boolean {
+        flushActiveGroup()
+        if (redoStack.isEmpty()) return false
+        val group = redoStack.removeAt(redoStack.size - 1)
+        reapplyGroup(group.operations)
+        pushUndoGroup(group)
         return true
     }
 
@@ -191,15 +222,10 @@ internal class UndoManager<O : UndoOperation<E>, E>(
      * @param reapplyOperation function that re-applies an operation
      * @return true if a redo group was processed, false if no redo group was available
      */
-    public fun redo(reapplyOperation: (O) -> Unit): Boolean {
-        flushActiveGroup()
-        if (redoStack.isEmpty()) return false
-        val group = redoStack.removeAt(redoStack.size - 1)
-        for (op in group.operations) {
+    public fun redo(reapplyOperation: (O) -> Unit): Boolean = redoGroup { ops ->
+        for (op in ops) {
             reapplyOperation(op)
         }
-        pushUndoGroup(group)
-        return true
     }
 
     private fun pushUndoGroup(group: UndoGroup<O>) {

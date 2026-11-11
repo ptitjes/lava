@@ -199,6 +199,100 @@ val FugueBatchInsertionTest by testSuite {
         assertEquals(pasted, editor.text())
     }
 
+    test("High-volume 10,000 character paste, delete, undo, and redo in RichText and Text complete in milliseconds.") {
+        val largeBlock = buildString {
+            repeat(200) { i ->
+                append("Paragraph $i: Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n")
+            }
+        }
+        assertTrue(largeBlock.length > 10000)
+
+        val richEditor =
+            RichText<StylePayload, StylePayload>(
+                replicaId = peerA,
+                defaultBlockAttributes = StylePayload("default"),
+            )
+
+        // 1. High-volume paste in RichText
+        val pasteDuration = measureTime {
+            richEditor.edit(coalesce = false) {
+                insert(0, largeBlock)
+            }
+        }
+        assertEquals(largeBlock, richEditor.text())
+        assertTrue(pasteDuration.inWholeMilliseconds < 2000, "RichText 10k paste took ${pasteDuration.inWholeMilliseconds}ms")
+
+        // 2. High-volume undo of paste in RichText
+        val undoPasteDuration = measureTime {
+            assertTrue(richEditor.undo())
+        }
+        assertEquals("", richEditor.text())
+        assertTrue(undoPasteDuration.inWholeMilliseconds < 2000, "RichText 10k undo took ${undoPasteDuration.inWholeMilliseconds}ms")
+
+        // 3. High-volume redo of paste in RichText
+        val redoPasteDuration = measureTime {
+            assertTrue(richEditor.redo())
+        }
+        assertEquals(largeBlock, richEditor.text())
+        assertTrue(redoPasteDuration.inWholeMilliseconds < 2000, "RichText 10k redo took ${redoPasteDuration.inWholeMilliseconds}ms")
+
+        // 4. High-volume delete of 10,000 characters in RichText
+        val deleteDuration = measureTime {
+            richEditor.edit(coalesce = false) {
+                delete(0 until largeBlock.length)
+            }
+        }
+        assertEquals("", richEditor.text())
+        assertTrue(deleteDuration.inWholeMilliseconds < 2000, "RichText 10k delete took ${deleteDuration.inWholeMilliseconds}ms")
+
+        // 5. High-volume undo of delete in RichText
+        val undoDeleteDuration = measureTime {
+            assertTrue(richEditor.undo())
+        }
+        assertEquals(largeBlock, richEditor.text())
+        assertTrue(undoDeleteDuration.inWholeMilliseconds < 2000, "RichText 10k undo delete took ${undoDeleteDuration.inWholeMilliseconds}ms")
+
+        // 6. High-volume redo of delete in RichText
+        val redoDeleteDuration = measureTime {
+            assertTrue(richEditor.redo())
+        }
+        assertEquals("", richEditor.text())
+        assertTrue(redoDeleteDuration.inWholeMilliseconds < 2000, "RichText 10k redo delete took ${redoDeleteDuration.inWholeMilliseconds}ms")
+
+        // Test identical behavior and performance on plain Text editor
+        val textEditor = Text(replicaId = peerA)
+        textEditor.edit(coalesce = false) {
+            insert(0, largeBlock)
+        }
+        assertEquals(largeBlock, textEditor.text())
+
+        val textUndoDuration = measureTime {
+            assertTrue(textEditor.undo())
+        }
+        assertEquals("", textEditor.text())
+        assertTrue(textUndoDuration.inWholeMilliseconds < 2000, "Text 10k undo took ${textUndoDuration.inWholeMilliseconds}ms")
+
+        val textRedoDuration = measureTime {
+            assertTrue(textEditor.redo())
+        }
+        assertEquals(largeBlock, textEditor.text())
+        assertTrue(textRedoDuration.inWholeMilliseconds < 2000, "Text 10k redo took ${textRedoDuration.inWholeMilliseconds}ms")
+
+        val textDeleteDuration = measureTime {
+            textEditor.edit(coalesce = false) {
+                delete(0 until largeBlock.length)
+            }
+        }
+        assertEquals("", textEditor.text())
+        assertTrue(textDeleteDuration.inWholeMilliseconds < 2000, "Text 10k delete took ${textDeleteDuration.inWholeMilliseconds}ms")
+
+        val textUndoDelDuration = measureTime {
+            assertTrue(textEditor.undo())
+        }
+        assertEquals(largeBlock, textEditor.text())
+        assertTrue(textUndoDelDuration.inWholeMilliseconds < 2000, "Text 10k undo delete took ${textUndoDelDuration.inWholeMilliseconds}ms")
+    }
+
     test("toFugue divide-and-conquer correctly handles edge case list sizes.") {
         val emptyOps = emptyList<us.tractat.kuilt.crdt.FugueOp<Char>>()
         val emptyFugue = emptyOps.toFugue()

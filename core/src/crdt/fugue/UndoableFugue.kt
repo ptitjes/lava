@@ -218,6 +218,21 @@ public class UndoableFugue<V : Any>(
         return newState to patch
     }
 
+    /** Mark multiple element IDs as deleted by [replicaId] at [lamport]. */
+    public fun deleteAll(
+        replicaId: ReplicaId,
+        lamport: Long,
+        ids: Collection<FugueId>,
+    ): Pair<UndoableFugue<V>, Patch<ReversibleDeletions<FugueId>>> {
+        val (newDeletions, patch) = deletions.deleteAll(replicaId, lamport, ids)
+        val newState =
+            UndoableFugue(
+                baseSequence = baseSequence,
+                deletions = newDeletions,
+            )
+        return newState to patch
+    }
+
     /** Clear deletion intent for an element ID by [replicaId] at [lamport]. */
     public fun undelete(
         replicaId: ReplicaId,
@@ -225,6 +240,21 @@ public class UndoableFugue<V : Any>(
         id: FugueId,
     ): Pair<UndoableFugue<V>, Patch<ReversibleDeletions<FugueId>>> {
         val (newDeletions, patch) = deletions.undelete(replicaId, lamport, id)
+        val newState =
+            UndoableFugue(
+                baseSequence = baseSequence,
+                deletions = newDeletions,
+            )
+        return newState to patch
+    }
+
+    /** Clear deletion intent for multiple element IDs by [replicaId] at [lamport]. */
+    public fun undeleteAll(
+        replicaId: ReplicaId,
+        lamport: Long,
+        ids: Collection<FugueId>,
+    ): Pair<UndoableFugue<V>, Patch<ReversibleDeletions<FugueId>>> {
+        val (newDeletions, patch) = deletions.undeleteAll(replicaId, lamport, ids)
         val newState =
             UndoableFugue(
                 baseSequence = baseSequence,

@@ -303,29 +303,29 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             }
             val count = endExclusive - start
             val ts = clock()
-            // Delete from right to left so character index of remaining items stays `start +
-            // offset`
-            for (offset in (count - 1) downTo 0) {
-                val charIdx = start + offset
-                val entityIdx = workingRope.charIndexToEntityIndex(charIdx)
-                val entity = workingRope.tree[entityIdx]
-                val ch = (entity.item as? RichTextItem.Text)?.char ?: continue
 
-                // Check if this character is a block-splitting '\n' followed by an active
-                // BlockMarker
+            val idsToDelete = ArrayList<FugueId>(count)
+            val undoEntries = ArrayList<RichTextUndoEntry<Block, Span>>(count)
+
+            val startEntityIdx = workingRope.charIndexToEntityIndex(start)
+            val endEntityIdx = workingRope.charIndexToEntityIndex(endExclusive - 1)
+
+            var currentVisibleCharIdx = start
+            for (entityIdx in startEntityIdx..endEntityIdx) {
+                val entity = workingRope.tree[entityIdx]
+                if (entity.deleted) continue
+                val item = entity.item
+                if (item !is RichTextItem.Text) continue
+                val ch = item.char
+                val charIdx = currentVisibleCharIdx++
+
                 val activeMarkerId = findActiveBlockMarkerIdForNewline(entity.id)
                 if (activeMarkerId != null) {
                     val blockId = BlockId(entity.id)
                     val prevAttrs = workingState.blockAttributes[blockId]
-                    val res = workingState.deleteBlockBreak(replicaId, blockId, activeMarkerId)
-                    workingState = res.state
-                    workingRope =
-                        workingRope
-                            .setEntityDeletedAt(entityIdx, true)
-                            .setEntityDeleted(activeMarkerId, true)
-                    accumulatedDeltaDeletions =
-                        accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
-                    recordedEntries.add(
+                    idsToDelete.add(entity.id)
+                    idsToDelete.add(activeMarkerId)
+                    undoEntries.add(
                         RichTextUndoEntry(
                             editType = RichTextEditType.JOIN_BLOCK,
                             fugueId = entity.id,
@@ -338,12 +338,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         ),
                     )
                 } else {
-                    val res = workingState.deleteById(replicaId, entity.id)
-                    workingState = res.state
-                    workingRope = workingRope.setEntityDeletedAt(entityIdx, true)
-                    accumulatedDeltaDeletions =
-                        accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
-                    recordedEntries.add(
+                    idsToDelete.add(entity.id)
+                    undoEntries.add(
                         RichTextUndoEntry(
                             editType = RichTextEditType.DELETE_TEXT,
                             fugueId = entity.id,
@@ -352,6 +348,25 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             timestamp = ts,
                         ),
                     )
+                }
+            }
+
+            if (idsToDelete.isNotEmpty()) {
+                val res = workingState.deleteByIds(replicaId, idsToDelete)
+                workingState = res.state
+                accumulatedDeltaDeletions =
+                    accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
+                workingRope =
+                    BTreeRichTextRope.fromBaseAndDeletions(
+                        baseSequence = workingState.baseSequence,
+                        deletions = workingState.deletions,
+                        defaultBlockAttributes = defaultBlockAttributes,
+                        blockAttributes = workingState.blockAttributes.entries,
+                        spanAttributes = workingState.spanAttributes.entries,
+                        minDegree = workingRope.tree.minDegree,
+                    )
+                for (i in undoEntries.indices.reversed()) {
+                    recordedEntries.add(undoEntries[i])
                 }
             }
             pruneEmptySemanticSpans()
@@ -854,178 +869,204 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
         var modified = false
 
-        val success = undoManager.undo { entry ->
-            when (entry.editType) {
-                RichTextEditType.INSERT_TEXT -> {
-                    val id = entry.fugueId ?: return@undo
-                    val result = workingState.deleteById(replicaId, id)
-                    workingState = result.state
-                    workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.DELETE_TEXT -> {
-                    val id = entry.fugueId ?: return@undo
-                    val result = workingState.undeleteById(replicaId, id)
-                    workingState = result.state
-                    workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.SPLIT_BLOCK -> {
-                    val bId = entry.blockId ?: return@undo
-                    val mId = entry.markerId ?: return@undo
-                    val result = workingState.deleteBlockBreak(replicaId, bId, mId)
-                    workingState = result.state
-                    workingRope =
-                        workingRope
-                            .setEntityDeleted(bId.id, workingState.isDeleted(bId.id))
-                            .setEntityDeleted(mId, workingState.isDeleted(mId))
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.JOIN_BLOCK -> {
-                    val bId = entry.blockId ?: return@undo
-                    val mId = entry.markerId ?: return@undo
-                    val result =
-                        workingState.undeleteBlockBreak(
-                            replicaId,
-                            bId,
-                            mId,
-                            entry.previousBlockAttributes,
-                        )
-                    workingState = result.state
-                    workingRope =
-                        workingRope
-                            .setEntityDeleted(bId.id, workingState.isDeleted(bId.id))
-                            .setEntityDeleted(mId, workingState.isDeleted(mId))
-                    val restoredAttr =
-                        workingState.blockAttributes[bId] ?: entry.previousBlockAttributes
-                    if (restoredAttr != null) {
-                        workingRope = workingRope.withBlockAttributes(bId, restoredAttr)
+        val success = undoManager.undoGroup { entries ->
+            val idAction =
+                LinkedHashMap<FugueId, Boolean>() // true = was inserted, false = was deleted
+
+            for (entry in entries) {
+                when (entry.editType) {
+                    RichTextEditType.INSERT_TEXT -> {
+                        entry.fugueId?.let { id ->
+                            if (!idAction.containsKey(id)) idAction[id] = true
+                        }
                     }
-                    accumulatedBlockAttrs =
-                        accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.UPDATE_BLOCK -> {
-                    val bId = entry.blockId ?: return@undo
-                    val prevAttr = entry.previousBlockAttributes
-                    val restoredAttr: Block? =
-                        when (prevAttr) {
-                            is BlockAttributes -> {
-                                val currentAttr =
-                                    workingState.blockAttributes[bId] as? BlockAttributes
-                                val nextLamp =
-                                    maxOf(
-                                        workingState.maxLamport(),
-                                        currentAttr?.lamport ?: 0L,
-                                        prevAttr.lamport,
-                                    ) + 1L
-                                BlockAttributes(
-                                    kind = prevAttr.kind,
-                                    wrappers = prevAttr.wrappers,
-                                    lamport = nextLamp,
-                                    replicaId = replicaId,
-                                )
-                                    as Block
+                    RichTextEditType.DELETE_TEXT -> {
+                        entry.fugueId?.let { id ->
+                            if (!idAction.containsKey(id)) idAction[id] = false
+                        }
+                    }
+                    RichTextEditType.SPLIT_BLOCK -> {
+                        entry.blockId?.let { b ->
+                            if (!idAction.containsKey(b.id)) idAction[b.id] = true
+                        }
+                        entry.markerId?.let { m ->
+                            if (!idAction.containsKey(m)) idAction[m] = true
+                        }
+                    }
+                    RichTextEditType.JOIN_BLOCK -> {
+                        entry.blockId?.let { b ->
+                            if (!idAction.containsKey(b.id)) idAction[b.id] = false
+                        }
+                        entry.markerId?.let { m ->
+                            if (!idAction.containsKey(m)) idAction[m] = false
+                        }
+                    }
+                    RichTextEditType.FORMAT_SPAN -> {
+                        val sId = entry.spanId
+                        if (sId != null) {
+                            val anchorPair = workingRope.spanAnchorsById[sId]
+                            anchorPair?.startIds?.forEach {
+                                if (!idAction.containsKey(it)) idAction[it] = true
                             }
-                            is MdldBlock -> {
-                                val currentAttr = workingState.blockAttributes[bId] as? MdldBlock
-                                val nextLamp =
-                                    maxOf(
-                                        workingState.maxLamport(),
-                                        currentAttr?.lamport ?: 0L,
-                                        prevAttr.lamport,
-                                    ) + 1L
-                                MdldBlock(
-                                    markdown =
-                                        BlockAttributes(
-                                            kind = prevAttr.kind,
-                                            wrappers = prevAttr.wrappers,
-                                            lamport = nextLamp,
-                                            replicaId = replicaId,
-                                        ),
-                                    ldRegister = LWWRegister(prevAttr.ld, nextLamp, replicaId),
-                                    prefixRegister =
-                                        LWWRegister(
-                                            prevAttr.prefixDeclaration,
-                                            nextLamp,
-                                            replicaId,
-                                        ),
-                                )
-                                    as Block
+                            anchorPair?.endIds?.forEach {
+                                if (!idAction.containsKey(it)) idAction[it] = true
                             }
-                            else -> prevAttr
-                        }
-                    val result = workingState.setBlock(bId, restoredAttr)
-                    workingState = result.state
-                    workingRope =
-                        workingRope.withBlockAttributes(bId, restoredAttr ?: defaultBlockAttributes)
-                    accumulatedBlockAttrs =
-                        accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
-                    modified = true
-                }
-                RichTextEditType.FORMAT_SPAN -> {
-                    val sId = entry.spanId ?: return@undo
-                    val anchorPair = workingRope.spanAnchorsById[sId]
-                    val result = workingState.deleteAnchorPair(replicaId, sId)
-                    workingState = result.state
-                    if (anchorPair != null) {
-                        for (id in anchorPair.startIds) {
-                            workingRope =
-                                workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                        }
-                        for (id in anchorPair.endIds) {
-                            workingRope =
-                                workingRope.setEntityDeleted(id, workingState.isDeleted(id))
                         }
                     }
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.UNFORMAT_SPAN -> {
-                    val sId = entry.spanId ?: return@undo
-                    val anchorPair = workingRope.spanAnchorsById[sId]
-                    val result =
-                        workingState.reviveAnchorPair(replicaId, sId, entry.previousSpanAttributes)
-                    workingState = result.state
-                    if (anchorPair != null) {
-                        for (id in anchorPair.startIds) {
-                            workingRope =
-                                workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                        }
-                        for (id in anchorPair.endIds) {
-                            workingRope =
-                                workingRope.setEntityDeleted(id, workingState.isDeleted(id))
+                    RichTextEditType.UNFORMAT_SPAN -> {
+                        val sId = entry.spanId
+                        if (sId != null) {
+                            val anchorPair = workingRope.spanAnchorsById[sId]
+                            anchorPair?.startIds?.forEach {
+                                if (!idAction.containsKey(it)) idAction[it] = false
+                            }
+                            anchorPair?.endIds?.forEach {
+                                if (!idAction.containsKey(it)) idAction[it] = false
+                            }
                         }
                     }
-                    val restoredSpan =
-                        workingState.spanAttributes[sId] ?: entry.previousSpanAttributes
-                    if (restoredSpan != null) {
-                        workingRope = workingRope.withSpanAttributes(sId, restoredSpan)
-                    }
-                    accumulatedSpanAttrs =
-                        accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
+                    else -> {}
                 }
-                RichTextEditType.UPDATE_SPAN -> {
-                    val sId = entry.spanId ?: return@undo
-                    val prevSpan = entry.previousSpanAttributes
-                    val result = workingState.setSpan(sId, prevSpan)
-                    workingState = result.state
-                    workingRope =
+            }
+
+            val idsToDelete = ArrayList<FugueId>()
+            val idsToUndelete = ArrayList<FugueId>()
+            for ((id, inserted) in idAction) {
+                if (inserted) {
+                    idsToDelete.add(id)
+                } else {
+                    idsToUndelete.add(id)
+                }
+                modified = true
+            }
+
+            for (i in entries.indices.reversed()) {
+                val entry = entries[i]
+                when (entry.editType) {
+                    RichTextEditType.JOIN_BLOCK -> {
+                        val bId = entry.blockId ?: continue
+                        if (entry.previousBlockAttributes != null) {
+                            val (newBlockAttrs, deltaBlock) =
+                                workingState.blockAttributes.put(
+                                    bId,
+                                    entry.previousBlockAttributes,
+                                )
+                            workingState =
+                                RichTextCrdt(
+                                    fugue = workingState.fugue,
+                                    blockAttributes = newBlockAttrs,
+                                    spanAttributes = workingState.spanAttributes,
+                                )
+                            accumulatedBlockAttrs = accumulatedBlockAttrs.piece(deltaBlock)
+                        }
+                        modified = true
+                    }
+                    RichTextEditType.UPDATE_BLOCK -> {
+                        val bId = entry.blockId ?: continue
+                        val prevAttr = entry.previousBlockAttributes
+                        val restoredAttr: Block? =
+                            when (prevAttr) {
+                                is BlockAttributes -> {
+                                    val currentAttr =
+                                        workingState.blockAttributes[bId] as? BlockAttributes
+                                    val nextLamp =
+                                        maxOf(
+                                            workingState.maxLamport(),
+                                            currentAttr?.lamport ?: 0L,
+                                            prevAttr.lamport,
+                                        ) + 1L
+                                    BlockAttributes(
+                                        kind = prevAttr.kind,
+                                        wrappers = prevAttr.wrappers,
+                                        lamport = nextLamp,
+                                        replicaId = replicaId,
+                                    )
+                                        as Block
+                                }
+                                is MdldBlock -> {
+                                    val currentAttr =
+                                        workingState.blockAttributes[bId] as? MdldBlock
+                                    val nextLamp =
+                                        maxOf(
+                                            workingState.maxLamport(),
+                                            currentAttr?.lamport ?: 0L,
+                                            prevAttr.lamport,
+                                        ) + 1L
+                                    MdldBlock(
+                                        markdown =
+                                            BlockAttributes(
+                                                kind = prevAttr.kind,
+                                                wrappers = prevAttr.wrappers,
+                                                lamport = nextLamp,
+                                                replicaId = replicaId,
+                                            ),
+                                        ldRegister = LWWRegister(prevAttr.ld, nextLamp, replicaId),
+                                        prefixRegister =
+                                            LWWRegister(
+                                                prevAttr.prefixDeclaration,
+                                                nextLamp,
+                                                replicaId,
+                                            ),
+                                    )
+                                        as Block
+                                }
+                                else -> prevAttr
+                            }
+                        val result = workingState.setBlock(bId, restoredAttr)
+                        workingState = result.state
+                        accumulatedBlockAttrs =
+                            accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
+                        modified = true
+                    }
+                    RichTextEditType.UNFORMAT_SPAN -> {
+                        val sId = entry.spanId ?: continue
+                        val prevSpan = entry.previousSpanAttributes
                         if (prevSpan != null) {
-                            workingRope.withSpanAttributes(sId, prevSpan)
-                        } else {
-                            workingRope.withSpanAttributesMap(workingRope.spanAttributes - sId)
+                            val (newSpanAttrs, deltaSpan) =
+                                workingState.spanAttributes.put(sId, prevSpan)
+                            workingState =
+                                RichTextCrdt(
+                                    fugue = workingState.fugue,
+                                    blockAttributes = workingState.blockAttributes,
+                                    spanAttributes = newSpanAttrs,
+                                )
+                            accumulatedSpanAttrs = accumulatedSpanAttrs.piece(deltaSpan)
                         }
-                    accumulatedSpanAttrs =
-                        accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
-                    modified = true
+                        modified = true
+                    }
+                    RichTextEditType.UPDATE_SPAN -> {
+                        val sId = entry.spanId ?: continue
+                        val prevSpan = entry.previousSpanAttributes
+                        val result = workingState.setSpan(sId, prevSpan)
+                        workingState = result.state
+                        accumulatedSpanAttrs =
+                            accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
+                        modified = true
+                    }
+                    else -> {}
                 }
+            }
+
+            if (idsToDelete.isNotEmpty()) {
+                val delRes = workingState.deleteByIds(replicaId, idsToDelete)
+                workingState = delRes.state
+                accumulatedDeletions = accumulatedDeletions.piece(delRes.patch.delta.deletions)
+            }
+            if (idsToUndelete.isNotEmpty()) {
+                val undelRes = workingState.undeleteByIds(replicaId, idsToUndelete)
+                workingState = undelRes.state
+                accumulatedDeletions = accumulatedDeletions.piece(undelRes.patch.delta.deletions)
+            }
+            if (modified) {
+                workingRope =
+                    BTreeRichTextRope.fromBaseAndDeletions(
+                        baseSequence = workingState.baseSequence,
+                        deletions = workingState.deletions,
+                        defaultBlockAttributes = defaultBlockAttributes,
+                        blockAttributes = workingState.blockAttributes.entries,
+                        spanAttributes = workingState.spanAttributes.entries,
+                        minDegree = workingRope.tree.minDegree,
+                    )
             }
         }
 
@@ -1054,172 +1095,183 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         var accumulatedDeletions = ReversibleDeletions.empty<FugueId>()
         var modified = false
 
-        val success = undoManager.redo { entry ->
-            when (entry.editType) {
-                RichTextEditType.INSERT_TEXT -> {
-                    val id = entry.fugueId ?: return@redo
-                    val result = workingState.undeleteById(replicaId, id)
-                    workingState = result.state
-                    workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.DELETE_TEXT -> {
-                    val id = entry.fugueId ?: return@redo
-                    val result = workingState.deleteById(replicaId, id)
-                    workingState = result.state
-                    workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.SPLIT_BLOCK -> {
-                    val bId = entry.blockId ?: return@redo
-                    val mId = entry.markerId ?: return@redo
-                    val result =
-                        workingState.undeleteBlockBreak(
-                            replicaId,
-                            bId,
-                            mId,
-                            entry.newBlockAttributes,
-                        )
-                    workingState = result.state
-                    workingRope =
-                        workingRope
-                            .setEntityDeleted(bId.id, workingState.isDeleted(bId.id))
-                            .setEntityDeleted(mId, workingState.isDeleted(mId))
-                    val restoredAttr = workingState.blockAttributes[bId] ?: entry.newBlockAttributes
-                    if (restoredAttr != null) {
-                        workingRope = workingRope.withBlockAttributes(bId, restoredAttr)
+        val success = undoManager.redoGroup { entries ->
+            val idAction =
+                LinkedHashMap<FugueId, Boolean>() // true = was inserted, false = was deleted
+
+            for (entry in entries) {
+                when (entry.editType) {
+                    RichTextEditType.INSERT_TEXT -> {
+                        entry.fugueId?.let { id -> idAction[id] = true }
                     }
-                    accumulatedBlockAttrs =
-                        accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
+                    RichTextEditType.DELETE_TEXT -> {
+                        entry.fugueId?.let { id -> idAction[id] = false }
+                    }
+                    RichTextEditType.SPLIT_BLOCK -> {
+                        entry.blockId?.let { b -> idAction[b.id] = true }
+                        entry.markerId?.let { m -> idAction[m] = true }
+                    }
+                    RichTextEditType.JOIN_BLOCK -> {
+                        entry.blockId?.let { b -> idAction[b.id] = false }
+                        entry.markerId?.let { m -> idAction[m] = false }
+                    }
+                    RichTextEditType.FORMAT_SPAN -> {
+                        val sId = entry.spanId
+                        if (sId != null) {
+                            val anchorPair = workingRope.spanAnchorsById[sId]
+                            anchorPair?.startIds?.forEach { idAction[it] = true }
+                            anchorPair?.endIds?.forEach { idAction[it] = true }
+                        }
+                    }
+                    RichTextEditType.UNFORMAT_SPAN -> {
+                        val sId = entry.spanId
+                        if (sId != null) {
+                            val anchorPair = workingRope.spanAnchorsById[sId]
+                            anchorPair?.startIds?.forEach { idAction[it] = false }
+                            anchorPair?.endIds?.forEach { idAction[it] = false }
+                        }
+                    }
+                    else -> {}
                 }
-                RichTextEditType.JOIN_BLOCK -> {
-                    val bId = entry.blockId ?: return@redo
-                    val mId = entry.markerId ?: return@redo
-                    val result = workingState.deleteBlockBreak(replicaId, bId, mId)
-                    workingState = result.state
-                    workingRope =
-                        workingRope
-                            .setEntityDeleted(bId.id, workingState.isDeleted(bId.id))
-                            .setEntityDeleted(mId, workingState.isDeleted(mId))
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
+            }
+
+            val idsToDelete = ArrayList<FugueId>()
+            val idsToUndelete = ArrayList<FugueId>()
+            for ((id, inserted) in idAction) {
+                if (inserted) {
+                    idsToUndelete.add(id)
+                } else {
+                    idsToDelete.add(id)
                 }
-                RichTextEditType.UPDATE_BLOCK -> {
-                    val bId = entry.blockId ?: return@redo
-                    val newAttr = entry.newBlockAttributes
-                    val restoredAttr: Block? =
-                        when (newAttr) {
-                            is BlockAttributes -> {
-                                val currentAttr =
-                                    workingState.blockAttributes[bId] as? BlockAttributes
-                                val nextLamp =
-                                    maxOf(
-                                        workingState.maxLamport(),
-                                        currentAttr?.lamport ?: 0L,
-                                        newAttr.lamport,
-                                    ) + 1L
-                                BlockAttributes(
-                                    kind = newAttr.kind,
-                                    wrappers = newAttr.wrappers,
-                                    lamport = nextLamp,
-                                    replicaId = replicaId,
+                modified = true
+            }
+
+            for (entry in entries) {
+                when (entry.editType) {
+                    RichTextEditType.SPLIT_BLOCK -> {
+                        val bId = entry.blockId ?: continue
+                        if (entry.newBlockAttributes != null) {
+                            val (newBlockAttrs, deltaBlock) =
+                                workingState.blockAttributes.put(
+                                    bId,
+                                    entry.newBlockAttributes,
                                 )
-                                    as Block
-                            }
-                            is MdldBlock -> {
-                                val currentAttr = workingState.blockAttributes[bId] as? MdldBlock
-                                val nextLamp =
-                                    maxOf(
-                                        workingState.maxLamport(),
-                                        currentAttr?.lamport ?: 0L,
-                                        newAttr.lamport,
-                                    ) + 1L
-                                MdldBlock(
-                                    markdown =
-                                        BlockAttributes(
-                                            kind = newAttr.kind,
-                                            wrappers = newAttr.wrappers,
-                                            lamport = nextLamp,
-                                            replicaId = replicaId,
-                                        ),
-                                    ldRegister = LWWRegister(newAttr.ld, nextLamp, replicaId),
-                                    prefixRegister =
-                                        LWWRegister(newAttr.prefixDeclaration, nextLamp, replicaId),
+                            workingState =
+                                RichTextCrdt(
+                                    fugue = workingState.fugue,
+                                    blockAttributes = newBlockAttrs,
+                                    spanAttributes = workingState.spanAttributes,
                                 )
-                                    as Block
+                            accumulatedBlockAttrs = accumulatedBlockAttrs.piece(deltaBlock)
+                        }
+                        modified = true
+                    }
+                    RichTextEditType.UPDATE_BLOCK -> {
+                        val bId = entry.blockId ?: continue
+                        val newAttr = entry.newBlockAttributes
+                        val restoredAttr: Block? =
+                            when (newAttr) {
+                                is BlockAttributes -> {
+                                    val currentAttr =
+                                        workingState.blockAttributes[bId] as? BlockAttributes
+                                    val nextLamp =
+                                        maxOf(
+                                            workingState.maxLamport(),
+                                            currentAttr?.lamport ?: 0L,
+                                            newAttr.lamport,
+                                        ) + 1L
+                                    BlockAttributes(
+                                        kind = newAttr.kind,
+                                        wrappers = newAttr.wrappers,
+                                        lamport = nextLamp,
+                                        replicaId = replicaId,
+                                    )
+                                        as Block
+                                }
+                                is MdldBlock -> {
+                                    val currentAttr =
+                                        workingState.blockAttributes[bId] as? MdldBlock
+                                    val nextLamp =
+                                        maxOf(
+                                            workingState.maxLamport(),
+                                            currentAttr?.lamport ?: 0L,
+                                            newAttr.lamport,
+                                        ) + 1L
+                                    MdldBlock(
+                                        markdown =
+                                            BlockAttributes(
+                                                kind = newAttr.kind,
+                                                wrappers = newAttr.wrappers,
+                                                lamport = nextLamp,
+                                                replicaId = replicaId,
+                                            ),
+                                        ldRegister = LWWRegister(newAttr.ld, nextLamp, replicaId),
+                                        prefixRegister =
+                                            LWWRegister(
+                                                newAttr.prefixDeclaration,
+                                                nextLamp,
+                                                replicaId,
+                                            ),
+                                    )
+                                        as Block
+                                }
+                                else -> newAttr
                             }
-                            else -> newAttr
-                        }
-                    val result = workingState.setBlock(bId, restoredAttr)
-                    workingState = result.state
-                    workingRope =
-                        workingRope.withBlockAttributes(bId, restoredAttr ?: defaultBlockAttributes)
-                    accumulatedBlockAttrs =
-                        accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
-                    modified = true
-                }
-                RichTextEditType.FORMAT_SPAN -> {
-                    val sId = entry.spanId ?: return@redo
-                    val anchorPair = workingRope.spanAnchorsById[sId]
-                    val result =
-                        workingState.reviveAnchorPair(replicaId, sId, entry.newSpanAttributes)
-                    workingState = result.state
-                    if (anchorPair != null) {
-                        for (id in anchorPair.startIds) {
-                            workingRope =
-                                workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                        }
-                        for (id in anchorPair.endIds) {
-                            workingRope =
-                                workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                        }
+                        val result = workingState.setBlock(bId, restoredAttr)
+                        workingState = result.state
+                        accumulatedBlockAttrs =
+                            accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
+                        modified = true
                     }
-                    val restoredSpan = workingState.spanAttributes[sId] ?: entry.newSpanAttributes
-                    if (restoredSpan != null) {
-                        workingRope = workingRope.withSpanAttributes(sId, restoredSpan)
-                    }
-                    accumulatedSpanAttrs =
-                        accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.UNFORMAT_SPAN -> {
-                    val sId = entry.spanId ?: return@redo
-                    val anchorPair = workingRope.spanAnchorsById[sId]
-                    val result = workingState.deleteAnchorPair(replicaId, sId)
-                    workingState = result.state
-                    if (anchorPair != null) {
-                        for (id in anchorPair.startIds) {
-                            workingRope =
-                                workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                        }
-                        for (id in anchorPair.endIds) {
-                            workingRope =
-                                workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                        }
-                    }
-                    accumulatedDeletions = accumulatedDeletions.piece(result.patch.delta.deletions)
-                    modified = true
-                }
-                RichTextEditType.UPDATE_SPAN -> {
-                    val sId = entry.spanId ?: return@redo
-                    val newSpan = entry.newSpanAttributes
-                    val result = workingState.setSpan(sId, newSpan)
-                    workingState = result.state
-                    workingRope =
+                    RichTextEditType.FORMAT_SPAN -> {
+                        val sId = entry.spanId ?: continue
+                        val newSpan = entry.newSpanAttributes
                         if (newSpan != null) {
-                            workingRope.withSpanAttributes(sId, newSpan)
-                        } else {
-                            workingRope.withSpanAttributesMap(workingRope.spanAttributes - sId)
+                            val (newSpanAttrs, deltaSpan) =
+                                workingState.spanAttributes.put(sId, newSpan)
+                            workingState =
+                                RichTextCrdt(
+                                    fugue = workingState.fugue,
+                                    blockAttributes = workingState.blockAttributes,
+                                    spanAttributes = newSpanAttrs,
+                                )
+                            accumulatedSpanAttrs = accumulatedSpanAttrs.piece(deltaSpan)
                         }
-                    accumulatedSpanAttrs =
-                        accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
-                    modified = true
+                        modified = true
+                    }
+                    RichTextEditType.UPDATE_SPAN -> {
+                        val sId = entry.spanId ?: continue
+                        val newSpan = entry.newSpanAttributes
+                        val result = workingState.setSpan(sId, newSpan)
+                        workingState = result.state
+                        accumulatedSpanAttrs =
+                            accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
+                        modified = true
+                    }
+                    else -> {}
                 }
+            }
+
+            if (idsToDelete.isNotEmpty()) {
+                val delRes = workingState.deleteByIds(replicaId, idsToDelete)
+                workingState = delRes.state
+                accumulatedDeletions = accumulatedDeletions.piece(delRes.patch.delta.deletions)
+            }
+            if (idsToUndelete.isNotEmpty()) {
+                val undelRes = workingState.undeleteByIds(replicaId, idsToUndelete)
+                workingState = undelRes.state
+                accumulatedDeletions = accumulatedDeletions.piece(undelRes.patch.delta.deletions)
+            }
+            if (modified) {
+                workingRope =
+                    BTreeRichTextRope.fromBaseAndDeletions(
+                        baseSequence = workingState.baseSequence,
+                        deletions = workingState.deletions,
+                        defaultBlockAttributes = defaultBlockAttributes,
+                        blockAttributes = workingState.blockAttributes.entries,
+                        spanAttributes = workingState.spanAttributes.entries,
+                        minDegree = workingRope.tree.minDegree,
+                    )
             }
         }
 
