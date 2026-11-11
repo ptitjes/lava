@@ -30,6 +30,7 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
+import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.storage.getOrLoadMdDocument
 import io.github.ptitjes.lava.core.storage.getOrLoadMdldDocument
 import io.github.ptitjes.lava.core.storage.getOrLoadTextDocument
@@ -140,6 +141,12 @@ public interface DocumentStore : AutoCloseable {
     /** Explicitly persist document state to [DurableStore]. */
     public suspend fun saveDocument(docId: String)
 
+    /**
+     * Immediately flush any pending debounced persistence or quad extraction for [docId] or all
+     * documents.
+     */
+    public suspend fun flush(docId: String? = null) {}
+
     /** Merge a remote binary state into [docId]. */
     public suspend fun mergeRemoteDocumentState(docId: String, remoteBytes: ByteArray): Boolean
 
@@ -184,11 +191,13 @@ public class LavaDocumentStore(
     public val store: DurableStore,
     public val peerId: String = "peer-default",
     public val evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
+    public val debounceTimeoutMs: Long = DEFAULT_DEBOUNCE_TIMEOUT_MS,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : DocumentStore {
 
     public companion object {
         public const val DEFAULT_EVICTION_TIMEOUT_MS: Long = 30_000L
+        public const val DEFAULT_DEBOUNCE_TIMEOUT_MS: Long = 150L
         private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
@@ -204,6 +213,7 @@ public class LavaDocumentStore(
         store = store,
         peerId = peerId,
         evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
+        debounceTimeoutMs = DEFAULT_DEBOUNCE_TIMEOUT_MS,
         dispatcher = dispatcher,
     )
 
@@ -222,7 +232,7 @@ public class LavaDocumentStore(
     override val activeLeases: StateFlow<Set<String>> = _activeLeases.asStateFlow()
 
     private fun updateActiveLeases() {
-        _activeLeases.value = managedDocuments.load().filterValues { it.refCount.load() > 0 }.keys
+        _activeLeases.value = managedDocuments.load().keys
     }
 
     private class ManagedDocument(
@@ -232,6 +242,10 @@ public class LavaDocumentStore(
         val refCount: AtomicReference<Int> = AtomicReference(0),
         var evictionJob: Job? = null,
         var observationJob: Job? = null,
+        var debounceJob: Job? = null,
+        val hasPendingPersistence: AtomicReference<Boolean> = AtomicReference(false),
+        val hasPendingRemoteChange: AtomicReference<Boolean> = AtomicReference(false),
+        val lastPersistedLamportClock: AtomicReference<Long> = AtomicReference(-1L),
     )
 
     private val managedDocuments = AtomicReference<Map<String, ManagedDocument>>(emptyMap())
@@ -263,10 +277,11 @@ public class LavaDocumentStore(
                 document = doc,
                 refCount = AtomicReference(0),
             )
+        managed.lastPersistedLamportClock.store(doc.lamportClock)
         managed.observationJob =
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 doc.rope.collect {
-                    persistAndEmit(managed, isRemote = false)
+                    scheduleDebouncedPersistence(managed, isRemote = false)
                 }
             }
         while (true) {
@@ -274,6 +289,7 @@ public class LavaDocumentStore(
             val entry = current[docId]
             if (entry != null) return entry.document
             if (managedDocuments.compareAndSet(current, current + (docId to managed))) {
+                updateActiveLeases()
                 break
             }
         }
@@ -283,18 +299,21 @@ public class LavaDocumentStore(
                     val loaded = loadTextDocument(store, docId, peerId)
                     if (loaded != null && doc is Text) {
                         doc.piece(loaded.currentState)
+                        managed.lastPersistedLamportClock.store(doc.lamportClock)
                     }
                 }
                 DocTypeIds.MARKDOWN -> {
                     val loaded = loadMdDocument(store, docId, repId)
                     if (loaded != null && doc is RichText<*, *>) {
                         @Suppress("UNCHECKED_CAST") (doc as MdRichText).piece(loaded.currentState)
+                        managed.lastPersistedLamportClock.store(doc.lamportClock)
                     }
                 }
                 else -> {
                     val loaded = loadMdldDocument(store, docId, repId)
                     if (loaded != null && doc is RichText<*, *>) {
                         @Suppress("UNCHECKED_CAST") (doc as MdldRichText).piece(loaded.currentState)
+                        managed.lastPersistedLamportClock.store(doc.lamportClock)
                     }
                 }
             }
@@ -321,6 +340,16 @@ public class LavaDocumentStore(
                 .getOrNull()
             if (meta != null && meta.docTypeId.isNotBlank()) return meta.docTypeId
         }
+
+        val contentBytes = store.read(DurableStoreKeys.docContent(docId))
+        if (contentBytes != null) {
+            val isText = runCatching {
+                io.github.ptitjes.lava.core.crdt.TextCrdt.decode(contentBytes)
+            }
+                .isSuccess
+            if (isText) return DocTypeIds.TEXT
+        }
+
         return null
     }
 
@@ -338,105 +367,131 @@ public class LavaDocumentStore(
 
     override suspend fun acquireLease(docId: String, docTypeId: String?): DocumentLease =
         mutex.withLock {
-            var entry = managedDocuments.load()[docId]
-            if (entry != null) {
-                entry.refCount.update { it + 1 }
-                entry.evictionJob?.cancel()
-                entry.evictionJob = null
-                if (docTypeId != null && docTypeId.isNotBlank() && entry.docTypeId != docTypeId) {
-                    entry.docTypeId = docTypeId
-                    val meta = DocumentMetadata(docTypeId = docTypeId)
-                    store.write(
-                        DurableStoreKeys.docMeta(docId),
-                        json.encodeToString(meta).encodeToByteArray(),
-                    )
-                }
-                updateActiveLeases()
-                return@withLock LeaseImpl(entry)
-            }
-
-            // Determine effective docTypeId
-            val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
-            val persistedType =
-                if (metaBytes != null) {
-                    runCatching {
-                        json.decodeFromString<DocumentMetadata>(metaBytes.decodeToString())
-                    }
-                        .getOrNull()
-                        ?.docTypeId
-                } else null
-
-            val effectiveType =
-                docTypeId?.ifBlank { null }
-                    ?: persistedType?.ifBlank { null }
-                    ?: DocTypeIds.MARKDOWN_LD
-
-            // Persist metadata if absent or updated
-            if (persistedType != effectiveType) {
-                store.write(
-                    DurableStoreKeys.docMeta(docId),
-                    json.encodeToString(DocumentMetadata(effectiveType)).encodeToByteArray(),
-                )
-            }
-
-            // Load canonical document
-            val doc: Document<*, TextRope, out TextEditor> =
-                when (effectiveType) {
-                    DocTypeIds.TEXT -> getOrLoadTextDocument(store, docId, peerId)
-                    DocTypeIds.MARKDOWN -> getOrLoadMdDocument(store, docId, peerId)
-                    else -> getOrLoadMdldDocument(store, docId, peerId)
-                }
-
-            val managed =
-                ManagedDocument(
-                    docId = docId,
-                    docTypeId = effectiveType,
-                    document = doc,
-                    refCount = AtomicReference(1),
-                )
-
-            managed.observationJob =
-                scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-                    doc.rope.collect {
-                        persistAndEmit(managed, isRemote = false)
-                    }
-                }
-
-            managedDocuments.update { it + (docId to managed) }
-            updateActiveLeases()
-            LeaseImpl(managed)
+            acquireLeaseInternal(docId, docTypeId)
         }
 
-    private suspend fun persistAndEmit(managed: ManagedDocument, isRemote: Boolean) {
+    private suspend fun acquireLeaseInternal(docId: String, docTypeId: String?): DocumentLease {
+        var entry = managedDocuments.load()[docId]
+        if (entry != null) {
+            entry.refCount.update { it + 1 }
+            entry.evictionJob?.cancel()
+            entry.evictionJob = null
+            if (docTypeId != null && docTypeId.isNotBlank() && entry.docTypeId != docTypeId) {
+                entry.docTypeId = docTypeId
+                val meta = DocumentMetadata(docTypeId = docTypeId)
+                store.write(
+                    DurableStoreKeys.docMeta(docId),
+                    json.encodeToString(meta).encodeToByteArray(),
+                )
+            }
+            updateActiveLeases()
+            return LeaseImpl(entry)
+        }
+
+        // Determine effective docTypeId
+        val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
+        val persistedType =
+            if (metaBytes != null) {
+                runCatching {
+                    json.decodeFromString<DocumentMetadata>(metaBytes.decodeToString())
+                }
+                    .getOrNull()
+                    ?.docTypeId
+            } else null
+
+        val effectiveType =
+            docTypeId?.ifBlank { null }
+                ?: persistedType?.ifBlank { null }
+                ?: getDocTypeIdOrNullInternal(docId)
+                ?: DocTypeIds.MARKDOWN_LD
+
+        // Persist metadata if explicitly supplied or already persisted and changed
+        if (docTypeId != null && docTypeId.isNotBlank() && persistedType != effectiveType) {
+            store.write(
+                DurableStoreKeys.docMeta(docId),
+                json.encodeToString(DocumentMetadata(effectiveType)).encodeToByteArray(),
+            )
+        }
+
+        // Load canonical document
+        val doc: Document<*, TextRope, out TextEditor> =
+            when (effectiveType) {
+                DocTypeIds.TEXT -> getOrLoadTextDocument(store, docId, peerId)
+                DocTypeIds.MARKDOWN -> getOrLoadMdDocument(store, docId, peerId)
+                else -> getOrLoadMdldDocument(store, docId, peerId)
+            }
+
+        val managed =
+            ManagedDocument(
+                docId = docId,
+                docTypeId = effectiveType,
+                document = doc,
+                refCount = AtomicReference(1),
+            )
+        managed.lastPersistedLamportClock.store(doc.lamportClock)
+
+        managed.observationJob =
+            scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                doc.rope.collect {
+                    scheduleDebouncedPersistence(managed, isRemote = false)
+                }
+            }
+
+        managedDocuments.update { it + (docId to managed) }
+        updateActiveLeases()
+        return LeaseImpl(managed)
+    }
+
+    private fun scheduleDebouncedPersistence(managed: ManagedDocument, isRemote: Boolean) {
+        managed.hasPendingPersistence.store(true)
+        if (isRemote) {
+            managed.hasPendingRemoteChange.store(true)
+        }
+        if (debounceTimeoutMs <= 0L) {
+            scope.launch(dispatcher) {
+                flushPendingPersistence(managed)
+            }
+            return
+        }
+        managed.debounceJob?.cancel()
+        managed.debounceJob =
+            scope.launch(dispatcher) {
+                delay(debounceTimeoutMs)
+                flushPendingPersistence(managed)
+            }
+    }
+
+    private suspend fun flushPendingPersistence(
+        managed: ManagedDocument,
+        force: Boolean = false,
+        forceRemote: Boolean? = null,
+    ) {
+        managed.debounceJob?.cancel()
+        managed.debounceJob = null
+        val isRemote = forceRemote ?: managed.hasPendingRemoteChange.exchange(false)
+        if (!managed.hasPendingPersistence.exchange(false) && !force && forceRemote == null) {
+            return
+        }
         val doc = managed.document
         val docId = managed.docId
         val docTypeId = managed.docTypeId
 
-        // Save to DurableStore
-        val _ = runCatching {
-            saveDocumentByType(doc, docTypeId, store, docId)
-            store.write(
+        // Save to DurableStore with single serialization pass
+        val snapshot = runCatching {
+            val snap = saveDocumentByType(doc, docTypeId, store, docId)
+            store.writeAtomically(
                 DurableStoreKeys.docMeta(docId),
                 json.encodeToString(DocumentMetadata(docTypeId)).encodeToByteArray(),
             )
+            snap
         }
-
-        // Emit DocumentChangeEvent
-        val plainText = doc.currentRope.text()
-        val markdownText =
-            when (docTypeId) {
-                DocTypeIds.MARKDOWN_LD ->
-                    if (doc is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST")
-                        MDLDCodec.serialize(doc.currentRope as MdldRichTextRope)
-                    } else plainText
-                DocTypeIds.MARKDOWN ->
-                    if (doc is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST")
-                        MarkdownCodec.serialize(doc.currentRope as MdRichTextRope)
-                    } else plainText
-                else -> plainText
+            .getOrElse {
+                val txt = doc.currentRope.text()
+                PersistedDocumentSnapshot(txt, txt)
             }
+
+        managed.lastPersistedLamportClock.store(doc.lamportClock)
+
         val quads =
             if (docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *>) {
                 @Suppress("UNCHECKED_CAST")
@@ -450,11 +505,11 @@ public class LavaDocumentStore(
                 docId = docId,
                 rootId = null,
                 title = docId,
-                markdownText = markdownText,
+                markdownText = snapshot.formattedText,
+                plainText = snapshot.plainText,
                 causalWatermark = doc.lamportClock.toInt(),
                 isLocal = !isRemote,
                 docTypeId = docTypeId,
-                plainText = plainText,
                 quads = quads,
             )
         _documentEvents.emit(event)
@@ -465,54 +520,36 @@ public class LavaDocumentStore(
         val remaining = managed.refCount.load()
         updateActiveLeases()
         if (remaining <= 0) {
-            scope.launch {
-                mutex.withLock {
-                    if (managed.refCount.load() <= 0) {
-                        managed.evictionJob?.cancel()
-                        if (evictionTimeoutMs > 0L) {
-                            managed.evictionJob = scope.launch {
-                                delay(evictionTimeoutMs)
-                                mutex.withLock {
-                                    if (
-                                        managed.refCount.load() <= 0 &&
-                                            managedDocuments.load()[managed.docId] === managed
-                                    ) {
-                                        managed.observationJob?.cancel()
-                                        val _ = runCatching {
-                                            saveDocumentByType(
-                                                managed.document,
-                                                managed.docTypeId,
-                                                store,
-                                                managed.docId,
-                                            )
-                                        }
-                                        managedDocuments.update { current ->
-                                            if (current[managed.docId] === managed)
-                                                current - managed.docId
-                                            else current
-                                        }
-                                        updateActiveLeases()
-                                    }
+            managed.evictionJob?.cancel()
+            if (evictionTimeoutMs > 0L) {
+                managed.evictionJob =
+                    scope.launch(dispatcher) {
+                        delay(evictionTimeoutMs)
+                        mutex.withLock {
+                            if (
+                                managed.refCount.load() <= 0 &&
+                                    managedDocuments.load()[managed.docId] === managed
+                            ) {
+                                managed.observationJob?.cancel()
+                                managed.debounceJob?.cancel()
+                                val _ = runCatching {
+                                    flushPendingPersistence(managed)
                                 }
+                                managedDocuments.update { current ->
+                                    if (current[managed.docId] === managed) current - managed.docId
+                                    else current
+                                }
+                                updateActiveLeases()
                             }
-                        } else {
-                            managed.observationJob?.cancel()
-                            val _ = runCatching {
-                                saveDocumentByType(
-                                    managed.document,
-                                    managed.docTypeId,
-                                    store,
-                                    managed.docId,
-                                )
-                            }
-                            managedDocuments.update { current ->
-                                if (current[managed.docId] === managed) current - managed.docId
-                                else current
-                            }
-                            updateActiveLeases()
                         }
                     }
+            } else {
+                managed.observationJob?.cancel()
+                managed.debounceJob?.cancel()
+                managedDocuments.update { current ->
+                    if (current[managed.docId] === managed) current - managed.docId else current
                 }
+                updateActiveLeases()
             }
         }
     }
@@ -542,11 +579,11 @@ public class LavaDocumentStore(
         }
     }
 
-    override suspend fun readDocumentText(docId: String): String = mutex.withLock {
+    override suspend fun readDocumentText(docId: String): String {
         val entry = managedDocuments.load()[docId]
         val openDoc = entry?.document
         if (openDoc != null) {
-            return@withLock when (entry.docTypeId) {
+            return when (entry.docTypeId) {
                 DocTypeIds.MARKDOWN_LD ->
                     if (openDoc is RichText<*, *>) {
                         @Suppress("UNCHECKED_CAST")
@@ -562,11 +599,11 @@ public class LavaDocumentStore(
         }
         val bytes = store.read(DurableStoreKeys.docText(docId))
         if (bytes != null) {
-            return@withLock bytes.decodeToString()
+            return bytes.decodeToString()
         }
         val docTypeId = getDocTypeIdOrNullInternal(docId) ?: DocTypeIds.MARKDOWN_LD
         val loaded = loadDocumentByType(store, docId, docTypeId, peerId)
-        if (loaded != null) {
+        return if (loaded != null) {
             when (docTypeId) {
                 DocTypeIds.MARKDOWN_LD ->
                     if (loaded is RichText<*, *>) {
@@ -583,59 +620,70 @@ public class LavaDocumentStore(
         } else ""
     }
 
-    override suspend fun saveDocument(docId: String): Unit = mutex.withLock {
-        val managed = managedDocuments.load()[docId] ?: return@withLock
-        saveDocumentByType(managed.document, managed.docTypeId, store, docId)
-        store.write(
-            DurableStoreKeys.docMeta(docId),
-            json.encodeToString(DocumentMetadata(managed.docTypeId)).encodeToByteArray(),
-        )
+    override suspend fun saveDocument(docId: String) {
+        val managed = managedDocuments.load()[docId] ?: return
+        flushPendingPersistence(managed, force = true)
+    }
+
+    override suspend fun flush(docId: String?) {
+        if (docId != null) {
+            val managed = managedDocuments.load()[docId] ?: return
+            flushPendingPersistence(managed, force = true)
+        } else {
+            for ((_, managed) in managedDocuments.load()) {
+                flushPendingPersistence(managed, force = true)
+            }
+        }
     }
 
     override suspend fun mergeRemoteDocumentState(docId: String, remoteBytes: ByteArray): Boolean =
         mutex.withLock {
             var managed = managedDocuments.load()[docId]
-            val shouldEvict = managed == null
+            var lease: DocumentLease? = null
 
             if (managed == null) {
-                val lease = acquireLease(docId)
+                lease = acquireLeaseInternal(docId, null)
                 managed = managedDocuments.load()[docId]
-                if (shouldEvict) {
-                    lease.release()
-                }
             }
-            if (managed == null) return@withLock false
+            if (managed == null) {
+                lease?.release()
+                return@withLock false
+            }
 
-            val doc = managed.document
-            val changed =
-                when (managed.docTypeId) {
-                    DocTypeIds.TEXT -> {
-                        val crdt = io.github.ptitjes.lava.core.crdt.TextCrdt.decode(remoteBytes)
-                        (doc as io.github.ptitjes.lava.core.crdt.Text).piece(crdt)
+            try {
+                val doc = managed.document
+                val changed =
+                    when (managed.docTypeId) {
+                        DocTypeIds.TEXT -> {
+                            val crdt = io.github.ptitjes.lava.core.crdt.TextCrdt.decode(remoteBytes)
+                            (doc as io.github.ptitjes.lava.core.crdt.Text).piece(crdt)
+                        }
+                        DocTypeIds.MARKDOWN -> {
+                            val crdt =
+                                RichTextCrdt.decode(
+                                    remoteBytes,
+                                    MdBlock.serializer(),
+                                    MdSpan.serializer(),
+                                )
+                            @Suppress("UNCHECKED_CAST") (doc as MdRichText).piece(crdt)
+                        }
+                        else -> {
+                            val crdt =
+                                RichTextCrdt.decode(
+                                    remoteBytes,
+                                    MdldBlock.serializer(),
+                                    MdldSpan.serializer(),
+                                )
+                            @Suppress("UNCHECKED_CAST") (doc as MdldRichText).piece(crdt)
+                        }
                     }
-                    DocTypeIds.MARKDOWN -> {
-                        val crdt =
-                            RichTextCrdt.decode(
-                                remoteBytes,
-                                MdBlock.serializer(),
-                                MdSpan.serializer(),
-                            )
-                        @Suppress("UNCHECKED_CAST") (doc as MdRichText).piece(crdt)
-                    }
-                    else -> {
-                        val crdt =
-                            RichTextCrdt.decode(
-                                remoteBytes,
-                                MdldBlock.serializer(),
-                                MdldSpan.serializer(),
-                            )
-                        @Suppress("UNCHECKED_CAST") (doc as MdldRichText).piece(crdt)
-                    }
+                if (changed) {
+                    flushPendingPersistence(managed, force = true, forceRemote = true)
                 }
-            if (changed) {
-                persistAndEmit(managed, isRemote = true)
+                changed
+            } finally {
+                lease?.release()
             }
-            changed
         }
 
     override suspend fun compactDocument(docId: String, maxOpsThreshold: Int): Boolean =
@@ -645,7 +693,7 @@ public class LavaDocumentStore(
             val cut = VersionVector(mapOf(ReplicaId(peerId) to doc.lamportClock))
             val compacted = doc.compact(cut, cut, cut)
             if (compacted) {
-                saveDocumentByType(doc, managed.docTypeId, store, docId)
+                flushPendingPersistence(managed, force = true)
             }
             compacted
         }
@@ -765,6 +813,7 @@ public class LavaDocumentStore(
                 }
             }
             doc.flushActiveGroup()
+            saveDocument(docId)
         } finally {
             lease.release()
         }
@@ -799,15 +848,10 @@ public class LavaDocumentStore(
     override fun close() {
         val allManaged = managedDocuments.load()
         for ((_, managed) in allManaged) {
+            managed.document.flushActiveGroup()
             managed.observationJob?.cancel()
             managed.evictionJob?.cancel()
-        }
-        scope.launch(dispatcher, start = CoroutineStart.UNDISPATCHED) {
-            for ((_, managed) in allManaged) {
-                val _ = runCatching {
-                    saveDocumentByType(managed.document, managed.docTypeId, store, managed.docId)
-                }
-            }
+            managed.debounceJob?.cancel()
         }
         scope.cancel()
         managedDocuments.store(emptyMap())

@@ -16,17 +16,17 @@ import kotlin.time.Duration.Companion.seconds
 val SharedRootPolicyEpochRotationTest by testSuite {
 
     test("revoking collaborator increments key epoch, derives new roomKey, and excludes revoked peer from new sync room") {
-        val loomOwner = InMemoryMeshLoom(PeerId("peer-owner"))
-        val loomAlice = InMemoryMeshLoom(PeerId("peer-alice"))
-        val loomBob = InMemoryMeshLoom(PeerId("peer-bob"))
+        val loomOwner = InMemoryMeshLoom(PeerId("peer-apollo-owner"))
+        val loomAlice = InMemoryMeshLoom(PeerId("peer-apollo-alice"))
+        val loomBob = InMemoryMeshLoom(PeerId("peer-apollo-bob"))
 
         val storeOwner = InMemoryDurableStore()
         val storeAlice = InMemoryDurableStore()
         val storeBob = InMemoryDurableStore()
 
-        val wsOwner = TestLavaWorkspace(store = storeOwner, peerId = "peer-owner", loom = loomOwner)
-        val wsAlice = TestLavaWorkspace(store = storeAlice, peerId = "peer-alice", loom = loomAlice)
-        val wsBob = TestLavaWorkspace(store = storeBob, peerId = "peer-bob", loom = loomBob)
+        val wsOwner = TestLavaWorkspace(store = storeOwner, peerId = "peer-apollo-owner", loom = loomOwner)
+        val wsAlice = TestLavaWorkspace(store = storeAlice, peerId = "peer-apollo-alice", loom = loomAlice)
+        val wsBob = TestLavaWorkspace(store = storeBob, peerId = "peer-apollo-bob", loom = loomBob)
 
         val idOwner = wsOwner.identityStore
         val idAlice = wsAlice.identityStore

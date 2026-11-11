@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -101,8 +102,15 @@ public class MdnsWebSocketMeshLoom(
     public val boundPort: Int
         get() = resolvedBoundPort
 
-    private val boundPortDeferred = scope.launch {
-        resolvedBoundPort = server.engine.resolvedConnectors().first().port
+    private val boundPortDeferred = scope.async {
+        val p = server.engine.resolvedConnectors().first().port
+        resolvedBoundPort = p
+        p
+    }
+
+    private suspend fun ensureBoundPort(): Int {
+        if (resolvedBoundPort > 0) return resolvedBoundPort
+        return boundPortDeferred.await()
     }
 
     private companion object {
@@ -141,10 +149,7 @@ public class MdnsWebSocketMeshLoom(
 
     override suspend fun weave(rendezvous: Rendezvous): Seam {
         check(!closed.get()) { "MdnsWebSocketMeshLoom is closed" }
-        boundPortDeferred.join()
-        if (resolvedBoundPort == 0) {
-            resolvedBoundPort = server.engine.resolvedConnectors().first().port
-        }
+        val bp = ensureBoundPort()
         val (sessionName, roomKey) =
             when (rendezvous) {
                 is Rendezvous.New -> rendezvous.pattern.sessionName to rendezvous.pattern.roomKey
@@ -157,7 +162,7 @@ public class MdnsWebSocketMeshLoom(
                 sessionName = sessionName,
                 roomKey = roomKey,
                 host = host,
-                boundPort = resolvedBoundPort,
+                boundPort = bp,
                 wsPath = wsPath,
                 httpClient = httpClient,
                 jmdns = jmdns,

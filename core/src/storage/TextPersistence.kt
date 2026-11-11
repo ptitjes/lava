@@ -22,21 +22,29 @@ import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
+/** Persisted document text snapshot containing both unformatted plain text and formatted text. */
+public data class PersistedDocumentSnapshot(
+    public val plainText: String,
+    public val formattedText: String,
+)
+
 /** Save [Text] document state, rendered text, and causal frontier to [DurableStore]. */
 @OptIn(ExperimentalSerializationApi::class)
-public suspend fun Text.save(store: DurableStore, docId: String) {
+public suspend fun Text.save(store: DurableStore, docId: String): PersistedDocumentSnapshot {
     val contentKey = DurableStoreKeys.docContent(docId)
     val textKey = DurableStoreKeys.docText(docId)
     val frontierKey = DurableStoreKeys.docFrontier(docId)
 
     val contentBytes = TextCrdt.encode(currentState)
-    val textBytes = text().encodeToByteArray()
+    val txt = text()
+    val textBytes = txt.encodeToByteArray()
     val frontierBytes =
         Cbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
 
     store.writeAtomically(contentKey, contentBytes)
     store.writeAtomically(textKey, textBytes)
     store.writeAtomically(frontierKey, frontierBytes)
+    return PersistedDocumentSnapshot(plainText = txt, formattedText = txt)
 }
 
 /** Load a [Text] document from [DurableStore], or return null if no content exists. */
@@ -88,12 +96,17 @@ public suspend fun getOrLoadTextDocument(
  * Save a Stage 2 [MdRichText] document's CRDT state (`content.crdt`), serialized Markdown
  * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
  */
-public suspend fun MdRichText.saveMd(store: DurableStore, docId: String) {
+public suspend fun MdRichText.saveMd(
+    store: DurableStore,
+    docId: String,
+): PersistedDocumentSnapshot {
     val bytes = encode(MdBlock.serializer(), MdSpan.serializer())
     val mdText = MarkdownCodec.serialize(currentRope)
+    val plainText = currentRope.text()
     store.write(DurableStoreKeys.docContent(docId), bytes)
     store.write(DurableStoreKeys.docText(docId), mdText.encodeToByteArray())
     store.write(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
+    return PersistedDocumentSnapshot(plainText = plainText, formattedText = mdText)
 }
 
 /**
@@ -155,15 +168,20 @@ public suspend fun getOrLoadMdDocument(
  * Save a Stage 3 [MdldRichText] document's CRDT state (`content.crdt`), serialized MD-LD
  * (`content.txt`), and Lamport clock (`frontier.clock`) to [store].
  */
-public suspend fun MdldRichText.saveMdld(store: DurableStore, docId: String) {
+public suspend fun MdldRichText.saveMdld(
+    store: DurableStore,
+    docId: String,
+): PersistedDocumentSnapshot {
     val bytes = encode(MdldBlock.serializer(), MdldSpan.serializer())
     val mdldText = MDLDCodec.serialize(currentRope)
+    val plainText = currentRope.text()
     store.writeAtomically(DurableStoreKeys.docContent(docId), bytes)
     store.writeAtomically(DurableStoreKeys.docText(docId), mdldText.encodeToByteArray())
     store.writeAtomically(
         DurableStoreKeys.docFrontier(docId),
         lamportClock.toString().encodeToByteArray(),
     )
+    return PersistedDocumentSnapshot(plainText = plainText, formattedText = mdldText)
 }
 
 /**
@@ -244,10 +262,27 @@ public suspend fun saveDocumentByType(
     docTypeId: String,
     store: DurableStore,
     docId: String,
-) {
-    when (docTypeId) {
-        DocTypeIds.TEXT -> (document as? Text)?.save(store, docId)
-        DocTypeIds.MARKDOWN -> (document as? MdRichText)?.saveMd(store, docId)
-        else -> (document as? MdldRichText)?.saveMdld(store, docId)
+): PersistedDocumentSnapshot =
+    when {
+        document is Text || docTypeId == DocTypeIds.TEXT || docTypeId == "text" ->
+            (document as? Text)?.save(store, docId)
+                ?: PersistedDocumentSnapshot(
+                    document.currentRope.text(),
+                    document.currentRope.text(),
+                )
+        docTypeId == DocTypeIds.MARKDOWN || docTypeId == "markdown" ->
+            (document as? MdRichText)?.saveMd(store, docId)
+                ?: (document as? Text)?.save(store, docId)
+                ?: PersistedDocumentSnapshot(
+                    document.currentRope.text(),
+                    document.currentRope.text(),
+                )
+        else ->
+            (document as? MdldRichText)?.saveMdld(store, docId)
+                ?: (document as? Text)?.save(store, docId)
+                ?: (document as? MdRichText)?.saveMd(store, docId)
+                ?: PersistedDocumentSnapshot(
+                    document.currentRope.text(),
+                    document.currentRope.text(),
+                )
     }
-}
