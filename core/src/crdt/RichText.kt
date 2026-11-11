@@ -32,6 +32,8 @@ internal data class RichTextUndoEntry<Block : Quilted<Block>, Span : Quilted<Spa
     val editType: RichTextEditType,
     val fugueId: FugueId? = null,
     val markerId: FugueId? = null,
+    val startAnchorId: FugueId? = null,
+    val endAnchorId: FugueId? = null,
     val char: Char? = null,
     val blockId: BlockId? = null,
     val previousBlockAttributes: Block? = null,
@@ -544,8 +546,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             forceAtomicGroup = true
             if (blockId == BlockId.HEAD) return false
             val blockRange = workingRope.blockById(blockId) ?: return false
-            val markerEntityIdx =
-                workingRope.blockMarkerEntityIndexByBlockId[blockId] ?: return false
+            val markerEntityIdx = workingRope.findBlockMarkerEntityIndex(blockId) ?: return false
             val markerEntity = workingRope.tree[markerEntityIdx]
             if (
                 !markerEntity.isActiveBlockMarker || markerEntity.precedingNewlineId != blockId.id
@@ -763,6 +764,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 RichTextUndoEntry(
                     editType = RichTextEditType.FORMAT_SPAN,
                     spanId = spanId,
+                    startAnchorId = startAnchorId,
+                    endAnchorId = endAnchorId,
                     newSpanAttributes = mergedPayload,
                     index = startChar,
                     timestamp = clock(),
@@ -775,18 +778,13 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             editorMethodCallCount++
             forceAtomicGroup = true
             val existingPayload = workingState.spanAttributes[spanId]
-            val anchorPair = workingRope.spanAnchorsById[spanId]
+            val anchorIds = workingRope.findSpanAnchorIds(spanId)
             val res = workingState.deleteAnchorPair(replicaId, spanId)
             if (!res.value) return false
 
             workingState = res.state
-            if (anchorPair != null) {
-                for (id in anchorPair.startIds) {
-                    workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                }
-                for (id in anchorPair.endIds) {
-                    workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
-                }
+            for (id in anchorIds) {
+                workingRope = workingRope.setEntityDeleted(id, workingState.isDeleted(id))
             }
             accumulatedDeltaDeletions = accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
 
@@ -794,6 +792,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 RichTextUndoEntry(
                     editType = RichTextEditType.UNFORMAT_SPAN,
                     spanId = spanId,
+                    startAnchorId = anchorIds.firstOrNull(),
+                    endAnchorId = anchorIds.lastOrNull(),
                     previousSpanAttributes = existingPayload,
                     index = -1,
                     timestamp = clock(),
@@ -859,6 +859,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val pendingSplits = ArrayList<PendingBlockSplit>()
             val pendingSpans = ArrayList<PendingSpan>()
             val textItemCharIndices = HashMap<Int, Int>()
+            val startAnchorOffsetBySpanId = HashMap<SpanId, Int>()
+            val endAnchorOffsetBySpanId = HashMap<SpanId, Int>()
 
             var cursor = index
             for ((blockIdx, pBlock) in blocks.withIndex()) {
@@ -910,10 +912,14 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
                 for (pos in 0..plainLen) {
                     endsAt[pos]?.forEach { span ->
+                        val offset = items.size
                         items.add(RichTextItem.Anchor(span.spanId, AnchorType.End, span.expand))
+                        endAnchorOffsetBySpanId[span.spanId] = offset
                     }
                     startsAt[pos]?.forEach { span ->
+                        val offset = items.size
                         items.add(RichTextItem.Anchor(span.spanId, AnchorType.Start, span.expand))
+                        startAnchorOffsetBySpanId[span.spanId] = offset
                         pendingSpans.add(
                             PendingSpan(
                                 spanId = span.spanId,
@@ -1018,10 +1024,15 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 } else if (item is RichTextItem.Anchor && item.type == AnchorType.Start) {
                     val ps = spanByStartAnchorId[item.spanId]
                     if (ps != null) {
+                        val startId =
+                            startAnchorOffsetBySpanId[ps.spanId]?.let { insertedIds[it] } ?: id
+                        val endId = endAnchorOffsetBySpanId[ps.spanId]?.let { insertedIds[it] }
                         recordedEntries.add(
                             RichTextUndoEntry(
                                 editType = RichTextEditType.FORMAT_SPAN,
                                 spanId = ps.spanId,
+                                startAnchorId = startId,
+                                endAnchorId = endId,
                                 newSpanAttributes =
                                     workingState.spanAttributes[ps.spanId] ?: ps.attributes,
                                 index = ps.charIndex,
@@ -1043,7 +1054,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
         private fun findActiveBlockMarkerIdForNewline(newlineId: FugueId): FugueId? {
             val blockId = BlockId(newlineId)
-            val markerIdx = workingRope.blockMarkerEntityIndexByBlockId[blockId] ?: return null
+            val markerIdx = workingRope.findBlockMarkerEntityIndex(blockId) ?: return null
             if (markerIdx !in 0 until workingRope.tree.size) return null
             val markerEntity = workingRope.tree[markerIdx]
             return if (
@@ -1117,26 +1128,32 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         }
                     }
                     RichTextEditType.FORMAT_SPAN -> {
-                        val sId = entry.spanId
-                        if (sId != null) {
-                            val anchorPair = workingRope.spanAnchorsById[sId]
-                            anchorPair?.startIds?.forEach {
-                                if (!idAction.containsKey(it)) idAction[it] = true
-                            }
-                            anchorPair?.endIds?.forEach {
-                                if (!idAction.containsKey(it)) idAction[it] = true
+                        entry.startAnchorId?.let { id ->
+                            if (!idAction.containsKey(id)) idAction[id] = true
+                        }
+                        entry.endAnchorId?.let { id ->
+                            if (!idAction.containsKey(id)) idAction[id] = true
+                        }
+                        if (entry.startAnchorId == null && entry.endAnchorId == null) {
+                            entry.spanId?.let { sId ->
+                                for (id in workingRope.findSpanAnchorIds(sId)) {
+                                    if (!idAction.containsKey(id)) idAction[id] = true
+                                }
                             }
                         }
                     }
                     RichTextEditType.UNFORMAT_SPAN -> {
-                        val sId = entry.spanId
-                        if (sId != null) {
-                            val anchorPair = workingRope.spanAnchorsById[sId]
-                            anchorPair?.startIds?.forEach {
-                                if (!idAction.containsKey(it)) idAction[it] = false
-                            }
-                            anchorPair?.endIds?.forEach {
-                                if (!idAction.containsKey(it)) idAction[it] = false
+                        entry.startAnchorId?.let { id ->
+                            if (!idAction.containsKey(id)) idAction[id] = false
+                        }
+                        entry.endAnchorId?.let { id ->
+                            if (!idAction.containsKey(id)) idAction[id] = false
+                        }
+                        if (entry.startAnchorId == null && entry.endAnchorId == null) {
+                            entry.spanId?.let { sId ->
+                                for (id in workingRope.findSpanAnchorIds(sId)) {
+                                    if (!idAction.containsKey(id)) idAction[id] = false
+                                }
                             }
                         }
                     }
@@ -1336,19 +1353,25 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         entry.markerId?.let { m -> idAction[m] = false }
                     }
                     RichTextEditType.FORMAT_SPAN -> {
-                        val sId = entry.spanId
-                        if (sId != null) {
-                            val anchorPair = workingRope.spanAnchorsById[sId]
-                            anchorPair?.startIds?.forEach { idAction[it] = true }
-                            anchorPair?.endIds?.forEach { idAction[it] = true }
+                        entry.startAnchorId?.let { id -> idAction[id] = true }
+                        entry.endAnchorId?.let { id -> idAction[id] = true }
+                        if (entry.startAnchorId == null && entry.endAnchorId == null) {
+                            entry.spanId?.let { sId ->
+                                for (id in workingRope.findSpanAnchorIds(sId)) {
+                                    idAction[id] = true
+                                }
+                            }
                         }
                     }
                     RichTextEditType.UNFORMAT_SPAN -> {
-                        val sId = entry.spanId
-                        if (sId != null) {
-                            val anchorPair = workingRope.spanAnchorsById[sId]
-                            anchorPair?.startIds?.forEach { idAction[it] = false }
-                            anchorPair?.endIds?.forEach { idAction[it] = false }
+                        entry.startAnchorId?.let { id -> idAction[id] = false }
+                        entry.endAnchorId?.let { id -> idAction[id] = false }
+                        if (entry.startAnchorId == null && entry.endAnchorId == null) {
+                            entry.spanId?.let { sId ->
+                                for (id in workingRope.findSpanAnchorIds(sId)) {
+                                    idAction[id] = false
+                                }
+                            }
                         }
                     }
                     else -> {}

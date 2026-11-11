@@ -22,6 +22,9 @@ internal interface BaseTextEntity {
      * otherwise.
      */
     val openedBlockId: BlockId?
+
+    /** Monotonic order tag for $O(\log N)$ entity index lookup without map shifting. */
+    val tag: Double
 }
 
 /** Common monoid metric contract for [BTreeBaseTextRope] subtrees. */
@@ -30,6 +33,8 @@ internal interface BaseTextMetric {
     val charCount: Int
     val newlineCount: Int
     val blockCount: Int
+    val openedBlockIds: Set<BlockId>
+    val maxTag: Double
 }
 
 /**
@@ -42,7 +47,7 @@ internal abstract class BTreeBaseTextRope<
     out R : BlockRange,
 >(
     internal val tree: MetricBTree<E, M>,
-    internal val entityIndexById: Map<FugueId, Int>,
+    internal val idToTag: Map<FugueId, Double> = emptyMap(),
     internal val compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) : TextRope, CharSequence {
 
@@ -73,7 +78,47 @@ internal abstract class BTreeBaseTextRope<
      * Lookup the `entityIndex` of the block-splitting entity that opens [blockId], or `-1` if not
      * found.
      */
-    protected abstract fun blockSplitterEntityIndexOf(blockId: BlockId): Int
+    protected open fun blockSplitterEntityIndexOf(blockId: BlockId): Int =
+        findBlockSplitterEntityIndex(blockId)
+
+    /**
+     * Locate the block splitter entity index opening [blockId] in $O(\log N)$ time by descending
+     * the augmented B-tree.
+     */
+    protected fun findBlockSplitterEntityIndex(blockId: BlockId): Int {
+        if (blockId == BlockId.HEAD) return 0
+        if (tree.isEmpty() || blockId !in tree.summary.openedBlockIds) return -1
+        return findBlockSplitterInNode(tree.root, blockId, 0)
+    }
+
+    private fun findBlockSplitterInNode(
+        node: MetricBTree.Node<E, M>,
+        blockId: BlockId,
+        prefixEntities: Int,
+    ): Int {
+        when (node) {
+            is MetricBTree.Node.Leaf -> {
+                for (i in node.items.indices) {
+                    val item = node.items[i]
+                    if (item.openedBlockId == blockId) {
+                        return prefixEntities + i
+                    }
+                }
+                return -1
+            }
+            is MetricBTree.Node.Internal -> {
+                var running = prefixEntities
+                for (child in node.children) {
+                    if (blockId in child.summary.openedBlockIds) {
+                        val res = findBlockSplitterInNode(child, blockId, running)
+                        if (res != -1) return res
+                    }
+                    running += child.size
+                }
+                return -1
+            }
+        }
+    }
 
     /**
      * Return the prefix metric *including* the block-splitting `\n` when [splitterEntityIndex]
@@ -194,17 +239,14 @@ internal abstract class BTreeBaseTextRope<
 
     /** Lookup the `baseSequence` `entityIndex` for [id], or `-1` if [id] is not in the rope. */
     fun entityIndexOf(id: FugueId): Int {
-        val cached = entityIndexById[id]
-        if (cached != null && cached in 0 until tree.size && tree[cached].id == id) {
-            return cached
+        val tag = idToTag[id] ?: return -1
+        if (tree.isEmpty()) return -1
+        val lookup = tree.findByMetric { it.maxTag >= tag }
+        val candidate = lookup.element
+        if (candidate != null && candidate.id == id) {
+            return lookup.index
         }
-        var found = -1
-        tree.forEachIndexedRange(0, tree.size) { idx, entity, _ ->
-            if (found == -1 && entity.id == id) {
-                found = idx
-            }
-        }
-        return found
+        return -1
     }
 
     /**
@@ -294,17 +336,31 @@ internal abstract class BTreeBaseTextRope<
         return prevLookup.index + 1
     }
 
-    protected fun shiftEntityIndexMapOnInsert(entityIndex: Int, id: FugueId): Map<FugueId, Int> {
-        return if (entityIndex == tree.size) {
-            entityIndexById + (id to entityIndex)
+    protected fun computeInsertTag(entityIndex: Int): Double {
+        if (tree.isEmpty()) return 0.0
+        val leftTag = if (entityIndex > 0) tree[entityIndex - 1].tag else tree[0].tag - 1.0
+        val rightTag =
+            if (entityIndex < tree.size) tree[entityIndex].tag else tree[tree.size - 1].tag + 1.0
+        val mid = (leftTag + rightTag) / 2.0
+        return if (mid == leftTag || mid == rightTag) {
+            leftTag + (rightTag - leftTag) * 0.5
         } else {
-            val updated = HashMap<FugueId, Int>(entityIndexById.size + 1)
-            for ((k, v) in entityIndexById) {
-                updated[k] = if (v >= entityIndex) v + 1 else v
-            }
-            updated[id] = entityIndex
-            updated
+            mid
         }
+    }
+
+    protected fun computeBatchInsertTags(entityIndex: Int, count: Int): DoubleArray {
+        if (count == 0) return DoubleArray(0)
+        if (tree.isEmpty()) {
+            return DoubleArray(count) { (it + 1).toDouble() }
+        }
+        val leftTag =
+            if (entityIndex > 0) tree[entityIndex - 1].tag else tree[0].tag - (count + 1).toDouble()
+        val rightTag =
+            if (entityIndex < tree.size) tree[entityIndex].tag
+            else tree[tree.size - 1].tag + (count + 1).toDouble()
+        val step = (rightTag - leftTag) / (count + 1)
+        return DoubleArray(count) { i -> leftTag + step * (i + 1) }
     }
 
     override fun indexToPosition(index: Int): Position {
@@ -365,23 +421,10 @@ internal abstract class BTreeBaseTextRope<
             computeBlocks()
         }
 
-    override val blockIds: Set<BlockId> by
-        lazy(LazyThreadSafetyMode.PUBLICATION) {
-            val result = HashSet<BlockId>(blockCount)
-            result.add(BlockId.HEAD)
-            tree.queryRange(
-                startIndex = 0,
-                endExclusive = tree.size,
-                shouldVisitSubtree = { _, _, summary -> summary.blockCount > 0 },
-                visitor = { _, entity, _ ->
-                    val nextBlockId = entity.openedBlockId
-                    if (nextBlockId != null) {
-                        result.add(nextBlockId)
-                    }
-                },
-            )
-            result
-        }
+    override val blockIds: Set<BlockId>
+        get() =
+            if (tree.isEmpty()) setOf(BlockId.HEAD)
+            else setOf(BlockId.HEAD) + tree.summary.openedBlockIds
 
     private fun computeBlocks(): List<R> {
         val count = blockCount

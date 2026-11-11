@@ -91,7 +91,7 @@ public class ReversibleDeletionsSerializer<Id : Comparable<Id>>(
  */
 @Serializable(with = ReversibleDeletionsSerializer::class)
 public class ReversibleDeletions<Id : Comparable<Id>>
-private constructor(
+internal constructor(
     public val records: Map<Id, Map<ReplicaId, DeletionRecord>>,
     private val activeDeleted: Set<Id>,
     private val deletingPeersMap: Map<Id, Set<ReplicaId>>,
@@ -166,7 +166,7 @@ private constructor(
             }
         }
         if (deltaRecords.isEmpty()) return this to Patch(empty())
-        val delta = ReversibleDeletions(deltaRecords)
+        val delta = ofRecords(deltaRecords, lamport)
         val newState = piece(delta)
         return newState to Patch(delta)
     }
@@ -214,7 +214,7 @@ private constructor(
             }
         }
         if (deltaRecords.isEmpty()) return this to Patch(empty())
-        val delta = ReversibleDeletions(deltaRecords)
+        val delta = ofRecords(deltaRecords, lamport)
         val newState = piece(delta)
         return newState to Patch(delta)
     }
@@ -222,8 +222,23 @@ private constructor(
     /** Purge deletion records for all element IDs in [ids] (used during compaction). */
     public fun purge(ids: Set<Id>): ReversibleDeletions<Id> {
         if (ids.isEmpty() || records.isEmpty()) return this
-        val newRecords = records.filterKeys { it !in ids }
-        return if (newRecords.size == records.size) this else ReversibleDeletions(newRecords)
+        val newRecords = HashMap<Id, Map<ReplicaId, DeletionRecord>>(records.size)
+        for ((k, v) in records) {
+            if (k !in ids) newRecords[k] = v
+        }
+        if (newRecords.size == records.size) return this
+
+        val newActiveDeleted = activeDeleted.filterTo(HashSet()) { it !in ids }
+        val newDeletingPeersMap = HashMap<Id, Set<ReplicaId>>(deletingPeersMap.size)
+        for ((k, v) in deletingPeersMap) {
+            if (k !in ids) newDeletingPeersMap[k] = v
+        }
+        return ReversibleDeletions(
+            records = newRecords,
+            activeDeleted = newActiveDeleted,
+            deletingPeersMap = newDeletingPeersMap,
+            maxLamport = maxLamport,
+        )
     }
 
     /** Merge another [ReversibleDeletions] state using semilattice LWW composition. */
@@ -231,25 +246,60 @@ private constructor(
         if (records.isEmpty()) return other
         if (other.records.isEmpty()) return this
 
-        val merged =
-            HashMap<Id, MutableMap<ReplicaId, DeletionRecord>>(records.size + other.records.size)
-        for ((id, peerMap) in records) {
-            merged[id] = HashMap(peerMap)
-        }
+        val (smaller, larger) =
+            if (records.size >= other.records.size) {
+                other to this
+            } else {
+                this to other
+            }
 
-        for ((id, otherPeerMap) in other.records) {
-            val peerMap = merged.getOrPut(id) { HashMap() }
-            for ((replica, otherRecord) in otherPeerMap) {
-                val existingRecord = peerMap[replica]
-                if (existingRecord == null) {
-                    peerMap[replica] = otherRecord
+        val updatedRecords =
+            HashMap<Id, Map<ReplicaId, DeletionRecord>>(larger.records.size + smaller.records.size)
+        updatedRecords.putAll(larger.records)
+        val updatedActiveDeleted = HashSet<Id>(larger.activeDeleted)
+        val updatedDeletingPeersMap = HashMap<Id, Set<ReplicaId>>(larger.deletingPeersMap)
+        val newMaxLamport = maxOf(maxLamport, other.maxLamport)
+
+        for ((id, smallerPeerMap) in smaller.records) {
+            val largerPeerMap = larger.records[id]
+            val mergedPeerMap: Map<ReplicaId, DeletionRecord> =
+                if (largerPeerMap == null) {
+                    smallerPeerMap
                 } else {
-                    peerMap[replica] = mergeRecords(existingRecord, otherRecord)
+                    val merged =
+                        HashMap<ReplicaId, DeletionRecord>(largerPeerMap.size + smallerPeerMap.size)
+                    merged.putAll(largerPeerMap)
+                    for ((replica, record) in smallerPeerMap) {
+                        val existing = merged[replica]
+                        merged[replica] =
+                            if (existing == null) record else mergeRecords(existing, record)
+                    }
+                    merged
                 }
+            updatedRecords[id] = mergedPeerMap
+
+            val deletingPeers = HashSet<ReplicaId>()
+            for ((replica, record) in mergedPeerMap) {
+                if (record.deleted) {
+                    deletingPeers.add(replica)
+                }
+            }
+
+            if (deletingPeers.isNotEmpty()) {
+                updatedActiveDeleted.add(id)
+                updatedDeletingPeersMap[id] = deletingPeers
+            } else {
+                updatedActiveDeleted.remove(id)
+                updatedDeletingPeersMap.remove(id)
             }
         }
 
-        return ReversibleDeletions(merged)
+        return ReversibleDeletions(
+            records = updatedRecords,
+            activeDeleted = updatedActiveDeleted,
+            deletingPeersMap = updatedDeletingPeersMap,
+            maxLamport = newMaxLamport,
+        )
     }
 
     override fun causalDots(): Set<Dot> = emptySet()
@@ -274,7 +324,17 @@ private constructor(
             id: Id,
             replicaId: ReplicaId,
             record: DeletionRecord,
-        ): ReversibleDeletions<Id> = ReversibleDeletions(mapOf(id to mapOf(replicaId to record)))
+        ): ReversibleDeletions<Id> {
+            val records = mapOf(id to mapOf(replicaId to record))
+            val activeDeleted = if (record.deleted) setOf(id) else emptySet()
+            val deletingPeersMap = if (record.deleted) mapOf(id to setOf(replicaId)) else emptyMap()
+            return ReversibleDeletions(
+                records = records,
+                activeDeleted = activeDeleted,
+                deletingPeersMap = deletingPeersMap,
+                maxLamport = record.lamport,
+            )
+        }
 
         public fun <Id : Comparable<Id>> of(
             id: Id,
@@ -283,6 +343,20 @@ private constructor(
             lamport: Long,
         ): ReversibleDeletions<Id> =
             of(id, replicaId, DeletionRecord(deleted = deleted, lamport = lamport))
+
+        internal fun <Id : Comparable<Id>> ofRecords(
+            records: Map<Id, Map<ReplicaId, DeletionRecord>>,
+            maxLamport: Long,
+        ): ReversibleDeletions<Id> {
+            val activeDeleted = computeActiveDeleted(records)
+            val deletingPeersMap = computeDeletingPeersMap(records)
+            return ReversibleDeletions(
+                records = records,
+                activeDeleted = activeDeleted,
+                deletingPeersMap = deletingPeersMap,
+                maxLamport = maxLamport,
+            )
+        }
 
         private fun mergeRecords(a: DeletionRecord, b: DeletionRecord): DeletionRecord {
             return when {
