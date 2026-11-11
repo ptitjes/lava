@@ -4,10 +4,15 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.kotest.assertions.nondeterministic.until
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
+import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextEditor
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.format.mdld.insertMdld
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
+import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlinx.coroutines.delay
@@ -99,7 +104,7 @@ val DocumentStoreTest by testSuite {
     testSuite("Persistence & Event Emission") {
         test("local edits automatically persist to DurableStore and emit local DocumentChangeEvent.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 50L)
 
             val events = mutableListOf<DocumentChangeEvent>()
             val job = launch {
@@ -163,6 +168,213 @@ val DocumentStoreTest by testSuite {
             lease.release()
             docStore.close()
             store.close()
+        }
+    }
+
+    testSuite("Debounced Persistence & Immediate Memory Propagation") {
+        test("local edits update in-memory Rope immediately without blocking on synchronous disk write") {
+            val store = InMemoryDurableStore()
+            // Configure a long debounce window to verify in-memory update precedes disk write
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 300L)
+
+            val lease = docStore.acquireLease("async-type-doc", DocTypeIds.TEXT)
+            val textDoc = lease.document as Text
+
+            textDoc.edit {
+                insert(0, "Immediate In-Memory Text")
+            }
+
+            // In-memory rope is immediately updated on the keystroke path
+            assertEquals("Immediate In-Memory Text", textDoc.currentRope.text())
+
+            // At this exact moment, disk write has NOT occurred yet because of debounce
+            val immediateDiskBytes = store.read(DurableStoreKeys.docText("async-type-doc"))
+            assertNull(immediateDiskBytes)
+
+            // Once debounce settles, content is persisted to storage
+            until(2.seconds) {
+                store.read(DurableStoreKeys.docText("async-type-doc")) != null
+            }
+            val persistedBytes = store.read(DurableStoreKeys.docText("async-type-doc"))
+            assertNotNull(persistedBytes)
+            assertEquals("Immediate In-Memory Text", persistedBytes.decodeToString())
+
+            lease.release()
+            docStore.close()
+            store.close()
+        }
+
+        test("rapid consecutive typing coalesces into single debounced persistence and event emission") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 200L)
+
+            val events = mutableListOf<DocumentChangeEvent>()
+            val job = launch {
+                docStore.documentEvents.collect { events.add(it) }
+            }
+
+            val lease = docStore.acquireLease("coalesce-doc", DocTypeIds.TEXT)
+            val textDoc = lease.document as Text
+
+            // Simulate rapid typing burst (5 edits in quick succession)
+            for (i in 1..5) {
+                textDoc.edit {
+                    insert(length, "Char$i ")
+                }
+                delay(20.milliseconds)
+            }
+
+            // In-memory state is complete immediately
+            assertEquals("Char1 Char2 Char3 Char4 Char5 ", textDoc.currentRope.text())
+
+            // Wait for trailing debounce edge
+            until(2.seconds) { events.isNotEmpty() }
+
+            // All rapid keystrokes coalesced into 1 ContentChanged event
+            assertEquals(1, events.size)
+            val event = events.first() as DocumentChangeEvent.ContentChanged
+            assertEquals("Char1 Char2 Char3 Char4 Char5 ", event.plainText)
+
+            val persisted = store.read(DurableStoreKeys.docText("coalesce-doc"))?.decodeToString()
+            assertEquals("Char1 Char2 Char3 Char4 Char5 ", persisted)
+
+            job.cancel()
+            lease.release()
+            docStore.close()
+            store.close()
+        }
+
+        test("deterministic flush persists pending un-debounced edits") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 5000L)
+
+            val lease = docStore.acquireLease("flush-close-doc", DocTypeIds.TEXT)
+            val textDoc = lease.document as Text
+
+            textDoc.edit {
+                insert(0, "Flush On Close Durability")
+            }
+
+            // Immediately flush without waiting for the 5-second debounce
+            docStore.flush()
+
+            // Verify content was deterministically flushed to DurableStore
+            val persisted = store.read(DurableStoreKeys.docText("flush-close-doc"))?.decodeToString()
+            assertEquals("Flush On Close Durability", persisted)
+
+            lease.release()
+            docStore.close()
+            store.close()
+        }
+
+        test("deterministic flush on eviction persists pending edits") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(
+                store = store,
+                peerId = "peer-test",
+                evictionTimeoutMs = 50L,
+                debounceTimeoutMs = 5000L,
+            )
+
+            val lease = docStore.acquireLease("evict-flush-doc", DocTypeIds.TEXT)
+            val textDoc = lease.document as Text
+
+            textDoc.edit {
+                insert(0, "Flush On Eviction")
+            }
+
+            // Release lease and let eviction timeout expire
+            lease.release()
+            until(2.seconds) { docStore.peekDocument("evict-flush-doc") == null }
+
+            val persisted = store.read(DurableStoreKeys.docText("evict-flush-doc"))?.decodeToString()
+            assertEquals("Flush On Eviction", persisted)
+
+            docStore.close()
+            store.close()
+        }
+
+        test("single serialization pass produces identical formatted text for store and change event") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 50L)
+
+            val events = mutableListOf<DocumentChangeEvent>()
+            val job = launch {
+                docStore.documentEvents.collect { events.add(it) }
+            }
+
+            val lease = docStore.acquireLease("md-doc", DocTypeIds.MARKDOWN_LD)
+            val mdldDoc = lease.document as MdldRichText
+
+            mdldDoc.edit {
+                insert(0, "Welcome to Lava")
+            }
+
+            until(2.seconds) { events.isNotEmpty() }
+
+            val event = events.last() as DocumentChangeEvent.ContentChanged
+            val persistedText = store.read(DurableStoreKeys.docText("md-doc"))?.decodeToString()
+
+            assertNotNull(persistedText)
+            assertEquals(persistedText, event.markdownText)
+
+            job.cancel()
+            lease.release()
+            docStore.close()
+            store.close()
+        }
+
+        test("quad extraction converges on debounced snapshot and prevents phantom quads") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 50L)
+
+            val events = mutableListOf<DocumentChangeEvent>()
+            val job = launch {
+                docStore.documentEvents.collect { events.add(it) }
+            }
+
+            val lease = docStore.acquireLease("quad-doc", DocTypeIds.MARKDOWN_LD)
+            val mdldDoc = lease.document as MdldRichText
+
+            // Insert text with MD-LD entity annotation
+            mdldDoc.edit<Unit> {
+                insertMdld(0, "{#person1 .schema:Person}")
+            }
+
+            until(2.seconds) { events.isNotEmpty() && (events.last() as DocumentChangeEvent.ContentChanged).quads.isNotEmpty() }
+
+            val event1 = events.last() as DocumentChangeEvent.ContentChanged
+            assertTrue(event1.quads.isNotEmpty())
+
+            // Delete the entity span
+            mdldDoc.edit<Unit> {
+                delete(0..<mdldDoc.currentRope.length)
+                insert(0, "Plain text only")
+            }
+
+            until(2.seconds) {
+                events.size >= 2 && (events.last() as DocumentChangeEvent.ContentChanged).plainText == "Plain text only"
+            }
+
+            val event2 = events.last() as DocumentChangeEvent.ContentChanged
+            assertTrue(event2.quads.isEmpty(), "Deleted entity span must not emit phantom quads")
+
+            job.cancel()
+            lease.release()
+            docStore.close()
+            store.close()
+        }
+
+        test("DocumentState constructs and retains text property") {
+            val state = DocumentState(
+                docId = "state-doc",
+                rootId = "root",
+                title = "Title",
+                text = "Authoritative Text",
+            )
+
+            assertEquals("state-doc", state.docId)
+            assertEquals("Authoritative Text", state.text)
         }
     }
 }

@@ -26,12 +26,11 @@ val DevicePairingTest by testSuite {
         val storeHost = InMemoryDurableStore()
         val identityStoreHost = LavaIdentityStore(storeHost)
         val registryStoreHost = LavaDeviceRegistryStore(storeHost, identityStoreHost)
-        val loomHost = InMemoryMeshLoom(PeerId("peer-host"))
-
+        val loomHost = InMemoryMeshLoom(PeerId("peer-coord-host"))
         val storeJoiner = InMemoryDurableStore()
         val identityStoreJoiner = LavaIdentityStore(storeJoiner)
         val registryStoreJoiner = LavaDeviceRegistryStore(storeJoiner, identityStoreJoiner)
-        val loomJoiner = InMemoryMeshLoom(PeerId("peer-joiner"))
+        val loomJoiner = InMemoryMeshLoom(PeerId("peer-coord-joiner"))
 
         // Create primary identity on Joiner (authorizing device)
         val primaryIdentity = identityStoreJoiner.getOrCreateIdentity()
@@ -44,9 +43,11 @@ val DevicePairingTest by testSuite {
         try {
             // 1. Host generates pairing payload and starts hosting session
             val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
-            val hostSession = coordinatorHost.startPairingHostSession(hostPayload)
-
-            assertIs<DevicePairingState.Advertising>(hostSession.state.value)
+            var hostCompleted = false
+            val hostHandle = coordinatorHost.executeHost(
+                payload = hostPayload,
+                onPairingCompleted = { hostCompleted = true },
+            )
 
             // 2. Joiner executes join with the pairing URI
             val joinResult = coordinatorJoiner.executeJoin(
@@ -59,10 +60,10 @@ val DevicePairingTest by testSuite {
             // 3. Verify state machines reached Completed
             withClue("Hoster state reaches Completed") {
                 until(10.seconds) {
-                    hostSession.state.value is DevicePairingState.Completed
+                    hostCompleted
                 }
             }
-            assertEquals(DevicePairingState.Completed, hostSession.state.value)
+            assertTrue(hostCompleted)
 
             // 4. Verify identity and secret imported on Host
             val hostIdentity = identityStoreHost.identityState.value
@@ -82,7 +83,7 @@ val DevicePairingTest by testSuite {
             assertTrue(hostEnrolledDevices.any { it.deviceName == "My Enrolled Device" && it.isCurrentDevice })
             assertTrue(hostEnrolledDevices.any { !it.isCurrentDevice })
 
-            hostSession.close()
+            hostHandle.close()
         } finally {
             coordinatorHost.close()
             coordinatorJoiner.close()
@@ -306,7 +307,6 @@ val DevicePairingTest by testSuite {
         } finally {
             ws1.close()
             ws2.close()
-            InMemoryMeshLoom.reset()
         }
 
         // 3. Simulate quit and restart of both apps (using the persisted durable stores)
@@ -354,27 +354,34 @@ val DevicePairingTest by testSuite {
             // Create personal folder & document on Device 1 in default root
             val personalFolder = treeStoreRestart1.createFolder("default", "Personal Notes")
             treeStoreRestart1.createDocRef("default", "doc-personal-1", "Diary.md", parentFolderId = personalFolder.nodeId)
-            docStoreRestart1.insertText("doc-personal-1", 0, "Hello from restarted Device 1!", "default")
+            val leaseDev1 = docStoreRestart1.acquireLease("doc-personal-1")
+            val leaseDev2 = docStoreRestart2.acquireLease("doc-personal-1")
+            try {
+                docStoreRestart1.insertText("doc-personal-1", 0, "Hello from restarted Device 1!", "default")
 
-            // Device 2 should immediately replicate the personal tree hierarchy and document content
-            val dev2TreeFlow = treeStoreRestart2.observeTree("default")
-            withClue("Device 2 receives personal folder and document without manual resync") {
-                until(10.seconds) {
-                    dev2TreeFlow.value.any { it.name == "Personal Notes" } &&
-                        dev2TreeFlow.value.any { it.name == "Diary.md" }
+                // Device 2 should immediately replicate the personal tree hierarchy and document content
+                val dev2TreeFlow = treeStoreRestart2.observeTree("default")
+                withClue("Device 2 receives personal folder and document without manual resync") {
+                    until(10.seconds) {
+                        dev2TreeFlow.value.any { it.name == "Personal Notes" } &&
+                            dev2TreeFlow.value.any { it.name == "Diary.md" }
+                    }
                 }
-            }
 
-            var dev2DocState = DocumentState("doc-personal-1", "default", "doc-personal-1", "")
-            val docJob = wsRestart2.projectionPipeline.scope.launch {
-                docStoreRestart2.observeDocument("doc-personal-1", "default").collect { dev2DocState = it }
-            }
-            withClue("Device 2 receives document content") {
-                until(10.seconds) {
-                    dev2DocState.text == "Hello from restarted Device 1!"
+                var dev2DocState = DocumentState("doc-personal-1", "default", "doc-personal-1", "")
+                val docJob = wsRestart2.projectionPipeline.scope.launch {
+                    docStoreRestart2.observeDocument("doc-personal-1", "default").collect { dev2DocState = it }
                 }
+                withClue("Device 2 receives document content") {
+                    until(10.seconds) {
+                        dev2DocState.text == "Hello from restarted Device 1!"
+                    }
+                }
+                docJob.cancel()
+            } finally {
+                leaseDev1.release()
+                leaseDev2.release()
             }
-            docJob.cancel()
         } finally {
             wsRestart1.close()
             wsRestart2.close()

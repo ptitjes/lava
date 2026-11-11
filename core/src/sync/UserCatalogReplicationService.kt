@@ -107,7 +107,7 @@ public class UserCatalogReplicationService(
             treeStore.roots.collectLatest { _ ->
                 val current = treeStore.getRootCatalog()
                 if (current != quilter.state.value) {
-                    quilter.apply(Patch(current))
+                    val _ = runCatching { quilter.apply(Patch(current)) }
                 }
             }
         }
@@ -140,7 +140,7 @@ public class UserCatalogReplicationService(
         scope.launch {
             deviceRegistryStore.devices.collectLatest { current ->
                 if (current != quilter.state.value) {
-                    quilter.apply(Patch(current))
+                    val _ = runCatching { quilter.apply(Patch(current)) }
                 }
             }
         }
@@ -173,7 +173,7 @@ public class UserCatalogReplicationService(
         scope.launch {
             contactStore.contacts.collectLatest { current ->
                 if (current != quilter.state.value) {
-                    quilter.apply(Patch(current))
+                    val _ = runCatching { quilter.apply(Patch(current)) }
                 }
             }
         }

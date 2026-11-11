@@ -38,6 +38,7 @@ public class TestLavaWorkspace(
     public val projectionDriver: SqlDriver? = null,
     public val loom: Loom = InMemoryMeshLoom(PeerId(peerId)),
     public val evictionTimeoutMs: Long = 0L,
+    public val debounceTimeoutMs: Long = 0L,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) : AutoCloseable {
@@ -95,6 +96,7 @@ public class TestLavaWorkspace(
             store = store,
             peerId = peerId,
             evictionTimeoutMs = evictionTimeoutMs,
+            debounceTimeoutMs = debounceTimeoutMs,
             dispatcher = dispatcher,
         )
 

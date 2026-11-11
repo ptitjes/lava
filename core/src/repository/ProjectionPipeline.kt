@@ -807,6 +807,7 @@ public class ProjectionPipeline(
      * Flush all pending projection batches (FTS5 debounced queue and Quad Store debounced queue).
      */
     public suspend fun flush() {
+        documentStore.flush()
         ftsProjection?.flush()
         quadStore?.flush()
     }

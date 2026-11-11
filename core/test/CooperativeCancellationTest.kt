@@ -135,7 +135,7 @@ val CooperativeCancellationTest by testSuite {
             ws.treeStore.createRoot("Workspace", rootId = "root-teardown")
             val documentStore = ws.documentStore
 
-            val lease = documentStore.acquireLease("doc-teardown")
+            val lease = documentStore.acquireLease("doc-teardown", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
             val doc = lease.document
 
             // Perform direct unpersisted mutation on document to verify close() flushes and saves it
