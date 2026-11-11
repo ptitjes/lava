@@ -138,6 +138,62 @@ val CaretFollowViewportTest by testSuite {
         }
 
         @OptIn(ExperimentalTestApi::class)
+        test("moving down with down arrow key at bottom of viewport scrolls incrementally without jumping caret to top.") {
+            val doc = Text(replicaId = "peer-a")
+            val lines = (1..40).joinToString("\n") { "Block line $it" }
+            doc.edit(coalesce = false) {
+                insert(0, lines)
+            }
+            val controller = TextEditorController(document = doc)
+            val listState = LazyListState()
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        Box(modifier = Modifier.size(400.dp, 200.dp)) {
+                            TextEditorView(controller = controller, listState = listState)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                controller.setCollapsedCaret(0)
+                waitForIdle()
+
+                assertEquals(0, listState.firstVisibleItemIndex)
+
+                // Move down line-by-line until crossing the bottom of the visible viewport
+                val initialVisibleCount = listState.layoutInfo.visibleItemsInfo.size
+                assertTrue(initialVisibleCount in 3..15)
+
+                for (i in 1..initialVisibleCount + 2) {
+                    onNodeWithTag("text_editor_viewport").performKeyInput {
+                        keyDown(Key.DirectionDown)
+                        keyUp(Key.DirectionDown)
+                    }
+                }
+                waitForIdle()
+
+                val sel = controller.selection.value
+                val caretBlock = controller.rope.value.blockAt(sel.focus.index)
+                val expectedTargetIndex = initialVisibleCount + 2
+
+                assertEquals(expectedTargetIndex, caretBlock.blockIndex)
+                // The first visible item should only have advanced incrementally by ~2-3 items, NOT jumped to expectedTargetIndex
+                assertTrue(listState.firstVisibleItemIndex < expectedTargetIndex)
+                assertTrue(listState.firstVisibleItemIndex in 1..5)
+
+                val delta = controller.visualNavigationDelegate?.let {
+                    (it as? VisibleBlockLayoutRegistry)?.computeCaretScrollDelta(controller.rope.value, sel.focus.index)
+                }
+                assertNotNull(delta)
+                assertEquals(0f, delta)
+            }
+
+            controller.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
         test("pressing DirectionUp past top of viewport scrolls LazyColumn upward to keep caret visible.") {
             val doc = Text(replicaId = "peer-a")
             val lines = (1..40).joinToString("\n") { "Block line $it with some text to fill width" }

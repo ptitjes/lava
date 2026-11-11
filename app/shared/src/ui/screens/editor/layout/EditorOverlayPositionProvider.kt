@@ -1,11 +1,14 @@
 package io.github.ptitjes.lava.ui.screens.editor.layout
 
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -27,6 +30,9 @@ import io.github.ptitjes.lava.core.editor.controller.VisualNavigationDelegate
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Immutable layout cache key capturing all inputs that affect glyph measurement for a single block.
@@ -208,6 +214,57 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
                 }
             }
             else -> 0f
+        }
+    }
+
+    /**
+     * Bring the caret visual position in [listState] into view smoothly without viewport jumping.
+     */
+    public suspend fun scrollViewportToFollowCaret(
+        listState: LazyListState,
+        rope: TextRope,
+        caretIndex: Int,
+    ) {
+        val targetBlock = rope.blockAt(caretIndex.coerceIn(0, rope.length))
+        val initialDelta = computeCaretScrollDelta(rope, caretIndex)
+        if (initialDelta == null) {
+            val visibleItems = listState.layoutInfo.visibleItemsInfo
+            val firstVisibleIndex =
+                visibleItems.firstOrNull()?.index ?: listState.firstVisibleItemIndex
+            val lastVisibleIndex =
+                visibleItems.lastOrNull()?.index ?: listState.firstVisibleItemIndex
+            val targetIndex = targetBlock.blockIndex
+
+            if (visibleItems.isEmpty()) {
+                listState.scrollToItem(targetIndex)
+            } else if (targetIndex < firstVisibleIndex) {
+                listState.scrollToItem(targetIndex)
+            } else if (targetIndex > lastVisibleIndex) {
+                if (targetIndex == lastVisibleIndex + 1) {
+                    val lastVisible = visibleItems.last()
+                    val viewportHeight = listState.layoutInfo.viewportSize.height.toFloat()
+                    val lastItemBottom = (lastVisible.offset + lastVisible.size).toFloat()
+                    val overhang = (lastItemBottom - viewportHeight).coerceAtLeast(0f)
+                    val averageItemHeight =
+                        (visibleItems.sumOf { it.size }.toFloat() / visibleItems.size)
+                            .coerceAtLeast(1f)
+                    val scrollAmount = overhang + averageItemHeight
+                    listState.scrollBy(scrollAmount)
+                } else {
+                    val visibleCount = visibleItems.size.coerceAtLeast(1)
+                    val estimatedFirstIndex = (targetIndex - visibleCount + 1).coerceAtLeast(0)
+                    listState.scrollToItem(estimatedFirstIndex)
+                }
+            }
+            withTimeoutOrNull(500) {
+                snapshotFlow { get(targetBlock.id) }.filterNotNull().first()
+            }
+            val fineDelta = computeCaretScrollDelta(rope, caretIndex)
+            if (fineDelta != null && fineDelta != 0f) {
+                listState.scrollBy(fineDelta)
+            }
+        } else if (initialDelta != 0f) {
+            listState.scrollBy(initialDelta)
         }
     }
 
