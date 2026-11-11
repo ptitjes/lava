@@ -106,6 +106,15 @@ public open class BaseEditorController<
     protected val _canRedo: MutableStateFlow<Boolean> = MutableStateFlow(document.canRedo())
     public val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
 
+    private val caretFollowEpoch: AtomicLong = AtomicLong(0L)
+    protected val _caretFollowTrigger: MutableStateFlow<Long> = MutableStateFlow(0L)
+    public val caretFollowTrigger: StateFlow<Long> = _caretFollowTrigger.asStateFlow()
+
+    public fun requestCaretFollow() {
+        val _ = caretFollowEpoch.addAndFetch(1L)
+        _caretFollowTrigger.value = caretFollowEpoch.load()
+    }
+
     public val layoutCache: IncrementalLayoutCache<Any, Any> = IncrementalLayoutCache()
 
     public var visualNavigationDelegate: VisualNavigationDelegate? = null
@@ -294,6 +303,7 @@ public open class BaseEditorController<
     ) {
         val _ = localMutationEpoch.addAndFetch(1L)
         _selection.value = newSelection
+        requestCaretFollow()
         notifySelectionBroadcast(newSelection)
 
         inlineBarSettleJob?.cancel()
@@ -367,6 +377,7 @@ public open class BaseEditorController<
             _canRedo.value = document.canRedo()
             layoutCache.retainAll(updatedRope.blocks.map { it.id }.toSet())
             onLocalRopeUpdated(updatedRope)
+            requestCaretFollow()
             res
         } finally {
             val _ = localMutationEpoch.addAndFetch(1L)
@@ -506,6 +517,7 @@ public open class BaseEditorController<
         val undone = document.undo()
         if (undone) {
             onDocumentRopeUpdated(document.currentRope)
+            requestCaretFollow()
         }
         return undone
     }
@@ -516,6 +528,7 @@ public open class BaseEditorController<
         val redone = document.redo()
         if (redone) {
             onDocumentRopeUpdated(document.currentRope)
+            requestCaretFollow()
         }
         return redone
     }

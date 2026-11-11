@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -85,6 +87,9 @@ import io.github.ptitjes.lava.ui.screens.editor.toolbar.QuoteIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.TaskListIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Stage 3 MD-LD Linked Data Editor composable (`lava:type:markdown-ld`) backed by
@@ -123,9 +128,29 @@ public fun MdldEditorView(
     val revealRequest by controller.revealRequest.collectAsState()
     val canUndo by controller.canUndo.collectAsState()
     val canRedo by controller.canRedo.collectAsState()
+    val caretFollowTrigger by controller.caretFollowTrigger.collectAsState()
 
     layoutRegistry.activeRope = rope
     controller.visualNavigationDelegate = layoutRegistry
+
+    LaunchedEffect(caretFollowTrigger) {
+        if (caretFollowTrigger == 0L || mode != EditorMode.Edit) return@LaunchedEffect
+        val caretIndex = selection.focus.index
+        val targetBlock = rope.blockAt(caretIndex.coerceIn(0, rope.length))
+        val initialDelta = layoutRegistry.computeCaretScrollDelta(rope, caretIndex)
+        if (initialDelta == null) {
+            listState.scrollToItem(targetBlock.blockIndex)
+            withTimeoutOrNull(500) {
+                snapshotFlow { layoutRegistry[targetBlock.id] }.filterNotNull().first()
+            }
+            val fineDelta = layoutRegistry.computeCaretScrollDelta(rope, caretIndex)
+            if (fineDelta != null && fineDelta != 0f) {
+                listState.scrollBy(fineDelta)
+            }
+        } else if (initialDelta != 0f) {
+            listState.scrollBy(initialDelta)
+        }
+    }
 
     val pulseAlpha = remember { Animatable(0f) }
     var pulsedBlockId by remember { mutableStateOf<BlockId?>(null) }

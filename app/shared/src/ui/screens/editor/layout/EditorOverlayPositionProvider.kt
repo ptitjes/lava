@@ -153,6 +153,64 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
         return vpCoords.localPositionOf(layout.canvasCoordinates, localRect.topLeft)
     }
 
+    /** Compute the cursor [Rect] in editor-viewport-local coordinates. */
+    public fun cursorRectInViewport(rope: TextRope, index: Int): Rect? {
+        val vpCoords = viewportCoordinates?.takeIf { it.isAttached } ?: return null
+        val clamped = index.coerceIn(0, rope.length)
+        val block = rope.blockAt(clamped)
+        val layout = get(block.id) ?: return null
+        val localOffset =
+            (clamped - block.charRange.first).coerceIn(
+                0,
+                layout.textLayoutResult.layoutInput.text.length,
+            )
+        val localRect = layout.textLayoutResult.getCursorRect(localOffset)
+        val topLeftInVp = vpCoords.localPositionOf(layout.canvasCoordinates, localRect.topLeft)
+        val bottomRightInVp =
+            vpCoords.localPositionOf(layout.canvasCoordinates, localRect.bottomRight)
+        return Rect(topLeftInVp, bottomRightInVp)
+    }
+
+    /**
+     * Compute the minimum pixel scroll delta needed to bring the caret visual line at [index] fully
+     * inside the visible viewport bounds.
+     *
+     * Returns:
+     * - `null` if the caret's containing block is not currently mounted in the layout registry.
+     * - `< 0f` (negative) if the caret line is above the viewport and the viewport must scroll up.
+     * - `> 0f` (positive) if the caret line is below the viewport and the viewport must scroll
+     *   down.
+     * - `0f` if the caret line is already fully within the visible viewport bounds.
+     */
+    public fun computeCaretScrollDelta(
+        rope: TextRope,
+        index: Int,
+        verticalMarginPx: Float = 0f,
+    ): Float? {
+        val rect = cursorRectInViewport(rope, index) ?: return null
+        val vpHeight =
+            viewportCoordinates?.takeIf { it.isAttached }?.size?.height?.toFloat() ?: return null
+        if (vpHeight <= 0f) return 0f
+
+        val top = rect.top
+        val bottom = rect.bottom
+        val effectiveMargin = verticalMarginPx.coerceIn(0f, vpHeight / 4f)
+
+        return when {
+            top < effectiveMargin -> {
+                top - effectiveMargin
+            }
+            bottom > vpHeight - effectiveMargin -> {
+                if (rect.height > vpHeight) {
+                    top - effectiveMargin
+                } else {
+                    bottom - (vpHeight - effectiveMargin)
+                }
+            }
+            else -> 0f
+        }
+    }
+
     /**
      * Compute per-line selection highlight bounds in editor-viewport-local coordinates (for
      * `PresenceOverlay`).
