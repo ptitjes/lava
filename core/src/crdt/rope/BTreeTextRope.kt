@@ -169,6 +169,26 @@ internal constructor(
         return setEntityDeletedAt(entityIndex, deleted)
     }
 
+    /** Update the deletion status of a collection of entities in $O(K \log N)$ time. */
+    fun setEntitiesDeleted(deletions: Map<FugueId, Boolean>): BTreeTextRope {
+        if (deletions.isEmpty()) return this
+        var currentTree = tree
+        var modified = false
+
+        for ((id, deleted) in deletions) {
+            val entityIndex = entityIndexOf(id)
+            if (entityIndex < 0 || entityIndex >= currentTree.size) continue
+            val existing = currentTree[entityIndex]
+            if (existing.deleted == deleted) continue
+            currentTree = currentTree.set(entityIndex, existing.copy(deleted = deleted))
+            modified = true
+        }
+
+        if (!modified) return this
+
+        return BTreeTextRope(currentTree, entityIndexById, compactPositions)
+    }
+
     companion object {
         private val EMPTY: BTreeTextRope =
             BTreeTextRope(

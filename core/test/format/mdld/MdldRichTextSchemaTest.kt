@@ -173,5 +173,55 @@ val MdldRichTextSchemaTest by testSuite {
             assertEquals("Hello  World", doc.text())
             assertNull(doc.spanById(pillSpanId))
         }
+
+        test("deleting text in localized region prunes only overlapping empty semantic spans while distant spans remain intact.") {
+            val doc = mdldRichText("peer-a")
+            var spanParis: io.github.ptitjes.lava.core.crdt.span.SpanId = io.github.ptitjes.lava.core.crdt.span.SpanId.random()
+            var spanTower: io.github.ptitjes.lava.core.crdt.span.SpanId = io.github.ptitjes.lava.core.crdt.span.SpanId.random()
+
+            doc.edit(coalesce = false) {
+                insert(0, "Alice visited Paris and saw the Eiffel Tower.")
+                spanParis =
+                    setSemanticSpan(
+                        14..<19, // "Paris"
+                        MDLDPayload(
+                            iri = "wd:Q90",
+                            subjectKind = SubjectDeclarationKind.SoftObject,
+                        ),
+                    )
+                spanTower =
+                    setSemanticSpan(
+                        32..<44, // "Eiffel Tower"
+                        MDLDPayload(
+                            iri = "wd:Q243",
+                            subjectKind = SubjectDeclarationKind.SoftObject,
+                        ),
+                    )
+            }
+
+            assertEquals(2, doc.spans.size)
+
+            // Delete "Paris" (14..<19)
+            doc.edit(coalesce = false) {
+                delete(14..<19)
+            }
+
+            assertEquals("Alice visited  and saw the Eiffel Tower.", doc.text())
+            assertEquals(1, doc.spans.size)
+            assertNull(doc.spanById(spanParis))
+            val towerSpan = doc.spanById(spanTower)
+            assertNotNull(towerSpan)
+            assertEquals(27, towerSpan.start)
+            assertEquals(39, towerSpan.end)
+
+            // Undo restores Paris text and its semantic span
+            assertTrue(doc.undo())
+            assertEquals("Alice visited Paris and saw the Eiffel Tower.", doc.text())
+            assertEquals(2, doc.spans.size)
+            val restoredParis = doc.spanById(spanParis)
+            assertNotNull(restoredParis)
+            assertEquals(14, restoredParis.start)
+            assertEquals(19, restoredParis.end)
+        }
     }
 }
