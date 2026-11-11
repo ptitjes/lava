@@ -11,7 +11,6 @@ import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.block.BlockListKind
 import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
 import io.github.ptitjes.lava.core.crdt.block.WrapperId
-import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
@@ -373,20 +372,17 @@ public fun MdldRichTextEditor.rebindTrailingMdldWrappersAfter(
     newWrapperId: WrapperId = WrapperId.random(),
 ) {
     val startIdx = blockIndex + 1
-    val allBlocks = blocks
-    if (startIdx >= allBlocks.size) return
-    val pairs = allBlocks.map { it.id to it.attributes.markdown }
-    val rebindings =
-        WrapperProjection.rebindTrailingContiguousWrappers(
-            blocks = pairs,
-            startBlockIndex = startIdx,
-            depth = depth,
-            oldWrapperId = oldWrapperId,
-            newWrapperId = newWrapperId,
-        )
-    for ((trailingId, updatedMdAttrs) in rebindings) {
-        val existing = blockById(trailingId)?.attributes ?: continue
-        updateBlock(trailingId, existing.withMarkdown(updatedMdAttrs))
+    val totalBlocks = blockCount
+    if (startIdx >= totalBlocks || oldWrapperId == newWrapperId) return
+    for (i in startIdx until totalBlocks) {
+        val block = blockByIndex(i)
+        val md = block.attributes.markdown
+        val wrappers = md.wrappers
+        if (depth >= wrappers.size || wrappers[depth].id != oldWrapperId) {
+            break
+        }
+        val updatedMd = md.withWrapperIdAt(depth, newWrapperId)
+        updateBlock(block.id, block.attributes.withMarkdown(updatedMd))
     }
 }
 

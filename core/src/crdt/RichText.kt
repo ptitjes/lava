@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.crdt
 
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
-import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -460,50 +459,61 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             timestamp: Long,
         ) {
             val trailingStartBlockIndex = sourceBlockIndex + 2
-            val currentBlocks = workingRope.blocks
-            if (trailingStartBlockIndex >= currentBlocks.size) return
+            val totalBlocks = workingRope.blockCount
+            if (trailingStartBlockIndex >= totalBlocks) return
 
             val minDepth = minOf(sourceAttrs.wrappers.size, newBlockAttrs.wrappers.size)
+            if (minDepth == 0) return
+
+            var hasChangedWrapper = false
+            for (depth in 0 until minDepth) {
+                if (sourceAttrs.wrappers[depth].id != newBlockAttrs.wrappers[depth].id) {
+                    hasChangedWrapper = true
+                    break
+                }
+            }
+            if (!hasChangedWrapper) return
+
             for (depth in 0 until minDepth) {
                 val oldWrapperId = sourceAttrs.wrappers[depth].id
                 val newWrapperId = newBlockAttrs.wrappers[depth].id
                 if (oldWrapperId != newWrapperId) {
-                    val blockPairs =
-                        workingRope.blocks.map { b ->
-                            val mdAttr =
-                                when (val a = b.attributes) {
-                                    is BlockAttributes -> a
-                                    is MdldBlock -> a.markdown
-                                    else -> BlockAttributes.DEFAULT
-                                }
-                            b.id to mdAttr
-                        }
                     val nextLamp =
                         maxOf(
                             workingState.maxLamport(),
                             sourceAttrs.lamport,
                             newBlockAttrs.lamport,
                         ) + 1L
-                    val updates =
-                        WrapperProjection.rebindTrailingContiguousWrappers(
-                            blocks = blockPairs,
-                            startBlockIndex = trailingStartBlockIndex,
-                            depth = depth,
-                            oldWrapperId = oldWrapperId,
-                            newWrapperId = newWrapperId,
-                            lamport = nextLamp,
-                            replicaId = replicaId,
-                        )
-                    for ((trailingBlockId, updatedAttrs) in updates) {
-                        val existingBlock = workingRope.blockById(trailingBlockId)?.attributes
+                    var currentLamport = nextLamp
+                    for (i in trailingStartBlockIndex until workingRope.blockCount) {
+                        val trailingBlock = workingRope.blockByIndex(i)
+                        val existingBlockAttrs = trailingBlock.attributes
+                        val mdAttr =
+                            when (existingBlockAttrs) {
+                                is BlockAttributes -> existingBlockAttrs
+                                is MdldBlock -> existingBlockAttrs.markdown
+                                else -> BlockAttributes.DEFAULT
+                            }
+                        val wrappers = mdAttr.wrappers
+                        if (depth >= wrappers.size || wrappers[depth].id != oldWrapperId) {
+                            break
+                        }
+                        val lamportForUpdate = currentLamport++
+                        val updatedAttrs =
+                            mdAttr.withWrapperIdAt(
+                                depth = depth,
+                                newId = newWrapperId,
+                                lamport = lamportForUpdate,
+                                replicaId = replicaId,
+                            )
                         val typedUpdated: Block =
-                            if (existingBlock is MdldBlock) {
-                                existingBlock.withMarkdown(updatedAttrs) as Block
+                            if (existingBlockAttrs is MdldBlock) {
+                                existingBlockAttrs.withMarkdown(updatedAttrs) as Block
                             } else {
                                 updatedAttrs as Block
                             }
                         applyBlockAttributeUpdateInternal(
-                            blockId = trailingBlockId,
+                            blockId = trailingBlock.id,
                             attributes = typedUpdated,
                             timestamp = timestamp,
                         )
