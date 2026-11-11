@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.crdt
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletionsSerializer
 import io.github.ptitjes.lava.core.crdt.fugue.UndoableFugue
+import io.github.ptitjes.lava.core.crdt.fugue.insertAllAt
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
@@ -166,6 +167,41 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         insertItem(replicaId, entityIndex, RichTextItem.Text(ch))
 
     /**
+     * Insert a contiguous list of [RichTextItem]s starting at `baseSequence` [entityIndex] (in
+     * `0..baseSequence.size`).
+     */
+    public fun insertItems(
+        replicaId: ReplicaId,
+        entityIndex: Int,
+        items: List<RichTextItem>,
+    ): EditResult<RichTextCrdt<Block, Span>, List<FugueId>> {
+        require(entityIndex in 0..baseSequence.size) {
+            "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
+        }
+        if (items.isEmpty()) {
+            return EditResult(this, Patch(empty()), emptyList())
+        }
+
+        val result = baseSequence.insertAllAt(replicaId, entityIndex, items)
+
+        val newState =
+            RichTextCrdt(
+                baseSequence = result.state,
+                blockAttributes = blockAttributes,
+                spanAttributes = spanAttributes,
+                deletions = deletions,
+            )
+        val delta =
+            RichTextCrdt<Block, Span>(
+                baseSequence = result.delta,
+                blockAttributes = AttributeMap.empty(),
+                spanAttributes = AttributeMap.empty(),
+                deletions = ReversibleDeletions.empty(),
+            )
+        return EditResult(newState, Patch(delta), result.ops.map { it.id })
+    }
+
+    /**
      * Insert a string of characters starting at `baseSequence` [entityIndex] (in
      * `0..baseSequence.size`).
      */
@@ -174,43 +210,8 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         entityIndex: Int,
         text: CharSequence,
     ): EditResult<RichTextCrdt<Block, Span>, List<FugueId>> {
-        require(entityIndex in 0..baseSequence.size) {
-            "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
-        }
-        if (text.isEmpty()) {
-            return EditResult(this, Patch(empty()), emptyList())
-        }
-
-        var currentFugue = fugue
-        val opIds = ArrayList<FugueId>(text.length)
-        var deltaBase = Fugue.empty<RichTextItem>()
-
-        for (i in text.indices) {
-            val (nextFugue, op) =
-                currentFugue.insertAt(
-                    replicaId = replicaId,
-                    entityIndex = entityIndex + i,
-                    value = RichTextItem.Text(text[i]),
-                )
-            currentFugue = nextFugue
-            opIds.add(op.id)
-            deltaBase = deltaBase.apply(op)
-        }
-
-        val newState =
-            RichTextCrdt(
-                fugue = currentFugue,
-                blockAttributes = blockAttributes,
-                spanAttributes = spanAttributes,
-            )
-        val delta =
-            RichTextCrdt<Block, Span>(
-                baseSequence = deltaBase,
-                blockAttributes = AttributeMap.empty(),
-                spanAttributes = AttributeMap.empty(),
-                deletions = ReversibleDeletions.empty(),
-            )
-        return EditResult(newState, Patch(delta), opIds)
+        val items = List(text.length) { RichTextItem.Text(text[it]) }
+        return insertItems(replicaId, entityIndex, items)
     }
 
     /**

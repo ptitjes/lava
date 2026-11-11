@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.crdt
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletionsSerializer
 import io.github.ptitjes.lava.core.crdt.fugue.UndoableFugue
+import io.github.ptitjes.lava.core.crdt.fugue.insertCharsAt
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -187,20 +188,14 @@ private constructor(
             return EditResult(this, Patch(empty()), emptyList())
         }
 
-        var currentFugue = fugue
-        val insertedIds = ArrayList<FugueId>(text.length)
-        var deltaBase = Fugue.empty<Char>()
-
-        for (i in text.indices) {
-            val (nextFugue, op) = currentFugue.insertAt(replicaId, entityIndex + i, text[i])
-            currentFugue = nextFugue
-            insertedIds.add(op.id)
-            deltaBase = deltaBase.apply(op)
-        }
-
-        val newState = TextCrdt(currentFugue)
-        val delta = TextCrdt(baseSequence = deltaBase, deletions = ReversibleDeletions.empty())
-        return EditResult(newState, Patch(delta), insertedIds)
+        val result = baseSequence.insertCharsAt(replicaId, entityIndex, text)
+        val newState = TextCrdt(result.state, deletions)
+        val delta =
+            TextCrdt(
+                baseSequence = result.delta,
+                deletions = ReversibleDeletions.empty(),
+            )
+        return EditResult(newState, Patch(delta), result.ops.map { it.id })
     }
 
     /**
