@@ -33,6 +33,8 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeSelectionStateHolder
 import io.github.ptitjes.lava.ui.screens.tree.WorkspaceTreeStateProducer
 import io.github.ptitjes.lava.ui.screens.tree.executeTreeDrop
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateDocument
+import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateFolder
+import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.CreateRoot
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.OpenJoinRootDialog
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.SelectNode
 import io.github.ptitjes.lava.ui.screens.tree.TreeNavigatorScreen.Event.StartRenaming
@@ -640,6 +642,52 @@ val TreeNavigatorCircuitTest by testSuite {
             }
         }
 
+        test("creates personal root and shared root from CreateRoot event") {
+            val fakeRepo =
+                FakeTreeStore(
+                    initialRoots =
+                        listOf(
+                            RootItemState(rootId = "root-1", name = "Primary Root"),
+                        ),
+                )
+
+            val fakeNav = FakeNavigator(TreeNavigatorScreen(initialRootId = "root-1"))
+            val presenter =
+                TreeNavigatorPresenter(
+                    treeStore = fakeRepo,
+                    treeViewStateStore = LavaTreeViewStateStore(),
+                    screen = TreeNavigatorScreen(initialRootId = "root-1"),
+                    navigator = fakeNav,
+                )
+
+            presenter.test {
+                var state = awaitItem()
+                while (state.roots.isEmpty()) {
+                    state = awaitItem()
+                }
+
+                // Create personal root
+                state.eventSink(CreateRoot(name = "Personal Notes", isShared = false))
+                while (state.roots.none { it.name == "Personal Notes" }) {
+                    state = awaitItem()
+                }
+                val personalRoot = state.roots.find { it.name == "Personal Notes" }
+                assertNotNull(personalRoot)
+                assertFalse(personalRoot.isShared)
+
+                // Create shared root
+                state.eventSink(CreateRoot(name = "Team Docs", isShared = true))
+                while (state.roots.none { it.name == "Team Docs" }) {
+                    state = awaitItem()
+                }
+                val sharedRoot = state.roots.find { it.name == "Team Docs" }
+                assertNotNull(sharedRoot)
+                assertTrue(sharedRoot.isShared)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
         test("Keyboard arrow navigation moves selection and toggles expansion.") {
             val fakeRepo = FakeTreeStore(
                 initialRoots = listOf(
@@ -1033,18 +1081,10 @@ val TreeNavigatorCircuitTest by testSuite {
                 onNodeWithTag("tree_row_doc-row-1").performClick()
                 events.assertEvent(SelectNode("doc-row-1"))
 
-                // Click New Document icon
-                onNodeWithTag("btn_new_document").performClick()
-                events.assertEvents(
-                    SelectNode("doc-row-1"),
-                    CreateDocument(rootId = "root-1", parentFolderId = null),
-                )
-
                 // Click Join Root button
                 onNodeWithTag("btn_join_shared_root").performClick()
                 events.assertEvents(
                     SelectNode("doc-row-1"),
-                    CreateDocument(rootId = "root-1", parentFolderId = null),
                     OpenJoinRootDialog,
                 )
             }
@@ -1076,7 +1116,7 @@ val TreeNavigatorCircuitTest by testSuite {
         }
 
         @OptIn(ExperimentalTestApi::class)
-        test("renders new document dropdown and emits typed creation events") {
+        test("renders all new options in dropdown menu and emits typed creation events") {
             val events = TestEventSink<TreeNavigatorScreen.Event>()
             val state =
                 TreeNavigatorScreen.State(
@@ -1093,9 +1133,15 @@ val TreeNavigatorCircuitTest by testSuite {
                     }
                 }
 
-                // Click dropdown trigger
-                onNodeWithTag("btn_new_document_dropdown").performClick()
-                onNodeWithTag("menu_new_document_types").assertExists()
+                // Click "+" menu button
+                onNodeWithTag("btn_new_menu").performClick()
+                onNodeWithTag("menu_new_items").assertExists()
+                onNodeWithTag("menu_item_new_personal_root").assertExists()
+                onNodeWithTag("menu_item_new_shared_root").assertExists()
+                onNodeWithTag("menu_item_new_folder").assertExists()
+                onNodeWithTag("menu_item_new_txt").assertExists()
+                onNodeWithTag("menu_item_new_md").assertExists()
+                onNodeWithTag("menu_item_new_mdld").assertExists()
 
                 // Click Markdown Plain item
                 onNodeWithTag("menu_item_new_md").performClick()

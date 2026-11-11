@@ -322,6 +322,14 @@ public class TreeNavigatorPresenter(
                             treeStore.setPinned(event.rootId, event.docId, !isPinned)
                         }
                     }
+                    is TreeNavigatorScreen.Event.CreateRoot -> {
+                        scope.launch {
+                            val newRoot = treeStore.createRoot(name = event.name)
+                            if (event.isShared) {
+                                treeStore.setRootShared(newRoot.rootId, true)
+                            }
+                        }
+                    }
                     is TreeNavigatorScreen.Event.CreateDocument -> {
                         scope.launch {
                             val randomSuffix = Random.nextInt(1000, 9999)

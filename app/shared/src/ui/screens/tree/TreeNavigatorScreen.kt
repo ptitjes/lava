@@ -47,6 +47,11 @@ public data class TreeNavigatorScreen(
 
         public data class TogglePin(val rootId: String, val docId: String) : Event
 
+        public data class CreateRoot(
+            val name: String = "New Root",
+            val isShared: Boolean = false,
+        ) : Event
+
         public data class CreateDocument(
             val rootId: String,
             val parentFolderId: String? = null,

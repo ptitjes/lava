@@ -2,6 +2,8 @@ package io.github.ptitjes.lava.ui.screens.tree
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -14,6 +16,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.ptitjes.lava.resources.Res
+import io.github.ptitjes.lava.resources.ic_add
+import io.github.ptitjes.lava.resources.ic_description
+import io.github.ptitjes.lava.resources.ic_folder
+import io.github.ptitjes.lava.resources.ic_folder_shared
+import io.github.ptitjes.lava.resources.ic_markdown
+import io.github.ptitjes.lava.resources.ic_markdown_ld
+import io.github.ptitjes.lava.resources.ic_person
+import org.jetbrains.compose.resources.painterResource
 
 @Composable
 public fun TreeRootIcon(
@@ -473,6 +484,104 @@ public fun ChevronRightIcon(
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
+}
+
+@Composable
+public fun TreeAddIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+    size: Dp = 14.dp,
+) {
+    Icon(
+        painter = painterResource(Res.drawable.ic_add),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun TreePersonalRootIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+    size: Dp = 14.dp,
+) {
+    Icon(
+        painter = painterResource(Res.drawable.ic_person),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun TreeSharedRootIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+    size: Dp = 14.dp,
+) {
+    Icon(
+        painter = painterResource(Res.drawable.ic_folder_shared),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun TreeFolderIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+    size: Dp = 14.dp,
+) {
+    Icon(
+        painter = painterResource(Res.drawable.ic_folder),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun TreeTextDocumentIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+    size: Dp = 14.dp,
+) {
+    Icon(
+        painter = painterResource(Res.drawable.ic_description),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun TreeMarkdownDocumentIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+    size: Dp = 14.dp,
+) {
+    Icon(
+        painter = painterResource(Res.drawable.ic_markdown),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
+}
+
+@Composable
+public fun TreeMarkdownLdDocumentIcon(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+    size: Dp = 14.dp,
+) {
+    Icon(
+        painter = painterResource(Res.drawable.ic_markdown_ld),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        tint = tint,
+    )
 }
 
 @Composable
