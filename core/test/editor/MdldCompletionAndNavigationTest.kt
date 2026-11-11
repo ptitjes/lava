@@ -200,6 +200,54 @@ val MdldCompletionAndNavigationTest by testSuite {
             ctrl.close()
         }
 
+        test("typing unknown slash command in MD-LD editor keeps overlay active and restores items on backspace.") {
+            val doc = mdldRichText("peer-a")
+            val ctrl = MdldEditorController(document = doc, docId = "doc-slash")
+
+            ctrl.typeText("/")
+            val overlay1 = ctrl.activeOverlay.value
+            assertTrue(overlay1 is ActiveEditorOverlay.SlashCommandMenu)
+            assertEquals("", overlay1.state.query)
+            assertTrue(overlay1.state.items.isNotEmpty())
+
+            // Type non-existing action "bla"
+            ctrl.typeText("bla")
+            val overlay2 = ctrl.activeOverlay.value
+            assertTrue(overlay2 is ActiveEditorOverlay.SlashCommandMenu)
+            assertEquals("bla", overlay2.state.query)
+            assertTrue(overlay2.state.items.isEmpty())
+            assertEquals("/bla", ctrl.rope.value.text())
+
+            // Backspace 'a' -> query "bl"
+            ctrl.deleteBackward()
+            val overlay3 = ctrl.activeOverlay.value
+            assertTrue(overlay3 is ActiveEditorOverlay.SlashCommandMenu)
+            assertEquals("bl", overlay3.state.query)
+            assertTrue(overlay3.state.items.isNotEmpty())
+            assertEquals("/bl", ctrl.rope.value.text())
+
+            // Backspace 'l' -> query "b"
+            ctrl.deleteBackward()
+            val overlay4 = ctrl.activeOverlay.value
+            assertTrue(overlay4 is ActiveEditorOverlay.SlashCommandMenu)
+            assertEquals("b", overlay4.state.query)
+            assertTrue(overlay4.state.items.isNotEmpty())
+
+            // Backspace 'b' -> query ""
+            ctrl.deleteBackward()
+            val overlay5 = ctrl.activeOverlay.value
+            assertTrue(overlay5 is ActiveEditorOverlay.SlashCommandMenu)
+            assertEquals("", overlay5.state.query)
+            assertEquals("/", ctrl.rope.value.text())
+
+            // Backspace '/' -> overlay dismissed
+            ctrl.deleteBackward()
+            assertEquals(ActiveEditorOverlay.None, ctrl.activeOverlay.value)
+            assertEquals("", ctrl.rope.value.text())
+
+            ctrl.close()
+        }
+
         test("resolves in-document entities, FragmentResolver.resolve over rope, SemanticLinkRouter, and revealEntity.") {
             val mdld = """
                 [ex] <http://example.org/>

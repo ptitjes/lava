@@ -91,6 +91,15 @@ public fun SlashCommandPopup(
                 modifier = Modifier.padding(horizontal = spacing.md, vertical = 2.dp),
             )
 
+            if (state.items.isEmpty()) {
+                Text(
+                    text = "No matching commands",
+                    style = typography.bodySmall,
+                    color = colors.textMuted,
+                    modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
+                )
+            }
+
             for ((idx, item) in state.items.withIndex()) {
                 val isSelected = idx == state.selectedIndex
                 Row(

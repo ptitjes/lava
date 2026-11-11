@@ -975,8 +975,8 @@ public class MdldEditorController(
             if (acceptSelectedCompletionCandidate()) return
         }
         if (_activeOverlay.value is ActiveEditorOverlay.SlashCommandMenu) {
-            executeSelectedSlashCommand()
-            return
+            if (executeSelectedSlashCommand()) return
+            dismissOverlay()
         }
         cancelImeComposition()
         pendingAutoTransformCaretIndex = null
@@ -1138,6 +1138,18 @@ public class MdldEditorController(
         if (_mode.value != EditorMode.Edit) return
         cancelImeComposition()
 
+        val currentOverlay = _activeOverlay.value
+        if (currentOverlay is ActiveEditorOverlay.MdldCompletion) {
+            if (_selection.value.focus.index <= currentOverlay.state.triggerIndex + 1) {
+                dismissOverlay()
+            }
+        }
+        if (currentOverlay is ActiveEditorOverlay.SlashCommandMenu) {
+            if (_selection.value.focus.index <= currentOverlay.state.triggerIndex + 1) {
+                dismissOverlay()
+            }
+        }
+
         val sel = _selection.value
         if (
             sel.isCollapsed &&
@@ -1212,6 +1224,7 @@ public class MdldEditorController(
         }
 
         super.deleteBackward()
+        syncSlashMenuAfterBackspace()
     }
 
     public fun handleTab(isShift: Boolean): Boolean {
@@ -1621,14 +1634,10 @@ public class MdldEditorController(
             }
             val query = document.currentRope.text((slashState.triggerIndex + 1)..<caretAfter)
             val filtered = EditorSlashCommandCatalog.filter(query, MdldSlashCommandCatalog.allItems)
-            if (filtered.isEmpty()) {
-                dismissOverlay()
-            } else {
-                _activeOverlay.value =
-                    ActiveEditorOverlay.SlashCommandMenu(
-                        slashState.copy(query = query, items = filtered, selectedIndex = 0),
-                    )
-            }
+            _activeOverlay.value =
+                ActiveEditorOverlay.SlashCommandMenu(
+                    slashState.copy(query = query, items = filtered, selectedIndex = 0),
+                )
             return true
         }
 
@@ -1656,6 +1665,22 @@ public class MdldEditorController(
             }
         }
         return false
+    }
+
+    private fun syncSlashMenuAfterBackspace() {
+        val currentOverlay = _activeOverlay.value as? ActiveEditorOverlay.SlashCommandMenu ?: return
+        val slashState = currentOverlay.state
+        val caretNow = _selection.value.focus.index
+        if (caretNow <= slashState.triggerIndex) {
+            dismissOverlay()
+            return
+        }
+        val query = document.currentRope.text((slashState.triggerIndex + 1)..<caretNow)
+        val filtered = EditorSlashCommandCatalog.filter(query, MdldSlashCommandCatalog.allItems)
+        _activeOverlay.value =
+            ActiveEditorOverlay.SlashCommandMenu(
+                slashState.copy(query = query, items = filtered, selectedIndex = 0),
+            )
     }
 
     public fun moveSlashSelection(delta: Int) {

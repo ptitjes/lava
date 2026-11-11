@@ -710,8 +710,8 @@ public class MdEditorController(
     override fun insertNewline() {
         if (_mode.value != EditorMode.Edit) return
         if (_activeOverlay.value is ActiveEditorOverlay.SlashCommandMenu) {
-            executeSelectedSlashCommand()
-            return
+            if (executeSelectedSlashCommand()) return
+            dismissOverlay()
         }
         cancelImeComposition()
         pendingAutoTransformCaretIndex = null
@@ -1236,14 +1236,10 @@ public class MdEditorController(
             }
             val query = document.currentRope.text((slashState.triggerIndex + 1)..<caretAfter)
             val filtered = EditorSlashCommandCatalog.filter(query)
-            if (filtered.isEmpty()) {
-                dismissOverlay()
-            } else {
-                _activeOverlay.value =
-                    ActiveEditorOverlay.SlashCommandMenu(
-                        slashState.copy(query = query, items = filtered, selectedIndex = 0),
-                    )
-            }
+            _activeOverlay.value =
+                ActiveEditorOverlay.SlashCommandMenu(
+                    slashState.copy(query = query, items = filtered, selectedIndex = 0),
+                )
             return true
         }
 
