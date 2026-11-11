@@ -17,6 +17,7 @@ internal data class TextEntity(
     override val id: FugueId,
     val char: Char,
     override val deleted: Boolean,
+    override val tag: Double = 0.0,
 ) : BaseTextEntity {
     override val visibleChar: Char?
         get() = if (deleted) null else char
@@ -39,22 +40,35 @@ internal data class TextMetric(
     override val charCount: Int,
     override val newlineCount: Int,
     override val blockCount: Int,
+    override val openedBlockIds: Set<BlockId> = emptySet(),
+    override val maxTag: Double = Double.NEGATIVE_INFINITY,
 ) : BaseTextMetric {
     companion object {
-        val ZERO: TextMetric = TextMetric(0, 0, 0, 0)
+        val ZERO: TextMetric = TextMetric(0, 0, 0, 0, emptySet(), Double.NEGATIVE_INFINITY)
     }
 }
 
 internal object TextMetricMonoid : Monoid<TextMetric> {
     override val zero: TextMetric = TextMetric.ZERO
 
-    override fun combine(a: TextMetric, b: TextMetric): TextMetric =
-        TextMetric(
+    override fun combine(a: TextMetric, b: TextMetric): TextMetric {
+        if (a === zero) return b
+        if (b === zero) return a
+        val mergedBlocks =
+            when {
+                a.openedBlockIds.isEmpty() -> b.openedBlockIds
+                b.openedBlockIds.isEmpty() -> a.openedBlockIds
+                else -> a.openedBlockIds + b.openedBlockIds
+            }
+        return TextMetric(
             entityCount = a.entityCount + b.entityCount,
             charCount = a.charCount + b.charCount,
             newlineCount = a.newlineCount + b.newlineCount,
             blockCount = a.blockCount + b.blockCount,
+            openedBlockIds = mergedBlocks,
+            maxTag = maxOf(a.maxTag, b.maxTag),
         )
+    }
 }
 
 internal object TextEntityMeasurer : Measurer<TextEntity, TextMetric> {
@@ -65,14 +79,19 @@ internal object TextEntityMeasurer : Measurer<TextEntity, TextMetric> {
                 charCount = 0,
                 newlineCount = 0,
                 blockCount = 0,
+                openedBlockIds = emptySet(),
+                maxTag = element.tag,
             )
         }
         val isNewline = if (element.char == '\n') 1 else 0
+        val openedBlocks = if (isNewline == 1) setOf(BlockId(element.id)) else emptySet()
         return TextMetric(
             entityCount = 1,
             charCount = 1,
             newlineCount = isNewline,
             blockCount = isNewline,
+            openedBlockIds = openedBlocks,
+            maxTag = element.tag,
         )
     }
 }
@@ -84,10 +103,10 @@ internal object TextEntityMeasurer : Measurer<TextEntity, TextMetric> {
 internal class BTreeTextRope
 internal constructor(
     tree: MetricBTree<TextEntity, TextMetric>,
-    entityIndexById: Map<FugueId, Int>,
+    idToTag: Map<FugueId, Double> = emptyMap(),
     compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) :
-    BTreeBaseTextRope<TextEntity, TextMetric, BlockRange>(tree, entityIndexById, compactPositions),
+    BTreeBaseTextRope<TextEntity, TextMetric, BlockRange>(tree, idToTag, compactPositions),
     TextRope {
 
     override fun createBlockRange(
@@ -103,18 +122,14 @@ internal constructor(
             lineRange = lineRange,
         )
 
-    override fun blockSplitterEntityIndexOf(blockId: BlockId): Int = entityIndexOf(blockId.id)
-
     override fun prefixMetricAfterBlockNewline(
         splitterEntityIndex: Int,
         prefixBeforeSplitter: TextMetric,
-    ): TextMetric =
-        TextMetric(
-            entityCount = prefixBeforeSplitter.entityCount + 1,
-            charCount = prefixBeforeSplitter.charCount + 1,
-            newlineCount = prefixBeforeSplitter.newlineCount + 1,
-            blockCount = prefixBeforeSplitter.blockCount + 1,
-        )
+    ): TextMetric {
+        val splitter = tree[splitterEntityIndex]
+        val splitterMetric = TextEntityMeasurer.measure(splitter)
+        return TextMetricMonoid.combine(prefixBeforeSplitter, splitterMetric)
+    }
 
     /**
      * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new character at
@@ -129,29 +144,28 @@ internal constructor(
 
     /** Insert a single [entity] at [entityIndex] in $O(\log N)$ time. */
     fun insertEntity(entityIndex: Int, entity: TextEntity): BTreeTextRope {
-        val newTree = tree.insert(entityIndex, entity)
-        val newIndexMap = shiftEntityIndexMapOnInsert(entityIndex, entity.id)
-        return BTreeTextRope(newTree, newIndexMap, compactPositions)
+        val tag = computeInsertTag(entityIndex)
+        val entityWithTag = entity.copy(tag = tag)
+        val newTree = tree.insert(entityIndex, entityWithTag)
+        val newIdToTag = idToTag + (entity.id to tag)
+        return BTreeTextRope(newTree, newIdToTag, compactPositions)
     }
 
     /** Insert a batch of [entities] starting at [entityIndex] in $O(\log N + K)$ time. */
     fun insertEntities(entityIndex: Int, entities: List<TextEntity>): BTreeTextRope {
         if (entities.isEmpty()) return this
         if (entities.size == 1) return insertEntity(entityIndex, entities[0])
-        val newTree = tree.insertAll(entityIndex, entities)
-        val k = entities.size
-        val updated = HashMap<FugueId, Int>(entityIndexById.size + k)
-        if (entityIndex == tree.size) {
-            updated.putAll(entityIndexById)
-        } else {
-            for ((id, idx) in entityIndexById) {
-                updated[id] = if (idx >= entityIndex) idx + k else idx
-            }
-        }
+        val tags = computeBatchInsertTags(entityIndex, entities.size)
+        val entitiesWithTags = ArrayList<TextEntity>(entities.size)
+        val newIdToTag = HashMap<FugueId, Double>(idToTag.size + entities.size)
+        newIdToTag.putAll(idToTag)
         for (i in entities.indices) {
-            updated[entities[i].id] = entityIndex + i
+            val tag = tags[i]
+            entitiesWithTags.add(entities[i].copy(tag = tag))
+            newIdToTag[entities[i].id] = tag
         }
-        return BTreeTextRope(newTree, updated, compactPositions)
+        val newTree = tree.insertAll(entityIndex, entitiesWithTags)
+        return BTreeTextRope(newTree, newIdToTag, compactPositions)
     }
 
     /** Update the deletion status of the entity at [entityIndex] in $O(\log N)$ time. */
@@ -159,7 +173,7 @@ internal constructor(
         val existing = tree[entityIndex]
         if (existing.deleted == deleted) return this
         val newTree = tree.set(entityIndex, existing.copy(deleted = deleted))
-        return BTreeTextRope(newTree, entityIndexById, compactPositions)
+        return BTreeTextRope(newTree, idToTag, compactPositions)
     }
 
     /** Update the deletion status of the entity with [id] in $O(\log N)$ time. */
@@ -186,14 +200,14 @@ internal constructor(
 
         if (!modified) return this
 
-        return BTreeTextRope(currentTree, entityIndexById, compactPositions)
+        return BTreeTextRope(currentTree, idToTag, compactPositions)
     }
 
     companion object {
         private val EMPTY: BTreeTextRope =
             BTreeTextRope(
                 tree = MetricBTree.empty(TextMetricMonoid, TextEntityMeasurer),
-                entityIndexById = emptyMap(),
+                idToTag = emptyMap(),
             )
 
         fun empty(): BTreeTextRope = EMPTY
@@ -220,7 +234,7 @@ internal constructor(
                 } else {
                     BTreeTextRope(
                         tree = MetricBTree.empty(TextMetricMonoid, TextEntityMeasurer, minDegree),
-                        entityIndexById = emptyMap(),
+                        idToTag = emptyMap(),
                         compactPositions = compactPos,
                     )
                 }
@@ -233,17 +247,18 @@ internal constructor(
                 }
             }
             val entities = ArrayList<TextEntity>(orderedIds.size)
-            val indexMap = HashMap<FugueId, Int>(orderedIds.size)
+            val idToTag = HashMap<FugueId, Double>(orderedIds.size)
             for (i in orderedIds.indices) {
                 val id = orderedIds[i]
                 val ch = insertsById[id] ?: continue
                 val isDel = deletions.isDeleted(id)
-                indexMap[id] = entities.size
-                entities.add(TextEntity(id = id, char = ch, deleted = isDel))
+                val tag = (i + 1).toDouble()
+                idToTag[id] = tag
+                entities.add(TextEntity(id = id, char = ch, deleted = isDel, tag = tag))
             }
             val btree =
                 MetricBTree.fromList(entities, TextMetricMonoid, TextEntityMeasurer, minDegree)
-            return BTreeTextRope(btree, indexMap, compactPos)
+            return BTreeTextRope(btree, idToTag, compactPos)
         }
     }
 }
