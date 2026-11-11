@@ -700,6 +700,64 @@ internal constructor(
         return setEntityDeletedAt(entityIndex, deleted)
     }
 
+    /** Update the deletion status of a collection of entities in $O(K \log N)$ time. */
+    public fun setEntitiesDeleted(
+        deletions: Map<FugueId, Boolean>,
+    ): BTreeRichTextRope<Block, Span> {
+        if (deletions.isEmpty()) return this
+        var currentTree = tree
+        var updatedMarkerMap: HashMap<BlockId, Int>? = null
+        val reconcileIndices = ArrayList<Int>()
+        var modified = false
+
+        for ((id, deleted) in deletions) {
+            val entityIndex = entityIndexOf(id)
+            if (entityIndex < 0 || entityIndex >= currentTree.size) continue
+            val existing = currentTree[entityIndex]
+            if (existing.deleted == deleted) continue
+            val updatedEntity =
+                existing.copy(
+                    deleted = deleted,
+                    precedingNewlineId = if (deleted) null else existing.precedingNewlineId,
+                )
+            currentTree = currentTree.set(entityIndex, updatedEntity)
+            modified = true
+            if (deleted && existing.precedingNewlineId != null) {
+                val map =
+                    updatedMarkerMap
+                        ?: HashMap<BlockId, Int>(blockMarkerEntityIndexByBlockId).also {
+                            updatedMarkerMap = it
+                        }
+                map.remove(BlockId(existing.precedingNewlineId))
+            }
+            if (
+                existing.item is RichTextItem.BlockMarker ||
+                    existing.item == RichTextItem.Text('\n')
+            ) {
+                reconcileIndices.add(entityIndex)
+            }
+        }
+
+        if (!modified) return this
+
+        val finalMarkerMap =
+            updatedMarkerMap ?: HashMap<BlockId, Int>(blockMarkerEntityIndexByBlockId)
+        for (idx in reconcileIndices) {
+            currentTree = reconcileBlockMarkersAround(currentTree, idx, finalMarkerMap)
+        }
+
+        return BTreeRichTextRope(
+            tree = currentTree,
+            blockAttributes = blockAttributes,
+            defaultBlockAttributes = defaultBlockAttributes,
+            spanAttributes = spanAttributes,
+            entityIndexById = entityIndexById,
+            blockMarkerEntityIndexByBlockId = finalMarkerMap,
+            spanAnchorsById = spanAnchorsById,
+            compactPositions = compactPositions,
+        )
+    }
+
     /** Return a copy of this rope with updated [blockAttributes] for [blockId] in $O(1)$ time. */
     public fun withBlockAttributes(
         blockId: BlockId,

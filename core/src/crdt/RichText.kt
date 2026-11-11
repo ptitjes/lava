@@ -319,7 +319,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 val ch = item.char
                 val charIdx = currentVisibleCharIdx++
 
-                val activeMarkerId = findActiveBlockMarkerIdForNewline(entity.id)
+                val activeMarkerId =
+                    if (ch == '\n') findActiveBlockMarkerIdForNewline(entity.id) else null
                 if (activeMarkerId != null) {
                     val blockId = BlockId(entity.id)
                     val prevAttrs = workingState.blockAttributes[blockId]
@@ -356,27 +357,22 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 workingState = res.state
                 accumulatedDeltaDeletions =
                     accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
-                workingRope =
-                    BTreeRichTextRope.fromBaseAndDeletions(
-                        baseSequence = workingState.baseSequence,
-                        deletions = workingState.deletions,
-                        defaultBlockAttributes = defaultBlockAttributes,
-                        blockAttributes = workingState.blockAttributes.entries,
-                        spanAttributes = workingState.spanAttributes.entries,
-                        minDegree = workingRope.tree.minDegree,
-                    )
+                val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size)
+                for (id in idsToDelete) deletionsMap[id] = true
+                workingRope = workingRope.setEntitiesDeleted(deletionsMap)
                 for (i in undoEntries.indices.reversed()) {
                     recordedEntries.add(undoEntries[i])
                 }
             }
-            pruneEmptySemanticSpans()
+            pruneEmptySemanticSpans(start)
         }
 
-        private fun pruneEmptySemanticSpans() {
-            val emptySemanticSpans =
-                workingRope.spans.filter { span ->
-                    span.payload is MdldSpan.Semantic && span.start >= span.end
-                }
+        private fun pruneEmptySemanticSpans(deletedAtChar: Int) {
+            val collapsedIndex = deletedAtChar.coerceIn(0, workingRope.length)
+            val candidateSpans = workingRope.spansIn(collapsedIndex..collapsedIndex)
+            val emptySemanticSpans = candidateSpans.filter { span ->
+                span.payload is MdldSpan.Semantic && span.start >= span.end
+            }
             for (span in emptySemanticSpans) {
                 removeSpan(span.spanId)
             }
@@ -1260,26 +1256,31 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 }
             }
 
+            val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size + idsToUndelete.size)
             if (idsToDelete.isNotEmpty()) {
                 val delRes = workingState.deleteByIds(replicaId, idsToDelete)
                 workingState = delRes.state
                 accumulatedDeletions = accumulatedDeletions.piece(delRes.patch.delta.deletions)
+                for (id in idsToDelete) {
+                    deletionsMap[id] = workingState.isDeleted(id)
+                }
             }
             if (idsToUndelete.isNotEmpty()) {
                 val undelRes = workingState.undeleteByIds(replicaId, idsToUndelete)
                 workingState = undelRes.state
                 accumulatedDeletions = accumulatedDeletions.piece(undelRes.patch.delta.deletions)
+                for (id in idsToUndelete) {
+                    deletionsMap[id] = workingState.isDeleted(id)
+                }
+            }
+            if (deletionsMap.isNotEmpty()) {
+                workingRope = workingRope.setEntitiesDeleted(deletionsMap)
             }
             if (modified) {
                 workingRope =
-                    BTreeRichTextRope.fromBaseAndDeletions(
-                        baseSequence = workingState.baseSequence,
-                        deletions = workingState.deletions,
-                        defaultBlockAttributes = defaultBlockAttributes,
-                        blockAttributes = workingState.blockAttributes.entries,
-                        spanAttributes = workingState.spanAttributes.entries,
-                        minDegree = workingRope.tree.minDegree,
-                    )
+                    workingRope
+                        .withBlockAttributesMap(workingState.blockAttributes.entries)
+                        .withSpanAttributesMap(workingState.spanAttributes.entries)
             }
         }
 
@@ -1465,26 +1466,31 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 }
             }
 
+            val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size + idsToUndelete.size)
             if (idsToDelete.isNotEmpty()) {
                 val delRes = workingState.deleteByIds(replicaId, idsToDelete)
                 workingState = delRes.state
                 accumulatedDeletions = accumulatedDeletions.piece(delRes.patch.delta.deletions)
+                for (id in idsToDelete) {
+                    deletionsMap[id] = workingState.isDeleted(id)
+                }
             }
             if (idsToUndelete.isNotEmpty()) {
                 val undelRes = workingState.undeleteByIds(replicaId, idsToUndelete)
                 workingState = undelRes.state
                 accumulatedDeletions = accumulatedDeletions.piece(undelRes.patch.delta.deletions)
+                for (id in idsToUndelete) {
+                    deletionsMap[id] = workingState.isDeleted(id)
+                }
+            }
+            if (deletionsMap.isNotEmpty()) {
+                workingRope = workingRope.setEntitiesDeleted(deletionsMap)
             }
             if (modified) {
                 workingRope =
-                    BTreeRichTextRope.fromBaseAndDeletions(
-                        baseSequence = workingState.baseSequence,
-                        deletions = workingState.deletions,
-                        defaultBlockAttributes = defaultBlockAttributes,
-                        blockAttributes = workingState.blockAttributes.entries,
-                        spanAttributes = workingState.spanAttributes.entries,
-                        minDegree = workingRope.tree.minDegree,
-                    )
+                    workingRope
+                        .withBlockAttributesMap(workingState.blockAttributes.entries)
+                        .withSpanAttributesMap(workingState.spanAttributes.entries)
             }
         }
 

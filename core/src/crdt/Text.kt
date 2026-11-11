@@ -194,12 +194,9 @@ public class Text(
                 workingState = res.state
                 accumulatedDeltaDeletions =
                     accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
-                workingRope =
-                    BTreeTextRope.fromBaseAndDeletions(
-                        baseSequence = workingState.baseSequence,
-                        deletions = workingState.deletions,
-                        minDegree = workingRope.tree.minDegree,
-                    )
+                val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size)
+                for (id in idsToDelete) deletionsMap[id] = true
+                workingRope = workingRope.setEntitiesDeleted(deletionsMap)
                 for (i in undoEntries.indices.reversed()) {
                     recordedEntries.add(undoEntries[i])
                 }
@@ -252,25 +249,27 @@ public class Text(
                     TextEditType.DELETE -> idsToUndelete.add(id)
                 }
             }
+            val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size + idsToUndelete.size)
             if (idsToDelete.isNotEmpty()) {
                 val res = workingState.deleteByIds(replicaId, idsToDelete)
                 workingState = res.state
                 accumulatedDeletions = accumulatedDeletions.piece(res.patch.delta.deletions)
+                for (id in idsToDelete) {
+                    deletionsMap[id] = workingState.isDeleted(id)
+                }
                 modified = true
             }
             if (idsToUndelete.isNotEmpty()) {
                 val res = workingState.undeleteByIds(replicaId, idsToUndelete)
                 workingState = res.state
                 accumulatedDeletions = accumulatedDeletions.piece(res.patch.delta.deletions)
+                for (id in idsToUndelete) {
+                    deletionsMap[id] = workingState.isDeleted(id)
+                }
                 modified = true
             }
-            if (modified) {
-                workingRope =
-                    BTreeTextRope.fromBaseAndDeletions(
-                        baseSequence = workingState.baseSequence,
-                        deletions = workingState.deletions,
-                        minDegree = workingRope.tree.minDegree,
-                    )
+            if (deletionsMap.isNotEmpty()) {
+                workingRope = workingRope.setEntitiesDeleted(deletionsMap)
             }
         }
 
@@ -315,25 +314,27 @@ public class Text(
                     TextEditType.DELETE -> idsToDelete.add(id)
                 }
             }
+            val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size + idsToUndelete.size)
             if (idsToDelete.isNotEmpty()) {
                 val res = workingState.deleteByIds(replicaId, idsToDelete)
                 workingState = res.state
                 accumulatedDeletions = accumulatedDeletions.piece(res.patch.delta.deletions)
+                for (id in idsToDelete) {
+                    deletionsMap[id] = workingState.isDeleted(id)
+                }
                 modified = true
             }
             if (idsToUndelete.isNotEmpty()) {
                 val res = workingState.undeleteByIds(replicaId, idsToUndelete)
                 workingState = res.state
                 accumulatedDeletions = accumulatedDeletions.piece(res.patch.delta.deletions)
+                for (id in idsToUndelete) {
+                    deletionsMap[id] = workingState.isDeleted(id)
+                }
                 modified = true
             }
-            if (modified) {
-                workingRope =
-                    BTreeTextRope.fromBaseAndDeletions(
-                        baseSequence = workingState.baseSequence,
-                        deletions = workingState.deletions,
-                        minDegree = workingRope.tree.minDegree,
-                    )
+            if (deletionsMap.isNotEmpty()) {
+                workingRope = workingRope.setEntitiesDeleted(deletionsMap)
             }
         }
 
