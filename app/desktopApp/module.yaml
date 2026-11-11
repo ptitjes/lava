@@ -16,3 +16,8 @@ settings:
   compose: enabled
   jvm:
     mainClass: io.github.ptitjes.lava.MainKt
+    jdk: 
+      version: 25
+      selectionMode: alwaysProvision
+      distributions: 
+        - jetbrains
