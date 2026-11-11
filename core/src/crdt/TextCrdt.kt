@@ -211,12 +211,44 @@ private constructor(
     }
 
     /**
+     * Mark multiple character nodes as deleted by [replicaId]. Automatically increments the unified
+     * Lamport clock.
+     */
+    public fun deleteByIds(
+        replicaId: ReplicaId,
+        ids: Collection<FugueId>,
+    ): EditResult<TextCrdt, Boolean> {
+        if (ids.isEmpty()) return EditResult(this, Patch(empty()), false)
+        val nextLamport = maxLamport() + 1L
+        val (newFugue, delPatch) = fugue.deleteAll(replicaId, nextLamport, ids)
+        val newState = TextCrdt(newFugue)
+        val delta = TextCrdt(baseSequence = Fugue.empty(), deletions = delPatch.delta)
+        return EditResult(newState, Patch(delta), true)
+    }
+
+    /**
      * Clear deletion mark for a character node by [replicaId]. Automatically increments the unified
      * Lamport clock.
      */
     public fun undeleteById(replicaId: ReplicaId, id: FugueId): EditResult<TextCrdt, Boolean> {
         val nextLamport = maxLamport() + 1L
         val (newFugue, delPatch) = fugue.undelete(replicaId, nextLamport, id)
+        val newState = TextCrdt(newFugue)
+        val delta = TextCrdt(baseSequence = Fugue.empty(), deletions = delPatch.delta)
+        return EditResult(newState, Patch(delta), true)
+    }
+
+    /**
+     * Clear deletion mark for multiple character nodes by [replicaId]. Automatically increments the
+     * unified Lamport clock.
+     */
+    public fun undeleteByIds(
+        replicaId: ReplicaId,
+        ids: Collection<FugueId>,
+    ): EditResult<TextCrdt, Boolean> {
+        if (ids.isEmpty()) return EditResult(this, Patch(empty()), false)
+        val nextLamport = maxLamport() + 1L
+        val (newFugue, delPatch) = fugue.undeleteAll(replicaId, nextLamport, ids)
         val newState = TextCrdt(newFugue)
         val delta = TextCrdt(baseSequence = Fugue.empty(), deletions = delPatch.delta)
         return EditResult(newState, Patch(delta), true)

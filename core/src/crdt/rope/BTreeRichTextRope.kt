@@ -592,11 +592,71 @@ internal constructor(
         entities: List<Triple<FugueId, RichTextItem, Boolean>>,
     ): BTreeRichTextRope<Block, Span> {
         if (entities.isEmpty()) return this
-        var cur = this
-        for ((offset, triple) in entities.withIndex()) {
-            cur = cur.insertEntity(entityIndex + offset, triple.first, triple.second, triple.third)
+        if (entities.size == 1) {
+            val (id, item, deleted) = entities[0]
+            return insertEntity(entityIndex, id, item, deleted)
         }
-        return cur
+        val rawEntities = entities.map {
+            RichTextEntity(
+                id = it.first,
+                item = it.second,
+                deleted = it.third,
+                precedingNewlineId = null,
+            )
+        }
+        var newTree = tree.insertAll(entityIndex, rawEntities)
+        val k = entities.size
+
+        val newIndexMap = HashMap<FugueId, Int>(entityIndexById.size + k)
+        if (entityIndex == tree.size) {
+            newIndexMap.putAll(entityIndexById)
+        } else {
+            for ((id, idx) in entityIndexById) {
+                newIndexMap[id] = if (idx >= entityIndex) idx + k else idx
+            }
+        }
+        for (i in entities.indices) {
+            newIndexMap[entities[i].first] = entityIndex + i
+        }
+
+        val shiftedMarkerMap =
+            HashMap<BlockId, Int>(
+                blockMarkerEntityIndexByBlockId.size +
+                    entities.count { it.second is RichTextItem.BlockMarker },
+            )
+        for ((bId, mIdx) in blockMarkerEntityIndexByBlockId) {
+            shiftedMarkerMap[bId] = if (mIdx >= entityIndex) mIdx + k else mIdx
+        }
+
+        var newSpanAnchors = spanAnchorsById
+        for (triple in entities) {
+            newSpanAnchors = updateSpanAnchorsOnInsert(newSpanAnchors, triple.first, triple.second)
+        }
+
+        for (offset in entities.indices) {
+            val item = entities[offset].second
+            if (
+                item is RichTextItem.BlockMarker ||
+                    (offset + 1 < entities.size &&
+                        entities[offset + 1].second is RichTextItem.BlockMarker)
+            ) {
+                newTree =
+                    reconcileBlockMarkersAround(newTree, entityIndex + offset, shiftedMarkerMap)
+            }
+        }
+        newTree = reconcileBlockMarkersAround(newTree, entityIndex, shiftedMarkerMap)
+        newTree = reconcileBlockMarkersAround(newTree, entityIndex + k - 1, shiftedMarkerMap)
+
+        return BTreeRichTextRope(
+            tree = newTree,
+            blockAttributes = blockAttributes,
+            defaultBlockAttributes = defaultBlockAttributes,
+            spanAttributes = spanAttributes,
+            entityIndexById = newIndexMap,
+            blockMarkerEntityIndexByBlockId = shiftedMarkerMap,
+            spanAnchorsById = newSpanAnchors,
+            compactPositions = compactPositions,
+        )
     }
 
     /**
