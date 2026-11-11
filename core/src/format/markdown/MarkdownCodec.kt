@@ -1000,6 +1000,14 @@ public object MarkdownParser {
 /** Insert structured CommonMark + GFM [markdown] into this [MdRichTextEditor] at [index]. */
 public fun MdRichTextEditor.insertMarkdown(index: Int, markdown: String) {
     val parsedBlocks = MarkdownCodec.parseBlocks(markdown)
+    insertMarkdown(index = index, parsedBlocks = parsedBlocks)
+}
+
+/** Insert pre-parsed CommonMark + GFM [parsedBlocks] into this [MdRichTextEditor] at [index]. */
+internal fun MdRichTextEditor.insertMarkdown(
+    index: Int,
+    parsedBlocks: List<ParsedMarkdownBlock>,
+) {
     insertParsedRichBlocks(
         index = index,
         parsedBlocks = parsedBlocks,

@@ -44,13 +44,17 @@ import io.github.ptitjes.lava.core.format.markdown.activeTocEntryAt
 import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
 import io.github.ptitjes.lava.core.format.markdown.toc
 import io.github.ptitjes.lava.core.format.markdown.tocTree
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Built-in Stage 2 `/` slash command catalog items. */
 public object EditorSlashCommandCatalog {
@@ -1349,29 +1353,40 @@ public class MdEditorController(
         return md
     }
 
-    public fun pasteMarkdown(markdownText: String) {
-        if (_mode.value != EditorMode.Edit || markdownText.isEmpty()) return
+    public fun pasteMarkdown(markdownText: String): Job {
+        if (_mode.value != EditorMode.Edit || markdownText.isEmpty()) {
+            return CompletableDeferred(Unit)
+        }
         cancelImeComposition()
-        val sel = _selection.value
-        val targetStart = sel.minIndex
+        val currentSel = _selection.value
         val currentBlock =
-            document.currentRope.blockAt(targetStart.coerceIn(0, document.currentRope.length))
+            document.currentRope.blockAt(
+                currentSel.minIndex.coerceIn(0, document.currentRope.length),
+            )
         if (currentBlock.attributes.kind is BlockKind.CodeBlock) {
             pastePlainText(markdownText)
-            return
+            return CompletableDeferred(Unit)
         }
-        val lengthBefore =
-            document.currentRope.length -
-                (if (sel.isCollapsed) 0 else (sel.maxIndex - sel.minIndex))
-        performLocalEdit {
-            document.edit(coalesce = false) {
-                if (!sel.isCollapsed) {
-                    delete(sel.range)
+        return scope.launch {
+            val parsedBlocks =
+                withContext(dispatcher) {
+                    MarkdownCodec.parseBlocks(markdownText)
                 }
-                insertMarkdown(targetStart, markdownText)
+            performLocalEdit {
+                val sel = _selection.value
+                val targetStart = sel.minIndex
+                val lengthBefore =
+                    document.currentRope.length -
+                        (if (sel.isCollapsed) 0 else (sel.maxIndex - sel.minIndex))
+                document.edit(coalesce = false) {
+                    if (!sel.isCollapsed) {
+                        delete(sel.range)
+                    }
+                    insertMarkdown(targetStart, parsedBlocks)
+                }
+                val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
+                setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
             }
-            val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
-            setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
         }
     }
 

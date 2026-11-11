@@ -209,7 +209,8 @@ val MdEditorControllerTest by testSuite {
             val doc = mdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
-            ctrl.pasteMarkdown("# Section 1\n\nParagraph with **bold** text.")
+            val job = ctrl.pasteMarkdown("# Section 1\n\nParagraph with **bold** text.")
+            job.join()
             assertEquals(2, ctrl.rope.value.blockCount)
             assertEquals(BlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
             assertEquals(1, ctrl.rope.value.spans.size)
@@ -222,6 +223,98 @@ val MdEditorControllerTest by testSuite {
 
             ctrl.revealHeading(BlockId.HEAD)
             assertEquals(BlockId.HEAD, ctrl.revealRequest.value?.blockId)
+
+            ctrl.close()
+        }
+
+        test("pasting markdown structures headings, spans, callouts, and code blocks asynchronously.") {
+            val doc = mdRichText("peer-a")
+            val ctrl = MdEditorController(document = doc)
+
+            val markdownPayload =
+                """
+                # Title
+                
+                Intro paragraph with **bold**, *italic*, and `inline code`.
+                
+                - Bullet item 1
+                - Bullet item 2 with [Link](https://example.com)
+                
+                > [!NOTE]
+                > Callout note.
+                
+                ```kotlin
+                fun main() = println("Hello")
+                ```
+            """
+                    .trimIndent()
+
+            val job = ctrl.pasteMarkdown(markdownPayload)
+            job.join()
+
+            assertTrue(ctrl.rope.value.blockCount >= 5)
+            assertEquals(BlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold })
+            assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Italic })
+            assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.InlineCode })
+            assertTrue(ctrl.rope.value.spans.any { it.payload.style is MdSpanStyle.Link })
+
+            ctrl.close()
+        }
+
+        test("pasting over active selection replaces selected range.") {
+            val doc = mdRichText("peer-a")
+            val ctrl = MdEditorController(document = doc)
+
+            ctrl.typeText("Prefix OldContent Suffix")
+            ctrl.setSelection(anchorIndex = 7, focusIndex = 17) // selects "OldContent"
+
+            val job = ctrl.pasteMarkdown("**NewContent**")
+            job.join()
+
+            assertEquals("Prefix NewContent Suffix", ctrl.rope.value.text())
+            assertEquals(1, ctrl.rope.value.spans.size)
+            assertEquals(MdSpanStyle.Bold, ctrl.rope.value.spans[0].payload.style)
+            assertEquals(7, ctrl.rope.value.spans[0].start)
+            assertEquals(17, ctrl.rope.value.spans[0].end)
+            assertEquals(17, ctrl.selection.value.focus.index)
+
+            ctrl.close()
+        }
+
+        test("pasting large markdown payload constructs all blocks.") {
+            val doc = mdRichText("peer-a")
+            val ctrl = MdEditorController(document = doc)
+
+            val sb = StringBuilder()
+            for (i in 1..100) {
+                sb.append("## Heading $i\n\n")
+                sb.append("Paragraph $i with **bold text** and `code`.\n\n")
+                sb.append("- [ ] Task $i\n")
+                sb.append("- Bullet $i\n\n")
+            }
+
+            val job = ctrl.pasteMarkdown(sb.toString())
+            job.join()
+
+            assertEquals(400, ctrl.rope.value.blockCount)
+            assertEquals(200, ctrl.rope.value.spans.size)
+
+            ctrl.close()
+        }
+
+        test("pasting inside code block falls back to plain text insertion.") {
+            val doc = mdRichText("peer-a")
+            val ctrl = MdEditorController(document = doc)
+
+            ctrl.setBlockKind(BlockKind.CodeBlock("kotlin"))
+            val job = ctrl.pasteMarkdown("# Not A Heading\n**Not bold**")
+            job.join()
+
+            assertEquals(1, ctrl.rope.value.blockCount)
+            assertEquals(BlockKind.CodeBlock("kotlin"), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals("# Not A Heading\n**Not bold**", ctrl.rope.value.text())
+            assertTrue(ctrl.rope.value.spans.isEmpty())
 
             ctrl.close()
         }

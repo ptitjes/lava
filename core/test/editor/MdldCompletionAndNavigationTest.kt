@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.editor
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -255,6 +256,45 @@ val MdldCompletionAndNavigationTest by testSuite {
             assertTrue(ctrl.revealEntity("ex:alice"))
             assertEquals(aliceLoc.blockId, ctrl.revealRequest.value?.blockId)
             assertEquals(aliceLoc.spanId, ctrl.revealRequest.value?.spanId)
+
+            ctrl.close()
+        }
+
+        test("pasting MD-LD content structures blocks and semantic attributes asynchronously.") {
+            val mdld =
+                """
+                [ex] <http://example.org/>
+                [schema] <http://schema.org/>
+
+                # Initial Heading
+            """
+                    .trimIndent()
+            val doc = MDLDCodec.parse("peer-a", mdld)
+            val ctrl = MdldEditorController(document = doc, docId = "doc-paste")
+
+            ctrl.setCollapsedCaret(ctrl.rope.value.length)
+            ctrl.insertNewline()
+
+            val job =
+                ctrl.pasteMdld(
+                    """
+                ## Section 2 {=ex:sec2 .schema:Chapter}
+                
+                Body with [Pill] {=ex:alice .schema:Person} and **bold** text.
+            """
+                        .trimIndent()
+                )
+            job.join()
+
+            assertTrue(ctrl.rope.value.blockCount >= 4)
+            val headingBlock =
+                ctrl.rope.value.blocks.firstOrNull {
+                    it.attributes.kind == BlockKind.Heading(2) &&
+                        it.attributes.ld?.iri == "ex:sec2"
+                }
+            assertNotNull(headingBlock)
+            assertTrue(ctrl.rope.value.spans.any { it.payload is MdldSpan.Semantic })
+            assertTrue(ctrl.rope.value.spans.any { it.payload is MdldSpan.Formatting })
 
             ctrl.close()
         }
