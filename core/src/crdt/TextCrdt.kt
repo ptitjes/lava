@@ -189,7 +189,14 @@ private constructor(
         }
 
         val result = baseSequence.insertCharsAt(replicaId, entityIndex, text)
-        val newState = TextCrdt(result.state, deletions)
+        val batchMaxLamport = result.ops.lastOrNull()?.id?.lamport ?: 0L
+        val newFugue =
+            UndoableFugue(
+                baseSequence = result.state,
+                deletions = deletions,
+                seqMaxLamport = maxOf(fugue.maxLamport(), batchMaxLamport),
+            )
+        val newState = TextCrdt(newFugue)
         val delta =
             TextCrdt(
                 baseSequence = result.delta,

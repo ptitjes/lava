@@ -68,6 +68,30 @@ public class AttributeMap<K, V : Quilted<V>>(
     }
 
     /**
+     * Insert or update multiple entries in a single allocation, merging each value with any
+     * existing entry via [Quilted.piece].
+     *
+     * @return pair of `(newState, delta)`
+     */
+    public fun putAll(newEntries: Map<K, V>): Pair<AttributeMap<K, V>, AttributeMap<K, V>> {
+        if (newEntries.isEmpty()) return this to empty()
+        if (newEntries.size == 1) {
+            val (k, v) = newEntries.entries.first()
+            return put(k, v)
+        }
+        val merged = LinkedHashMap<K, V>(entries.size + newEntries.size)
+        merged.putAll(entries)
+        val deltaMap = LinkedHashMap<K, V>(newEntries.size)
+        for ((k, v) in newEntries) {
+            val existing = merged[k]
+            merged[k] = if (existing != null) existing.piece(v) else v
+            val existingDelta = deltaMap[k]
+            deltaMap[k] = if (existingDelta != null) existingDelta.piece(v) else v
+        }
+        return AttributeMap(merged) to AttributeMap(deltaMap)
+    }
+
+    /**
      * Overwrite [key] with [value] directly without merging with the prior value (used for local
      * undo/redo restoration).
      */

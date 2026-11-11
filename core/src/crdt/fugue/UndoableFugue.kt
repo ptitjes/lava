@@ -80,10 +80,21 @@ public class UndoableFugueSerializer<V : Any>(
  * the Rope), and deletions/undeletions operate strictly by [FugueId].
  */
 @Serializable(with = UndoableFugueSerializer::class)
-public class UndoableFugue<V : Any>(
-    public val baseSequence: Fugue<V> = Fugue.empty(),
-    public val deletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty(),
+public class UndoableFugue<V : Any>
+internal constructor(
+    public val baseSequence: Fugue<V>,
+    public val deletions: ReversibleDeletions<FugueId>,
+    private val seqMaxLamport: Long,
 ) : Quilted<UndoableFugue<V>> {
+
+    public constructor(
+        baseSequence: Fugue<V> = Fugue.empty(),
+        deletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty(),
+    ) : this(
+        baseSequence = baseSequence,
+        deletions = deletions,
+        seqMaxLamport = computeSequenceMaxLamport(baseSequence),
+    )
 
     /** Total number of entities in [baseSequence] (including uncompacted tombstones). */
     public val entityCount: Int
@@ -153,10 +164,7 @@ public class UndoableFugue<V : Any>(
     /**
      * Maximum Lamport clock observed across underlying sequence operations and deletion records.
      */
-    public fun maxLamport(): Long {
-        val seqLamport = baseSequence.operations().maxOfOrNull { it.id.lamport } ?: 0L
-        return maxOf(seqLamport, deletions.maxLamport)
-    }
+    public fun maxLamport(): Long = maxOf(seqMaxLamport, deletions.maxLamport)
 
     /**
      * Insert [value] at `baseSequence` entity position [entityIndex] (in `0..baseSequence.size`).
@@ -177,6 +185,7 @@ public class UndoableFugue<V : Any>(
             UndoableFugue(
                 baseSequence = newBase,
                 deletions = deletions,
+                seqMaxLamport = maxOf(seqMaxLamport, insertOp.id.lamport),
             )
         return newState to insertOp
     }
@@ -195,10 +204,12 @@ public class UndoableFugue<V : Any>(
         }
 
         val result = baseSequence.insertAllAt(replicaId, entityIndex, values)
+        val batchMaxLamport = result.ops.lastOrNull()?.id?.lamport ?: 0L
         val newState =
             UndoableFugue(
                 baseSequence = result.state,
                 deletions = deletions,
+                seqMaxLamport = maxOf(seqMaxLamport, batchMaxLamport),
             )
         return newState to result.ops
     }
@@ -214,6 +225,7 @@ public class UndoableFugue<V : Any>(
             UndoableFugue(
                 baseSequence = baseSequence,
                 deletions = newDeletions,
+                seqMaxLamport = seqMaxLamport,
             )
         return newState to patch
     }
@@ -229,6 +241,7 @@ public class UndoableFugue<V : Any>(
             UndoableFugue(
                 baseSequence = baseSequence,
                 deletions = newDeletions,
+                seqMaxLamport = seqMaxLamport,
             )
         return newState to patch
     }
@@ -244,6 +257,7 @@ public class UndoableFugue<V : Any>(
             UndoableFugue(
                 baseSequence = baseSequence,
                 deletions = newDeletions,
+                seqMaxLamport = seqMaxLamport,
             )
         return newState to patch
     }
@@ -259,6 +273,7 @@ public class UndoableFugue<V : Any>(
             UndoableFugue(
                 baseSequence = baseSequence,
                 deletions = newDeletions,
+                seqMaxLamport = seqMaxLamport,
             )
         return newState to patch
     }
@@ -271,6 +286,7 @@ public class UndoableFugue<V : Any>(
             UndoableFugue(
                 baseSequence = newBase,
                 deletions = deletions,
+                seqMaxLamport = maxOf(seqMaxLamport, op.id.lamport),
             )
         return newState to true
     }
@@ -282,6 +298,7 @@ public class UndoableFugue<V : Any>(
             UndoableFugue(
                 baseSequence = newBase,
                 deletions = deletions,
+                seqMaxLamport = maxOf(seqMaxLamport, computeSequenceMaxLamport(other)),
             )
         return newState to true
     }
@@ -352,18 +369,38 @@ public class UndoableFugue<V : Any>(
     override fun piece(other: UndoableFugue<V>): UndoableFugue<V> {
         val mergedBase = baseSequence.piece(other.baseSequence)
         val mergedDeletions = deletions.piece(other.deletions)
-        val baseIds =
-            mergedBase.operations().filterIsInstance<FugueOp.Insert<V>>().map { it.id }.toSet()
-        val missingIds = mergedDeletions.allDeleted().filter { it !in baseIds }.toSet()
+        val hasCompaction =
+            mergedBase.size > 0 &&
+                (other.baseSequence.operations().any { it is FugueOp.Compact } ||
+                    (baseSequence.operations().any { it is FugueOp.Compact } &&
+                        other.baseSequence.size > 0))
         val finalDeletions =
-            if (missingIds.isNotEmpty()) {
-                mergedDeletions.purge(missingIds)
+            if (hasCompaction && mergedDeletions.isNotEmpty()) {
+                val baseIds =
+                    mergedBase
+                        .operations()
+                        .filterIsInstance<FugueOp.Insert<V>>()
+                        .map { it.id }
+                        .toSet()
+                val missingIds = mergedDeletions.allDeleted().filter { it !in baseIds }.toSet()
+                if (missingIds.isNotEmpty()) {
+                    mergedDeletions.purge(missingIds)
+                } else {
+                    mergedDeletions
+                }
             } else {
                 mergedDeletions
+            }
+        val mergedMaxLamport =
+            if (hasCompaction) {
+                computeSequenceMaxLamport(mergedBase)
+            } else {
+                maxOf(seqMaxLamport, other.seqMaxLamport)
             }
         return UndoableFugue(
             baseSequence = mergedBase,
             deletions = finalDeletions,
+            seqMaxLamport = mergedMaxLamport,
         )
     }
 
@@ -382,6 +419,17 @@ public class UndoableFugue<V : Any>(
     override fun toString(): String = "UndoableFugue(size=$size, active=${toList()})"
 
     public companion object {
-        public fun <V : Any> empty(): UndoableFugue<V> = UndoableFugue()
+        private val EMPTY: UndoableFugue<Any> =
+            UndoableFugue(
+                baseSequence = Fugue.empty(),
+                deletions = ReversibleDeletions.empty(),
+                seqMaxLamport = 0L,
+            )
+
+        @Suppress("UNCHECKED_CAST")
+        public fun <V : Any> empty(): UndoableFugue<V> = EMPTY as UndoableFugue<V>
+
+        internal fun <V : Any> computeSequenceMaxLamport(sequence: Fugue<V>): Long =
+            sequence.operations().maxOfOrNull { it.id.lamport } ?: 0L
     }
 }
