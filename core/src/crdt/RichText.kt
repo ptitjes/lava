@@ -826,6 +826,219 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             return true
         }
 
+        override fun insertRichBlocks(
+            index: Int,
+            blocks: List<ParsedRichBlock<Block, Span>>,
+            splitBeforeFirstBlock: Boolean,
+            bias: CaretBias,
+        ): Int {
+            require(index in 0..length) { "Index $index out of bounds for length $length" }
+            editorMethodCallCount++
+            if (blocks.isEmpty()) return index
+            forceAtomicGroup = true
+
+            val startEntityIdx = workingRope.resolveInsertEntityIndex(index, bias)
+            val ts = clock()
+
+            val items = ArrayList<RichTextItem>()
+            // Track positions in `items` for `\n` block breaks so we can resolve their FugueIds
+            data class PendingBlockSplit(
+                val newlineItemOffset: Int,
+                val markerItemOffset: Int,
+                val attributes: Block,
+                val charIndex: Int,
+            )
+            data class PendingSpan(
+                val spanId: SpanId,
+                val attributes: Span,
+                val charIndex: Int,
+            )
+
+            val pendingSplits = ArrayList<PendingBlockSplit>()
+            val pendingSpans = ArrayList<PendingSpan>()
+            val textItemCharIndices = HashMap<Int, Int>()
+
+            var cursor = index
+            for ((blockIdx, pBlock) in blocks.withIndex()) {
+                if (blockIdx > 0 || splitBeforeFirstBlock) {
+                    val nlOffset = items.size
+                    items.add(RichTextItem.Text('\n'))
+                    val markerOffset = items.size
+                    items.add(RichTextItem.BlockMarker)
+                    pendingSplits.add(
+                        PendingBlockSplit(
+                            newlineItemOffset = nlOffset,
+                            markerItemOffset = markerOffset,
+                            attributes = pBlock.block,
+                            charIndex = cursor,
+                        ),
+                    )
+                    cursor += 1
+                }
+
+                val blockInsertStart = cursor
+                val plain = pBlock.plainText
+                val plainLen = plain.length
+
+                // Group valid inline spans by start and end offset within `plain`
+                val validSpans =
+                    if (pBlock.inlineSpans.isEmpty()) {
+                        emptyList()
+                    } else {
+                        pBlock.inlineSpans.mapNotNull { span ->
+                            val s = span.start.coerceIn(0, plainLen)
+                            val e = span.end.coerceIn(s, plainLen)
+                            if (s < e) {
+                                ParsedRichSpan(
+                                    start = s,
+                                    end = e,
+                                    attributes = span.attributes,
+                                    expand = span.expand,
+                                    spanId = span.spanId,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                    }
+
+                val startsAt =
+                    if (validSpans.isEmpty()) emptyMap() else validSpans.groupBy { it.start }
+                val endsAt = if (validSpans.isEmpty()) emptyMap() else validSpans.groupBy { it.end }
+
+                for (pos in 0..plainLen) {
+                    endsAt[pos]?.forEach { span ->
+                        items.add(RichTextItem.Anchor(span.spanId, AnchorType.End, span.expand))
+                    }
+                    startsAt[pos]?.forEach { span ->
+                        items.add(RichTextItem.Anchor(span.spanId, AnchorType.Start, span.expand))
+                        pendingSpans.add(
+                            PendingSpan(
+                                spanId = span.spanId,
+                                attributes = span.attributes,
+                                charIndex = blockInsertStart + span.start,
+                            ),
+                        )
+                    }
+                    if (pos < plainLen) {
+                        val itemOffset = items.size
+                        items.add(RichTextItem.Text(plain[pos]))
+                        textItemCharIndices[itemOffset] = blockInsertStart + pos
+                    }
+                }
+                cursor += plainLen
+            }
+
+            if (items.isEmpty()) return cursor
+
+            val res = workingState.insertItems(replicaId, startEntityIdx, items)
+            val insertedIds = res.value
+            var newState = res.state
+            var deltaBlockAttrs = AttributeMap.empty<BlockId, Block>()
+            var deltaSpanAttrs = AttributeMap.empty<SpanId, Span>()
+
+            val blockAttrMap = LinkedHashMap<BlockId, Block>(pendingSplits.size)
+            val splitByNewlineOffset = HashMap<Int, PendingBlockSplit>(pendingSplits.size)
+            for (split in pendingSplits) {
+                val nlId = insertedIds[split.newlineItemOffset]
+                blockAttrMap[BlockId(nlId)] = split.attributes
+                splitByNewlineOffset[split.newlineItemOffset] = split
+            }
+            if (blockAttrMap.isNotEmpty()) {
+                val (updatedBlocks, deltaBlocks) = newState.blockAttributes.putAll(blockAttrMap)
+                deltaBlockAttrs = deltaBlocks
+                newState =
+                    RichTextCrdt(
+                        fugue = newState.fugue,
+                        blockAttributes = updatedBlocks,
+                        spanAttributes = newState.spanAttributes,
+                    )
+            }
+
+            val spanAttrMap = LinkedHashMap<SpanId, Span>(pendingSpans.size)
+            val spanByStartAnchorId = HashMap<SpanId, PendingSpan>(pendingSpans.size)
+            for (ps in pendingSpans) {
+                spanAttrMap[ps.spanId] = ps.attributes
+                spanByStartAnchorId[ps.spanId] = ps
+            }
+            if (spanAttrMap.isNotEmpty()) {
+                val (updatedSpans, deltaSpans) = newState.spanAttributes.putAll(spanAttrMap)
+                deltaSpanAttrs = deltaSpans
+                newState =
+                    RichTextCrdt(
+                        fugue = newState.fugue,
+                        blockAttributes = newState.blockAttributes,
+                        spanAttributes = updatedSpans,
+                    )
+            }
+
+            workingState = newState
+            accumulatedDeltaBase = accumulatedDeltaBase.piece(res.patch.delta.baseSequence)
+            accumulatedDeltaBlockAttrs = accumulatedDeltaBlockAttrs.piece(deltaBlockAttrs)
+            accumulatedDeltaSpanAttrs = accumulatedDeltaSpanAttrs.piece(deltaSpanAttrs)
+
+            val batchEntities = ArrayList<Triple<FugueId, RichTextItem, Boolean>>(items.size)
+            for (i in items.indices) {
+                val id = insertedIds[i]
+                val item = items[i]
+                batchEntities.add(Triple(id, item, false))
+
+                val split = splitByNewlineOffset[i]
+                if (split != null) {
+                    val bId = BlockId(id)
+                    val markerId = insertedIds[split.markerItemOffset]
+                    recordedEntries.add(
+                        RichTextUndoEntry(
+                            editType = RichTextEditType.SPLIT_BLOCK,
+                            fugueId = id,
+                            markerId = markerId,
+                            char = '\n',
+                            blockId = bId,
+                            newBlockAttributes =
+                                workingState.blockAttributes[bId] ?: split.attributes,
+                            index = split.charIndex,
+                            timestamp = ts,
+                        ),
+                    )
+                } else if (item is RichTextItem.Text) {
+                    val charIdx = textItemCharIndices[i]
+                    if (charIdx != null) {
+                        recordedEntries.add(
+                            RichTextUndoEntry(
+                                editType = RichTextEditType.INSERT_TEXT,
+                                fugueId = id,
+                                char = item.char,
+                                index = charIdx,
+                                timestamp = ts,
+                            ),
+                        )
+                    }
+                } else if (item is RichTextItem.Anchor && item.type == AnchorType.Start) {
+                    val ps = spanByStartAnchorId[item.spanId]
+                    if (ps != null) {
+                        recordedEntries.add(
+                            RichTextUndoEntry(
+                                editType = RichTextEditType.FORMAT_SPAN,
+                                spanId = ps.spanId,
+                                newSpanAttributes =
+                                    workingState.spanAttributes[ps.spanId] ?: ps.attributes,
+                                index = ps.charIndex,
+                                timestamp = ts,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            workingRope =
+                workingRope
+                    .insertEntities(startEntityIdx, batchEntities)
+                    .withBlockAttributesMap(workingState.blockAttributes.entries)
+                    .withSpanAttributesMap(workingState.spanAttributes.entries)
+
+            return cursor
+        }
+
         private fun findActiveBlockMarkerIdForNewline(newlineId: FugueId): FugueId? {
             val blockId = BlockId(newlineId)
             val markerIdx = workingRope.blockMarkerEntityIndexByBlockId[blockId] ?: return null

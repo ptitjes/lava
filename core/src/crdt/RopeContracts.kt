@@ -245,6 +245,22 @@ public interface TextEditor : TextRope {
     public fun replace(range: IntRange, text: CharSequence)
 }
 
+/** Generic parsed inline span relative to a single block's plain text. */
+public data class ParsedRichSpan<out S>(
+    public val start: Int,
+    public val end: Int,
+    public val attributes: S,
+    public val expand: ExpandBehavior = ExpandBehavior.Both,
+    public val spanId: SpanId = SpanId.random(),
+)
+
+/** Generic parsed block before insertion into a [RichTextEditor]. */
+public data class ParsedRichBlock<out B, out S>(
+    public val block: B,
+    public val plainText: String,
+    public val inlineSpans: List<ParsedRichSpan<S>> = emptyList(),
+)
+
 /**
  * Scoped transactional editing receiver for rich-text documents (`RichText.edit { ... }`).
  *
@@ -284,4 +300,48 @@ public interface RichTextEditor<Block, Span> : TextEditor, RichTextRope<Block, S
     public fun removeSpan(spanId: SpanId): Boolean
 
     public fun updateSpan(spanId: SpanId, attributes: Span): Boolean
+
+    /**
+     * Insert a contiguous sequence of pre-parsed blocks and inline spans starting at [index] in a
+     * single vectorized batch operation.
+     *
+     * When [splitBeforeFirstBlock] is `false`, the first block's text and inline spans are inserted
+     * directly into the existing block at [index] without a leading block break; all subsequent
+     * blocks (or all blocks when [splitBeforeFirstBlock] is `true`) are preceded by a `\n` +
+     * `BlockMarker` split carrying that block's attributes.
+     *
+     * @return the updated visible character cursor after all inserted blocks
+     */
+    public fun insertRichBlocks(
+        index: Int,
+        blocks: List<ParsedRichBlock<Block, Span>>,
+        splitBeforeFirstBlock: Boolean = false,
+        bias: CaretBias = CaretBias.Right,
+    ): Int {
+        var cursor = index.coerceIn(0, length)
+        for ((idx, pBlock) in blocks.withIndex()) {
+            if (idx > 0 || splitBeforeFirstBlock) {
+                splitBlock(cursor, pBlock.block)
+                cursor += 1
+            }
+            val blockInsertStart = cursor
+            if (pBlock.plainText.isNotEmpty()) {
+                insert(blockInsertStart, pBlock.plainText, bias)
+                cursor += pBlock.plainText.length
+            }
+            for (span in pBlock.inlineSpans) {
+                val s = (blockInsertStart + span.start).coerceIn(blockInsertStart, cursor)
+                val e = (blockInsertStart + span.end).coerceIn(s, cursor)
+                if (s < e) {
+                    addSpan(
+                        range = s..<e,
+                        attributes = span.attributes,
+                        expand = span.expand,
+                        spanId = span.spanId,
+                    )
+                }
+            }
+        }
+        return cursor
+    }
 }

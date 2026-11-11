@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.editor.controller
 
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.CaretBias
+import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
 import io.github.ptitjes.lava.core.crdt.RichBlockRange
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
 import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
@@ -38,7 +39,6 @@ import io.github.ptitjes.lava.core.editor.model.SlashCommandState
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.MarkdownStyleProvider
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
-import io.github.ptitjes.lava.core.format.markdown.ParsedRichBlock
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.format.markdown.activeTocEntryAt

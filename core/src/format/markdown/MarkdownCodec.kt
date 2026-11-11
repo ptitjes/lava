@@ -1,6 +1,8 @@
 package io.github.ptitjes.lava.core.format.markdown
 
 import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
+import io.github.ptitjes.lava.core.crdt.ParsedRichSpan
 import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichTextEditor
 import io.github.ptitjes.lava.core.crdt.RichTextRope
@@ -19,7 +21,6 @@ import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
-import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import kotlin.math.min
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementType
@@ -265,21 +266,6 @@ internal open class LavaGfmFlavourDescriptor : GFMFlavourDescriptor() {
         }
 }
 
-/** Generic parsed inline span relative to a single block's plain text. */
-internal data class ParsedRichSpan<S>(
-    val start: Int,
-    val end: Int,
-    val attributes: S,
-    val expand: ExpandBehavior,
-)
-
-/** Generic parsed block before insertion into a [RichTextEditor]. */
-internal data class ParsedRichBlock<B, S>(
-    val block: B,
-    val plainText: String,
-    val inlineSpans: List<ParsedRichSpan<S>>,
-)
-
 internal typealias ParsedMarkdownBlock = ParsedRichBlock<MdBlock, MdSpan>
 
 internal val MdSpanStyle.priority: Int
@@ -325,28 +311,13 @@ internal fun MdSpanStyle.closeDelimiter(): String =
 internal fun <B, S> RichTextEditor<B, S>.applyParsedRichBlocksAtStart(
     parsedBlocks: List<ParsedRichBlock<B, S>>,
 ) {
-    for ((idx, block) in parsedBlocks.withIndex()) {
-        if (idx == 0) {
-            updateBlock(BlockId.HEAD, block.block)
-        } else {
-            splitBlock(length, block.block)
-        }
-        val blockStartOffset = length
-        if (block.plainText.isNotEmpty()) {
-            insert(blockStartOffset, block.plainText)
-        }
-        for (span in block.inlineSpans) {
-            val s = (blockStartOffset + span.start).coerceIn(blockStartOffset, length)
-            val e = (blockStartOffset + span.end).coerceIn(s, length)
-            if (s < e) {
-                addSpan(
-                    range = s..<e,
-                    attributes = span.attributes,
-                    expand = span.expand,
-                )
-            }
-        }
-    }
+    if (parsedBlocks.isEmpty()) return
+    updateBlock(BlockId.HEAD, parsedBlocks.first().block)
+    insertRichBlocks(
+        index = 0,
+        blocks = parsedBlocks,
+        splitBeforeFirstBlock = false,
+    )
 }
 
 /**
@@ -360,7 +331,7 @@ internal fun <B, S> RichTextEditor<B, S>.insertInitialParsedRichBlock(
     hasSubsequentBlocks: Boolean,
     mergeFirstBlockWhenNonEmpty: ((existing: B, incoming: B) -> B?)? = null,
 ): Int {
-    var cursor = index.coerceIn(0, length)
+    val cursor = index.coerceIn(0, length)
     val startBlock = blockAt(cursor)
     val startBlockWasEmptyParagraph =
         startBlock.charRange.isEmpty() && isEmptyDefaultBlock(startBlock.attributes)
@@ -376,23 +347,11 @@ internal fun <B, S> RichTextEditor<B, S>.insertInitialParsedRichBlock(
         }
     }
 
-    val blockInsertStart = cursor
-    if (firstBlock.plainText.isNotEmpty()) {
-        insert(blockInsertStart, firstBlock.plainText)
-        cursor += firstBlock.plainText.length
-    }
-    for (span in firstBlock.inlineSpans) {
-        val s = (blockInsertStart + span.start).coerceIn(blockInsertStart, cursor)
-        val e = (blockInsertStart + span.end).coerceIn(s, cursor)
-        if (s < e) {
-            addSpan(
-                range = s..<e,
-                attributes = span.attributes,
-                expand = span.expand,
-            )
-        }
-    }
-    return cursor
+    return insertRichBlocks(
+        index = cursor,
+        blocks = listOf(firstBlock),
+        splitBeforeFirstBlock = false,
+    )
 }
 
 /**
@@ -403,28 +362,13 @@ internal fun <B, S> RichTextEditor<B, S>.insertSubsequentParsedRichBlocks(
     startIndex: Int,
     subsequentBlocks: List<ParsedRichBlock<B, S>>,
 ): Int {
-    var cursor = startIndex.coerceIn(0, length)
-    for (pBlock in subsequentBlocks) {
-        splitBlock(cursor, pBlock.block)
-        cursor += 1
-        val blockInsertStart = cursor
-        if (pBlock.plainText.isNotEmpty()) {
-            insert(blockInsertStart, pBlock.plainText)
-            cursor += pBlock.plainText.length
-        }
-        for (span in pBlock.inlineSpans) {
-            val s = (blockInsertStart + span.start).coerceIn(blockInsertStart, cursor)
-            val e = (blockInsertStart + span.end).coerceIn(s, cursor)
-            if (s < e) {
-                addSpan(
-                    range = s..<e,
-                    attributes = span.attributes,
-                    expand = span.expand,
-                )
-            }
-        }
-    }
-    return cursor
+    val cursor = startIndex.coerceIn(0, length)
+    if (subsequentBlocks.isEmpty()) return cursor
+    return insertRichBlocks(
+        index = cursor,
+        blocks = subsequentBlocks,
+        splitBeforeFirstBlock = true,
+    )
 }
 
 /** Insert [parsedBlocks] into an existing [RichTextEditor] at [index]. */
@@ -435,20 +379,29 @@ internal fun <B, S> RichTextEditor<B, S>.insertParsedRichBlocks(
     mergeFirstBlockWhenNonEmpty: ((existing: B, incoming: B) -> B?)? = null,
 ) {
     if (parsedBlocks.isEmpty()) return
-    val cursorAfterFirst =
-        insertInitialParsedRichBlock(
-            index = index,
-            firstBlock = parsedBlocks.first(),
-            isEmptyDefaultBlock = isEmptyDefaultBlock,
-            hasSubsequentBlocks = parsedBlocks.size > 1,
-            mergeFirstBlockWhenNonEmpty = mergeFirstBlockWhenNonEmpty,
-        )
-    if (parsedBlocks.size > 1) {
-        insertSubsequentParsedRichBlocks(
-            startIndex = cursorAfterFirst,
-            subsequentBlocks = parsedBlocks.subList(1, parsedBlocks.size),
-        )
+    val cursor = index.coerceIn(0, length)
+    val firstBlock = parsedBlocks.first()
+    val startBlock = blockAt(cursor)
+    val startBlockWasEmptyParagraph =
+        startBlock.charRange.isEmpty() && isEmptyDefaultBlock(startBlock.attributes)
+
+    if (
+        startBlockWasEmptyParagraph ||
+            (parsedBlocks.size > 1 && cursor == startBlock.charRange.first)
+    ) {
+        updateBlock(startBlock.id, firstBlock.block)
+    } else if (mergeFirstBlockWhenNonEmpty != null) {
+        val merged = mergeFirstBlockWhenNonEmpty(startBlock.attributes, firstBlock.block)
+        if (merged != null) {
+            updateBlock(startBlock.id, merged)
+        }
     }
+
+    insertRichBlocks(
+        index = cursor,
+        blocks = parsedBlocks,
+        splitBeforeFirstBlock = false,
+    )
 }
 
 /**

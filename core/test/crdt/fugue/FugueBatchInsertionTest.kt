@@ -2,13 +2,19 @@ package io.github.ptitjes.lava.core.crdt.fugue
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.AttributeMap
+import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
+import io.github.ptitjes.lava.core.crdt.ParsedRichSpan
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.StylePayload
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
+import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
 import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
+import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.measureTime
@@ -343,5 +349,47 @@ val FugueBatchInsertionTest by testSuite {
         val (uB, opsB) = UndoableFugue.empty<Char>().insertAllAt(peerB, 0, "World!".toList())
         val merged = u2.piece(uB)
         assertEquals(maxOf(42L, opsB.last().id.lamport), merged.maxLamport())
+    }
+
+    test("Vectorized RichTextEditor.insertRichBlocks inserts blocks and inline spans in one batch with undo/redo and peer convergence.") {
+        val docA = mdRichText(peerA)
+        val docB = mdRichText(peerB)
+
+        val largeMarkdown = buildString {
+            repeat(100) { i ->
+                append("## Heading $i\n\n")
+                append("Paragraph $i with **bold** and *italic* and `code`.\n\n")
+            }
+        }
+        val parsed = MarkdownCodec.parseBlocks(largeMarkdown)
+        assertEquals(200, parsed.size)
+
+        val insertDuration = measureTime {
+            docA.edit(coalesce = false) {
+                insertMarkdown(0, parsed)
+            }
+        }
+        assertEquals(200, docA.blockCount)
+        assertEquals(300, docA.spans.size)
+        assertTrue(
+            insertDuration.inWholeMilliseconds < 1500,
+            "Vectorized 200-block + 300-span insert took ${insertDuration.inWholeMilliseconds}ms",
+        )
+
+        // Verify peer convergence via piece
+        docB.piece(docA.currentState)
+        assertEquals(docA.text(), docB.text())
+        assertEquals(docA.blockCount, docB.blockCount)
+        assertEquals(docA.spans.size, docB.spans.size)
+
+        // Single-step undo & redo
+        assertTrue(docA.undo())
+        assertEquals(1, docA.blockCount)
+        assertEquals("", docA.text())
+        assertTrue(docA.spans.isEmpty())
+
+        assertTrue(docA.redo())
+        assertEquals(200, docA.blockCount)
+        assertEquals(300, docA.spans.size)
     }
 }
