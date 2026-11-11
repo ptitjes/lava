@@ -2,6 +2,8 @@ package io.github.ptitjes.lava.core.format.mdld
 
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.LWWRegister
+import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
+import io.github.ptitjes.lava.core.crdt.ParsedRichSpan
 import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
 import io.github.ptitjes.lava.core.crdt.block.BlockKind
@@ -20,8 +22,6 @@ import io.github.ptitjes.lava.core.format.markdown.LavaGfmFlavourDescriptor
 import io.github.ptitjes.lava.core.format.markdown.LavaGfmMarkerProcessor
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.markdown.MarkdownSerializer
-import io.github.ptitjes.lava.core.format.markdown.ParsedRichBlock
-import io.github.ptitjes.lava.core.format.markdown.ParsedRichSpan
 import io.github.ptitjes.lava.core.format.markdown.UnderlineTagParser
 import io.github.ptitjes.lava.core.format.markdown.applyParsedRichBlocksAtStart
 import io.github.ptitjes.lava.core.format.markdown.closeDelimiter
