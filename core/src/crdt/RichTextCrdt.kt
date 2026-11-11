@@ -183,13 +183,19 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         }
 
         val result = baseSequence.insertAllAt(replicaId, entityIndex, items)
+        val batchMaxLamport = result.ops.lastOrNull()?.id?.lamport ?: 0L
+        val newFugue =
+            UndoableFugue(
+                baseSequence = result.state,
+                deletions = deletions,
+                seqMaxLamport = maxOf(fugue.maxLamport(), batchMaxLamport),
+            )
 
         val newState =
             RichTextCrdt(
-                baseSequence = result.state,
+                fugue = newFugue,
                 blockAttributes = blockAttributes,
                 spanAttributes = spanAttributes,
-                deletions = deletions,
             )
         val delta =
             RichTextCrdt<Block, Span>(

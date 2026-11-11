@@ -1,12 +1,14 @@
 package io.github.ptitjes.lava.core.crdt.fugue
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.AttributeMap
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.StylePayload
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
+import io.github.ptitjes.lava.core.crdt.span.SpanId
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.measureTime
@@ -305,5 +307,41 @@ val FugueBatchInsertionTest by testSuite {
         val (f2, op2) = f1.insertAt(peerA, 1, 'B')
         val pairFugue = listOf(op1, op2).toFugue()
         assertEquals(listOf('A', 'B'), pairFugue.toList())
+    }
+
+    test("AttributeMap.putAll lattice-merges bulk entries and satisfies Delta-Mutator Law.") {
+        val s1 = SpanId("span-1")
+        val s2 = SpanId("span-2")
+        val s3 = SpanId("span-3")
+        val initial = AttributeMap.of(s1, StylePayload("bold"))
+
+        val batch =
+            mapOf(
+                s1 to StylePayload("alpha"),
+                s2 to StylePayload("code"),
+                s3 to StylePayload("link"),
+            )
+        val (updated, delta) = initial.putAll(batch)
+
+        assertEquals(3, updated.size)
+        assertEquals(StylePayload("alpha"), updated[s1])
+        assertEquals(StylePayload("code"), updated[s2])
+        assertEquals(StylePayload("link"), updated[s3])
+        assertEquals(updated, initial.piece(delta))
+    }
+
+    test("UndoableFugue caches maxLamport in O(1) across insertions, deletions, and merges.") {
+        val u0 = UndoableFugue.empty<Char>()
+        assertEquals(0L, u0.maxLamport())
+
+        val (u1, ops1) = u0.insertAllAt(peerA, 0, "Hello".toList())
+        assertEquals(ops1.last().id.lamport, u1.maxLamport())
+
+        val (u2, _) = u1.delete(peerA, 42L, ops1[0].id)
+        assertEquals(42L, u2.maxLamport())
+
+        val (uB, opsB) = UndoableFugue.empty<Char>().insertAllAt(peerB, 0, "World!".toList())
+        val merged = u2.piece(uB)
+        assertEquals(maxOf(42L, opsB.last().id.lamport), merged.maxLamport())
     }
 }
