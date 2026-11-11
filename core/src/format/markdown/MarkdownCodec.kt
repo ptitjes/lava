@@ -349,37 +349,64 @@ internal fun <B, S> RichTextEditor<B, S>.applyParsedRichBlocksAtStart(
     }
 }
 
-/** Insert [parsedBlocks] into an existing [RichTextEditor] at [index]. */
-internal fun <B, S> RichTextEditor<B, S>.insertParsedRichBlocks(
+/**
+ * Insert the initial parsed block into [RichTextEditor] at [index] and return the updated insertion
+ * cursor.
+ */
+internal fun <B, S> RichTextEditor<B, S>.insertInitialParsedRichBlock(
     index: Int,
-    parsedBlocks: List<ParsedRichBlock<B, S>>,
+    firstBlock: ParsedRichBlock<B, S>,
     isEmptyDefaultBlock: (B) -> Boolean,
+    hasSubsequentBlocks: Boolean,
     mergeFirstBlockWhenNonEmpty: ((existing: B, incoming: B) -> B?)? = null,
-) {
-    if (parsedBlocks.isEmpty()) return
-
+): Int {
     var cursor = index.coerceIn(0, length)
     val startBlock = blockAt(cursor)
     val startBlockWasEmptyParagraph =
         startBlock.charRange.isEmpty() && isEmptyDefaultBlock(startBlock.attributes)
 
-    for ((idx, pBlock) in parsedBlocks.withIndex()) {
-        if (idx == 0) {
-            if (
-                startBlockWasEmptyParagraph ||
-                    (parsedBlocks.size > 1 && cursor == startBlock.charRange.first)
-            ) {
-                updateBlock(startBlock.id, pBlock.block)
-            } else if (mergeFirstBlockWhenNonEmpty != null) {
-                val merged = mergeFirstBlockWhenNonEmpty(startBlock.attributes, pBlock.block)
-                if (merged != null) {
-                    updateBlock(startBlock.id, merged)
-                }
-            }
-        } else {
-            splitBlock(cursor, pBlock.block)
-            cursor += 1
+    if (
+        startBlockWasEmptyParagraph || (hasSubsequentBlocks && cursor == startBlock.charRange.first)
+    ) {
+        updateBlock(startBlock.id, firstBlock.block)
+    } else if (mergeFirstBlockWhenNonEmpty != null) {
+        val merged = mergeFirstBlockWhenNonEmpty(startBlock.attributes, firstBlock.block)
+        if (merged != null) {
+            updateBlock(startBlock.id, merged)
         }
+    }
+
+    val blockInsertStart = cursor
+    if (firstBlock.plainText.isNotEmpty()) {
+        insert(blockInsertStart, firstBlock.plainText)
+        cursor += firstBlock.plainText.length
+    }
+    for (span in firstBlock.inlineSpans) {
+        val s = (blockInsertStart + span.start).coerceIn(blockInsertStart, cursor)
+        val e = (blockInsertStart + span.end).coerceIn(s, cursor)
+        if (s < e) {
+            addSpan(
+                range = s..<e,
+                attributes = span.attributes,
+                expand = span.expand,
+            )
+        }
+    }
+    return cursor
+}
+
+/**
+ * Insert subsequent parsed blocks into [RichTextEditor] starting at [startIndex] and return the
+ * updated cursor.
+ */
+internal fun <B, S> RichTextEditor<B, S>.insertSubsequentParsedRichBlocks(
+    startIndex: Int,
+    subsequentBlocks: List<ParsedRichBlock<B, S>>,
+): Int {
+    var cursor = startIndex.coerceIn(0, length)
+    for (pBlock in subsequentBlocks) {
+        splitBlock(cursor, pBlock.block)
+        cursor += 1
         val blockInsertStart = cursor
         if (pBlock.plainText.isNotEmpty()) {
             insert(blockInsertStart, pBlock.plainText)
@@ -396,6 +423,31 @@ internal fun <B, S> RichTextEditor<B, S>.insertParsedRichBlocks(
                 )
             }
         }
+    }
+    return cursor
+}
+
+/** Insert [parsedBlocks] into an existing [RichTextEditor] at [index]. */
+internal fun <B, S> RichTextEditor<B, S>.insertParsedRichBlocks(
+    index: Int,
+    parsedBlocks: List<ParsedRichBlock<B, S>>,
+    isEmptyDefaultBlock: (B) -> Boolean,
+    mergeFirstBlockWhenNonEmpty: ((existing: B, incoming: B) -> B?)? = null,
+) {
+    if (parsedBlocks.isEmpty()) return
+    val cursorAfterFirst =
+        insertInitialParsedRichBlock(
+            index = index,
+            firstBlock = parsedBlocks.first(),
+            isEmptyDefaultBlock = isEmptyDefaultBlock,
+            hasSubsequentBlocks = parsedBlocks.size > 1,
+            mergeFirstBlockWhenNonEmpty = mergeFirstBlockWhenNonEmpty,
+        )
+    if (parsedBlocks.size > 1) {
+        insertSubsequentParsedRichBlocks(
+            startIndex = cursorAfterFirst,
+            subsequentBlocks = parsedBlocks.subList(1, parsedBlocks.size),
+        )
     }
 }
 
@@ -1012,6 +1064,74 @@ internal fun MdRichTextEditor.insertMarkdown(
         index = index,
         parsedBlocks = parsedBlocks,
         isEmptyDefaultBlock = { it.kind == BlockKind.Paragraph && it.wrappers.isEmpty() },
+    )
+}
+
+/**
+ * Extract the substring representing the initial block(s) from [text] for fast synchronous parsing.
+ */
+internal fun extractFirstBlockMarkdownSource(text: String): String {
+    val trimmed = text.trimStart()
+    if (trimmed.isEmpty()) return text
+    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+        val fence = trimmed.substring(0, 3)
+        val newlineAfterOpening = text.indexOf('\n')
+        if (newlineAfterOpening != -1) {
+            val closeFenceIdx = text.indexOf("\n$fence", newlineAfterOpening)
+            if (closeFenceIdx != -1) {
+                val endOfClosingLine = text.indexOf('\n', closeFenceIdx + 1)
+                return if (endOfClosingLine != -1) {
+                    text.substring(0, endOfClosingLine)
+                } else {
+                    text
+                }
+            }
+        }
+        return text
+    }
+    val doubleNewline = text.indexOf("\n\n")
+    if (doubleNewline != -1) {
+        return text.substring(0, doubleNewline)
+    }
+    if (trimmed.startsWith("#")) {
+        val firstNewline = text.indexOf('\n')
+        if (firstNewline != -1) {
+            return text.substring(0, firstNewline)
+        }
+    }
+    return text
+}
+
+/** Insert the initial pre-parsed Markdown block and return the updated insertion cursor. */
+internal fun MdRichTextEditor.insertInitialMarkdown(
+    index: Int,
+    firstBlock: ParsedMarkdownBlock,
+    hasSubsequentBlocks: Boolean,
+): Int {
+    return insertInitialParsedRichBlock(
+        index = index,
+        firstBlock = firstBlock,
+        isEmptyDefaultBlock = { it.kind == BlockKind.Paragraph && it.wrappers.isEmpty() },
+        hasSubsequentBlocks = hasSubsequentBlocks,
+        mergeFirstBlockWhenNonEmpty = { existing, incoming ->
+            if (existing.kind == BlockKind.Paragraph && incoming.kind != BlockKind.Paragraph) {
+                incoming
+            } else null
+        },
+    )
+}
+
+/**
+ * Insert subsequent pre-parsed Markdown blocks starting at [startIndex] and return the updated
+ * cursor.
+ */
+internal fun MdRichTextEditor.insertSubsequentMarkdown(
+    startIndex: Int,
+    subsequentBlocks: List<ParsedMarkdownBlock>,
+): Int {
+    return insertSubsequentParsedRichBlocks(
+        startIndex = startIndex,
+        subsequentBlocks = subsequentBlocks,
     )
 }
 

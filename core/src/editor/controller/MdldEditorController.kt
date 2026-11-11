@@ -54,6 +54,7 @@ import io.github.ptitjes.lava.core.editor.navigation.resolveEntity
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.MdldStyleProvider
 import io.github.ptitjes.lava.core.editor.style.SemanticRole
+import io.github.ptitjes.lava.core.format.markdown.ParsedRichBlock
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.format.markdown.buildTocTree
@@ -69,7 +70,9 @@ import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractionTarget
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.format.mdld.SubjectDeclarationKind
-import io.github.ptitjes.lava.core.format.mdld.insertMdld
+import io.github.ptitjes.lava.core.format.mdld.extractFirstBlockMdldSource
+import io.github.ptitjes.lava.core.format.mdld.insertInitialMdld
+import io.github.ptitjes.lava.core.format.mdld.insertSubsequentMdld
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -81,6 +84,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /** Stage 3 MD-LD Slash Command Catalog extending Stage 2 items with Linked Data commands. */
 public object MdldSlashCommandCatalog {
@@ -1787,25 +1791,78 @@ public class MdldEditorController(
             pastePlainText(mdldText)
             return CompletableDeferred(Unit)
         }
+
+        document.beginAtomicGroup()
+
+        val firstBlockSource = extractFirstBlockMdldSource(mdldText)
+        val initialBlocks = MDLDCodec.parseMdldBlocks(firstBlockSource)
+        val firstBlock =
+            initialBlocks.firstOrNull()
+                ?: ParsedRichBlock(
+                    block = MdldBlock.DEFAULT,
+                    plainText = firstBlockSource,
+                    inlineSpans = emptyList(),
+                )
+        val hasSubsequent = firstBlockSource.length < mdldText.length || initialBlocks.size > 1
+
+        var nextInsertIndex = 0
+        performLocalEdit {
+            val sel = _selection.value
+            val targetStart = sel.minIndex
+            val isSelectionNonCollapsed = !sel.isCollapsed
+            val lengthBefore =
+                document.currentRope.length -
+                    (if (isSelectionNonCollapsed) (sel.maxIndex - sel.minIndex) else 0)
+            document.edit(coalesce = false) {
+                if (isSelectionNonCollapsed) {
+                    delete(sel.range)
+                }
+                nextInsertIndex =
+                    insertInitialMdld(
+                        index = targetStart,
+                        firstBlock = firstBlock,
+                        hasSubsequentBlocks = hasSubsequent,
+                    )
+            }
+            val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
+            setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
+        }
+
         return scope.launch {
-            val parsedBlocks =
-                withContext(dispatcher) {
-                    MDLDCodec.parseMdldBlocks(mdldText)
-                }
-            performLocalEdit {
-                val sel = _selection.value
-                val targetStart = sel.minIndex
-                val lengthBefore =
-                    document.currentRope.length -
-                        (if (sel.isCollapsed) 0 else (sel.maxIndex - sel.minIndex))
-                document.edit(coalesce = false) {
-                    if (!sel.isCollapsed) {
-                        delete(sel.range)
+            try {
+                if (hasSubsequent) {
+                    val allBlocks =
+                        withContext(dispatcher) {
+                            MDLDCodec.parseMdldBlocks(mdldText)
+                        }
+                    if (allBlocks.size > 1) {
+                        val remainingBlocks = allBlocks.subList(1, allBlocks.size)
+                        val batchSize = 16
+                        for (batch in remainingBlocks.chunked(batchSize)) {
+                            yield()
+                            performLocalEdit {
+                                val curLengthBefore = document.currentRope.length
+                                document.edit(coalesce = false) {
+                                    nextInsertIndex =
+                                        insertSubsequentMdld(
+                                            startIndex = nextInsertIndex,
+                                            subsequentBlocks = batch,
+                                        )
+                                }
+                                val chunkAddedLen =
+                                    (document.currentRope.length - curLengthBefore).coerceAtLeast(0)
+                                setCollapsedCaret(
+                                    _selection.value.focus.index + chunkAddedLen,
+                                    CaretBias.Right,
+                                    preferredX = null,
+                                )
+                            }
+                        }
                     }
-                    insertMdld(targetStart, parsedBlocks)
                 }
-                val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
-                setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
+            } finally {
+                document.endAtomicGroup()
+                syncWithDocument()
             }
         }
     }

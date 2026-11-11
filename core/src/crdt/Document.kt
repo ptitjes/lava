@@ -177,6 +177,14 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
         undoManager.flushActiveGroup()
     }
 
+    public open fun beginAtomicGroup() {
+        undoManager.beginAtomicGroup()
+    }
+
+    public open fun endAtomicGroup() {
+        undoManager.endAtomicGroup()
+    }
+
     public open fun <T> transact(block: () -> T): T = undoManager.transact(block)
 
     override fun close() {

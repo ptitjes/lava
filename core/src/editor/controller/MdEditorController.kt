@@ -38,10 +38,13 @@ import io.github.ptitjes.lava.core.editor.model.SlashCommandState
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.MarkdownStyleProvider
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.core.format.markdown.ParsedRichBlock
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.format.markdown.activeTocEntryAt
-import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
+import io.github.ptitjes.lava.core.format.markdown.extractFirstBlockMarkdownSource
+import io.github.ptitjes.lava.core.format.markdown.insertInitialMarkdown
+import io.github.ptitjes.lava.core.format.markdown.insertSubsequentMarkdown
 import io.github.ptitjes.lava.core.format.markdown.toc
 import io.github.ptitjes.lava.core.format.markdown.tocTree
 import kotlinx.coroutines.CompletableDeferred
@@ -55,6 +58,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /** Built-in Stage 2 `/` slash command catalog items. */
 public object EditorSlashCommandCatalog {
@@ -1367,25 +1371,78 @@ public class MdEditorController(
             pastePlainText(markdownText)
             return CompletableDeferred(Unit)
         }
+
+        document.beginAtomicGroup()
+
+        val firstBlockSource = extractFirstBlockMarkdownSource(markdownText)
+        val initialBlocks = MarkdownCodec.parseBlocks(firstBlockSource)
+        val firstBlock =
+            initialBlocks.firstOrNull()
+                ?: ParsedRichBlock(
+                    block = BlockAttributes.DEFAULT,
+                    plainText = firstBlockSource,
+                    inlineSpans = emptyList(),
+                )
+        val hasSubsequent = firstBlockSource.length < markdownText.length || initialBlocks.size > 1
+
+        var nextInsertIndex = 0
+        performLocalEdit {
+            val sel = _selection.value
+            val targetStart = sel.minIndex
+            val isSelectionNonCollapsed = !sel.isCollapsed
+            val lengthBefore =
+                document.currentRope.length -
+                    (if (isSelectionNonCollapsed) (sel.maxIndex - sel.minIndex) else 0)
+            document.edit(coalesce = false) {
+                if (isSelectionNonCollapsed) {
+                    delete(sel.range)
+                }
+                nextInsertIndex =
+                    insertInitialMarkdown(
+                        index = targetStart,
+                        firstBlock = firstBlock,
+                        hasSubsequentBlocks = hasSubsequent,
+                    )
+            }
+            val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
+            setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
+        }
+
         return scope.launch {
-            val parsedBlocks =
-                withContext(dispatcher) {
-                    MarkdownCodec.parseBlocks(markdownText)
-                }
-            performLocalEdit {
-                val sel = _selection.value
-                val targetStart = sel.minIndex
-                val lengthBefore =
-                    document.currentRope.length -
-                        (if (sel.isCollapsed) 0 else (sel.maxIndex - sel.minIndex))
-                document.edit(coalesce = false) {
-                    if (!sel.isCollapsed) {
-                        delete(sel.range)
+            try {
+                if (hasSubsequent) {
+                    val allBlocks =
+                        withContext(dispatcher) {
+                            MarkdownCodec.parseBlocks(markdownText)
+                        }
+                    if (allBlocks.size > 1) {
+                        val remainingBlocks = allBlocks.subList(1, allBlocks.size)
+                        val batchSize = 16
+                        for (batch in remainingBlocks.chunked(batchSize)) {
+                            yield()
+                            performLocalEdit {
+                                val curLengthBefore = document.currentRope.length
+                                document.edit(coalesce = false) {
+                                    nextInsertIndex =
+                                        insertSubsequentMarkdown(
+                                            startIndex = nextInsertIndex,
+                                            subsequentBlocks = batch,
+                                        )
+                                }
+                                val chunkAddedLen =
+                                    (document.currentRope.length - curLengthBefore).coerceAtLeast(0)
+                                setCollapsedCaret(
+                                    _selection.value.focus.index + chunkAddedLen,
+                                    CaretBias.Right,
+                                    preferredX = null,
+                                )
+                            }
+                        }
                     }
-                    insertMarkdown(targetStart, parsedBlocks)
                 }
-                val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
-                setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
+            } finally {
+                document.endAtomicGroup()
+                syncWithDocument()
             }
         }
     }

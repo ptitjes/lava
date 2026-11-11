@@ -298,6 +298,39 @@ val MdldCompletionAndNavigationTest by testSuite {
 
             ctrl.close()
         }
+
+        test("pasting large MD-LD payload emits initial block immediately, converges progressively, and reverts in single undo.") {
+            val doc = mdldRichText("peer-a")
+            val ctrl = MdldEditorController(document = doc, docId = "doc-large")
+
+            val sb = StringBuilder()
+            sb.append("[ex] <http://example.org/>\n\n")
+            sb.append("# Initial Immediate Section {=ex:root .schema:Article}\n\n")
+            for (i in 1..50) {
+                sb.append("## Section $i {=ex:sec$i .schema:Chapter}\n\n")
+                sb.append("Paragraph $i with [Entity $i] {=ex:item$i} and **bold**.\n\n")
+            }
+
+            val initialTextBeforePaste = ctrl.rope.value.text()
+            val job = ctrl.pasteMdld(sb.toString())
+
+            // 1. Initial block is emitted synchronously before job completion
+            assertTrue(ctrl.rope.value.blockCount >= 1)
+            val firstBlock = ctrl.rope.value.blockByIndex(0)
+            assertTrue(firstBlock.attributes.prefixDeclaration != null || ctrl.rope.value.text().isNotEmpty())
+
+            // 2. Converges to full document
+            job.join()
+            assertTrue(ctrl.rope.value.blockCount >= 101)
+            assertEquals(50, ctrl.rope.value.spans.count { it.payload is MdldSpan.Semantic })
+
+            // 3. Single atomic undo restores exact pre-paste state
+            ctrl.undo()
+            assertEquals(initialTextBeforePaste, ctrl.rope.value.text())
+            assertTrue(ctrl.rope.value.spans.isEmpty())
+
+            ctrl.close()
+        }
     }
 }
 

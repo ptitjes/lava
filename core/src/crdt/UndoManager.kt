@@ -52,13 +52,17 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     private var batchEntries: MutableList<O>? = null
 
     /** Check if an undo operation is available. */
-    public fun canUndo(): Boolean = undoStack.isNotEmpty() || activeGroup.isNotEmpty()
+    public fun canUndo(): Boolean =
+        undoStack.isNotEmpty() || activeGroup.isNotEmpty() || !batchEntries.isNullOrEmpty()
 
     /** Check if a redo operation is available. */
     public fun canRedo(): Boolean = redoStack.isNotEmpty()
 
-    /** Current depth of the undo stack (including any un-flushed active group). */
-    public fun undoStackDepth(): Int = undoStack.size + if (activeGroup.isNotEmpty()) 1 else 0
+    /** Current depth of the undo stack (including any un-flushed active group or open batch). */
+    public fun undoStackDepth(): Int =
+        undoStack.size +
+            (if (activeGroup.isNotEmpty()) 1 else 0) +
+            (if (!batchEntries.isNullOrEmpty()) 1 else 0)
 
     /** Current depth of the redo stack. */
     public fun redoStackDepth(): Int = redoStack.size
@@ -73,18 +77,23 @@ internal class UndoManager<O : UndoOperation<E>, E>(
     }
 
     /**
-     * Execute [block] within an atomic undo transaction. All edits performed inside the block are
-     * grouped into a single [UndoGroup].
+     * Begin an extended atomic undo transaction across multiple edit invocations. Must be paired
+     * with [endAtomicGroup].
      */
-    public fun <R> transact(block: () -> R): R {
+    public fun beginAtomicGroup() {
         if (batchDepth == 0) {
             flushActiveGroup()
             batchEntries = mutableListOf()
         }
         batchDepth++
-        return try {
-            block()
-        } finally {
+    }
+
+    /**
+     * End an extended atomic undo transaction. When [batchDepth] reaches zero, all operations
+     * recorded during the transaction are bundled into a single [UndoGroup].
+     */
+    public fun endAtomicGroup() {
+        if (batchDepth > 0) {
             batchDepth--
             if (batchDepth == 0) {
                 val entries = batchEntries
@@ -93,6 +102,19 @@ internal class UndoManager<O : UndoOperation<E>, E>(
                     pushUndoGroup(UndoGroup(entries))
                 }
             }
+        }
+    }
+
+    /**
+     * Execute [block] within an atomic undo transaction. All edits performed inside the block are
+     * grouped into a single [UndoGroup].
+     */
+    public fun <R> transact(block: () -> R): R {
+        beginAtomicGroup()
+        return try {
+            block()
+        } finally {
+            endAtomicGroup()
         }
     }
 
@@ -127,6 +149,13 @@ internal class UndoManager<O : UndoOperation<E>, E>(
 
     /** Finalize the current active group by flushing it to the undo stack. */
     public fun flushActiveGroup() {
+        if (batchDepth > 0) {
+            val entries = batchEntries
+            if (!entries.isNullOrEmpty()) {
+                pushUndoGroup(UndoGroup(entries))
+                batchEntries = mutableListOf()
+            }
+        }
         if (activeGroup.isNotEmpty()) {
             pushUndoGroup(UndoGroup(activeGroup.toList()))
             activeGroup.clear()
