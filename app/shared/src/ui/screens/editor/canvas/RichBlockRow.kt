@@ -212,13 +212,34 @@ public fun RichBlockRow(
                 when (val kind = styledRuns.blockKind) {
                     is BlockKind.HorizontalRule -> {
                         Box(
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .padding(vertical = spacing.md)
-                                    .height(1.5.dp)
-                                    .background(colors.borderDefault)
-                                    .testTag("horizontal_rule_$blockIndex"),
-                        )
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .padding(vertical = spacing.md)
+                                        .height(1.5.dp)
+                                        .background(colors.borderDefault)
+                                        .testTag("horizontal_rule_$blockIndex"),
+                            )
+                            BlockTextCanvas(
+                                blockId = blockId,
+                                blockIndex = blockIndex,
+                                charRange = charRange,
+                                blockText = blockText,
+                                styledRuns = styledRuns,
+                                textStyle = typography.bodyMedium,
+                                selection = selection,
+                                editorMode = editorMode,
+                                imeOverlay = imeOverlay,
+                                layoutCache = layoutCache,
+                                layoutRegistry = layoutRegistry,
+                                highlightedSpanId = highlightedSpanId,
+                                highlightPulseAlpha = highlightPulseAlpha,
+                                caretAlpha = caretAlpha,
+                            )
+                        }
                     }
                     is BlockKind.CodeBlock -> {
                         Column(

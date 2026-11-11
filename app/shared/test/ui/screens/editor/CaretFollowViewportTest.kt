@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.editor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -12,13 +13,14 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
-import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.ui.screens.editor.MdEditorView
 import io.github.ptitjes.lava.ui.screens.editor.MdldEditorView
 import io.github.ptitjes.lava.ui.screens.editor.TextEditorView
@@ -255,6 +257,58 @@ val CaretFollowViewportTest by testSuite {
 
             controller.close()
         }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("navigating with DirectionDown across a horizontal rule does not jump ruler to the top of viewport.") {
+            val md = buildString {
+                for (i in 1..4) {
+                    appendLine("Paragraph before ruler $i")
+                    appendLine()
+                }
+                appendLine("---")
+                appendLine()
+                for (i in 1..20) {
+                    appendLine("Paragraph after ruler $i")
+                    appendLine()
+                }
+            }
+            val doc = MarkdownCodec.parse("peer-a", md)
+            val controller = MdEditorController(document = doc)
+            val listState = LazyListState()
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        Box(modifier = Modifier.size(400.dp, 400.dp)) {
+                            MdEditorView(controller = controller, listState = listState)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                controller.setCollapsedCaret(0)
+                waitForIdle()
+
+                assertEquals(0, listState.firstVisibleItemIndex)
+
+                for (i in 1..4) {
+                    onNodeWithTag("md_editor_viewport").performKeyInput {
+                        keyDown(Key.DirectionDown)
+                        keyUp(Key.DirectionDown)
+                    }
+                }
+                waitForIdle()
+
+                val sel = controller.selection.value
+                val caretBlock = controller.rope.value.blockAt(sel.focus.index)
+                assertEquals(4, caretBlock.blockIndex)
+                assertEquals(BlockKind.HorizontalRule, caretBlock.attributes.kind)
+
+                assertEquals(0, listState.firstVisibleItemIndex)
+            }
+
+            controller.close()
+        }
     }
 
     testSuite("MdldEditorView caret-following viewport scrolling") {
@@ -292,6 +346,58 @@ val CaretFollowViewportTest by testSuite {
                 }
                 assertNotNull(delta)
                 assertEquals(0f, delta)
+            }
+
+            controller.close()
+        }
+
+        @OptIn(ExperimentalTestApi::class)
+        test("navigating with DirectionDown across a horizontal rule does not jump ruler to the top of viewport.") {
+            val md = buildString {
+                for (i in 1..4) {
+                    appendLine("MD-LD block line $i")
+                    appendLine()
+                }
+                appendLine("---")
+                appendLine()
+                for (i in 1..20) {
+                    appendLine("MD-LD block line $i")
+                    appendLine()
+                }
+            }
+            val doc = MDLDCodec.parse("peer-a", md)
+            val controller = MdldEditorController(document = doc, docId = "doc-1")
+            val listState = LazyListState()
+
+            runComposeUiTest {
+                setContent {
+                    LavaTheme {
+                        Box(modifier = Modifier.size(400.dp, 400.dp)) {
+                            MdldEditorView(controller = controller, listState = listState)
+                        }
+                    }
+                }
+
+                waitForIdle()
+                controller.setCollapsedCaret(0)
+                waitForIdle()
+
+                assertEquals(0, listState.firstVisibleItemIndex)
+
+                for (i in 1..4) {
+                    onNodeWithTag("mdld_editor_viewport").performKeyInput {
+                        keyDown(Key.DirectionDown)
+                        keyUp(Key.DirectionDown)
+                    }
+                }
+                waitForIdle()
+
+                val sel = controller.selection.value
+                val caretBlock = controller.rope.value.blockAt(sel.focus.index)
+                assertEquals(4, caretBlock.blockIndex)
+                assertEquals(BlockKind.HorizontalRule, caretBlock.attributes.kind)
+
+                assertEquals(0, listState.firstVisibleItemIndex)
             }
 
             controller.close()
