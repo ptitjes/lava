@@ -14,7 +14,6 @@ import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.block.BlockListKind
 import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
 import io.github.ptitjes.lava.core.crdt.block.WrapperId
-import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import kotlinx.serialization.Serializable
@@ -318,19 +317,16 @@ public fun RichTextEditor<MdBlock, *>.rebindTrailingContiguousWrappersAfter(
     newWrapperId: WrapperId = WrapperId.random(),
 ) {
     val startIdx = blockIndex + 1
-    val allBlocks = blocks
-    if (startIdx >= allBlocks.size) return
-    val pairs = allBlocks.map { it.id to it.attributes }
-    val rebindings =
-        WrapperProjection.rebindTrailingContiguousWrappers(
-            blocks = pairs,
-            startBlockIndex = startIdx,
-            depth = depth,
-            oldWrapperId = oldWrapperId,
-            newWrapperId = newWrapperId,
-        )
-    for ((trailingId, updatedAttrs) in rebindings) {
-        updateBlock(trailingId, updatedAttrs)
+    val totalBlocks = blockCount
+    if (startIdx >= totalBlocks || oldWrapperId == newWrapperId) return
+    for (i in startIdx until totalBlocks) {
+        val block = blockByIndex(i)
+        val wrappers = block.attributes.wrappers
+        if (depth >= wrappers.size || wrappers[depth].id != oldWrapperId) {
+            break
+        }
+        val updatedAttrs = block.attributes.withWrapperIdAt(depth, newWrapperId)
+        updateBlock(block.id, updatedAttrs)
     }
 }
 

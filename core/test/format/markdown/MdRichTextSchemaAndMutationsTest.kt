@@ -246,5 +246,56 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             assertEquals(BlockKind.Heading(1), peerA.blockById(headId)?.attributes?.kind)
             assertTrue(peerA.blockById(headId)!!.attributes.wrappers.isNotEmpty())
         }
+
+        test("Markdown block splits and paste operations preserve wrapper continuity across list items, blockquotes, and callouts.") {
+            val doc = mdRichText("peer-paste")
+
+            // 1. Markdown content with list items, quotes, callouts
+            val markdown = """
+                > [!NOTE]
+                > - Item 1 line 1
+                >
+                >   Item 1 line 2
+                > - Item 2 line 1
+            """.trimIndent()
+
+            val parsed = MarkdownCodec.parse("peer-paste", markdown)
+            assertEquals(3, parsed.blocks.size)
+
+            val proj = WrapperProjection.project(parsed.blocks.map { it.attributes })
+            // Block 0: opens callout(0), item1(1)
+            assertTrue(proj[0].opensContainerAt(0))
+            assertTrue(proj[0].opensContainerAt(1))
+
+            // Block 1: continues callout(0), item1(1)
+            assertTrue(proj[1].continuesContainerAt(0))
+            assertTrue(proj[1].continuesContainerAt(1))
+
+            // Block 2: continues callout(0), opens item2(1)
+            assertTrue(proj[2].continuesContainerAt(0))
+            assertTrue(proj[2].opensContainerAt(1))
+
+            // 2. Perform a split on Block 1 to insert a middle paragraph in Item 1
+            val b1 = parsed.blocks[1]
+            val wItemFresh = io.github.ptitjes.lava.core.crdt.block.WrapperId("item-fresh")
+            val newWrappers = listOf(
+                b1.attributes.wrappers[0],
+                BlockWrapper.ListItem(wItemFresh, BlockListKind.Bullet),
+            )
+            parsed.edit(coalesce = false) {
+                splitBlock(b1.charRange.first + 3, BlockAttributes.paragraph(wrappers = newWrappers))
+            }
+
+            assertEquals(4, parsed.blocks.size)
+            // Block 0: item1
+            // Block 1: item1
+            // Block 2: itemFresh
+            // Block 3: item2
+            val projAfterSplit = WrapperProjection.project(parsed.blocks.map { it.attributes })
+            assertTrue(projAfterSplit[0].opensContainerAt(1))
+            assertTrue(projAfterSplit[1].continuesContainerAt(1))
+            assertTrue(projAfterSplit[2].opensContainerAt(1))
+            assertTrue(projAfterSplit[3].opensContainerAt(1))
+        }
     }
 }

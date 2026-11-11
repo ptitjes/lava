@@ -73,7 +73,7 @@ public fun DocumentEditorView(
         val rope = state.stageController.baseController.rope.value
         if (
             state.presenceDensity == PresenceDensity.FullAwareness &&
-            state.remoteCarets.isNotEmpty()
+                state.remoteCarets.isNotEmpty()
         ) {
             val caretPositions =
                 remember(layoutRegistry.layoutRevision, rope, state.remoteCarets) {
@@ -110,9 +110,7 @@ public fun DocumentEditorView(
         if (state.scrollbarMarkers.isNotEmpty()) {
             ScrollbarAwarenessTrack(
                 markers = state.scrollbarMarkers,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 2.dp),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp),
                 onMarkerClick = { peerOrBlock ->
                     val peer =
                         state.collaborators
@@ -167,8 +165,6 @@ public fun GutterPresenceDot(
     val isDark = LavaTheme.colors.isDark
     val color = CollaboratorThemeColors.colorForSlot(colorSlot, isDark)
     Box(
-        modifier = modifier
-            .size(6.dp)
-            .background(color, CircleShape),
+        modifier = modifier.size(6.dp).background(color, CircleShape),
     )
 }

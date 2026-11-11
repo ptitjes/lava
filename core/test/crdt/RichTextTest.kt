@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.crdt
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
+import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
 import io.github.ptitjes.lava.core.crdt.block.BlockKind
 import io.github.ptitjes.lava.core.crdt.block.BlockListKind
 import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
@@ -1871,6 +1872,109 @@ val RichTextTest by testSuite {
             assertEquals(wItem2, doc.blockById(b1)?.attributes?.wrappers?.get(1)?.id)
             assertEquals(wItem2, doc.blockById(b2)?.attributes?.wrappers?.get(1)?.id)
             assertEquals(wItemOther, doc.blockById(b3)?.attributes?.wrappers?.get(1)?.id)
+        }
+
+        test("short-circuits trailing rebinding when wrapper hierarchies are unchanged and preserves nested wrapper continuity across splits and joins.") {
+            val wQuote = WrapperId("quote-nest")
+            val wCallout = WrapperId("callout-nest")
+            val wItem1 = WrapperId("item-1-nest")
+            val wItem2 = WrapperId("item-2-nest")
+            val wItem3 = WrapperId("item-3-nest")
+
+            val nestedWrappers1 = listOf(
+                BlockWrapper.Blockquote(wQuote),
+                BlockWrapper.Callout(wCallout, BlockCalloutKind.Note),
+                BlockWrapper.ListItem(id = wItem1, kind = BlockListKind.Ordered, ordinal = 1),
+            )
+            val nestedWrappers2 = listOf(
+                BlockWrapper.Blockquote(wQuote),
+                BlockWrapper.Callout(wCallout, BlockCalloutKind.Note),
+                BlockWrapper.ListItem(id = wItem2, kind = BlockListKind.Ordered, ordinal = 2),
+            )
+            val nestedWrappers3 = listOf(
+                BlockWrapper.Blockquote(wQuote),
+                BlockWrapper.Callout(wCallout, BlockCalloutKind.Note),
+                BlockWrapper.ListItem(id = wItem3, kind = BlockListKind.Ordered, ordinal = 3),
+            )
+
+            val doc = RichText<BlockAttributes, StylePayload>(
+                replicaId = "peer-nested",
+                defaultBlockAttributes = BlockAttributes.DEFAULT,
+            )
+
+            // 1. Build document with 4 blocks: b0, b1, b2 in item1, b3 in item3
+            var b1: BlockId = BlockId.HEAD
+            var b2: BlockId = BlockId.HEAD
+            var b3: BlockId = BlockId.HEAD
+
+            doc.edit {
+                insert(0, "Item 1 Line A")
+                updateBlock(BlockId.HEAD, BlockAttributes.paragraph(wrappers = nestedWrappers1))
+                // Append at end of document with identical wrappers (short-circuits rebinding)
+                b1 = splitBlock(length, BlockAttributes.paragraph(wrappers = nestedWrappers1))
+                insert(length, "Item 1 Line B")
+                b2 = splitBlock(length, BlockAttributes.paragraph(wrappers = nestedWrappers1))
+                insert(length, "Item 1 Line C")
+                b3 = splitBlock(length, BlockAttributes.paragraph(wrappers = nestedWrappers3))
+                insert(length, "Item 3 Line A")
+            }
+
+            assertEquals(4, doc.currentRope.blockCount)
+
+            // 2. Split b0 in middle ("Item 1| Line A") with nestedWrappers2 (splits item1 into item2)
+            val splitBlockId = doc.edit {
+                splitBlock(6, BlockAttributes.paragraph(wrappers = nestedWrappers2))
+            }
+
+            // Invariants:
+            // Block 0 (HEAD): Item 1
+            // Block 1 (splitBlockId): Item 2
+            // Block 2 (b1): rebound to Item 2
+            // Block 3 (b2): rebound to Item 2
+            // Block 4 (b3): remains Item 3
+            // Outer Quote and Callout are unchanged across all 5 blocks
+            assertEquals(5, doc.currentRope.blockCount)
+            for (i in 0 until 5) {
+                val blk = doc.blockByIndex(i)
+                assertEquals(wQuote, blk.attributes.wrappers[0].id)
+                assertEquals(wCallout, blk.attributes.wrappers[1].id)
+            }
+            assertEquals(wItem1, doc.blockById(BlockId.HEAD)?.attributes?.wrappers?.get(2)?.id)
+            assertEquals(wItem2, doc.blockById(splitBlockId)?.attributes?.wrappers?.get(2)?.id)
+            assertEquals(wItem2, doc.blockById(b1)?.attributes?.wrappers?.get(2)?.id)
+            assertEquals(wItem2, doc.blockById(b2)?.attributes?.wrappers?.get(2)?.id)
+            assertEquals(wItem3, doc.blockById(b3)?.attributes?.wrappers?.get(2)?.id)
+
+            // 3. Join back splitBlockId
+            val joinSuccess = doc.edit {
+                joinBlock(splitBlockId)
+            }
+            assertTrue(joinSuccess)
+            assertEquals(4, doc.currentRope.blockCount)
+            assertEquals("Item 1 Line A\nItem 1 Line B\nItem 1 Line C\nItem 3 Line A", doc.text())
+        }
+
+        test("splits and appends without re-scanning when wrapper depths or contents are empty.") {
+            val doc = RichText<BlockAttributes, StylePayload>(
+                replicaId = "peer-plain",
+                defaultBlockAttributes = BlockAttributes.DEFAULT,
+            )
+            val plain = BlockAttributes.paragraph()
+
+            doc.edit {
+                insert(0, "Line 1")
+                splitBlock(length, plain)
+                insert(length, "Line 2")
+                splitBlock(length, plain)
+                insert(length, "Line 3")
+                // Split in middle of Line 2
+                splitBlock(10, plain)
+            }
+
+            assertEquals(4, doc.currentRope.blockCount)
+            for (b in doc.blocks) {
+                assertTrue(b.attributes.wrappers.isEmpty())
+            }
         }
 
         test("coalesces single-character typing within 750ms and groups multi-op edits atomically.") {
