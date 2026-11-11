@@ -181,6 +181,28 @@ public class UndoableFugue<V : Any>(
         return newState to insertOp
     }
 
+    /**
+     * Insert a contiguous list of [values] at `baseSequence` entity position [entityIndex] (in
+     * `0..baseSequence.size`).
+     */
+    public fun insertAllAt(
+        replicaId: ReplicaId,
+        entityIndex: Int,
+        values: List<V>,
+    ): Pair<UndoableFugue<V>, List<FugueOp.Insert<V>>> {
+        require(entityIndex in 0..baseSequence.size) {
+            "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
+        }
+
+        val result = baseSequence.insertAllAt(replicaId, entityIndex, values)
+        val newState =
+            UndoableFugue(
+                baseSequence = result.state,
+                deletions = deletions,
+            )
+        return newState to result.ops
+    }
+
     /** Mark an element ID as deleted by [replicaId] at [lamport]. */
     public fun delete(
         replicaId: ReplicaId,
