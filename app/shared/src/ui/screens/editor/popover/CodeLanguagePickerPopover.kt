@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.github.ptitjes.lava.core.crdt.BlockId
@@ -78,7 +79,7 @@ public fun CodeBlockHeaderBar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(bottom = spacing.xs)
+                .padding(bottom = 2.dp)
                 .testTag("code_block_header_${blockId.id}"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -90,7 +91,7 @@ public fun CodeBlockHeaderBar(
                         .background(colors.surface)
                         .border(1.dp, colors.borderSubtle, RoundedCornerShape(4.dp))
                         .clickable(onClick = onOpenLanguagePicker)
-                        .padding(horizontal = spacing.sm, vertical = 2.dp)
+                        .padding(horizontal = spacing.xs + 2.dp, vertical = 1.dp)
                         .onGloballyPositioned { coords ->
                             layoutRegistry.updateCodeLanguageBadgeCoordinates(blockId, coords)
                         }
@@ -98,7 +99,12 @@ public fun CodeBlockHeaderBar(
             ) {
                 Text(
                     text = "$displayLabel ▾",
-                    style = typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    style =
+                        typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                        ),
                     color = colors.accentPrimary,
                 )
             }

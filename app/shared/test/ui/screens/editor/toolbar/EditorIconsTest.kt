@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -28,6 +29,26 @@ val EditorIconsTest by testSuite {
                             TaskListIcon(modifier = Modifier.testTag("icon_task_list"))
                             QuoteIcon(modifier = Modifier.testTag("icon_quote"))
                             CalloutIcon(modifier = Modifier.testTag("icon_callout"))
+                            CalloutIcon(
+                                kind = BlockCalloutKind.Note,
+                                modifier = Modifier.testTag("icon_callout_note"),
+                            )
+                            CalloutIcon(
+                                kind = BlockCalloutKind.Tip,
+                                modifier = Modifier.testTag("icon_callout_tip"),
+                            )
+                            CalloutIcon(
+                                kind = BlockCalloutKind.Info,
+                                modifier = Modifier.testTag("icon_callout_info"),
+                            )
+                            CalloutIcon(
+                                kind = BlockCalloutKind.Warning,
+                                modifier = Modifier.testTag("icon_callout_warning"),
+                            )
+                            CalloutIcon(
+                                kind = BlockCalloutKind.Danger,
+                                modifier = Modifier.testTag("icon_callout_danger"),
+                            )
                             CodeBlockIcon(modifier = Modifier.testTag("icon_code_block"))
                             CutIcon(modifier = Modifier.testTag("icon_cut"))
                             CopyIcon(modifier = Modifier.testTag("icon_copy"))
@@ -37,24 +58,35 @@ val EditorIconsTest by testSuite {
                             ViewModeIcon(modifier = Modifier.testTag("icon_view_mode"))
                             PresenceDensityIcon(
                                 density = PresenceDensity.FullAwareness,
-                                modifier = Modifier.testTag("icon_presence_full"),
+                                modifier = Modifier.testTag("icon_density_full"),
                             )
                             PresenceDensityIcon(
                                 density = PresenceDensity.SubtleGutter,
-                                modifier = Modifier.testTag("icon_presence_subtle"),
+                                modifier = Modifier.testTag("icon_density_gutter"),
                             )
                             PresenceDensityIcon(
                                 density = PresenceDensity.DistractionFree,
-                                modifier = Modifier.testTag("icon_presence_distraction_free"),
+                                modifier = Modifier.testTag("icon_density_free"),
                             )
                             IncognitoIcon(
                                 isIncognito = true,
-                                modifier = Modifier.testTag("icon_incognito_true"),
+                                modifier = Modifier.testTag("icon_incognito_on"),
                             )
                             IncognitoIcon(
                                 isIncognito = false,
-                                modifier = Modifier.testTag("icon_incognito_false"),
+                                modifier = Modifier.testTag("icon_incognito_off"),
                             )
+                            BoldIcon(modifier = Modifier.testTag("icon_bold"))
+                            ItalicIcon(modifier = Modifier.testTag("icon_italic"))
+                            UnderlineIcon(modifier = Modifier.testTag("icon_underline"))
+                            StrikethroughIcon(modifier = Modifier.testTag("icon_strikethrough"))
+                            InlineCodeIcon(modifier = Modifier.testTag("icon_inline_code"))
+                            HeadingIcon(level = 1, modifier = Modifier.testTag("icon_h1"))
+                            HeadingIcon(level = 2, modifier = Modifier.testTag("icon_h2"))
+                            HeadingIcon(level = 3, modifier = Modifier.testTag("icon_h3"))
+                            HeadingIcon(level = 4, modifier = Modifier.testTag("icon_h4"))
+                            HeadingIcon(level = 5, modifier = Modifier.testTag("icon_h5"))
+                            HeadingIcon(level = 6, modifier = Modifier.testTag("icon_h6"))
                         }
                     }
                 }
@@ -68,6 +100,11 @@ val EditorIconsTest by testSuite {
                 onNodeWithTag("icon_task_list").assertIsDisplayed()
                 onNodeWithTag("icon_quote").assertIsDisplayed()
                 onNodeWithTag("icon_callout").assertIsDisplayed()
+                onNodeWithTag("icon_callout_note").assertIsDisplayed()
+                onNodeWithTag("icon_callout_tip").assertIsDisplayed()
+                onNodeWithTag("icon_callout_info").assertIsDisplayed()
+                onNodeWithTag("icon_callout_warning").assertIsDisplayed()
+                onNodeWithTag("icon_callout_danger").assertIsDisplayed()
                 onNodeWithTag("icon_code_block").assertIsDisplayed()
                 onNodeWithTag("icon_cut").assertIsDisplayed()
                 onNodeWithTag("icon_copy").assertIsDisplayed()
@@ -75,11 +112,22 @@ val EditorIconsTest by testSuite {
                 onNodeWithTag("icon_select_all").assertIsDisplayed()
                 onNodeWithTag("icon_edit_mode").assertIsDisplayed()
                 onNodeWithTag("icon_view_mode").assertIsDisplayed()
-                onNodeWithTag("icon_presence_full").assertIsDisplayed()
-                onNodeWithTag("icon_presence_subtle").assertIsDisplayed()
-                onNodeWithTag("icon_presence_distraction_free").assertIsDisplayed()
-                onNodeWithTag("icon_incognito_true").assertIsDisplayed()
-                onNodeWithTag("icon_incognito_false").assertIsDisplayed()
+                onNodeWithTag("icon_density_full").assertIsDisplayed()
+                onNodeWithTag("icon_density_gutter").assertIsDisplayed()
+                onNodeWithTag("icon_density_free").assertIsDisplayed()
+                onNodeWithTag("icon_incognito_on").assertIsDisplayed()
+                onNodeWithTag("icon_incognito_off").assertIsDisplayed()
+                onNodeWithTag("icon_bold").assertIsDisplayed()
+                onNodeWithTag("icon_italic").assertIsDisplayed()
+                onNodeWithTag("icon_underline").assertIsDisplayed()
+                onNodeWithTag("icon_strikethrough").assertIsDisplayed()
+                onNodeWithTag("icon_inline_code").assertIsDisplayed()
+                onNodeWithTag("icon_h1").assertIsDisplayed()
+                onNodeWithTag("icon_h2").assertIsDisplayed()
+                onNodeWithTag("icon_h3").assertIsDisplayed()
+                onNodeWithTag("icon_h4").assertIsDisplayed()
+                onNodeWithTag("icon_h5").assertIsDisplayed()
+                onNodeWithTag("icon_h6").assertIsDisplayed()
             }
         }
     }

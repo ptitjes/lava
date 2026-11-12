@@ -42,9 +42,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.RichBlockRange
 import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
@@ -71,6 +68,7 @@ import io.github.ptitjes.lava.ui.screens.editor.popover.LinkEditorPopover
 import io.github.ptitjes.lava.ui.screens.editor.popover.MdldCompletionPopup
 import io.github.ptitjes.lava.ui.screens.editor.popover.QuadInspectorPopover
 import io.github.ptitjes.lava.ui.screens.editor.popover.SlashCommandPopup
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.BoldIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.BulletListIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.CalloutIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.ClearFormattingIcon
@@ -79,10 +77,15 @@ import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorToolbarButton
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorToolbarDivider
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.HeadingIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.InlineCodeIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.ItalicIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.LinkIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.OrderedListIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.QuoteIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.StrikethroughIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.TaskListIcon
+import io.github.ptitjes.lava.ui.screens.editor.toolbar.UnderlineIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -215,10 +218,9 @@ public fun MdldEditorView(
                     if (!selection.isCollapsed) {
                         EditorToolbarDivider()
                         EditorToolbarButton(
-                            label = "B",
+                            icon = { BoldIcon() },
                             tooltip = "Bold (Ctrl+B / Cmd+B)",
                             isActive = MdSpanStyle.Bold in activeStyles,
-                            fontWeight = FontWeight.Bold,
                             testTag = "toolbar_bold",
                             onClick = {
                                 controller.toggleStyle(MdSpanStyle.Bold)
@@ -226,10 +228,9 @@ public fun MdldEditorView(
                             },
                         )
                         EditorToolbarButton(
-                            label = "I",
+                            icon = { ItalicIcon() },
                             tooltip = "Italic (Ctrl+I / Cmd+I)",
                             isActive = MdSpanStyle.Italic in activeStyles,
-                            fontStyle = FontStyle.Italic,
                             testTag = "toolbar_italic",
                             onClick = {
                                 controller.toggleStyle(MdSpanStyle.Italic)
@@ -237,10 +238,9 @@ public fun MdldEditorView(
                             },
                         )
                         EditorToolbarButton(
-                            label = "U",
+                            icon = { UnderlineIcon() },
                             tooltip = "Underline (Ctrl+U / Cmd+U)",
                             isActive = MdSpanStyle.Underline in activeStyles,
-                            textDecoration = TextDecoration.Underline,
                             testTag = "toolbar_underline",
                             onClick = {
                                 controller.toggleStyle(MdSpanStyle.Underline)
@@ -248,10 +248,9 @@ public fun MdldEditorView(
                             },
                         )
                         EditorToolbarButton(
-                            label = "S",
+                            icon = { StrikethroughIcon() },
                             tooltip = "Strikethrough (Ctrl+Shift+X / Cmd+Shift+X)",
                             isActive = MdSpanStyle.Strikethrough in activeStyles,
-                            textDecoration = TextDecoration.LineThrough,
                             testTag = "toolbar_strikethrough",
                             onClick = {
                                 controller.toggleStyle(MdSpanStyle.Strikethrough)
@@ -259,10 +258,9 @@ public fun MdldEditorView(
                             },
                         )
                         EditorToolbarButton(
-                            label = "C",
+                            icon = { InlineCodeIcon() },
                             tooltip = "Inline Code (Ctrl+` / Cmd+`)",
                             isActive = MdSpanStyle.InlineCode in activeStyles,
-                            fontFamily = FontFamily.Monospace,
                             testTag = "toolbar_inline_code",
                             onClick = {
                                 controller.toggleStyle(MdSpanStyle.InlineCode)
@@ -326,7 +324,7 @@ public fun MdldEditorView(
                         EditorToolbarDivider()
                         for (lvl in 1..3) {
                             EditorToolbarButton(
-                                label = "H$lvl",
+                                icon = { HeadingIcon(level = lvl) },
                                 tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
                                 isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
                                 testTag = "toolbar_h$lvl",
@@ -613,10 +611,9 @@ public fun MdldEditorView(
                         },
                         inlineFormattingActions = {
                             EditorToolbarButton(
-                                label = "B",
+                                icon = { BoldIcon() },
                                 tooltip = "Bold (Ctrl+B / Cmd+B)",
                                 isActive = MdSpanStyle.Bold in activeStyles,
-                                fontWeight = FontWeight.Bold,
                                 testTag = "inline_bold",
                                 onClick = {
                                     controller.toggleStyle(MdSpanStyle.Bold)
@@ -624,10 +621,9 @@ public fun MdldEditorView(
                                 },
                             )
                             EditorToolbarButton(
-                                label = "I",
+                                icon = { ItalicIcon() },
                                 tooltip = "Italic (Ctrl+I / Cmd+I)",
                                 isActive = MdSpanStyle.Italic in activeStyles,
-                                fontStyle = FontStyle.Italic,
                                 testTag = "inline_italic",
                                 onClick = {
                                     controller.toggleStyle(MdSpanStyle.Italic)
@@ -635,10 +631,9 @@ public fun MdldEditorView(
                                 },
                             )
                             EditorToolbarButton(
-                                label = "C",
+                                icon = { InlineCodeIcon() },
                                 tooltip = "Inline Code (Ctrl+` / Cmd+`)",
                                 isActive = MdSpanStyle.InlineCode in activeStyles,
-                                fontFamily = FontFamily.Monospace,
                                 testTag = "inline_code",
                                 onClick = {
                                     controller.toggleStyle(MdSpanStyle.InlineCode)
