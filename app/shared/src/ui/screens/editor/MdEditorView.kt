@@ -41,6 +41,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.tooling.preview.AndroidUiModes.UI_MODE_NIGHT_YES
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.RichBlockRange
@@ -419,7 +420,7 @@ public fun MdEditorView(
             ) {
                 items(
                     items = rope.blocks,
-                    key = { block: RichBlockRange<MdBlock> -> block.id },
+                    key = { block: RichBlockRange<MdBlock> -> block.id.toString() },
                 ) { block ->
                     val blockText = rope.text(block.charRange)
                     val styledRuns =
@@ -791,7 +792,7 @@ private fun handleMdHardwareKeyEvent(
  * appliance manual.
  */
 @Composable
-@Preview
+@Preview(uiMode = UI_MODE_NIGHT_YES)
 @DevelopmentEntryPoint
 public fun MdEditorPreview(
     modifier: Modifier = Modifier,

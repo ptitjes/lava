@@ -503,7 +503,7 @@ public fun MdldEditorView(
             ) {
                 items(
                     items = rope.blocks,
-                    key = { block: RichBlockRange<MdldBlock> -> block.id },
+                    key = { block: RichBlockRange<MdldBlock> -> block.id.toString() },
                 ) { block ->
                     val blockText = rope.text(block.charRange)
                     val styledRuns =
