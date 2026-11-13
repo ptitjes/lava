@@ -13,15 +13,15 @@ val DocumentStageRegistryTest by testSuite {
         test("resolves standard document stage adapters by docTypeId") {
             val registry = DocumentStageRegistry.INSTANCE
 
-            val textAdapter = registry.get(DocTypeIds.TEXT)
+            val textAdapter = registry.adapterFor(DocTypeIds.TEXT)
             assertEquals(DocTypeIds.TEXT, textAdapter.docTypeId)
             assertEquals("txt", textAdapter.defaultFileExtension)
 
-            val mdAdapter = registry.get(DocTypeIds.MARKDOWN)
+            val mdAdapter = registry.adapterFor(DocTypeIds.MARKDOWN)
             assertEquals(DocTypeIds.MARKDOWN, mdAdapter.docTypeId)
             assertEquals("md", mdAdapter.defaultFileExtension)
 
-            val mdldAdapter = registry.get(DocTypeIds.MARKDOWN_LD)
+            val mdldAdapter = registry.adapterFor(DocTypeIds.MARKDOWN_LD)
             assertEquals(DocTypeIds.MARKDOWN_LD, mdldAdapter.docTypeId)
             assertEquals("mdld", mdldAdapter.defaultFileExtension)
 

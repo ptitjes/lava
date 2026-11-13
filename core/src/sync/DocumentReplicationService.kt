@@ -3,7 +3,6 @@ package io.github.ptitjes.lava.core.sync
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
@@ -13,8 +12,6 @@ import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -34,6 +31,8 @@ import us.tractat.kuilt.crdt.EphemeralMapTracker
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalSerializationApi::class)
 @SingleIn(AppScope::class)
@@ -44,7 +43,7 @@ public class DocumentReplicationService(
     private val documentStore: DocumentStore,
     private val presenceService: PresenceService,
     private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
-        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
+        DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AutoCloseable {
 
@@ -91,8 +90,8 @@ public class DocumentReplicationService(
                 resendRetryInterval = 50.milliseconds,
             )
         val handler =
-            typeRegistry.get(docLease.docTypeId)
-                as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+            typeRegistry.handlerFor(docLease.docTypeId)
+                    as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
         quilter = handler.setupContentReplication(docLease.document, seam, scope, qConfig)
     }
 

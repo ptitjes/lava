@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
@@ -22,7 +23,6 @@ import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import us.tractat.kuilt.session.Room
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Concrete implementation of [SyncCoordinator] coordinating replication services reactively over
@@ -58,7 +59,7 @@ public class LavaSyncCoordinator(
     private val keyManagementService: KeyManagementService,
     private val presenceService: PresenceService,
     private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
-        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
+        DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SyncCoordinator, AutoCloseable {
 
@@ -405,15 +406,15 @@ public class LavaSyncCoordinator(
             }
         @Suppress("UNCHECKED_CAST")
         val handler =
-            typeRegistry.get(docTypeId)
-                as
-                io.github.ptitjes.lava.core.document.DocumentTypeHandler<
-                    io.github.ptitjes.lava.core.document.Document<
-                        *,
-                        out io.github.ptitjes.lava.core.document.text.TextRope<*>,
-                        *,
-                    >,
-                >
+            typeRegistry.handlerFor(docTypeId)
+                    as
+                    io.github.ptitjes.lava.core.document.DocumentTypeHandler<
+                            io.github.ptitjes.lava.core.document.Document<
+                                    *,
+                                    out io.github.ptitjes.lava.core.document.text.TextRope<*>,
+                                    *,
+                                    >,
+                            >
         return handler.connectDocumentReplication(room, docId, doc, scope)
     }
 
