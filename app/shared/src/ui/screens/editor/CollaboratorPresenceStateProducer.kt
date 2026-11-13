@@ -10,7 +10,7 @@ import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.CircuitUiState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.BlockRope
+import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.FollowModeCoordinator
@@ -23,8 +23,8 @@ import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlin.time.Clock
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 
 @Inject
 public class CollaboratorPresenceStateProducer(
@@ -56,7 +56,7 @@ public class CollaboratorPresenceStateProducer(
     @Composable
     public fun produce(
         docId: String,
-        rope: BlockRope<*>? = null,
+        rope: TextRope<*>? = null,
         onRevealBlock: ((BlockId) -> Unit)? = null,
         getCurrentSelection: (() -> EditorSelection)? = null,
     ): State {
@@ -265,7 +265,7 @@ public class CollaboratorPresenceStateProducer(
     @Composable
     public operator fun invoke(
         docId: String,
-        rope: BlockRope<*>? = null,
+        rope: TextRope<*>? = null,
         onRevealBlock: ((BlockId) -> Unit)? = null,
         getCurrentSelection: (() -> EditorSelection)? = null,
     ): State = produce(docId, rope, onRevealBlock, getCurrentSelection)

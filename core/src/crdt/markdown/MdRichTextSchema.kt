@@ -4,22 +4,22 @@ import io.github.ptitjes.lava.core.crdt.AttributeMap
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
 import io.github.ptitjes.lava.core.crdt.LWWRegister
-import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.RichTextEditor
 import io.github.ptitjes.lava.core.crdt.RichTextRope
+import io.github.ptitjes.lava.core.crdt.SpanRange
 import io.github.ptitjes.lava.core.crdt.StampedAttribute
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
-import kotlin.jvm.JvmInline
-import kotlin.random.Random
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import kotlin.jvm.JvmInline
+import kotlin.random.Random
 
 /**
  * Contiguous equivalence-class identifier carried by each [MdBlockWrapper] entry (`Blockquote`,
@@ -613,7 +613,7 @@ public fun mdRichText(
  */
 public fun isRangeFullyCoveredBySpans(
     range: IntRange,
-    matchingSpans: List<RichSpanRange<*>>,
+    matchingSpans: List<SpanRange<*>>,
 ): Boolean {
     if (range.isEmpty()) return false
     val sorted =

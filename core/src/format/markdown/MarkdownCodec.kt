@@ -3,9 +3,9 @@ package io.github.ptitjes.lava.core.format.markdown
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
 import io.github.ptitjes.lava.core.crdt.ParsedRichSpan
-import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichTextEditor
 import io.github.ptitjes.lava.core.crdt.RichTextRope
+import io.github.ptitjes.lava.core.crdt.SpanRange
 import io.github.ptitjes.lava.core.crdt.markdown.BlockWrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
@@ -20,7 +20,6 @@ import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.markdown.WrapperId
 import io.github.ptitjes.lava.core.crdt.markdown.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
-import kotlin.math.min
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -61,6 +60,7 @@ import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterPa
 import org.intellij.markdown.parser.sequentialparsers.impl.ImageParser
 import org.intellij.markdown.parser.sequentialparsers.impl.InlineLinkParser
 import us.tractat.kuilt.crdt.ReplicaId
+import kotlin.math.min
 
 /** Custom `org.jetbrains:markdown` AST element types for Lava's Stage 2 Markdown flavour. */
 internal object LavaMarkdownElementTypes {
@@ -997,7 +997,7 @@ public object MarkdownSerializer {
         range: IntRange,
         markdownAttributes: (B) -> MdBlock,
         serializeInlines:
-            (plainText: String, blockStartOffset: Int, spans: List<RichSpanRange<S>>) -> String,
+            (plainText: String, blockStartOffset: Int, spans: List<SpanRange<S>>) -> String,
         serializeCustomBlock: (attributes: B, blockPlainText: String) -> String? = { _, _ -> null },
         blockTrailingSuffix: (B) -> String = { "" },
         customSeparator: (prev: B, curr: B) -> String? = { _, _ -> null },
@@ -1213,7 +1213,7 @@ public object MarkdownSerializer {
     internal fun serializeInlineSpans(
         plainText: String,
         blockStartOffset: Int,
-        spans: List<RichSpanRange<MdSpan>>,
+        spans: List<SpanRange<MdSpan>>,
     ): String {
         if (plainText.isEmpty() || spans.isEmpty()) return plainText
 

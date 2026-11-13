@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.crdt
 
-import io.github.ptitjes.lava.core.crdt.rope.BTreeBaseTextRope
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import kotlinx.coroutines.channels.BufferOverflow
@@ -35,18 +34,18 @@ public interface DocumentCrdt<S : DocumentCrdt<S>> : Quilted<S> {
 
 /**
  * Base reactive document abstraction managing an underlying [DocumentCrdt] state [S], an immutable
- * [BlockRope] snapshot [R], and a transactional editing receiver [E].
+ * [TextRope] snapshot [R], and a transactional editing receiver [E].
  *
  * Provides reactive observable flows:
  * - [state]: continuously updates with the latest document CRDT state [S]
- * - [rope]: continuously updates with the latest immutable [BlockRope] snapshot [R]
+ * - [rope]: continuously updates with the latest immutable [TextRope] snapshot [R]
  * - [patches]: emits minimal delta [Patch] for local mutations and undo/redo
  * - [mutations]: emits the new state [S] whenever modified by local edits or remote merges
  *
  * Exposes transactional editing via [edit] and single-peer undo/redo operations, while
  * encapsulating internal CRDT identifiers.
  */
-public abstract class Document<S : DocumentCrdt<S>, out R : BlockRope<*>, E>(
+public abstract class Document<S : DocumentCrdt<S>, out R : TextRope<*>, E>(
     public val replicaId: ReplicaId,
     initialState: S,
     initialRope: R,
@@ -87,11 +86,11 @@ public abstract class Document<S : DocumentCrdt<S>, out R : BlockRope<*>, E>(
 
     internal abstract val undoManager: UndoManager<*, *>
 
-    private var activeTransaction: EditorTransaction<E>? = null
+    private var activeTransaction: EditorTransaction<*, *, *, E>? = null
 
     internal abstract fun createTransaction(
         forceAtomicGroup: Boolean,
-    ): EditorTransaction<E>
+    ): EditorTransaction<*, *, *, E>
 
     public open fun <T> edit(coalesce: Boolean = true, block: E.() -> T): T {
         val existingTx = activeTransaction
@@ -175,7 +174,7 @@ public abstract class Document<S : DocumentCrdt<S>, out R : BlockRope<*>, E>(
         frontierMax: VersionVector,
         delivered: VersionVector,
     ): Boolean {
-        val (compacted, patch) = currentState.compact(stableCut, frontierMax, delivered)
+        val [compacted, patch] = currentState.compact(stableCut, frontierMax, delivered)
         if (patch == null) return false
         val newRope = rebuildRope(compacted)
         _stateFlow.value = compacted
@@ -203,23 +202,15 @@ public abstract class Document<S : DocumentCrdt<S>, out R : BlockRope<*>, E>(
     }
 
     @Suppress("UNCHECKED_CAST")
-    internal fun commitTransactionRope(newState: S, newRope: BlockRope<*>, patch: Patch<S>) {
+    internal fun commitTransactionRope(newState: S, newRope: TextRope<*>, patch: Patch<S>) {
         updateLocalState(newState, newRope as R, patch)
     }
 }
 
-/** Transactional lifecycle coordinator for document edits. */
-internal interface EditorTransaction<out E> {
-    val editor: E
-    var forceAtomicGroup: Boolean
-
-    fun commit()
-}
-
-/** A [BlockRope] view that dynamically forwards queries to a delegate provider. */
-internal open class DynamicBlockRope<Block>(
-    private val ropeProvider: () -> BlockRope<Block>,
-) : BlockRope<Block> {
+/** A [TextRope] view that dynamically forwards queries to a delegate provider. */
+internal open class DelegatedTextRope<Block>(
+    private val ropeProvider: () -> TextRope<Block>,
+) : TextRope<Block> {
     override val length: Int
         get() = ropeProvider().length
 
@@ -266,34 +257,29 @@ internal open class DynamicBlockRope<Block>(
 }
 
 /** A [RichTextRope] view that dynamically forwards queries to a delegate provider. */
-internal open class DynamicRichTextRope<Block, Span>(
+internal open class DelegatedRichTextRope<Block, Span>(
     private val ropeProvider: () -> RichTextRope<Block, Span>,
-) : DynamicBlockRope<Block>(ropeProvider), RichTextRope<Block, Span> {
-    override val spans: List<RichSpanRange<Span>>
+) : DelegatedTextRope<Block>(ropeProvider), RichTextRope<Block, Span> {
+    override val spans: List<SpanRange<Span>>
         get() = ropeProvider().spans
 
-    override fun spanById(spanId: SpanId): RichSpanRange<Span>? = ropeProvider().spanById(spanId)
+    override fun spanById(spanId: SpanId): SpanRange<Span>? = ropeProvider().spanById(spanId)
 
-    override fun spansAt(index: Int): List<RichSpanRange<Span>> = ropeProvider().spansAt(index)
+    override fun spansAt(index: Int): List<SpanRange<Span>> = ropeProvider().spansAt(index)
 
-    override fun spansIn(range: IntRange): List<RichSpanRange<Span>> = ropeProvider().spansIn(range)
+    override fun spansIn(range: IntRange): List<SpanRange<Span>> = ropeProvider().spansIn(range)
 }
 
 /** Shared transactional editing coordinator for [Text] and [RichText]. */
-internal abstract class BaseEditorTransaction<
-    S : DocumentCrdt<S>,
-    Block,
-    B : BTreeBaseTextRope<*, *, Block, *>,
-    U : UndoOperation<K>,
-    K,
-    E,
->(
-    private val document: Document<S, *, *>,
-    private val undoManager: UndoManager<U, K>,
+internal abstract class EditorTransaction<S : DocumentCrdt<S>, R : TextRope<*>, U : UndoOperation<*>, E>(
+    private val document: Document<S, *, E>,
+    private val undoManager: UndoManager<U, *>,
     var workingState: S,
-    var workingRope: B,
-    override var forceAtomicGroup: Boolean,
-) : EditorTransaction<E> {
+    var workingRope: R,
+    var forceAtomicGroup: Boolean,
+) {
+    internal abstract val editor: E
+
     val recordedEntries: ArrayList<U> = ArrayList()
     var editorMethodCallCount: Int = 0
 
@@ -301,14 +287,14 @@ internal abstract class BaseEditorTransaction<
 
     protected open fun shouldForceAtomicGroupForEntries(): Boolean = false
 
-    override fun commit() {
+    fun commit() {
         if (recordedEntries.isEmpty()) return
         document.commitTransactionRope(workingState, workingRope, buildPatch())
         val shouldGroupAtomically =
             forceAtomicGroup ||
-                editorMethodCallCount > 1 ||
-                recordedEntries.size > 1 ||
-                shouldForceAtomicGroupForEntries()
+                    editorMethodCallCount > 1 ||
+                    recordedEntries.size > 1 ||
+                    shouldForceAtomicGroupForEntries()
         if (shouldGroupAtomically) {
             undoManager.transact {
                 for (entry in recordedEntries) {

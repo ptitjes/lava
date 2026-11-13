@@ -97,7 +97,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
     override fun createTransaction(
         forceAtomicGroup: Boolean,
-    ): EditorTransaction<RichTextEditor<Block, Span>> =
+    ): EditorTransaction<*, *, *, RichTextEditor<Block, Span>> =
         RichTextEditorTransaction(
             initialState = currentState,
             initialRope = currentBTreeRope,
@@ -109,12 +109,10 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         initialRope: BTreeRichTextRope<Block, Span>,
         forceAtomicGroup: Boolean,
     ) :
-        BaseEditorTransaction<
+        EditorTransaction<
             RichTextCrdt<Block, Span>,
-            Block,
             BTreeRichTextRope<Block, Span>,
             RichTextUndoEntry<Block, Span>,
-            RichTextEditType,
             RichTextEditor<Block, Span>,
         >(
             document = this@RichText,
@@ -131,17 +129,17 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         override val editor: RichTextEditor<Block, Span> = RichTextEditorImpl()
 
         private inner class RichTextEditorImpl :
-            DynamicRichTextRope<Block, Span>({ workingRope }), RichTextEditor<Block, Span> {
+            DelegatedRichTextRope<Block, Span>({ workingRope }), RichTextEditor<Block, Span> {
 
-            override val spans: List<RichSpanRange<Span>>
+            override val spans: List<SpanRange<Span>>
                 get() = workingRope.spans
 
-            override fun spanById(spanId: SpanId): RichSpanRange<Span>? =
+            override fun spanById(spanId: SpanId): SpanRange<Span>? =
                 workingRope.spanById(spanId)
 
-            override fun spansAt(index: Int): List<RichSpanRange<Span>> = workingRope.spansAt(index)
+            override fun spansAt(index: Int): List<SpanRange<Span>> = workingRope.spansAt(index)
 
-            override fun spansIn(range: IntRange): List<RichSpanRange<Span>> =
+            override fun spansIn(range: IntRange): List<SpanRange<Span>> =
                 workingRope.spansIn(range)
 
             override fun insert(index: Int, text: CharSequence, bias: CaretBias) {

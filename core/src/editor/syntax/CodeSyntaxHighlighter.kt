@@ -15,8 +15,8 @@ public interface SyntaxTokenizer {
 /** Stage 1 [BlockStyleProvider] applying [CodeSyntaxHighlighter] per line block in a [TextRope]. */
 public class SyntaxHighlightingTextStyleProvider(
     public val languageTag: String,
-) : BlockStyleProvider<TextRope, BlockRange<Unit>> {
-    override fun provideStyledRuns(rope: TextRope, block: BlockRange<Unit>): BlockStyledRuns {
+) : BlockStyleProvider<TextRope<Unit>, BlockRange<Unit>> {
+    override fun provideStyledRuns(rope: TextRope<Unit>, block: BlockRange<Unit>): BlockStyledRuns {
         if (block.charRange.isEmpty()) return BlockStyledRuns.EMPTY
         val text = rope.text(block.charRange)
         val tokens = CodeSyntaxHighlighter.tokenize(text, languageTag)

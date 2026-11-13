@@ -4,7 +4,7 @@ import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.LWWRegister
 import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
 import io.github.ptitjes.lava.core.crdt.ParsedRichSpan
-import io.github.ptitjes.lava.core.crdt.RichSpanRange
+import io.github.ptitjes.lava.core.crdt.SpanRange
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
@@ -1064,7 +1064,7 @@ public object MDLDCodec {
     internal fun serializeMdldInlineSpans(
         plainText: String,
         blockStartOffset: Int,
-        spans: List<RichSpanRange<MdldSpan>>,
+        spans: List<SpanRange<MdldSpan>>,
     ): String {
         if (plainText.isEmpty() || spans.isEmpty()) return plainText
 
@@ -1440,7 +1440,7 @@ public object QuadExtractor {
                     blockSpans
                         .filter { it.payload is MdldSpan.Semantic && it.start in block.charRange }
                         .sortedWith(
-                            compareBy<RichSpanRange<MdldSpan>> { it.start }.thenBy { it.end },
+                            compareBy<SpanRange<MdldSpan>> { it.start }.thenBy { it.end },
                         )
 
                 for (semSpan in semanticSpans) {
@@ -1507,7 +1507,7 @@ public object QuadExtractor {
                     blockSpans
                         .filter { it.payload is MdldSpan.Semantic && it.start in block.charRange }
                         .sortedWith(
-                            compareBy<RichSpanRange<MdldSpan>> { it.start }.thenBy { it.end },
+                            compareBy<SpanRange<MdldSpan>> { it.start }.thenBy { it.end },
                         )
                 for (semSpan in semanticSpans) {
                     val semPayload = (semSpan.payload as MdldSpan.Semantic).payload

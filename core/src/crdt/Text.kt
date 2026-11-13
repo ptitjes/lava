@@ -44,7 +44,7 @@ public class Text(
     initialLamportClock: Long = 0L,
     clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) :
-    Document<TextCrdt, TextRope, TextEditor>(
+    Document<TextCrdt, TextRope<Unit>, TextEditor<Unit>>(
         replicaId = replicaId,
         initialState = initialState,
         initialRope = BTreeTextRope.fromFugue(initialState.fugue),
@@ -63,11 +63,11 @@ public class Text(
     private val currentBTreeRope: BTreeTextRope
         get() = currentRope as BTreeTextRope
 
-    override fun rebuildRope(newState: TextCrdt): TextRope = BTreeTextRope.fromFugue(newState.fugue)
+    override fun rebuildRope(newState: TextCrdt): TextRope<Unit> = BTreeTextRope.fromFugue(newState.fugue)
 
     override fun createTransaction(
         forceAtomicGroup: Boolean,
-    ): EditorTransaction<TextEditor> =
+    ): EditorTransaction<*, *, *, TextEditor<Unit>> =
         TextEditorTransaction(
             initialState = currentState,
             initialRope = currentBTreeRope,
@@ -79,13 +79,11 @@ public class Text(
         initialRope: BTreeTextRope,
         forceAtomicGroup: Boolean,
     ) :
-        BaseEditorTransaction<
+        EditorTransaction<
             TextCrdt,
-            Unit,
             BTreeTextRope,
             TextUndoEntry,
-            TextEditType,
-            TextEditor,
+            TextEditor<Unit>
         >(
             document = this@Text,
             undoManager = undoManager,
@@ -96,9 +94,9 @@ public class Text(
         var accumulatedDeltaBase: Fugue<Char> = Fugue.empty()
         var accumulatedDeltaDeletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty()
 
-        override val editor: TextEditor = TextEditorImpl()
+        override val editor: TextEditor<Unit> = TextEditorImpl()
 
-        private inner class TextEditorImpl : DynamicBlockRope<Unit>({ workingRope }), TextEditor {
+        private inner class TextEditorImpl : DelegatedTextRope<Unit>({ workingRope }), TextEditor<Unit> {
             override fun insert(index: Int, text: CharSequence) {
                 require(index in 0..length) { "Index $index out of bounds for length $length" }
                 editorMethodCallCount++

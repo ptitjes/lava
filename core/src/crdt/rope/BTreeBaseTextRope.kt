@@ -2,9 +2,9 @@ package io.github.ptitjes.lava.core.crdt.rope
 
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.Position
+import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import us.tractat.kuilt.crdt.Fugue
@@ -55,7 +55,7 @@ internal abstract class BTreeBaseTextRope<
     internal val tree: MetricBTree<E, M>,
     internal val idToTag: Map<FugueId, Double> = emptyMap(),
     internal val compactPositions: Map<FugueId, FugueId> = emptyMap(),
-) : BlockRope<Block>, CharSequence {
+) : TextRope<Block>, CharSequence {
 
     /** Total number of `baseSequence` entities (including tombstones). */
     val entityCount: Int

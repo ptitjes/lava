@@ -83,13 +83,13 @@ private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.blockByIndex(blockIn
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.blockById(blockId: BlockId): BlockRange<B>? =
     currentRope.blockById(blockId)
 
-private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spanById(spanId: SpanId): RichSpanRange<S>? =
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spanById(spanId: SpanId): SpanRange<S>? =
     currentRope.spanById(spanId)
 
-private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spansAt(index: Int): List<RichSpanRange<S>> =
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spansAt(index: Int): List<SpanRange<S>> =
     currentRope.spansAt(index)
 
-private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spansIn(range: IntRange): List<RichSpanRange<S>> =
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spansIn(range: IntRange): List<SpanRange<S>> =
     currentRope.spansIn(range)
 
 private val <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.baseSequence: Fugue<RichTextItem>
@@ -164,10 +164,10 @@ private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.updateSpanPayload(sp
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.getPayload(spanId: SpanId): S? =
     spanById(spanId)?.payload
 
-private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spans(): List<RichSpanRange<S>> =
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spans(): List<SpanRange<S>> =
     currentRope.spans
 
-private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.span(spanId: SpanId): RichSpanRange<S>? =
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.span(spanId: SpanId): SpanRange<S>? =
     spanById(spanId)
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.deletingPeers(id: us.tractat.kuilt.crdt.FugueId): Set<ReplicaId> =

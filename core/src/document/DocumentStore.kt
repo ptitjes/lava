@@ -5,12 +5,12 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.crdt.BlockEditor
-import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.Document
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.crdt.TextEditor
+import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
@@ -39,9 +39,6 @@ import io.github.ptitjes.lava.core.storage.loadMdDocument
 import io.github.ptitjes.lava.core.storage.loadMdldDocument
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -62,10 +59,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 
 /** Per-document metadata persisted in `docs/<docId>/meta.json`. */
 @Serializable
@@ -77,7 +76,7 @@ public data class DocumentMetadata(
 public interface DocumentLease : AutoCloseable {
     public val docId: String
     public val docTypeId: String
-    public val document: Document<*, BlockRope<*>, out BlockEditor<*>>
+    public val document: Document<*, TextRope<*>, out TextEditor<*>>
     public val isReleased: Boolean
 
     public fun release()
@@ -103,7 +102,7 @@ public interface DocumentStore : AutoCloseable {
     public fun getOrCreateDocument(
         docId: String,
         docTypeId: String,
-    ): Document<*, BlockRope<*>, out BlockEditor<*>>? = peekDocument(docId)
+    ): Document<*, TextRope<*>, out TextEditor<*>>? = peekDocument(docId)
 
     override fun close() {}
 
@@ -117,7 +116,7 @@ public interface DocumentStore : AutoCloseable {
      * Peek the active canonical document for [docId] without acquiring a lease or modifying ref
      * count.
      */
-    public fun peekDocument(docId: String): Document<*, BlockRope<*>, out BlockEditor<*>>?
+    public fun peekDocument(docId: String): Document<*, TextRope<*>, out TextEditor<*>>?
 
     /** Non-suspending peek at an active in-memory document's [DocTypeIds]. */
     public fun peekDocTypeId(docId: String): String? = null
@@ -238,7 +237,7 @@ public class LavaDocumentStore(
     private class ManagedDocument(
         val docId: String,
         var docTypeId: String,
-        val document: Document<*, BlockRope<*>, out BlockEditor<*>>,
+        val document: Document<*, TextRope<*>, out TextEditor<*>>,
         val refCount: AtomicReference<Int> = AtomicReference(0),
         var evictionJob: Job? = null,
         var observationJob: Job? = null,
@@ -250,7 +249,7 @@ public class LavaDocumentStore(
 
     private val managedDocuments = AtomicReference<Map<String, ManagedDocument>>(emptyMap())
 
-    override fun peekDocument(docId: String): Document<*, BlockRope<*>, out BlockEditor<*>>? =
+    override fun peekDocument(docId: String): Document<*, TextRope<*>, out TextEditor<*>>? =
         managedDocuments.load()[docId]?.document
 
     override fun peekDocTypeId(docId: String): String? = managedDocuments.load()[docId]?.docTypeId
@@ -258,13 +257,13 @@ public class LavaDocumentStore(
     override fun getOrCreateDocument(
         docId: String,
         docTypeId: String,
-    ): Document<*, BlockRope<*>, out BlockEditor<*>> {
+    ): Document<*, TextRope<*>, out TextEditor<*>> {
         val existing = managedDocuments.load()[docId]
         if (existing != null) {
             return existing.document
         }
         val repId = ReplicaId(peerId)
-        val doc: Document<*, BlockRope<*>, out BlockEditor<*>> =
+        val doc: Document<*, TextRope<*>, out TextEditor<*>> =
             when (docTypeId) {
                 DocTypeIds.TEXT -> Text(replicaId = repId)
                 DocTypeIds.MARKDOWN -> mdRichText(replicaId = repId)
@@ -414,7 +413,7 @@ public class LavaDocumentStore(
         }
 
         // Load canonical document
-        val doc: Document<*, BlockRope<*>, out BlockEditor<*>> =
+        val doc: Document<*, TextRope<*>, out TextEditor<*>> =
             when (effectiveType) {
                 DocTypeIds.TEXT -> getOrLoadTextDocument(store, docId, peerId)
                 DocTypeIds.MARKDOWN -> getOrLoadMdDocument(store, docId, peerId)
@@ -575,7 +574,7 @@ public class LavaDocumentStore(
         override val docTypeId: String
             get() = managed.docTypeId
 
-        override val document: Document<*, BlockRope<*>, out BlockEditor<*>>
+        override val document: Document<*, TextRope<*>, out TextEditor<*>>
             get() = managed.document
 
         override val isReleased: Boolean
@@ -770,7 +769,7 @@ public class LavaDocumentStore(
                 }
             } else {
                 @Suppress("UNCHECKED_CAST")
-                (doc as Document<*, BlockRope<*>, BlockEditor<*>>).edit(coalesce = false) {
+                (doc as Document<*, TextRope<*>, TextEditor<*>>).edit(coalesce = false) {
                     insert(safeOffset, text)
                 }
             }
@@ -786,7 +785,7 @@ public class LavaDocumentStore(
         try {
             val doc = lease.document
             @Suppress("UNCHECKED_CAST")
-            (doc as Document<*, BlockRope<*>, BlockEditor<*>>).edit(coalesce = false) {
+            (doc as Document<*, TextRope<*>, TextEditor<*>>).edit(coalesce = false) {
                 delete(offset..<(offset + length))
             }
             doc.flushActiveGroup()
@@ -815,7 +814,7 @@ public class LavaDocumentStore(
                 }
             } else {
                 @Suppress("UNCHECKED_CAST")
-                (doc as Document<*, BlockRope<*>, BlockEditor<*>>).edit(coalesce = false) {
+                (doc as Document<*, TextRope<*>, TextEditor<*>>).edit(coalesce = false) {
                     if (len > 0) {
                         delete(0..<len)
                     }

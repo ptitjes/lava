@@ -113,7 +113,7 @@ internal constructor(
         idToTag,
         compactPositions,
     ),
-    TextRope {
+    TextRope<Unit> {
 
     internal override fun createRope(
         tree: MetricBTree<TextEntity, TextMetric>,

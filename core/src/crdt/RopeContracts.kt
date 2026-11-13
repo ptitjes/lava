@@ -3,9 +3,9 @@ package io.github.ptitjes.lava.core.crdt
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
-import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
+import kotlin.jvm.JvmInline
 
 /**
  * First-class 0-based `(line, column)` coordinate pair used alongside character `index: Int` across
@@ -62,7 +62,7 @@ public enum class CaretBias {
 }
 
 /**
- * A resolved block range within a [BlockRope], carrying block-level [attributes] (`Unit` for
+ * A resolved block range within a [TextRope], carrying block-level [attributes] (`Unit` for
  * [TextRope]).
  *
  * @property id stable [BlockId] of the block (`BlockId.HEAD` for the first block, or
@@ -96,13 +96,11 @@ public data class BlockRange<out Block>(
     }
 }
 
-public typealias RichBlockRange<Block> = BlockRange<Block>
-
 /**
  * A resolved character-offset span within a [RichTextRope] with start and end bounds and attribute
  * [payload].
  */
-public data class RichSpanRange<out Span>(
+public data class SpanRange<out Span>(
     public val spanId: SpanId,
     public val start: Int,
     public val end: Int,
@@ -115,7 +113,7 @@ public data class RichSpanRange<out Span>(
  *
  * Does not require [Block] to implement `Quilted`.
  */
-public interface BlockRope<out Block> : CharSequence {
+public interface TextRope<out Block> : CharSequence {
     override val length: Int
     public val lineCount: Int
     public val blockCount: Int
@@ -147,40 +145,34 @@ public interface BlockRope<out Block> : CharSequence {
     public fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int?
 }
 
-/**
- * Read-only augmented B-tree rope over a plain-text document where every line is a
- * `BlockRange<Unit>`.
- */
-public typealias TextRope = BlockRope<Unit>
-
 /** Resolve the [BlockRange] containing 0-based [position] `(line, column)`. */
-public fun <Block> BlockRope<Block>.blockAt(position: Position): BlockRange<Block> =
+public fun <Block> TextRope<Block>.blockAt(position: Position): BlockRange<Block> =
     blockAt(positionToIndex(position))
 
 /**
- * Read-only augmented B-tree rope over a rich-text document with [BlockRange] and [RichSpanRange]
+ * Read-only augmented B-tree rope over a rich-text document with [BlockRange] and [SpanRange]
  * queries.
  *
  * Does not require [Block] or [Span] to implement `Quilted`.
  */
-public interface RichTextRope<out Block, out Span> : BlockRope<Block> {
-    public val spans: List<RichSpanRange<Span>>
+public interface RichTextRope<out Block, out Span> : TextRope<Block> {
+    public val spans: List<SpanRange<Span>>
 
-    public fun spanById(spanId: SpanId): RichSpanRange<Span>?
+    public fun spanById(spanId: SpanId): SpanRange<Span>?
 
-    public fun spansAt(index: Int): List<RichSpanRange<Span>>
+    public fun spansAt(index: Int): List<SpanRange<Span>>
 
-    public fun spansIn(range: IntRange): List<RichSpanRange<Span>>
+    public fun spansIn(range: IntRange): List<SpanRange<Span>>
 }
 
 /** Return all active spans covering 0-based [position] `(line, column)`. */
-public fun <Span> RichTextRope<*, Span>.spansAt(position: Position): List<RichSpanRange<Span>> =
+public fun <Span> RichTextRope<*, Span>.spansAt(position: Position): List<SpanRange<Span>> =
     spansAt(positionToIndex(position))
 
 /**
  * Scoped transactional editing receiver for block-partitioned documents (`Document.edit { ... }`).
  */
-public interface BlockEditor<out Block> : BlockRope<Block> {
+public interface TextEditor<out Block> : TextRope<Block> {
     public fun insert(index: Int, text: CharSequence)
 
     public fun delete(range: IntRange)
@@ -191,16 +183,13 @@ public interface BlockEditor<out Block> : BlockRope<Block> {
     }
 }
 
-/** Scoped transactional editing receiver for plain-text documents (`Text.edit { ... }`). */
-public typealias TextEditor = BlockEditor<Unit>
-
 /** Insert [text] at 0-based [position] `(line, column)`. */
-public fun BlockEditor<*>.insert(position: Position, text: CharSequence) {
+public fun TextEditor<*>.insert(position: Position, text: CharSequence) {
     insert(positionToIndex(position), text)
 }
 
 /** Delete [count] visible characters starting at 0-based [position] `(line, column)`. */
-public fun BlockEditor<*>.delete(position: Position, count: Int = 1) {
+public fun TextEditor<*>.delete(position: Position, count: Int = 1) {
     require(count >= 0) { "Delete count must be non-negative, got $count" }
     val start = positionToIndex(position)
     require(start + count <= length) {
@@ -230,7 +219,7 @@ public data class ParsedRichBlock<out B, out S>(
  *
  * Does not require [Block] or [Span] to implement `Quilted`.
  */
-public interface RichTextEditor<Block, Span> : BlockEditor<Block>, RichTextRope<Block, Span> {
+public interface RichTextEditor<Block, Span> : TextEditor<Block>, RichTextRope<Block, Span> {
     public override fun insert(index: Int, text: CharSequence) =
         insert(index, text, CaretBias.Right)
 
