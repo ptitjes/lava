@@ -7,7 +7,10 @@ import io.github.ptitjes.lava.core.document.text.base.CaretBias
 import io.github.ptitjes.lava.core.document.text.base.Position
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 
-/** A [io.github.ptitjes.lava.core.document.text.TextRope] view that dynamically forwards queries to a delegate provider. */
+/**
+ * A [io.github.ptitjes.lava.core.document.text.TextRope] view that dynamically forwards queries to
+ * a delegate provider.
+ */
 internal open class DelegatedTextRope<Block>(
     private val ropeProvider: () -> TextRope<Block>,
 ) : TextRope<Block> {

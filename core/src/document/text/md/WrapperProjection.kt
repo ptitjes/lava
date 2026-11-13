@@ -42,8 +42,9 @@ public object WrapperProjection {
     ): Boolean = !continuesAtDepth(previousWrappers, currentWrappers, depth)
 
     /**
-     * Project a single block's [io.github.ptitjes.lava.core.document.text.base.MarkdownBlock] against the immediately preceding visible block's
-     * [previousWrappers] (`null` for the first block in the document).
+     * Project a single block's [io.github.ptitjes.lava.core.document.text.base.MarkdownBlock]
+     * against the immediately preceding visible block's [previousWrappers] (`null` for the first
+     * block in the document).
      */
     public fun projectBlock(
         blockIndex: Int,

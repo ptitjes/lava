@@ -20,7 +20,7 @@ import io.github.ptitjes.lava.core.document.text.md.WrapperId
 import io.github.ptitjes.lava.core.document.text.md.WrapperProjection
 import io.github.ptitjes.lava.core.document.util.crdt.AttributeMap
 import io.github.ptitjes.lava.core.document.util.crdt.LWWRegister
-import io.github.ptitjes.lava.core.document.util.crdt.gc.DocumentGcCoordinator
+import io.github.ptitjes.lava.core.document.DocumentGcCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

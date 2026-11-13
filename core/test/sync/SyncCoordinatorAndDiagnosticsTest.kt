@@ -83,9 +83,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 }
 
                 // Peer A writes
-                leaseA.document.edit {
-                    insert(0, "Collaborative Reactive Content")
-                }
+                wsA.documentStore.insertText("doc-shared-1", 0, "Collaborative Reactive Content")
 
                 // Peer B observes convergence
                 withClue("Peer B receives edit via reactive DocumentReplicationService") {

@@ -1,7 +1,8 @@
 package io.github.ptitjes.lava.core.document.text.base
 
 /**
- * A resolved character-offset span within a [io.github.ptitjes.lava.core.document.text.RichTextRope] with start and end bounds and attribute
+ * A resolved character-offset span within a
+ * [io.github.ptitjes.lava.core.document.text.RichTextRope] with start and end bounds and attribute
  * [payload].
  */
 public data class SpanRange<out Span>(

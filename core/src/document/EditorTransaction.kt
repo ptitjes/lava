@@ -19,9 +19,10 @@ internal abstract class EditorTransaction<S : DocumentCrdt<S>, R, U : UndoOperat
 
         applyTransaction()
 
-        val shouldGroupAtomically = forceAtomicGroup
-                || editorMethodCallCount > 1
-                || recordedEntries.size > 1 ||
+        val shouldGroupAtomically =
+            forceAtomicGroup ||
+                editorMethodCallCount > 1 ||
+                recordedEntries.size > 1 ||
                 shouldForceAtomicGroupForEntries()
 
         if (shouldGroupAtomically) {

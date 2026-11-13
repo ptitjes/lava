@@ -16,24 +16,28 @@ import us.tractat.kuilt.crdt.ReplicaId
  * Stateful editing session for plain-text documents backed by [TextCrdt] and a persistent
  * [TextRope], extending [Document].
  *
- * Manages peer identity, local undo/redo history via [io.github.ptitjes.lava.core.document.UndoManager] with 750ms keystroke coalescing,
- * punctuation boundary breaks, and atomic transaction batching via [edit].
+ * Manages peer identity, local undo/redo history via
+ * [io.github.ptitjes.lava.core.document.UndoManager] with 750ms keystroke coalescing, punctuation
+ * boundary breaks, and atomic transaction batching via [edit].
  *
- * Exposes visible character coordinates (`0..length`), 0-based [io.github.ptitjes.lava.core.document.text.base.Position] `(line, column)`, and
- * line-based [io.github.ptitjes.lava.core.document.text.base.BlockRange]s via [currentRope], while encapsulating [FugueId] in [TextCrdt].
+ * Exposes visible character coordinates (`0..length`), 0-based
+ * [io.github.ptitjes.lava.core.document.text.base.Position] `(line, column)`, and line-based
+ * [io.github.ptitjes.lava.core.document.text.base.BlockRange]s via [currentRope], while
+ * encapsulating [FugueId] in [TextCrdt].
  */
 public class Text(
     replicaId: ReplicaId,
     initialState: TextCrdt = TextCrdt.empty(),
     initialLamportClock: Long = 0L,
     clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
-) : Document<TextCrdt, TextRope<Unit>, TextEditor<Unit>>(
-    replicaId = replicaId,
-    initialState = initialState,
-    initialRope = BTreeTextRope.fromFugue(initialState.fugue),
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-) {
+) :
+    Document<TextCrdt, TextRope<Unit>, TextEditor<Unit>>(
+        replicaId = replicaId,
+        initialState = initialState,
+        initialRope = BTreeTextRope.fromFugue(initialState.fugue),
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    ) {
 
     public constructor(
         replicaId: String,
@@ -62,10 +66,11 @@ public class Text(
         initialState: TextCrdt,
         initialRope: BTreeTextRope,
         forceAtomicGroup: Boolean,
-    ) : EditorTransaction<TextCrdt, TextRope<Unit>, TextUndoEntry, TextEditor<Unit>>(
-        undoManager = undoManager,
-        forceAtomicGroup = forceAtomicGroup,
-    ) {
+    ) :
+        EditorTransaction<TextCrdt, TextRope<Unit>, TextUndoEntry, TextEditor<Unit>>(
+            undoManager = undoManager,
+            forceAtomicGroup = forceAtomicGroup,
+        ) {
         var workingState: TextCrdt = initialState
         var workingRope: BTreeTextRope = initialRope
 
@@ -78,12 +83,13 @@ public class Text(
             this@Text.updateLocalState(
                 newState = workingState,
                 newRope = workingRope,
-                patch = Patch(
-                    TextCrdt(
-                        baseSequence = accumulatedDeltaBase,
-                        deletions = accumulatedDeltaDeletions,
+                patch =
+                    Patch(
+                        TextCrdt(
+                            baseSequence = accumulatedDeltaBase,
+                            deletions = accumulatedDeltaDeletions,
+                        ),
                     ),
-                ),
             )
         }
 

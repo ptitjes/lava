@@ -2,8 +2,8 @@ package io.github.ptitjes.lava.core.document.text
 
 import io.github.ptitjes.lava.core.document.text.md.MdBlock
 import io.github.ptitjes.lava.core.document.text.md.MdSpan
-import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.time.Clock
+import us.tractat.kuilt.crdt.ReplicaId
 
 public typealias MdRichTextCrdt = RichTextCrdt<MdBlock, MdSpan>
 
@@ -19,22 +19,24 @@ public fun MdRichText(
     initialState: MdRichTextCrdt = RichTextCrdt.empty(),
     initialLamportClock: Long = 0L,
     clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-): MdRichText = RichText(
-    replicaId = replicaId,
-    initialState = initialState,
-    defaultBlockAttributes = MdBlock.DEFAULT,
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-)
+): MdRichText =
+    RichText(
+        replicaId = replicaId,
+        initialState = initialState,
+        defaultBlockAttributes = MdBlock.DEFAULT,
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    )
 
 public fun MdRichText(
     replicaId: String,
     initialState: MdRichTextCrdt = RichTextCrdt.empty(),
     initialLamportClock: Long = 0L,
     clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-): MdRichText = MdRichText(
-    replicaId = ReplicaId(replicaId),
-    initialState = initialState,
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-)
+): MdRichText =
+    MdRichText(
+        replicaId = ReplicaId(replicaId),
+        initialState = initialState,
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    )

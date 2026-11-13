@@ -1,8 +1,10 @@
 package io.github.ptitjes.lava.core.document
 
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.text.TextCrdt
 import io.github.ptitjes.lava.core.format.mdld.Quad
@@ -21,6 +23,8 @@ import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 
 @SingleIn(AppScope::class)
+@ContributesIntoMap(AppScope::class, binding = binding<DocumentTypeHandler<*>>())
+@DocTypeKey(DocTypeIds.TEXT)
 @Inject
 public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
 

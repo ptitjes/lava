@@ -30,8 +30,10 @@ import us.tractat.kuilt.quilter.CutFrontier
  * - Associativity: `(a.piece(b)).piece(c) == a.piece(b.piece(c))`
  * - Idempotence: `a.piece(a) == a`
  *
- * Every mutation returns a structured [io.github.ptitjes.lava.core.document.util.crdt.MutationResult] containing a minimal delta [Patch] that
- * satisfies the Delta-Mutator Law (`priorState.piece(result.patch.delta) == result.state`).
+ * Every mutation returns a structured
+ * [io.github.ptitjes.lava.core.document.util.crdt.MutationResult] containing a minimal delta
+ * [Patch] that satisfies the Delta-Mutator Law (`priorState.piece(result.patch.delta) ==
+ * result.state`).
  */
 @Serializable(with = TextCrdtSerializer::class)
 public class TextCrdt
@@ -89,8 +91,8 @@ private constructor(
      * @param entityIndex the `baseSequence` entity position to insert at (0-based, in
      *   `0..baseSequence.size`)
      * @param char the character to insert
-     * @return structured [io.github.ptitjes.lava.core.document.util.crdt.MutationResult] with updated state, minimal delta patch, and inserted
-     *   [FugueId]
+     * @return structured [io.github.ptitjes.lava.core.document.util.crdt.MutationResult] with
+     *   updated state, minimal delta patch, and inserted [FugueId]
      */
     public fun insertChar(
         replicaId: ReplicaId,
@@ -117,8 +119,8 @@ private constructor(
      * @param entityIndex the `baseSequence` entity position to insert at (0-based, in
      *   `0..baseSequence.size`)
      * @param text the text to insert
-     * @return structured [MutationResult] with updated state, minimal delta patch, and list of inserted
-     *   [FugueId]s
+     * @return structured [MutationResult] with updated state, minimal delta patch, and list of
+     *   inserted [FugueId]s
      */
     public fun insertText(
         replicaId: ReplicaId,

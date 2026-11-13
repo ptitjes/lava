@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.document.text.base
 
 /**
- * A resolved block range within a [io.github.ptitjes.lava.core.document.text.TextRope], carrying block-level [attributes] (`Unit` for
- * [io.github.ptitjes.lava.core.document.text.TextRope]).
+ * A resolved block range within a [io.github.ptitjes.lava.core.document.text.TextRope], carrying
+ * block-level [attributes] (`Unit` for [io.github.ptitjes.lava.core.document.text.TextRope]).
  *
  * @property id stable [BlockId] of the block (`BlockId.HEAD` for the first block, or
  *   `BlockId(newlineId)`)

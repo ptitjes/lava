@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.document.text.base
 
+import kotlin.jvm.JvmInline
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
-import kotlin.jvm.JvmInline
 
 /**
  * Type-safe identifier for a document block.

@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.document.text.md
 
+import kotlin.jvm.JvmInline
+import kotlin.random.Random
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
-import kotlin.jvm.JvmInline
-import kotlin.random.Random
 
 /**
  * Contiguous equivalence-class identifier carried by each [MdBlockWrapper] entry (`Blockquote`,

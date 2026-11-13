@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.document.text.base
 
+import kotlin.jvm.JvmInline
+import kotlin.random.Random
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.ReplicaId
-import kotlin.jvm.JvmInline
-import kotlin.random.Random
 
 /** Type-safe identifier for rich text spans and paired anchor regions. */
 @Serializable

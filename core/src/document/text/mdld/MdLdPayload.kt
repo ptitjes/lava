@@ -10,8 +10,8 @@ import us.tractat.kuilt.crdt.VersionVector
  *
  * Models the complete MD-LD grammar (`=IRI`/`=#fragment` persistent subjects, `+IRI` soft objects,
  * `p`/`?p`/`!p` directional predicates, `.Class` types, `-` retractions, `^^datatype`, `@lang`,
- * `label`, and `comment`) and implements [us.tractat.kuilt.crdt.Quilted] with commutative, associative, idempotent
- * join-semilattice composition.
+ * `label`, and `comment`) and implements [us.tractat.kuilt.crdt.Quilted] with commutative,
+ * associative, idempotent join-semilattice composition.
  */
 @Serializable
 public data class MdLdPayload(
@@ -28,13 +28,17 @@ public data class MdLdPayload(
     /** Asserted ontology class IRIs (`polarity == StatementPolarity.Assert`). */
     public val classes: Set<String>
         get() =
-            typeSpecs.filter { it.polarity == MdLdStatementPolarity.Assert }.map { it.classIri }.toSet()
+            typeSpecs
+                .filter { it.polarity == MdLdStatementPolarity.Assert }
+                .map { it.classIri }
+                .toSet()
 
     /** Primary [MdLdSemanticRole] derived deterministically for UI styling and badge rendering. */
     public val semanticRole: MdLdSemanticRole
         get() =
             when {
-                subjectKind == MdLdSubjectDeclarationKind.PersistentSubject -> MdLdSemanticRole.Subject
+                subjectKind == MdLdSubjectDeclarationKind.PersistentSubject ->
+                    MdLdSemanticRole.Subject
                 subjectKind == MdLdSubjectDeclarationKind.SoftObject || predicates.isNotEmpty() ->
                     MdLdSemanticRole.Predicate
 
@@ -81,7 +85,7 @@ public data class MdLdPayload(
         return combined
             .filter {
                 it.polarity == MdLdStatementPolarity.Retract ||
-                        Triple(it.predicate, it.direction, it.explicitObject) !in retractedKeys
+                    Triple(it.predicate, it.direction, it.explicitObject) !in retractedKeys
             }
             .sorted()
     }
@@ -92,9 +96,14 @@ public data class MdLdPayload(
     ): Set<MdLdClassSpec> {
         val combined = a + b
         val retractedClasses =
-            combined.filter { it.polarity == MdLdStatementPolarity.Retract }.map { it.classIri }.toSet()
+            combined
+                .filter { it.polarity == MdLdStatementPolarity.Retract }
+                .map { it.classIri }
+                .toSet()
         return combined
-            .filter { it.polarity == MdLdStatementPolarity.Retract || it.classIri !in retractedClasses }
+            .filter {
+                it.polarity == MdLdStatementPolarity.Retract || it.classIri !in retractedClasses
+            }
             .sorted()
             .toSet()
     }

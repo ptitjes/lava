@@ -18,8 +18,9 @@ import us.tractat.kuilt.crdt.FugueId
 import us.tractat.kuilt.crdt.Quilted
 
 /**
- * Immutable [RichTextRope]`<Block, Span>` backed by a persistent [io.github.ptitjes.lava.core.document.util.rope.MetricBTree] over [RichTextItem]
- * entities (`Text`, `BlockBreak`, and `Anchor`, including zero-weight tombstones).
+ * Immutable [RichTextRope]`<Block, Span>` backed by a persistent
+ * [io.github.ptitjes.lava.core.document.util.rope.MetricBTree] over [RichTextItem] entities
+ * (`Text`, `BlockBreak`, and `Anchor`, including zero-weight tombstones).
  */
 internal class BTreeRichTextRope<Block, Span>
 internal constructor(
@@ -33,7 +34,7 @@ internal constructor(
     BTreeBaseTextRope<RichTextEntity, RichTextMetric, Block, BTreeRichTextRope<Block, Span>>(
         tree,
         idToTag,
-        compactPositions
+        compactPositions,
     ),
     RichTextRope<Block, Span> {
 
@@ -67,13 +68,13 @@ internal constructor(
      *    0`).
      * 2. Steps past any span anchors at the boundary according to [bias] and each anchor's
      *    [ExpandBehavior]:
-     *     - [CaretBias.Right] (default forward typing): steps past [SpanAnchorType.Start] anchors with
-     *       `ExpandBehavior.Before` or `ExpandBehavior.Both` (and any tombstones before them),
-     *       inserting text *inside* expanding start anchors. Does NOT step past [SpanAnchorType.End]
-     *       anchors.
+     *     - [CaretBias.Right] (default forward typing): steps past [SpanAnchorType.Start] anchors
+     *       with `ExpandBehavior.Before` or `ExpandBehavior.Both` (and any tombstones before them),
+     *       inserting text *inside* expanding start anchors. Does NOT step past
+     *       [SpanAnchorType.End] anchors.
      *     - [CaretBias.Left] (backward typing / prepending at boundary): steps past
-     *       [SpanAnchorType.End] anchors with `ExpandBehavior.None` or `ExpandBehavior.Before` (and any
-     *       tombstones before them), staying to the left of [SpanAnchorType.Start] anchors and
+     *       [SpanAnchorType.End] anchors with `ExpandBehavior.None` or `ExpandBehavior.Before` (and
+     *       any tombstones before them), staying to the left of [SpanAnchorType.Start] anchors and
      *       expanding [SpanAnchorType.End] anchors.
      */
     fun resolveInsertEntityIndex(
@@ -104,14 +105,14 @@ internal constructor(
                                 when (bias) {
                                     CaretBias.Right ->
                                         item.expand == ExpandBehavior.Before ||
-                                                item.expand == ExpandBehavior.Both
+                                            item.expand == ExpandBehavior.Both
 
                                     CaretBias.Left -> false
                                 }
 
                             SpanAnchorType.End ->
                                 item.expand == ExpandBehavior.None ||
-                                        item.expand == ExpandBehavior.Before
+                                    item.expand == ExpandBehavior.Before
                         }
                     if (shouldStepPast) {
                         scanIdx++
@@ -126,9 +127,9 @@ internal constructor(
     }
 
     /**
-     * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new [SpanAnchorType.Start]
-     * anchor at visible character [startIndex] (in `0..length`) should be inserted in $O(\log N)$
-     * time.
+     * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new
+     * [SpanAnchorType.Start] anchor at visible character [startIndex] (in `0..length`) should be
+     * inserted in $O(\log N)$ time.
      */
     fun resolveSpanStartEntityIndex(startIndex: Int): Int {
         if (startIndex !in 0..length) {
@@ -140,9 +141,9 @@ internal constructor(
     }
 
     /**
-     * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new [SpanAnchorType.End]
-     * anchor at exclusive visible character [endIndex] (in `0..length`) should be inserted in
-     * $O(\log N)$ time.
+     * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new
+     * [SpanAnchorType.End] anchor at exclusive visible character [endIndex] (in `0..length`) should
+     * be inserted in $O(\log N)$ time.
      */
     fun resolveSpanEndEntityIndex(endIndex: Int): Int {
         if (endIndex !in 0..length) {
@@ -309,8 +310,8 @@ internal constructor(
                         val item = entity.item
                         if (
                             item is RichTextItem.SpanAnchor &&
-                            item.spanId == spanId &&
-                            item.type == type
+                                item.spanId == spanId &&
+                                item.type == type
                         ) {
                             latest = Triple(prefixEntities + i, item, runningChars)
                         }
@@ -361,13 +362,13 @@ internal constructor(
         if (startEntityIdx > endEntityIdx || startChar > endChar) return null
 
         return startEntityIdx to
-                SpanRange(
-                    spanId = spanId,
-                    start = startChar,
-                    end = endChar,
-                    payload = payload,
-                    expand = startAnchorItem.expand,
-                )
+            SpanRange(
+                spanId = spanId,
+                start = startChar,
+                end = endChar,
+                payload = payload,
+                expand = startAnchorItem.expand,
+            )
     }
 
     private fun resolveCandidateSpans(candidateIds: Set<SpanId>): List<SpanRange<Span>> {

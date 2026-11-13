@@ -29,10 +29,10 @@ import io.github.ptitjes.lava.core.document.text.base.SpanId
 import io.github.ptitjes.lava.core.editor.controller.VisualNavigationDelegate
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.roundToInt
 
 /**
  * Immutable layout cache key capturing all inputs that affect glyph measurement for a single block.

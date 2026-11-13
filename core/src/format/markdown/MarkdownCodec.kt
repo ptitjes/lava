@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.document.text.md.MdSpan
 import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
 import io.github.ptitjes.lava.core.document.text.md.WrapperId
 import io.github.ptitjes.lava.core.document.text.md.WrapperProjection
+import kotlin.math.min
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -59,7 +60,6 @@ import org.intellij.markdown.parser.sequentialparsers.impl.EmphStrongDelimiterPa
 import org.intellij.markdown.parser.sequentialparsers.impl.ImageParser
 import org.intellij.markdown.parser.sequentialparsers.impl.InlineLinkParser
 import us.tractat.kuilt.crdt.ReplicaId
-import kotlin.math.min
 
 /** Custom `org.jetbrains:markdown` AST element types for Lava's Stage 2 Markdown flavour. */
 internal object LavaMarkdownElementTypes {

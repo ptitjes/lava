@@ -8,6 +8,7 @@ import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.document.text.md.MdSpan
 import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateDirection
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateSpec
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPrefixDeclaration

@@ -9,7 +9,10 @@ import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
-/** Single-style inline span CRDT wrapping [io.github.ptitjes.lava.core.document.text.md.MdSpanStyle] in an [LWWRegister]. */
+/**
+ * Single-style inline span CRDT wrapping [io.github.ptitjes.lava.core.document.text.md.MdSpanStyle]
+ * in an [LWWRegister].
+ */
 @Serializable
 public data class MdSpan(
     public val styleRegister: LWWRegister<MdSpanStyle>,

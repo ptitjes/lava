@@ -4,7 +4,10 @@ import kotlinx.serialization.Serializable
 
 /**
  * First-class 0-based `(line, column)` coordinate pair used alongside character `index: Int` across
- * [io.github.ptitjes.lava.core.document.text.TextRope], [io.github.ptitjes.lava.core.document.text.RichTextRope], [io.github.ptitjes.lava.core.document.text.TextEditor], and [io.github.ptitjes.lava.core.document.text.RichTextEditor].
+ * [io.github.ptitjes.lava.core.document.text.TextRope],
+ * [io.github.ptitjes.lava.core.document.text.RichTextRope],
+ * [io.github.ptitjes.lava.core.document.text.TextEditor], and
+ * [io.github.ptitjes.lava.core.document.text.RichTextEditor].
  */
 @Serializable
 public data class Position(

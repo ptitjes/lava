@@ -13,6 +13,8 @@ import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.InviteService
 import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.DocumentTypeHandler
+import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -39,6 +41,8 @@ public interface AppGraph : AutoCloseable {
     public val treeStore: TreeStore
     public val treeViewStateStore: TreeViewStateStore
     public val documentStore: DocumentStore
+    public val documentTypeRegistry: DocumentTypeRegistry
+    public val documentTypeHandlers: Map<String, DocumentTypeHandler<*>>
     public val searchQueryService: SearchQueryService
     public val identityStore: IdentityStore
     public val contactStore: ContactStore

@@ -75,9 +75,9 @@ import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistr
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.time.Clock
 
 /**
  * Stage 1 Pure Text Editor composable (`lava:type:text`) backed by [TextEditorController].

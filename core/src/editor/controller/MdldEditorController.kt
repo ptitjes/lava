@@ -112,7 +112,10 @@ public object MdLdSlashCommandCatalog {
                 category = "Linked Data",
                 keywords = listOf("class", "type", "ontology", "ld"),
                 action =
-                    EditorSlashAction.InsertSemanticRole(MdLdSemanticRole.ClassAnnotation, "Concept"),
+                    EditorSlashAction.InsertSemanticRole(
+                        MdLdSemanticRole.ClassAnnotation,
+                        "Concept",
+                    ),
             ),
             EditorSlashCommandItem(
                 id = "prefix",

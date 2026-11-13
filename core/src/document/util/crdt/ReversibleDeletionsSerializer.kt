@@ -26,7 +26,9 @@ public class ReversibleDeletionsSerializer<Id : Comparable<Id>>(
         )
 
     override val descriptor: SerialDescriptor =
-        buildClassSerialDescriptor("io.github.ptitjes.lava.core.document.util.crdt.ReversibleDeletions") {
+        buildClassSerialDescriptor(
+            "io.github.ptitjes.lava.core.document.util.crdt.ReversibleDeletions",
+        ) {
             element("records", mapSerializer.descriptor)
         }
 

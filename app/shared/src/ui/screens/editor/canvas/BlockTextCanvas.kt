@@ -491,7 +491,8 @@ public fun buildBlockAnnotatedString(
                 val fgColor =
                     when {
                         run.semanticRole == MdLdSemanticRole.Subject -> colors.pillSubjectForeground
-                        run.semanticRole == MdLdSemanticRole.Predicate -> colors.pillPredicateForeground
+                        run.semanticRole == MdLdSemanticRole.Predicate ->
+                            colors.pillPredicateForeground
                         run.semanticRole == MdLdSemanticRole.ClassAnnotation ->
                             colors.pillClassForeground
                         run.linkUrl != null -> colors.accentPrimary

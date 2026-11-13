@@ -28,11 +28,13 @@ import us.tractat.kuilt.quilter.CutFrontier
  * Immutable CRDT state for rich-text documents with block boundaries, paired anchors, and
  * lattice-merged block and span attributes.
  *
- * Speaks exclusively in terms of `entityIndex: Int`, [FugueId], [io.github.ptitjes.lava.core.document.text.base.BlockId], and [SpanId]. All
- * character-index (`index: Int`) and `(line, column)` ([io.github.ptitjes.lava.core.document.text.base.Position]) coordinate resolutions and span
- * range queries live on [RichTextRope].
+ * Speaks exclusively in terms of `entityIndex: Int`, [FugueId],
+ * [io.github.ptitjes.lava.core.document.text.base.BlockId], and [SpanId]. All character-index
+ * (`index: Int`) and `(line, column)` ([io.github.ptitjes.lava.core.document.text.base.Position])
+ * coordinate resolutions and span range queries live on [RichTextRope].
  *
- * Backed by [UndoableFugue] over [RichTextItem] and [io.github.ptitjes.lava.core.document.util.crdt.AttributeMap].
+ * Backed by [UndoableFugue] over [RichTextItem] and
+ * [io.github.ptitjes.lava.core.document.util.crdt.AttributeMap].
  */
 @Serializable(with = RichTextCrdtSerializer::class)
 public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
@@ -100,8 +102,8 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             for (op in baseSequence.operations()) {
                 if (
                     op is FugueOp.Insert<RichTextItem> &&
-                    (op.value is RichTextItem.Text || op.value is RichTextItem.BlockBreak) &&
-                    !deletions.isDeleted(op.id)
+                        (op.value is RichTextItem.Text || op.value is RichTextItem.BlockBreak) &&
+                        !deletions.isDeleted(op.id)
                 ) {
                     count++
                 }
@@ -329,10 +331,10 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     ): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
         val blockExists =
             blockId == BlockId.HEAD ||
-                    blockAttributes.containsKey(blockId) ||
-                    baseSequence.operations().any {
-                        it is FugueOp.Insert<RichTextItem> && it.id == blockId.id
-                    }
+                blockAttributes.containsKey(blockId) ||
+                baseSequence.operations().any {
+                    it is FugueOp.Insert<RichTextItem> && it.id == blockId.id
+                }
         if (!blockExists) {
             return MutationResult(this, Patch(empty()), false)
         }
@@ -540,7 +542,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 .filterIsInstance<FugueOp.Insert<RichTextItem>>()
                 .filter {
                     it.value is RichTextItem.SpanAnchor &&
-                            (it.value as RichTextItem.SpanAnchor).spanId == spanId
+                        (it.value as RichTextItem.SpanAnchor).spanId == spanId
                 }
                 .toList()
         if (anchors.isEmpty() && spanAttributes[spanId] == null) {
@@ -587,7 +589,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 .filterIsInstance<FugueOp.Insert<RichTextItem>>()
                 .filter {
                     it.value is RichTextItem.SpanAnchor &&
-                            (it.value as RichTextItem.SpanAnchor).spanId == spanId
+                        (it.value as RichTextItem.SpanAnchor).spanId == spanId
                 }
                 .toList()
         if (anchors.isEmpty() && payload == null) {
@@ -638,11 +640,11 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     ): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
         val spanExists =
             spanAttributes[spanId] != null ||
-                    baseSequence.operations().any {
-                        it is FugueOp.Insert<RichTextItem> &&
-                                it.value is RichTextItem.SpanAnchor &&
-                                (it.value as RichTextItem.SpanAnchor).spanId == spanId
-                    }
+                baseSequence.operations().any {
+                    it is FugueOp.Insert<RichTextItem> &&
+                        it.value is RichTextItem.SpanAnchor &&
+                        (it.value as RichTextItem.SpanAnchor).spanId == spanId
+                }
         if (!spanExists) {
             return MutationResult(this, Patch(empty()), false)
         }
@@ -694,7 +696,9 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         return MutationResult(newState, Patch(delta), true)
     }
 
-    public fun apply(op: FugueOp<RichTextItem>): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
+    public fun apply(
+        op: FugueOp<RichTextItem>,
+    ): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
         val (newFugue, applied) = fugue.apply(op)
         val newState =
             RichTextCrdt(
@@ -716,7 +720,9 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         return MutationResult(newState, Patch(delta), applied)
     }
 
-    public fun piece(other: Fugue<RichTextItem>): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
+    public fun piece(
+        other: Fugue<RichTextItem>,
+    ): MutationResult<RichTextCrdt<Block, Span>, Boolean> {
         val (newFugue, changed) = fugue.piece(other)
         val newState =
             RichTextCrdt(
@@ -787,9 +793,9 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
 
         val hasCompaction =
             mergedFugue.baseSequence.size > 0 &&
-                    (other.fugue.baseSequence.operations().any { it is FugueOp.Compact } ||
-                            (fugue.baseSequence.operations().any { it is FugueOp.Compact } &&
-                                    other.fugue.baseSequence.size > 0))
+                (other.fugue.baseSequence.operations().any { it is FugueOp.Compact } ||
+                    (fugue.baseSequence.operations().any { it is FugueOp.Compact } &&
+                        other.fugue.baseSequence.size > 0))
 
         val (finalBlockAttributes, finalSpanAttributes) =
             if (hasCompaction) {
@@ -817,8 +823,8 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         if (this === other) return true
         if (other !is RichTextCrdt<*, *>) return false
         return fugue == other.fugue &&
-                blockAttributes == other.blockAttributes &&
-                spanAttributes == other.spanAttributes
+            blockAttributes == other.blockAttributes &&
+            spanAttributes == other.spanAttributes
     }
 
     override fun hashCode(): Int {
@@ -830,14 +836,14 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
 
     override fun toString(): String =
         "RichTextCrdt(text='${text()}', blocks=${blockAttributes.size}, " +
-                "spans=${spanAttributes.size}, deleted=${allDeletedIds().size})"
+            "spans=${spanAttributes.size}, deleted=${allDeletedIds().size})"
 
     public companion object {
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         internal val cbor = kotlinx.serialization.cbor.Cbor { ignoreUnknownKeys = true }
 
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> empty():
-                RichTextCrdt<Block, Span> = RichTextCrdt()
+            RichTextCrdt<Block, Span> = RichTextCrdt()
 
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> encode(

@@ -1,12 +1,12 @@
 package io.github.ptitjes.lava.core.document.util.crdt
 
+import kotlin.collections.iterator
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import kotlin.collections.iterator
 
 /**
  * Pure CRDT tracking per-element, per-replica deletion registers.

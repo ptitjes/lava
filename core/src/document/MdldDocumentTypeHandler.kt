@@ -1,8 +1,10 @@
 package io.github.ptitjes.lava.core.document
 
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.document.text.RichTextCrdt
@@ -28,6 +30,8 @@ import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 
 @SingleIn(AppScope::class)
+@ContributesIntoMap(AppScope::class, binding = binding<DocumentTypeHandler<*>>())
+@DocTypeKey(DocTypeIds.MARKDOWN_LD)
 @Inject
 public class MdldDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
 
