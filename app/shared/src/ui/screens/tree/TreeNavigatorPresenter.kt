@@ -54,8 +54,7 @@ public class TreeNavigatorPresenter(
         treeStore = treeStore,
         treeViewStateStore = treeViewStateStore,
         workspaceTreeProducer = WorkspaceTreeStateProducer(treeStore),
-        stageRegistry =
-            DocumentStageRegistry.INSTANCE,
+        stageRegistry = DocumentStageRegistry.INSTANCE,
         screen = screen,
         navigator = navigator,
     )

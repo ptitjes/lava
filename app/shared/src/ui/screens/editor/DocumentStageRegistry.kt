@@ -22,19 +22,23 @@ public class DocumentStageRegistry(
     private val stageAdapters: Map<String, DocumentStageAdapter> = ALL_ADAPTERS,
 ) {
     public fun adapterFor(docTypeId: String = DocTypeIds.MARKDOWN_LD): DocumentStageAdapter =
-        stageAdapters[docTypeId] ?: error("No document stage adapter found for docTypeId: $docTypeId")
+        stageAdapters[docTypeId]
+            ?: stageAdapters[DocTypeIds.MARKDOWN_LD]
+            ?: error("No document stage adapter found for docTypeId: $docTypeId")
 
     public fun findByExtension(extension: String): DocumentStageAdapter? =
         stageAdapters.values.firstOrNull { it.fileExtensions.contains(extension.lowercase()) }
 
-    public val all: List<DocumentStageAdapter> get() = stageAdapters.values.toList()
+    public val all: List<DocumentStageAdapter>
+        get() = stageAdapters.values.toList()
 
     public companion object {
-        private val ALL_ADAPTERS: Map<String, DocumentStageAdapter> = mapOf(
-            DocTypeIds.TEXT to TextDocumentStageAdapter(),
-            DocTypeIds.MARKDOWN to MarkdownDocumentStageAdapter(),
-            DocTypeIds.MARKDOWN_LD to MdLdDocumentStageAdapter(),
-        )
+        private val ALL_ADAPTERS: Map<String, DocumentStageAdapter> =
+            mapOf(
+                DocTypeIds.TEXT to TextDocumentStageAdapter(),
+                DocTypeIds.MARKDOWN to MarkdownDocumentStageAdapter(),
+                DocTypeIds.MARKDOWN_LD to MdLdDocumentStageAdapter(),
+            )
 
         public val INSTANCE: DocumentStageRegistry = DocumentStageRegistry()
     }

@@ -8,7 +8,6 @@ import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
-import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.util.runSuspendCatching
@@ -90,8 +89,7 @@ public class DocumentReplicationService(
                 resendRetryInterval = 50.milliseconds,
             )
         val handler =
-            typeRegistry.handlerFor(docLease.docTypeId)
-                    as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+            typeRegistry.handlerFor(docLease.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
         quilter = handler.setupContentReplication(docLease.document, seam, scope, qConfig)
     }
 

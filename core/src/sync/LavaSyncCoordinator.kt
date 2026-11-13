@@ -8,7 +8,9 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
+import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -404,17 +406,9 @@ public class LavaSyncCoordinator(
                 val lease = documentStore.acquireLease(docId)
                 lease.document
             }
+
         @Suppress("UNCHECKED_CAST")
-        val handler =
-            typeRegistry.handlerFor(docTypeId)
-                    as
-                    io.github.ptitjes.lava.core.document.DocumentTypeHandler<
-                            io.github.ptitjes.lava.core.document.Document<
-                                    *,
-                                    out io.github.ptitjes.lava.core.document.text.TextRope<*>,
-                                    *,
-                                    >,
-                            >
+        val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
         return handler.connectDocumentReplication(room, docId, doc, scope)
     }
 

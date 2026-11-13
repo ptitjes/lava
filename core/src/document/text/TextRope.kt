@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.document.text
 
+import io.github.ptitjes.lava.core.document.DocumentView
 import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.document.text.base.BlockRange
 import io.github.ptitjes.lava.core.document.text.base.CaretBias
@@ -12,7 +13,7 @@ import io.github.ptitjes.lava.core.editor.model.CaretAnchor
  *
  * Does not require [Block] to implement `Quilted`.
  */
-public interface TextRope<out Block> : CharSequence {
+public interface TextRope<out Block> : DocumentView, CharSequence {
     override val length: Int
     public val lineCount: Int
     public val blockCount: Int

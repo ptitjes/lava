@@ -13,18 +13,18 @@ import us.tractat.kuilt.crdt.VersionVector
 
 /**
  * Base reactive document abstraction managing an underlying [DocumentCrdt] state [S], an immutable
- * [TextRope] snapshot [R], and a transactional editing receiver [E].
+ * [DocumentView] snapshot [R], and a transactional editing receiver [E].
  *
  * Provides reactive observable flows:
  * - [state]: continuously updates with the latest document CRDT state [S]
- * - [rope]: continuously updates with the latest immutable [TextRope] snapshot [R]
+ * - [rope]: continuously updates with the latest immutable [DocumentView] snapshot [R]
  * - [patches]: emits minimal delta [Patch] for local mutations and undo/redo
  * - [mutations]: emits the new state [S] whenever modified by local edits or remote merges
  *
  * Exposes transactional editing via [edit] and single-peer undo/redo operations, while
  * encapsulating internal CRDT identifiers.
  */
-public abstract class Document<S : DocumentCrdt<S>, R, E>(
+public abstract class Document<S : DocumentCrdt<S>, R : DocumentView, E>(
     public val replicaId: ReplicaId,
     initialState: S,
     initialRope: R,
