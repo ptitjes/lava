@@ -124,37 +124,13 @@ public fun DocumentEditorView(
         }
     }
 
-    when (val sc = state.stageController) {
-        is StageEditorController.TextStage -> {
-            TextEditorView(
-                controller = sc.controller,
-                layoutRegistry = layoutRegistry,
-                viewportOverlayContent = presenceViewportOverlay,
-                trailingToolbarActions = presenceTrailingActions,
-                modifier = modifier,
-            )
-        }
-
-        is StageEditorController.MarkdownStage -> {
-            MdEditorView(
-                controller = sc.controller,
-                layoutRegistry = layoutRegistry,
-                viewportOverlayContent = presenceViewportOverlay,
-                trailingToolbarActions = presenceTrailingActions,
-                modifier = modifier,
-            )
-        }
-
-        is StageEditorController.MdLdStage -> {
-            MdLdEditorView(
-                controller = sc.controller,
-                layoutRegistry = layoutRegistry,
-                viewportOverlayContent = presenceViewportOverlay,
-                trailingToolbarActions = presenceTrailingActions,
-                modifier = modifier,
-            )
-        }
-    }
+    state.stageAdapter.RenderStage(
+        stageController = state.stageController,
+        layoutRegistry = layoutRegistry,
+        viewportOverlayContent = presenceViewportOverlay,
+        trailingToolbarActions = presenceTrailingActions,
+        modifier = modifier,
+    )
 }
 
 @Composable

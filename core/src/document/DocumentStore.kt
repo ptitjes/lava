@@ -5,37 +5,18 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
-import io.github.ptitjes.lava.core.document.text.MdRichText
-import io.github.ptitjes.lava.core.document.text.MdRichTextRope
-import io.github.ptitjes.lava.core.document.text.RichText
-import io.github.ptitjes.lava.core.document.text.RichTextCrdt
-import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.text.TextEditor
 import io.github.ptitjes.lava.core.document.text.TextRope
-import io.github.ptitjes.lava.core.document.text.md.MdBlock
-import io.github.ptitjes.lava.core.document.text.md.MdSpan
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
-import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
-import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
-import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
-import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
-import io.github.ptitjes.lava.core.storage.getOrLoadMdDocument
-import io.github.ptitjes.lava.core.storage.getOrLoadMdLdDocument
-import io.github.ptitjes.lava.core.storage.getOrLoadTextDocument
-import io.github.ptitjes.lava.core.storage.loadDocumentByType
-import io.github.ptitjes.lava.core.storage.loadMdDocument
-import io.github.ptitjes.lava.core.storage.loadMdLdDocument
-import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -59,9 +40,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 
 /** Per-document metadata persisted in `docs/<docId>/meta.json`. */
 @Serializable
@@ -73,7 +51,7 @@ public data class DocumentMetadata(
 public interface DocumentLease : AutoCloseable {
     public val docId: String
     public val docTypeId: String
-    public val document: Document<*, TextRope<*>, out TextEditor<*>>
+    public val document: Document<*, out TextRope<*>, *>
     public val isReleased: Boolean
 
     public fun release()
@@ -99,7 +77,7 @@ public interface DocumentStore : AutoCloseable {
     public fun getOrCreateDocument(
         docId: String,
         docTypeId: String,
-    ): Document<*, TextRope<*>, out TextEditor<*>>? = peekDocument(docId)
+    ): Document<*, out TextRope<*>, *>? = peekDocument(docId)
 
     override fun close() {}
 
@@ -113,7 +91,7 @@ public interface DocumentStore : AutoCloseable {
      * Peek the active canonical document for [docId] without acquiring a lease or modifying ref
      * count.
      */
-    public fun peekDocument(docId: String): Document<*, TextRope<*>, out TextEditor<*>>?
+    public fun peekDocument(docId: String): Document<*, out TextRope<*>, *>?
 
     /** Non-suspending peek at an active in-memory document's [DocTypeIds]. */
     public fun peekDocTypeId(docId: String): String? = null
@@ -188,6 +166,7 @@ public class LavaDocumentStore(
     public val peerId: String = "peer-default",
     public val evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
     public val debounceTimeoutMs: Long = DEFAULT_DEBOUNCE_TIMEOUT_MS,
+    private val typeRegistry: DocumentTypeRegistry = DefaultDocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : DocumentStore {
 
@@ -204,12 +183,27 @@ public class LavaDocumentStore(
     public constructor(
         store: DurableStore,
         peerId: String,
+        typeRegistry: DocumentTypeRegistry,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
         peerId = peerId,
         evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
         debounceTimeoutMs = DEFAULT_DEBOUNCE_TIMEOUT_MS,
+        typeRegistry = typeRegistry,
+        dispatcher = dispatcher,
+    )
+
+    public constructor(
+        store: DurableStore,
+        peerId: String,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        store = store,
+        peerId = peerId,
+        evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
+        debounceTimeoutMs = DEFAULT_DEBOUNCE_TIMEOUT_MS,
+        typeRegistry = DefaultDocumentTypeRegistry.INSTANCE,
         dispatcher = dispatcher,
     )
 
@@ -234,7 +228,7 @@ public class LavaDocumentStore(
     private class ManagedDocument(
         val docId: String,
         var docTypeId: String,
-        val document: Document<*, TextRope<*>, TextEditor<*>>,
+        val document: Document<*, out TextRope<*>, *>,
         val refCount: AtomicReference<Int> = AtomicReference(0),
         var evictionJob: Job? = null,
         var observationJob: Job? = null,
@@ -246,7 +240,7 @@ public class LavaDocumentStore(
 
     private val managedDocuments = AtomicReference<Map<String, ManagedDocument>>(emptyMap())
 
-    override fun peekDocument(docId: String): Document<*, TextRope<*>, out TextEditor<*>>? =
+    override fun peekDocument(docId: String): Document<*, out TextRope<*>, *>? =
         managedDocuments.load()[docId]?.document
 
     override fun peekDocTypeId(docId: String): String? = managedDocuments.load()[docId]?.docTypeId
@@ -254,18 +248,14 @@ public class LavaDocumentStore(
     override fun getOrCreateDocument(
         docId: String,
         docTypeId: String,
-    ): Document<*, TextRope<*>, TextEditor<*>> {
+    ): Document<*, out TextRope<*>, *> {
         val existing = managedDocuments.load()[docId]
         if (existing != null) {
             return existing.document
         }
         val repId = ReplicaId(peerId)
-        val doc: Document<*, TextRope<*>, TextEditor<*>> =
-            when (docTypeId) {
-                DocTypeIds.TEXT -> Text(replicaId = repId)
-                DocTypeIds.MARKDOWN -> MdRichText(replicaId = repId)
-                else -> MdLdRichText(replicaId = repId)
-            } as Document<*, TextRope<*>, TextEditor<*>>
+        val handler = typeRegistry.get(docTypeId)
+        val doc: Document<*, out TextRope<*>, *> = handler.createDocument(repId)
         val managed =
             ManagedDocument(
                 docId = docId,
@@ -290,28 +280,14 @@ public class LavaDocumentStore(
             }
         }
         scope.launch(dispatcher) {
-            when (docTypeId) {
-                DocTypeIds.TEXT -> {
-                    val loaded = loadTextDocument(store, docId, peerId)
-                    if (loaded != null && doc is Text) {
-                        doc.piece(loaded.currentState)
-                        managed.lastPersistedLamportClock.store(doc.lamportClock)
-                    }
-                }
-                DocTypeIds.MARKDOWN -> {
-                    val loaded = loadMdDocument(store, docId, repId)
-                    if (loaded != null && doc is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST") (doc as MdRichText).piece(loaded.currentState)
-                        managed.lastPersistedLamportClock.store(doc.lamportClock)
-                    }
-                }
-                else -> {
-                    val loaded = loadMdLdDocument(store, docId, repId)
-                    if (loaded != null && doc is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST") (doc as MdLdRichText).piece(loaded.currentState)
-                        managed.lastPersistedLamportClock.store(doc.lamportClock)
-                    }
-                }
+            val loaded = handler.loadDocument(store, docId, repId)
+            if (loaded != null) {
+                @Suppress("UNCHECKED_CAST")
+                (handler as DocumentTypeHandler<Document<*, out TextRope<*>, *>>).mergeLoadedState(
+                    doc,
+                    loaded,
+                )
+                managed.lastPersistedLamportClock.store(doc.lamportClock)
             }
         }
         return doc
@@ -410,12 +386,10 @@ public class LavaDocumentStore(
         }
 
         // Load canonical document
-        val doc: Document<*, TextRope<*>, TextEditor<*>> =
-            when (effectiveType) {
-                DocTypeIds.TEXT -> getOrLoadTextDocument(store, docId, peerId)
-                DocTypeIds.MARKDOWN -> getOrLoadMdDocument(store, docId, peerId)
-                else -> getOrLoadMdLdDocument(store, docId, peerId)
-            } as Document<*, TextRope<*>, TextEditor<*>>
+        val handler = typeRegistry.get(effectiveType)
+        val doc: Document<*, out TextRope<*>, *> =
+            handler.loadDocument(store, docId, ReplicaId(peerId))
+                ?: handler.createDocument(ReplicaId(peerId))
 
         val managed =
             ManagedDocument(
@@ -474,7 +448,7 @@ public class LavaDocumentStore(
 
         // Save to DurableStore with single serialization pass
         val snapshot = runCatching {
-            val snap = saveDocumentByType(doc, docTypeId, store, docId)
+            val snap = saveDocumentByType(doc, docTypeId, store, docId, typeRegistry)
             store.writeAtomically(
                 DurableStoreKeys.docMeta(docId),
                 json.encodeToString(DocumentMetadata(docTypeId)).encodeToByteArray(),
@@ -488,13 +462,10 @@ public class LavaDocumentStore(
 
         managed.lastPersistedLamportClock.store(doc.lamportClock)
 
-        val quads =
-            if (docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *>) {
-                @Suppress("UNCHECKED_CAST")
-                QuadExtractor.extractQuads(doc.currentRope as MdLdRichTextRope, docId)
-            } else {
-                emptyList()
-            }
+        @Suppress("UNCHECKED_CAST")
+        val handler =
+            typeRegistry.get(docTypeId) as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+        val quads = handler.extractProjection(docId, doc).quads
 
         val event =
             DocumentChangeEvent.ContentChanged(
@@ -571,7 +542,7 @@ public class LavaDocumentStore(
         override val docTypeId: String
             get() = managed.docTypeId
 
-        override val document: Document<*, TextRope<*>, out TextEditor<*>>
+        override val document: Document<*, out TextRope<*>, *>
             get() = managed.document
 
         override val isReleased: Boolean
@@ -589,40 +560,23 @@ public class LavaDocumentStore(
         val entry = managedDocuments.load()[docId]
         val openDoc = entry?.document
         if (openDoc != null) {
-            return when (entry.docTypeId) {
-                DocTypeIds.MARKDOWN_LD ->
-                    if (openDoc is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST")
-                        MDLDCodec.serialize(openDoc.currentRope as MdLdRichTextRope)
-                    } else openDoc.currentRope.text()
-                DocTypeIds.MARKDOWN ->
-                    if (openDoc is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST")
-                        MarkdownCodec.serialize(openDoc.currentRope as MdRichTextRope)
-                    } else openDoc.currentRope.text()
-                else -> openDoc.currentRope.text()
-            }
+            @Suppress("UNCHECKED_CAST")
+            val handler =
+                typeRegistry.get(entry.docTypeId)
+                    as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+            return handler.serializeToText(openDoc)
         }
         val bytes = store.read(DurableStoreKeys.docText(docId))
         if (bytes != null) {
             return bytes.decodeToString()
         }
         val docTypeId = getDocTypeIdOrNullInternal(docId) ?: DocTypeIds.MARKDOWN_LD
-        val loaded = loadDocumentByType(store, docId, docTypeId, peerId)
+        @Suppress("UNCHECKED_CAST")
+        val handler =
+            typeRegistry.get(docTypeId) as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+        val loaded = handler.loadDocument(store, docId, ReplicaId(peerId))
         return if (loaded != null) {
-            when (docTypeId) {
-                DocTypeIds.MARKDOWN_LD ->
-                    if (loaded is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST")
-                        MDLDCodec.serialize(loaded.currentRope as MdLdRichTextRope)
-                    } else loaded.currentRope.text()
-                DocTypeIds.MARKDOWN ->
-                    if (loaded is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST")
-                        MarkdownCodec.serialize(loaded.currentRope as MdRichTextRope)
-                    } else loaded.currentRope.text()
-                else -> loaded.currentRope.text()
-            }
+            handler.serializeToText(loaded)
         } else ""
     }
 
@@ -658,31 +612,11 @@ public class LavaDocumentStore(
 
             try {
                 val doc = managed.document
-                val changed =
-                    when (managed.docTypeId) {
-                        DocTypeIds.TEXT -> {
-                            val crdt = io.github.ptitjes.lava.core.document.text.TextCrdt.decode(remoteBytes)
-                            (doc as io.github.ptitjes.lava.core.document.text.Text).piece(crdt)
-                        }
-                        DocTypeIds.MARKDOWN -> {
-                            val crdt =
-                                RichTextCrdt.decode(
-                                    remoteBytes,
-                                    MdBlock.serializer(),
-                                    MdSpan.serializer(),
-                                )
-                            @Suppress("UNCHECKED_CAST") (doc as MdRichText).piece(crdt)
-                        }
-                        else -> {
-                            val crdt =
-                                RichTextCrdt.decode(
-                                    remoteBytes,
-                                    MdLdBlock.serializer(),
-                                    MdLdSpan.serializer(),
-                                )
-                            @Suppress("UNCHECKED_CAST") (doc as MdLdRichText).piece(crdt)
-                        }
-                    }
+                @Suppress("UNCHECKED_CAST")
+                val handler =
+                    typeRegistry.get(managed.docTypeId)
+                        as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                val changed = handler.applyRemotePatch(doc, remoteBytes)
                 if (changed) {
                     flushPendingPersistence(managed, force = true, forceRemote = true)
                 }
@@ -745,31 +679,11 @@ public class LavaDocumentStore(
         val lease = acquireLease(docId)
         try {
             val doc = lease.document
-            val safeOffset = offset.coerceIn(0, doc.currentRope.length)
-            if (
-                lease.docTypeId == DocTypeIds.MARKDOWN_LD &&
-                    text.contains('{') &&
-                    text.contains('}')
-            ) {
-                @Suppress("UNCHECKED_CAST") val mdld = doc as MdLdRichText
-                mdld.edit(coalesce = false) {
-                    if (
-                        text.startsWith(" ") &&
-                            safeOffset > 0 &&
-                            mdld.currentRope.text().getOrNull(safeOffset - 1) != ' '
-                    ) {
-                        insert(safeOffset, " ")
-                        insertMdLd(safeOffset + 1, text.trimStart())
-                    } else {
-                        insertMdLd(safeOffset, text)
-                    }
-                }
-            } else {
-                @Suppress("UNCHECKED_CAST")
-                (doc as Document<*, TextRope<*>, TextEditor<*>>).edit(coalesce = false) {
-                    insert(safeOffset, text)
-                }
-            }
+            @Suppress("UNCHECKED_CAST")
+            val handler =
+                typeRegistry.get(lease.docTypeId)
+                    as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+            handler.insertText(doc, offset, text)
             doc.flushActiveGroup()
             saveDocument(docId)
         } finally {
@@ -782,7 +696,7 @@ public class LavaDocumentStore(
         try {
             val doc = lease.document
             @Suppress("UNCHECKED_CAST")
-            (doc as Document<*, TextRope<*>, TextEditor<*>>).edit(coalesce = false) {
+            (doc as Document<*, *, TextEditor<*>>).edit(coalesce = false) {
                 delete(offset..<(offset + length))
             }
             doc.flushActiveGroup()
@@ -797,27 +711,11 @@ public class LavaDocumentStore(
         try {
             val doc = lease.document
             val len = doc.currentRope.length
-            if (
-                lease.docTypeId == DocTypeIds.MARKDOWN_LD &&
-                    newText.contains('{') &&
-                    newText.contains('}')
-            ) {
-                @Suppress("UNCHECKED_CAST")
-                (doc as MdLdRichText).edit(coalesce = false) {
-                    if (len > 0) {
-                        delete(0..<len)
-                    }
-                    insertMdLd(0, newText)
-                }
-            } else {
-                @Suppress("UNCHECKED_CAST")
-                (doc as Document<*, TextRope<*>, TextEditor<*>>).edit(coalesce = false) {
-                    if (len > 0) {
-                        delete(0..<len)
-                    }
-                    insert(0, newText)
-                }
-            }
+            @Suppress("UNCHECKED_CAST")
+            val handler =
+                typeRegistry.get(lease.docTypeId)
+                    as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+            handler.replaceText(doc, 0, len, newText)
             doc.flushActiveGroup()
             saveDocument(docId)
         } finally {

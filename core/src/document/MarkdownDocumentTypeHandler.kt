@@ -1,0 +1,134 @@
+package io.github.ptitjes.lava.core.document
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.document.text.MdRichText
+import io.github.ptitjes.lava.core.document.text.RichTextCrdt
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
+import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
+import io.github.ptitjes.lava.core.storage.loadMdDocument
+import io.github.ptitjes.lava.core.storage.saveMd
+import io.github.ptitjes.lava.core.sync.DocumentReplicator
+import io.github.ptitjes.lava.core.sync.setupDocQuilter
+import kotlinx.coroutines.CoroutineScope
+import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
+import us.tractat.kuilt.session.Room
+
+@SingleIn(AppScope::class)
+@Inject
+public class MarkdownDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
+
+    override val docTypeId: String = DocTypeIds.MARKDOWN
+    override val defaultFileExtension: String = "md"
+
+    override fun createDocument(replicaId: ReplicaId): MdRichText =
+        MdRichText(replicaId = replicaId)
+
+    override suspend fun loadDocument(
+        store: DurableStore,
+        docId: String,
+        replicaId: ReplicaId,
+    ): MdRichText? = loadMdDocument(store, docId, replicaId)
+
+    override fun mergeLoadedState(target: MdRichText, source: MdRichText) {
+        target.piece(source.currentState)
+    }
+
+    override suspend fun saveDocument(
+        store: DurableStore,
+        docId: String,
+        document: MdRichText,
+    ): PersistedDocumentSnapshot = document.saveMd(store, docId)
+
+    override fun serializeToText(document: MdRichText): String =
+        MarkdownCodec.serialize(document.currentRope)
+
+    override fun insertText(document: MdRichText, offset: Int, text: String) {
+        val safeOffset = offset.coerceIn(0, document.currentRope.length)
+        document.edit(coalesce = false) {
+            insert(safeOffset, text)
+        }
+    }
+
+    override fun replaceText(document: MdRichText, offset: Int, length: Int, text: String) {
+        document.edit(coalesce = false) {
+            if (length > 0) {
+                delete(offset..<(offset + length))
+            }
+            insert(offset, text)
+        }
+    }
+
+    override fun applyRemotePatch(document: MdRichText, remoteBytes: ByteArray): Boolean {
+        val patch = runCatching {
+            RichTextCrdt.decode(remoteBytes, MdBlock.serializer(), MdSpan.serializer())
+        }
+            .getOrNull()
+        return if (patch != null) {
+            document.piece(patch)
+            true
+        } else {
+            false
+        }
+    }
+
+    override fun setupContentReplication(
+        document: MdRichText,
+        seam: Seam,
+        scope: CoroutineScope,
+        config: QuilterConfig,
+    ): Quilter<*> =
+        setupDocQuilter(
+            doc = document,
+            emptyState = RichTextCrdt.empty(),
+            serializer = RichTextCrdt.serializer(MdBlock.serializer(), MdSpan.serializer()),
+            seam = seam,
+            scope = scope,
+            qConfig = config,
+        )
+
+    override suspend fun connectDocumentReplication(
+        room: Room,
+        docId: String,
+        document: MdRichText,
+        scope: CoroutineScope,
+    ): DocumentReplicator<*> =
+        DocumentReplicator.forRichText(
+            docId = docId,
+            richText = document,
+            room = room,
+            blockSerializer = MdBlock.serializer(),
+            spanSerializer = MdSpan.serializer(),
+            scope = scope,
+        )
+
+    override fun extractProjection(
+        docId: String,
+        document: MdRichText,
+        eventQuads: List<Quad>,
+    ): DocumentProjectionData =
+        DocumentProjectionData(
+            ftsContent = document.currentRope.text(),
+            quads = emptyList(),
+        )
+
+    override fun extractProjectionFromText(
+        docId: String,
+        text: String,
+        eventQuads: List<Quad>,
+        peerId: String,
+    ): DocumentProjectionData =
+        DocumentProjectionData(
+            ftsContent = text,
+            quads = emptyList(),
+        )
+}

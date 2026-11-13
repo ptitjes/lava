@@ -16,14 +16,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.MdRichText
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.DocumentStore
-import io.github.ptitjes.lava.core.editor.controller.MdEditorController
-import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
-import io.github.ptitjes.lava.core.editor.controller.TextEditorController
-import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentState
@@ -50,6 +43,7 @@ public class DocumentEditorPresenter(
     private val presenceService: PresenceService,
     private val treeStore: TreeStore,
     private val collaboratorPresenceProducer: CollaboratorPresenceStateProducer,
+    private val stageRegistry: DocumentStageRegistry = DefaultDocumentStageRegistry.INSTANCE,
     @Assisted private val screen: DocumentEditorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<DocumentEditorScreen.State> {
@@ -65,6 +59,7 @@ public class DocumentEditorPresenter(
         presenceService = presenceService,
         treeStore = treeStore,
         collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
+        stageRegistry = DefaultDocumentStageRegistry.INSTANCE,
         screen = screen,
         navigator = navigator,
     )
@@ -83,7 +78,7 @@ public class DocumentEditorPresenter(
         docId: String,
         docState: DocumentState,
         treeNodes: List<TreeNodeItemState> = emptyList(),
-    ): StageEditorController {
+    ): Pair<StageEditorController, DocumentStageAdapter> {
         val hasLiveDoc = documentStore.peekDocument(docId) != null
         val treeDocTypeId =
             treeNodes
@@ -107,52 +102,16 @@ public class DocumentEditorPresenter(
                 ?: documentStore.peekDocTypeId(docId)
                 ?: DocTypeIds.MARKDOWN_LD
 
+        val adapter = stageRegistry.get(effectiveDocTypeId)
+
         val stageController: StageEditorController =
             retain(docId, hasLiveDoc, effectiveDocTypeId) {
                 val liveDoc = documentStore.peekDocument(docId)
-                when {
-                    liveDoc is Text ->
-                        StageEditorController.TextStage(TextEditorController(document = liveDoc))
-                    liveDoc != null && effectiveDocTypeId == DocTypeIds.MARKDOWN -> {
-                        @Suppress("UNCHECKED_CAST")
-                        StageEditorController.MarkdownStage(
-                            MdEditorController(document = liveDoc as MdRichText),
-                        )
-                    }
-                    liveDoc != null -> {
-                        @Suppress("UNCHECKED_CAST")
-                        StageEditorController.MdLdStage(
-                            MdLdEditorController(document = liveDoc as MdLdRichText, docId = docId),
-                        )
-                    }
-                    effectiveDocTypeId == DocTypeIds.TEXT -> {
-                        StageEditorController.TextStage(
-                            TextEditorController(
-                                document =
-                                    Text(
-                                        replicaId =
-                                            us.tractat.kuilt.crdt.ReplicaId("local-fallback"),
-                                    ),
-                            ),
-                        )
-                    }
-                    effectiveDocTypeId == DocTypeIds.MARKDOWN -> {
-                        val fallbackDoc =
-                            io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.parse(
-                                "local-fallback",
-                                docState.text,
-                            )
-                        StageEditorController.MarkdownStage(
-                            MdEditorController(document = fallbackDoc),
-                        )
-                    }
-                    else -> {
-                        val fallbackDoc = MDLDCodec.parse("local-fallback", docState.text)
-                        StageEditorController.MdLdStage(
-                            MdLdEditorController(document = fallbackDoc, docId = docId),
-                        )
-                    }
-                }
+                adapter.createStageController(
+                    docId = docId,
+                    document = liveDoc,
+                    fallbackText = docState.text,
+                )
             }
 
         DisposableEffect(stageController) {
@@ -161,28 +120,7 @@ public class DocumentEditorPresenter(
             }
         }
 
-        return stageController
-    }
-
-    @Composable
-    private fun observeTocSnapshot(stageController: StageEditorController): TocSnapshot {
-        return when (stageController) {
-            is StageEditorController.MarkdownStage -> {
-                val toc by stageController.controller.toc.collectAsState()
-                val tocTree by stageController.controller.tocTree.collectAsState()
-                val activeTocEntry by stageController.controller.activeTocEntry.collectAsState()
-                TocSnapshot(toc = toc, tocTree = tocTree, activeTocEntry = activeTocEntry)
-            }
-            is StageEditorController.MdLdStage -> {
-                val toc by stageController.controller.toc.collectAsState()
-                val tocTree by stageController.controller.tocTree.collectAsState()
-                val activeTocEntry by stageController.controller.activeTocEntry.collectAsState()
-                TocSnapshot(toc = toc, tocTree = tocTree, activeTocEntry = activeTocEntry)
-            }
-            is StageEditorController.TextStage -> {
-                TocSnapshot()
-            }
-        }
+        return stageController to adapter
     }
 
     @Composable
@@ -212,7 +150,8 @@ public class DocumentEditorPresenter(
                 }
                 .collectAsRetainedState(initial = emptyList())
 
-        val stageController = rememberStageController(screen.docId, docState, treeNodes)
+        val (stageController, stageAdapter) =
+            rememberStageController(screen.docId, docState, treeNodes)
         val baseController = stageController.baseController
         val rope by baseController.rope.collectAsState()
         val mode by baseController.mode.collectAsState()
@@ -221,7 +160,7 @@ public class DocumentEditorPresenter(
         val activeOverlay by baseController.activeOverlay.collectAsState()
         val revealRequest by baseController.revealRequest.collectAsState()
 
-        val tocSnapshot = observeTocSnapshot(stageController)
+        val tocSnapshot = stageAdapter.observeTocSnapshot(stageController)
 
         val session: DocumentSession =
             remember(screen.docId, screen.rootId, stageController, scope) {
@@ -291,6 +230,7 @@ public class DocumentEditorPresenter(
             title = effectiveTitle,
             text = effectiveText,
             stageController = stageController,
+            stageAdapter = stageAdapter,
             mode = mode,
             selection = selection,
             imeComposition = imeComposition,

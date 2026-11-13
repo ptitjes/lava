@@ -6,7 +6,6 @@ import io.github.ptitjes.lava.core.document.text.MdRichText
 import io.github.ptitjes.lava.core.document.text.RichTextCrdt
 import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.text.TextCrdt
-import io.github.ptitjes.lava.core.document.text.TextEditor
 import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.document.text.md.MdBlock
 import io.github.ptitjes.lava.core.document.text.md.MdSpan
@@ -14,7 +13,6 @@ import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
-import io.github.ptitjes.lava.core.repository.DocTypeIds
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.ReplicaId
@@ -246,41 +244,26 @@ public suspend fun loadDocumentByType(
     docId: String,
     docTypeId: String,
     replicaId: String,
-): Document<*, TextRope<*>, TextEditor<*>>? =
-    when (docTypeId) {
-        DocTypeIds.TEXT -> loadTextDocument(store, docId, replicaId)
-        DocTypeIds.MARKDOWN -> loadMdDocument(store, docId, ReplicaId(replicaId))
-        else -> loadMdLdDocument(store, docId, ReplicaId(replicaId))
-    } as Document<*, TextRope<*>, TextEditor<*>>?
+    registry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
+        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
+): Document<*, out TextRope<*>, *>? =
+    registry.get(docTypeId).loadDocument(store, docId, ReplicaId(replicaId))
 
 /** Save any prose [Document] to [store] according to its [docTypeId]. */
 @Suppress("UNCHECKED_CAST")
 public suspend fun saveDocumentByType(
-    document: Document<*, TextRope<*>, out TextEditor<*>>,
+    document: Document<*, out TextRope<*>, *>,
     docTypeId: String,
     store: DurableStore,
     docId: String,
-): PersistedDocumentSnapshot =
-    when {
-        document is Text || docTypeId == DocTypeIds.TEXT || docTypeId == "text" ->
-            (document as? Text)?.save(store, docId)
-                ?: PersistedDocumentSnapshot(
-                    document.currentRope.text(),
-                    document.currentRope.text(),
-                )
-        docTypeId == DocTypeIds.MARKDOWN || docTypeId == "markdown" ->
-            (document as? MdRichText)?.saveMd(store, docId)
-                ?: (document as? Text)?.save(store, docId)
-                ?: PersistedDocumentSnapshot(
-                    document.currentRope.text(),
-                    document.currentRope.text(),
-                )
-        else ->
-            (document as? MdLdRichText)?.saveMdLd(store, docId)
-                ?: (document as? Text)?.save(store, docId)
-                ?: (document as? MdRichText)?.saveMd(store, docId)
-                ?: PersistedDocumentSnapshot(
-                    document.currentRope.text(),
-                    document.currentRope.text(),
-                )
-    }
+    registry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
+        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
+): PersistedDocumentSnapshot {
+    val handler =
+        registry.get(docTypeId)
+            as
+            io.github.ptitjes.lava.core.document.DocumentTypeHandler<
+                Document<*, out TextRope<*>, *>,
+            >
+    return handler.saveDocument(store, docId, document)
+}

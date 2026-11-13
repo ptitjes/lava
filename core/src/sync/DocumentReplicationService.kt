@@ -3,23 +3,18 @@ package io.github.ptitjes.lava.core.sync
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry
 import io.github.ptitjes.lava.core.document.Document
-import io.github.ptitjes.lava.core.document.DocumentCrdt
 import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.MdRichText
-import io.github.ptitjes.lava.core.document.text.RichTextCrdt
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.TextCrdt
-import io.github.ptitjes.lava.core.document.text.md.MdBlock
-import io.github.ptitjes.lava.core.document.text.md.MdSpan
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.document.DocumentTypeHandler
+import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
+import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
-import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -32,17 +27,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
-import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalSerializationApi::class)
 @SingleIn(AppScope::class)
@@ -52,6 +43,8 @@ public class DocumentReplicationService(
     private val networkRoomManager: NetworkRoomManager,
     private val documentStore: DocumentStore,
     private val presenceService: PresenceService,
+    private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
+        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AutoCloseable {
 
@@ -97,77 +90,10 @@ public class DocumentReplicationService(
                 antiEntropyInterval = 50.milliseconds,
                 resendRetryInterval = 50.milliseconds,
             )
-        when (docLease.docTypeId) {
-            DocTypeIds.MARKDOWN_LD -> {
-                setupDocQuilter(
-                    doc = docLease.document as MdLdRichText,
-                    emptyState = RichTextCrdt.empty(),
-                    serializer =
-                        RichTextCrdt.serializer(MdLdBlock.serializer(), MdLdSpan.serializer()),
-                    seam = seam,
-                    qConfig = qConfig,
-                )
-            }
-            DocTypeIds.MARKDOWN -> {
-                setupDocQuilter(
-                    doc = docLease.document as MdRichText,
-                    emptyState = RichTextCrdt.empty(),
-                    serializer = RichTextCrdt.serializer(MdBlock.serializer(), MdSpan.serializer()),
-                    seam = seam,
-                    qConfig = qConfig,
-                )
-            }
-            else -> {
-                setupDocQuilter(
-                    doc = docLease.document as Text,
-                    emptyState = TextCrdt.empty(),
-                    serializer = TextCrdt.serializer(),
-                    seam = seam,
-                    qConfig = qConfig,
-                )
-            }
-        }
-    }
-
-    private fun <S : DocumentCrdt<S>> setupDocQuilter(
-        doc: Document<S, *, *>,
-        emptyState: S,
-        serializer: KSerializer<S>,
-        seam: Seam,
-        qConfig: QuilterConfig,
-    ) {
-        val q =
-            Quilter(
-                seam = seam,
-                initial = emptyState,
-                valueSerializer = serializer,
-                scope = scope,
-                config = qConfig,
-            )
-        quilter = q
-
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            q.state.collect { remoteState ->
-                if (doc.currentState != remoteState) {
-                    doc.piece(remoteState)
-                }
-            }
-        }
-
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            doc.patches.collect { patch ->
-                q.apply(patch)
-            }
-        }
-
-        val current = doc.currentState
-        if (current != emptyState) {
-            scope.launch {
-                runSuspendCatching {
-                    q.apply(Patch(current))
-                }
-            }
-        }
+        val handler =
+            typeRegistry.get(docLease.docTypeId)
+                as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+        quilter = handler.setupContentReplication(docLease.document, seam, scope, qConfig)
     }
 
     private fun setupPresenceReplication(seam: Seam) {
