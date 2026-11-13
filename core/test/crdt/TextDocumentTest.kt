@@ -24,11 +24,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.seconds
 
-private fun TextRope.checkInvariants() {
+private fun TextRope<Unit>.checkInvariants() {
     (this as BTreeTextRope).tree.checkInvariants()
 }
 
-private val TextRope.entityCount: Int
+private val TextRope<Unit>.entityCount: Int
     get() = (this as BTreeTextRope).entityCount
 
 @OptIn(ExperimentalSerializationApi::class)

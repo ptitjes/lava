@@ -2,7 +2,6 @@ package io.github.ptitjes.lava.editor
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -18,22 +17,16 @@ import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
-import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
-import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
-import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.insertMdld
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
 import io.github.ptitjes.lava.core.repository.DocTypeIds
-import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
@@ -53,11 +46,9 @@ import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.SetPr
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ToggleIncognito
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.Undo
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateActiveHeading
-import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.UpdateCaret
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorUi
 import io.github.ptitjes.lava.ui.screens.editor.StageEditorController
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import kotlinx.coroutines.cancel
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -283,7 +274,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                     try {
                         @Suppress("UNCHECKED_CAST")
-                        (handleB.document as Document<*, TextRope, TextEditor>).edit(coalesce = false) {
+                        (handleB.document as Document<*, TextRope<Unit>, TextEditor<Unit>>).edit(coalesce = false) {
                             insert(0, "Synced over CRDT!")
                         }
                         wsB.documentStore.saveDocument("doc-live")

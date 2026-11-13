@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.crdt.BlockRope
+import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.identity.DeviceCertificate
@@ -119,14 +119,14 @@ public data class PresenceCaret(
     val selectionStartAnchor: CaretAnchor? = null,
     val selectionEndAnchor: CaretAnchor? = null,
 ) {
-    public fun resolveOffset(rope: BlockRope<*>): Int =
+    public fun resolveOffset(rope: TextRope<*>): Int =
         caretAnchor?.let { rope.resolveCaretAnchor(it) } ?: offset.coerceIn(0, rope.length)
 
-    public fun resolveSelectionStart(rope: BlockRope<*>): Int? =
+    public fun resolveSelectionStart(rope: TextRope<*>): Int? =
         selectionStartAnchor?.let { rope.resolveCaretAnchor(it) }
             ?: selectionStart?.coerceIn(0, rope.length)
 
-    public fun resolveSelectionEnd(rope: BlockRope<*>): Int? =
+    public fun resolveSelectionEnd(rope: TextRope<*>): Int? =
         selectionEndAnchor?.let { rope.resolveCaretAnchor(it) }
             ?: selectionEnd?.coerceIn(0, rope.length)
 }

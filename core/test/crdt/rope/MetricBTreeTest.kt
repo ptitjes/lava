@@ -3,13 +3,11 @@ package io.github.ptitjes.lava.core.crdt.rope
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.Position
-import io.github.ptitjes.lava.core.crdt.RichBlockRange
-import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichTextEditor
 import io.github.ptitjes.lava.core.crdt.RichTextRope
+import io.github.ptitjes.lava.core.crdt.SpanRange
 import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.delete
@@ -461,7 +459,7 @@ val MetricBTreeTest by testSuite {
             data class PlainBlockAttr(val tag: String)
             data class PlainSpanAttr(val style: String)
 
-            val headBlock = RichBlockRange(
+            val headBlock = BlockRange<PlainBlockAttr>(
                 id = BlockId.HEAD,
                 blockIndex = 0,
                 charRange = 0..4,
@@ -487,15 +485,15 @@ val MetricBTreeTest by testSuite {
                 override fun indexToPosition(index: Int): Position = Position(0, index)
                 override fun positionToIndex(position: Position): Int = position.column
                 override fun lineRange(line: Int): IntRange = 0..<length
-                override val blocks: List<RichBlockRange<PlainBlockAttr>> get() = listOf(headBlock)
-                override fun blockByIndex(blockIndex: Int): RichBlockRange<PlainBlockAttr> = headBlock
-                override fun blockAt(index: Int): RichBlockRange<PlainBlockAttr> = headBlock
-                override fun blockById(blockId: BlockId): RichBlockRange<PlainBlockAttr>? =
+                override val blocks: List<BlockRange<PlainBlockAttr>> get() = listOf(headBlock)
+                override fun blockByIndex(blockIndex: Int): BlockRange<PlainBlockAttr> = headBlock
+                override fun blockAt(index: Int): BlockRange<PlainBlockAttr> = headBlock
+                override fun blockById(blockId: BlockId): BlockRange<PlainBlockAttr>? =
                     headBlock.takeIf { it.id == blockId }
-                override val spans: List<RichSpanRange<PlainSpanAttr>> = emptyList()
-                override fun spanById(spanId: SpanId): RichSpanRange<PlainSpanAttr>? = null
-                override fun spansAt(index: Int): List<RichSpanRange<PlainSpanAttr>> = emptyList()
-                override fun spansIn(range: IntRange): List<RichSpanRange<PlainSpanAttr>> = emptyList()
+                override val spans: List<SpanRange<PlainSpanAttr>> = emptyList()
+                override fun spanById(spanId: SpanId): SpanRange<PlainSpanAttr>? = null
+                override fun spansAt(index: Int): List<SpanRange<PlainSpanAttr>> = emptyList()
+                override fun spansIn(range: IntRange): List<SpanRange<PlainSpanAttr>> = emptyList()
                 override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
                     CaretAnchor(FugueId.HEAD, bias)
                 override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? = 0
@@ -521,7 +519,7 @@ val MetricBTreeTest by testSuite {
 
             // Variance check: RichTextRope<out Block, out Span> and BlockRope
             val covariantRope: RichTextRope<Any, Any> = dummyRichEditor
-            val baseRope: BlockRope<Any> = covariantRope
+            val baseRope: TextRope<Any> = covariantRope
             assertEquals("Hello", baseRope.text())
 
             dummyRichEditor.insert(Position(0, 5), " World", CaretBias.Left)
@@ -530,7 +528,7 @@ val MetricBTreeTest by testSuite {
             assertEquals("Hello", dummyRichEditor.text())
 
             // Verify TextEditor : TextRope
-            val dummyTextEditor: TextEditor = object : TextEditor {
+            val dummyTextEditor: TextEditor<Unit> = object : TextEditor<Unit> {
                 private val sb = StringBuilder("abc")
                 override val length: Int get() = sb.length
                 override val lineCount: Int get() = 1
@@ -557,7 +555,7 @@ val MetricBTreeTest by testSuite {
                     sb.deleteRange(range.first, range.last + 1)
                 }
             }
-            val textRopeRef: TextRope = dummyTextEditor
+            val textRopeRef: TextRope<Unit> = dummyTextEditor
             dummyTextEditor.replace(1..1, "XYZ")
             assertEquals("aXYZc", textRopeRef.text())
         }

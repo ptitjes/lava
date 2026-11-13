@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.editor.style
 
 import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.markdown.BlockWrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
@@ -114,12 +113,12 @@ public data class BlockStyledRuns(
  * Pluggable block styling strategy bridging `TextRope` (`Stage 1`) and `RichTextRope` (`Stages 2 &
  * 3`) in the shared virtualized block layout pipeline.
  */
-public fun interface BlockStyleProvider<in R : BlockRope<*>, in B : BlockRange<*>> {
+public fun interface BlockStyleProvider<in R : TextRope<*>, in B : BlockRange<*>> {
     public fun provideStyledRuns(rope: R, block: B): BlockStyledRuns
 }
 
 /** Default [BlockStyleProvider] for plain-text documents (`Stage 1`), producing unstyled runs. */
-public object PlainTextStyleProvider : BlockStyleProvider<TextRope, BlockRange<Unit>> {
-    override fun provideStyledRuns(rope: TextRope, block: BlockRange<Unit>): BlockStyledRuns =
+public object PlainTextStyleProvider : BlockStyleProvider<TextRope<Unit>, BlockRange<Unit>> {
+    override fun provideStyledRuns(rope: TextRope<Unit>, block: BlockRange<Unit>): BlockStyledRuns =
         BlockStyledRuns.EMPTY
 }

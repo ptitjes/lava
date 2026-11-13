@@ -240,7 +240,7 @@ val EphemeralPresenceChannelsTest by testSuite {
 
             val doc = handle.document
             @Suppress("UNCHECKED_CAST")
-            (doc as Document<*, TextRope, TextEditor>).edit {
+            (doc as Document<*, TextRope<Unit>, TextEditor<Unit>>).edit {
                 insert(0, "H")
             }
             doc.edit { insert(1, "i") }

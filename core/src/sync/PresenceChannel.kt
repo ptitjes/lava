@@ -5,7 +5,6 @@ import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -25,6 +24,7 @@ import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Room
+import kotlin.time.Clock
 
 /**
  * A cursor position in a document, represented as a Unicode caret index and an optional
@@ -39,7 +39,7 @@ public data class CursorPosition(
     val index: Int,
     val anchor: CaretAnchor? = null,
 ) {
-    public fun resolveIndex(rope: TextRope): Int =
+    public fun resolveIndex(rope: TextRope<Unit>): Int =
         anchor?.let { rope.resolveCaretAnchor(it) } ?: index.coerceIn(0, rope.length)
 }
 
@@ -59,10 +59,10 @@ public data class SelectionRange(
     val startAnchor: CaretAnchor? = null,
     val endAnchor: CaretAnchor? = null,
 ) {
-    public fun resolveStart(rope: TextRope): Int =
+    public fun resolveStart(rope: TextRope<Unit>): Int =
         startAnchor?.let { rope.resolveCaretAnchor(it) } ?: start.coerceIn(0, rope.length)
 
-    public fun resolveEnd(rope: TextRope): Int =
+    public fun resolveEnd(rope: TextRope<Unit>): Int =
         endAnchor?.let { rope.resolveCaretAnchor(it) } ?: end.coerceIn(0, rope.length)
 }
 

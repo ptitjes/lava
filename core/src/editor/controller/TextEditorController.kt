@@ -1,9 +1,7 @@
 package io.github.ptitjes.lava.core.editor.controller
 
-import io.github.ptitjes.lava.core.crdt.BlockEditor
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.Document
 import io.github.ptitjes.lava.core.crdt.DocumentCrdt
@@ -12,7 +10,6 @@ import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
 import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
-import io.github.ptitjes.lava.core.crdt.blockAt
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
@@ -23,9 +20,6 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.model.RopeImeCompositionState
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.PlainTextStyleProvider
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicLong
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +31,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * Callback allowing the Compose UI layer (`VisibleBlockLayoutRegistry`) to provide exact visual
@@ -68,8 +65,8 @@ public interface VisualNavigationDelegate {
 @OptIn(ExperimentalAtomicApi::class)
 public open class BaseEditorController<
     S : DocumentCrdt<S>,
-    R : BlockRope<*>,
-    E : BlockEditor<*>,
+    R : TextRope<*>,
+    E : TextEditor<*>,
     B : BlockRange<*>,
 >(
     public open val document: Document<S, R, E>,
@@ -850,7 +847,7 @@ public open class BaseEditorController<
         scope.cancel()
     }
 
-    protected fun findPreviousGraphemeOffset(rope: BlockRope<*>, index: Int): Int {
+    protected fun findPreviousGraphemeOffset(rope: TextRope<*>, index: Int): Int {
         if (index <= 0) return 0
         if (index >= 2 && rope[index - 1].isLowSurrogate() && rope[index - 2].isHighSurrogate()) {
             return index - 2
@@ -858,7 +855,7 @@ public open class BaseEditorController<
         return index - 1
     }
 
-    protected fun findNextGraphemeOffset(rope: BlockRope<*>, index: Int): Int {
+    protected fun findNextGraphemeOffset(rope: TextRope<*>, index: Int): Int {
         if (index >= rope.length) return rope.length
         if (
             index + 1 < rope.length &&
@@ -870,7 +867,7 @@ public open class BaseEditorController<
         return index + 1
     }
 
-    protected fun findWordJumpOffset(rope: BlockRope<*>, index: Int, direction: Int): Int {
+    protected fun findWordJumpOffset(rope: TextRope<*>, index: Int, direction: Int): Int {
         val len = rope.length
         var i = index.coerceIn(0, len)
         if (direction < 0) {
@@ -883,7 +880,7 @@ public open class BaseEditorController<
         return i
     }
 
-    protected fun computeWordRangeInRope(rope: BlockRope<*>, index: Int): IntRange {
+    protected fun computeWordRangeInRope(rope: TextRope<*>, index: Int): IntRange {
         val len = rope.length
         if (len == 0) return IntRange.EMPTY
         val clamped = index.coerceIn(0, (len - 1).coerceAtLeast(0))
@@ -904,14 +901,14 @@ public open class BaseEditorController<
  */
 public class TextEditorController(
     document: Text,
-    override val styleProvider: BlockStyleProvider<TextRope, BlockRange<Unit>> =
+    override val styleProvider: BlockStyleProvider<TextRope<Unit>, BlockRange<Unit>> =
         PlainTextStyleProvider,
     initialMode: EditorMode = EditorMode.Edit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     inlineActionBarDebounceMs: Long = 150L,
 ) :
-    BaseEditorController<TextCrdt, TextRope, TextEditor, BlockRange<Unit>>(
+    BaseEditorController<TextCrdt, TextRope<Unit>, TextEditor<Unit>, BlockRange<Unit>>(
         document = document,
         styleProvider = styleProvider,
         initialMode = initialMode,

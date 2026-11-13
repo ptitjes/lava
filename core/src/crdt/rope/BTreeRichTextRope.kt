@@ -3,9 +3,9 @@ package io.github.ptitjes.lava.core.crdt.rope
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.NoBlock
-import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.RichTextRope
+import io.github.ptitjes.lava.core.crdt.SpanRange
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.crdt.fugue.UndoableFugue
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
@@ -326,7 +326,7 @@ internal constructor(
     // Span Queries (O(log N + K))
     // -------------------------------------------------------------------------
 
-    override val spans: List<RichSpanRange<Span>>
+    override val spans: List<SpanRange<Span>>
         get() {
             val rootSummary = tree.summary
             val candidateIds = rootSummary.startSpanIds.intersect(rootSummary.endSpanIds)
@@ -334,7 +334,7 @@ internal constructor(
             return resolveCandidateSpans(candidateIds)
         }
 
-    override fun spanById(spanId: SpanId): RichSpanRange<Span>? {
+    override fun spanById(spanId: SpanId): SpanRange<Span>? {
         val rootSummary = tree.summary
         if (spanId !in rootSummary.startSpanIds || spanId !in rootSummary.endSpanIds) {
             return null
@@ -342,7 +342,7 @@ internal constructor(
         return resolveSpanByIdInternal(spanId)
     }
 
-    override fun spansAt(index: Int): List<RichSpanRange<Span>> {
+    override fun spansAt(index: Int): List<SpanRange<Span>> {
         if (index < 0 || index >= length) return emptyList()
         val firstEntityAtChar =
             if (index == 0) {
@@ -367,7 +367,7 @@ internal constructor(
         }
     }
 
-    override fun spansIn(range: IntRange): List<RichSpanRange<Span>> {
+    override fun spansIn(range: IntRange): List<SpanRange<Span>> {
         if (range.isEmpty()) return emptyList()
         val startChar = range.first.coerceAtLeast(0)
         val endInclusiveChar = range.last.coerceAtMost(length)
@@ -508,11 +508,11 @@ internal constructor(
         }
     }
 
-    private fun resolveSpanByIdInternal(spanId: SpanId): RichSpanRange<Span>? {
+    private fun resolveSpanByIdInternal(spanId: SpanId): SpanRange<Span>? {
         return resolveSpanByIdWithOrder(spanId)?.second
     }
 
-    private fun resolveSpanByIdWithOrder(spanId: SpanId): Pair<Int, RichSpanRange<Span>>? {
+    private fun resolveSpanByIdWithOrder(spanId: SpanId): Pair<Int, SpanRange<Span>>? {
         val payload = spanAttributes[spanId] ?: return null
         val startAnchor = findSpanAnchor(spanId, AnchorType.Start) ?: return null
         val endAnchor = findSpanAnchor(spanId, AnchorType.End) ?: return null
@@ -521,7 +521,7 @@ internal constructor(
         if (startEntityIdx > endEntityIdx || startChar > endChar) return null
 
         return startEntityIdx to
-            RichSpanRange(
+            SpanRange(
                 spanId = spanId,
                 start = startChar,
                 end = endChar,
@@ -530,9 +530,9 @@ internal constructor(
             )
     }
 
-    private fun resolveCandidateSpans(candidateIds: Set<SpanId>): List<RichSpanRange<Span>> {
+    private fun resolveCandidateSpans(candidateIds: Set<SpanId>): List<SpanRange<Span>> {
         if (candidateIds.isEmpty()) return emptyList()
-        val resolvedWithOrder = ArrayList<Pair<Int, RichSpanRange<Span>>>(candidateIds.size)
+        val resolvedWithOrder = ArrayList<Pair<Int, SpanRange<Span>>>(candidateIds.size)
         for (spanId in candidateIds) {
             val resolved = resolveSpanByIdWithOrder(spanId) ?: continue
             resolvedWithOrder.add(resolved)
