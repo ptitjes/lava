@@ -5,6 +5,9 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.document.text.MdDocumentTypeHandler
+import io.github.ptitjes.lava.core.document.text.MdLdDocumentTypeHandler
+import io.github.ptitjes.lava.core.document.text.TextDocumentTypeHandler
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 
 @ContributesTo(AppScope::class)
@@ -32,8 +35,8 @@ public class DocumentTypeRegistry(
     public companion object {
         private val ALL_HANDLERS: Map<String, DocumentTypeHandler<*>> = mapOf(
             DocTypeIds.TEXT to TextDocumentTypeHandler(),
-            DocTypeIds.MARKDOWN to MarkdownDocumentTypeHandler(),
-            DocTypeIds.MARKDOWN_LD to MdldDocumentTypeHandler(),
+            DocTypeIds.MARKDOWN to MdDocumentTypeHandler(),
+            DocTypeIds.MARKDOWN_LD to MdLdDocumentTypeHandler(),
         )
 
         public val INSTANCE: DocumentTypeRegistry = DocumentTypeRegistry()

@@ -1,12 +1,13 @@
-package io.github.ptitjes.lava.core.document
+package io.github.ptitjes.lava.core.document.text
 
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.document.text.MdRichText
-import io.github.ptitjes.lava.core.document.text.RichTextCrdt
+import io.github.ptitjes.lava.core.document.DocTypeKey
+import io.github.ptitjes.lava.core.document.DocumentProjectionData
+import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.text.md.MdBlock
 import io.github.ptitjes.lava.core.document.text.md.MdSpan
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
@@ -29,7 +30,7 @@ import us.tractat.kuilt.session.Room
 @ContributesIntoMap(AppScope::class, binding = binding<DocumentTypeHandler<*>>())
 @DocTypeKey(DocTypeIds.MARKDOWN)
 @Inject
-public class MarkdownDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
+public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
 
     override val docTypeId: String = DocTypeIds.MARKDOWN
     override val defaultFileExtension: String = "md"
