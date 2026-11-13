@@ -9,8 +9,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.document.DocTypeKey
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.text.MdRichText
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
@@ -20,6 +23,8 @@ import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistr
 import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownDocumentIcon
 
 @SingleIn(AppScope::class)
+@ContributesIntoMap(AppScope::class, binding = binding<DocumentStageAdapter>())
+@DocTypeKey(DocTypeIds.MARKDOWN)
 @Inject
 public class MarkdownDocumentStageAdapter : DocumentStageAdapter {
     override val docTypeId: String = DocTypeIds.MARKDOWN

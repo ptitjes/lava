@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 
 public object DefaultDocumentStageAdapters {
@@ -14,6 +14,12 @@ public object DefaultDocumentStageAdapters {
 
     public val ALL: List<DocumentStageAdapter> = listOf(TEXT, MARKDOWN, MARKDOWN_LD)
     public val ALL_SET: Set<DocumentStageAdapter> = setOf(TEXT, MARKDOWN, MARKDOWN_LD)
+    public val ALL_MAP: Map<String, DocumentStageAdapter> =
+        mapOf(
+            DocTypeIds.TEXT to TEXT,
+            DocTypeIds.MARKDOWN to MARKDOWN,
+            DocTypeIds.MARKDOWN_LD to MARKDOWN_LD,
+        )
 
     public fun getFor(
         docTypeId: String = DocTypeIds.MARKDOWN_LD,
@@ -32,39 +38,51 @@ public object DefaultDocumentStageAdapters {
         }
 }
 
-public interface DocumentStageRegistry {
-    public fun get(docTypeId: String): DocumentStageAdapter
-
-    public fun findByExtension(extension: String): DocumentStageAdapter?
-
-    public val all: List<DocumentStageAdapter>
+@ContributesTo(AppScope::class)
+public interface DocumentStageGraphModule {
+    @Multibinds(allowEmpty = true)
+    public fun documentStageAdapters(): Map<String, DocumentStageAdapter>
 }
 
+/**
+ * Registry resolving [DocumentStageAdapter] instances for document type IDs and file extensions.
+ */
 @SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class, binding = binding<DocumentStageRegistry>())
 @Inject
-public class DefaultDocumentStageRegistry(
-    adapters: Set<DocumentStageAdapter> = DefaultDocumentStageAdapters.ALL_SET,
-) : DocumentStageRegistry {
-
-    private val adapterMap: Map<String, DocumentStageAdapter> =
-        if (adapters.isEmpty()) {
-            DefaultDocumentStageAdapters.ALL.associateBy { it.docTypeId }
-        } else {
-            adapters.associateBy { it.docTypeId }
+public class DocumentStageRegistry(
+    private val stageAdapters: Map<String, DocumentStageAdapter> =
+        DefaultDocumentStageAdapters.ALL_MAP,
+) {
+    public fun adapterFor(
+        docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        stageController: StageEditorController? = null,
+    ): DocumentStageAdapter =
+        when (stageController) {
+            is StageEditorController.TextStage ->
+                stageAdapters[DocTypeIds.TEXT] ?: DefaultDocumentStageAdapters.TEXT
+            is StageEditorController.MarkdownStage ->
+                stageAdapters[DocTypeIds.MARKDOWN] ?: DefaultDocumentStageAdapters.MARKDOWN
+            is StageEditorController.MdLdStage ->
+                stageAdapters[DocTypeIds.MARKDOWN_LD] ?: DefaultDocumentStageAdapters.MARKDOWN_LD
+            null ->
+                stageAdapters[docTypeId]
+                    ?: stageAdapters[DocTypeIds.MARKDOWN_LD]
+                    ?: DefaultDocumentStageAdapters.MARKDOWN_LD
         }
 
-    override fun get(docTypeId: String): DocumentStageAdapter =
-        adapterMap[docTypeId]
-            ?: adapterMap[DocTypeIds.MARKDOWN_LD]
-            ?: DefaultDocumentStageAdapters.MARKDOWN_LD
+    public fun get(docTypeId: String): DocumentStageAdapter = adapterFor(docTypeId)
 
-    override fun findByExtension(extension: String): DocumentStageAdapter? =
-        adapterMap.values.firstOrNull { it.fileExtensions.contains(extension.lowercase()) }
+    public fun findByExtension(extension: String): DocumentStageAdapter? =
+        stageAdapters.values.firstOrNull { it.fileExtensions.contains(extension.lowercase()) }
 
-    override val all: List<DocumentStageAdapter> = adapterMap.values.toList()
+    public val all: List<DocumentStageAdapter>
+        get() =
+            if (stageAdapters.isNotEmpty()) stageAdapters.values.toList()
+            else DefaultDocumentStageAdapters.ALL
 
     public companion object {
-        public val INSTANCE: DocumentStageRegistry = DefaultDocumentStageRegistry()
+        public val INSTANCE: DocumentStageRegistry = DocumentStageRegistry()
     }
 }
+
+public typealias DefaultDocumentStageRegistry = DocumentStageRegistry

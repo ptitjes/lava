@@ -54,6 +54,11 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT))
             assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN))
             assertTrue(graph1.documentTypeHandlers.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN_LD))
+            assertNotNull(graph1.documentStageRegistry)
+            assertEquals(3, graph1.documentStageAdapters.size)
+            assertTrue(graph1.documentStageAdapters.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT))
+            assertTrue(graph1.documentStageAdapters.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN))
+            assertTrue(graph1.documentStageAdapters.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN_LD))
 
             // Modify state in graph1
             graph1.treeStore.createRoot("AlphaRoot", rootId = "root-alpha")

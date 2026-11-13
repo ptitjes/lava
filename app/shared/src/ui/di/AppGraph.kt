@@ -30,6 +30,8 @@ import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.TreeViewStateStore
 import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
 import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
+import io.github.ptitjes.lava.ui.screens.editor.DocumentStageAdapter
+import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
 import kotlinx.coroutines.CoroutineDispatcher
 import us.tractat.kuilt.core.Loom
 
@@ -43,6 +45,8 @@ public interface AppGraph : AutoCloseable {
     public val documentStore: DocumentStore
     public val documentTypeRegistry: DocumentTypeRegistry
     public val documentTypeHandlers: Map<String, DocumentTypeHandler<*>>
+    public val documentStageRegistry: DocumentStageRegistry
+    public val documentStageAdapters: Map<String, DocumentStageAdapter>
     public val searchQueryService: SearchQueryService
     public val identityStore: IdentityStore
     public val contactStore: ContactStore
