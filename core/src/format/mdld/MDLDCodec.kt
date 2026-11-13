@@ -5,8 +5,8 @@ import io.github.ptitjes.lava.core.crdt.LWWRegister
 import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
 import io.github.ptitjes.lava.core.crdt.ParsedRichSpan
 import io.github.ptitjes.lava.core.crdt.RichSpanRange
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
@@ -736,7 +736,7 @@ public object MDLDCodec {
             flavour = flavour,
             buildLeafBlock = { kind, wrappers, plainText ->
                 ParsedRichBlock(
-                    block = MdldBlock(markdown = BlockAttributes(kind = kind, wrappers = wrappers)),
+                    block = MdldBlock(markdown = MdBlock(kind = kind, wrappers = wrappers)),
                     plainText = plainText,
                     inlineSpans = emptyList(),
                 )
@@ -747,8 +747,8 @@ public object MDLDCodec {
                     block =
                         MdldBlock(
                             markdown =
-                                BlockAttributes(
-                                    kind = BlockKind.CodeBlock(cleanLang),
+                                MdBlock(
+                                    kind = MdBlockKind.CodeBlock(cleanLang),
                                     wrappers = wrappers,
                                 ),
                             ldRegister = LWWRegister(codeLd),
@@ -762,12 +762,12 @@ public object MDLDCodec {
                     extractMdldBlockAndInlines(
                         children = trimmedChildren,
                         sourceText = sourceText,
-                        isHeading = kind is BlockKind.Heading,
+                        isHeading = kind is MdBlockKind.Heading,
                     )
                 ParsedRichBlock(
                     block =
                         MdldBlock(
-                            markdown = BlockAttributes(kind = kind, wrappers = wrappers),
+                            markdown = MdBlock(kind = kind, wrappers = wrappers),
                             ldRegister = LWWRegister(blockLd),
                         ),
                     plainText = plain,
@@ -785,8 +785,8 @@ public object MDLDCodec {
                             block =
                                 MdldBlock(
                                     markdown =
-                                        BlockAttributes(
-                                            kind = BlockKind.Paragraph,
+                                        MdBlock(
+                                            kind = MdBlockKind.Paragraph,
                                             wrappers = wrappers,
                                         ),
                                     prefixRegister =
@@ -1160,14 +1160,16 @@ internal fun MdldRichTextEditor.insertMdld(
         index = index,
         parsedBlocks = parsedBlocks,
         isEmptyDefaultBlock = {
-            it.kind == BlockKind.Paragraph &&
+            it.kind == MdBlockKind.Paragraph &&
                 it.wrappers.isEmpty() &&
                 it.ld == null &&
                 it.prefixDeclaration == null
         },
         mergeFirstBlockWhenNonEmpty = { existing, incoming ->
             val nextKind =
-                if (existing.kind == BlockKind.Paragraph && incoming.kind != BlockKind.Paragraph) {
+                if (
+                    existing.kind == MdBlockKind.Paragraph && incoming.kind != MdBlockKind.Paragraph
+                ) {
                     incoming.kind
                 } else {
                     null

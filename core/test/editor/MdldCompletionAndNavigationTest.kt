@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.core.editor
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -337,7 +337,7 @@ val MdldCompletionAndNavigationTest by testSuite {
             assertTrue(ctrl.rope.value.blockCount >= 4)
             val headingBlock =
                 ctrl.rope.value.blocks.firstOrNull {
-                    it.attributes.kind == BlockKind.Heading(2) &&
+                    it.attributes.kind == MdBlockKind.Heading(2) &&
                         it.attributes.ld?.iri == "ex:sec2"
                 }
             assertNotNull(headingBlock)

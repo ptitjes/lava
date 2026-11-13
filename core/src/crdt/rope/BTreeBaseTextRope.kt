@@ -2,9 +2,9 @@ package io.github.ptitjes.lava.core.crdt.rope
 
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
+import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.Position
-import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import us.tractat.kuilt.crdt.Fugue
@@ -49,13 +49,13 @@ internal interface BaseTextMetric {
 internal abstract class BTreeBaseTextRope<
     E : BaseTextEntity<E>,
     M : BaseTextMetric,
-    out R : BlockRange,
-    Self : BTreeBaseTextRope<E, M, R, Self>,
+    out Block,
+    Self : BTreeBaseTextRope<E, M, Block, Self>,
 >(
     internal val tree: MetricBTree<E, M>,
     internal val idToTag: Map<FugueId, Double> = emptyMap(),
     internal val compactPositions: Map<FugueId, FugueId> = emptyMap(),
-) : TextRope, CharSequence {
+) : BlockRope<Block>, CharSequence {
 
     /** Total number of `baseSequence` entities (including tombstones). */
     val entityCount: Int
@@ -76,15 +76,22 @@ internal abstract class BTreeBaseTextRope<
         compactPositions: Map<FugueId, FugueId>,
     ): Self
 
-    /**
-     * Construct the concrete block range instance [R] for `(id, blockIndex, charRange, lineRange)`.
-     */
-    protected abstract fun createBlockRange(
+    /** Lookup the block-level attributes [Block] for [blockId]. */
+    protected abstract fun blockAttributesFor(blockId: BlockId): Block
+
+    private fun createBlockRange(
         id: BlockId,
         blockIndex: Int,
         charRange: IntRange,
         lineRange: IntRange,
-    ): R
+    ): BlockRange<Block> =
+        BlockRange(
+            id = id,
+            blockIndex = blockIndex,
+            charRange = charRange,
+            lineRange = lineRange,
+            attributes = blockAttributesFor(id),
+        )
 
     /**
      * Lookup the `entityIndex` of the block-splitting entity that opens [blockId], or `-1` if not
@@ -408,7 +415,7 @@ internal abstract class BTreeBaseTextRope<
         return startCharIdx..<endExclusiveCharIdx
     }
 
-    override val blocks: List<R> by
+    override val blocks: List<BlockRange<Block>> by
         lazy(LazyThreadSafetyMode.PUBLICATION) {
             computeBlocks()
         }
@@ -418,9 +425,9 @@ internal abstract class BTreeBaseTextRope<
             if (tree.isEmpty()) setOf(BlockId.HEAD)
             else setOf(BlockId.HEAD) + tree.summary.openedBlockIds
 
-    private fun computeBlocks(): List<R> {
+    private fun computeBlocks(): List<BlockRange<Block>> {
         val count = blockCount
-        val result = ArrayList<R>(count)
+        val result = ArrayList<BlockRange<Block>>(count)
         var currentBlockId = BlockId.HEAD
         var currentBlockIndex = 0
         var currentStartChar = 0
@@ -462,7 +469,7 @@ internal abstract class BTreeBaseTextRope<
         return result
     }
 
-    override fun blockByIndex(blockIndex: Int): R {
+    override fun blockByIndex(blockIndex: Int): BlockRange<Block> {
         if (blockIndex !in 0..<blockCount) {
             throw IndexOutOfBoundsException(
                 "Block index $blockIndex out of bounds for blockCount $blockCount",
@@ -498,7 +505,7 @@ internal abstract class BTreeBaseTextRope<
         )
     }
 
-    override fun blockAt(index: Int): R {
+    override fun blockAt(index: Int): BlockRange<Block> {
         if (index !in 0..length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
@@ -511,9 +518,7 @@ internal abstract class BTreeBaseTextRope<
         return blockByIndex(blockIndex)
     }
 
-    override fun blockAt(position: Position): R = blockAt(positionToIndex(position))
-
-    override fun blockById(blockId: BlockId): R? {
+    override fun blockById(blockId: BlockId): BlockRange<Block>? {
         if (blockId == BlockId.HEAD) {
             return blockByIndex(0)
         }
@@ -537,7 +542,7 @@ internal abstract class BTreeBaseTextRope<
         blockIndex: Int,
         startCharIdx: Int,
         startLineIdx: Int,
-    ): R {
+    ): BlockRange<Block> {
         val endExclusiveCharIdx: Int
         val endInclusiveLineIdx: Int
         if (blockIndex == blockCount - 1) {

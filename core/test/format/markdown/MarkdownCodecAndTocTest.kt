@@ -3,13 +3,12 @@ package io.github.ptitjes.lava.core.format.markdown
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.Position
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
-import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
+import io.github.ptitjes.lava.core.crdt.markdown.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -54,11 +53,11 @@ val MarkdownCodecAndTocTest by testSuite {
             // 5: Paragraph (Blockquote, same WrapperId) "Quoted paragraph 2"
             // 6: Paragraph (Callout(Warning)) "Careful with concurrent mutations"
             assertEquals(7, rope.blockCount)
-            assertEquals(BlockKind.Heading(1), rope.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), rope.blockByIndex(0).attributes.kind)
             assertEquals("Main Heading", rope.text(rope.blockByIndex(0).charRange))
 
             val p1 = rope.blockByIndex(1)
-            assertEquals(BlockKind.Paragraph, p1.attributes.kind)
+            assertEquals(MdBlockKind.Paragraph, p1.attributes.kind)
             assertTrue(rope.text(p1.charRange).contains("\nSecond soft-wrapped line"))
 
             val stylesInP1 = rope.spansIn(p1.charRange).map { it.payload.style }
@@ -70,26 +69,26 @@ val MarkdownCodecAndTocTest by testSuite {
             assertTrue(stylesInP1.any { it is MdSpanStyle.Link && it.url == "https://lava.dev" && it.title == "Title" })
 
             val codeBlock = rope.blockByIndex(2)
-            assertEquals(BlockKind.CodeBlock("kotlin"), codeBlock.attributes.kind)
+            assertEquals(MdBlockKind.CodeBlock("kotlin"), codeBlock.attributes.kind)
             assertEquals("fun greet(): String {\n    return \"Hello\"\n}", rope.text(codeBlock.charRange))
 
-            assertEquals(BlockKind.HorizontalRule, rope.blockByIndex(3).attributes.kind)
+            assertEquals(MdBlockKind.HorizontalRule, rope.blockByIndex(3).attributes.kind)
 
             val q1 = rope.blockByIndex(4)
             val q2 = rope.blockByIndex(5)
-            assertTrue(q1.attributes.wrappers.single() is BlockWrapper.Blockquote)
+            assertTrue(q1.attributes.wrappers.single() is MdBlockWrapper.Blockquote)
             assertEquals(q1.attributes.wrappers.single().id, q2.attributes.wrappers.single().id)
 
             val calloutBlock = rope.blockByIndex(6)
-            val calloutWrapper = calloutBlock.attributes.wrappers.single() as BlockWrapper.Callout
-            assertEquals(BlockCalloutKind.Warning, calloutWrapper.kind)
+            val calloutWrapper = calloutBlock.attributes.wrappers.single() as MdBlockWrapper.Callout
+            assertEquals(MdCalloutKind.Warning, calloutWrapper.kind)
 
             // Serialize back and re-parse -> structural equivalence
             val serialized = MarkdownCodec.serialize(rope)
             val reparsed = MarkdownCodec.parse("peer-b", serialized)
-            assertEquals(rope.text(), reparsed.text())
-            assertEquals(rope.blocks.map { it.attributes.kind }, reparsed.blocks.map { it.attributes.kind })
-            assertEquals(rope.spans.map { it.start to (it.end to it.payload.style) }, reparsed.spans.map { it.start to (it.end to it.payload.style) })
+            assertEquals(rope.text(), reparsed.currentRope.text())
+            assertEquals(rope.blocks.map { it.attributes.kind }, reparsed.currentRope.blocks.map { it.attributes.kind })
+            assertEquals(rope.spans.map { it.start to (it.end to it.payload.style) }, reparsed.currentRope.spans.map { it.start to (it.end to it.payload.style) })
         }
 
         test("round-trips multi-paragraph and multi-block list items sharing WrapperId equivalence classes.") {
@@ -117,30 +116,30 @@ val MarkdownCodecAndTocTest by testSuite {
             assertTrue(projections[0].opensContainerAt(0))
             assertTrue(projections[1].continuesContainerAt(0))
             assertTrue(projections[2].continuesContainerAt(0))
-            assertEquals(BlockKind.CodeBlock("bash"), rope.blockByIndex(2).attributes.kind)
+            assertEquals(MdBlockKind.CodeBlock("bash"), rope.blockByIndex(2).attributes.kind)
 
             // Block 3 is the second bullet item with a distinct WrapperId
             assertTrue(projections[3].opensContainerAt(0))
 
             // Blocks 4, 5 are ordered items
-            val ord1 = rope.blockByIndex(4).attributes.wrappers.single() as BlockWrapper.ListItem
-            val ord2 = rope.blockByIndex(5).attributes.wrappers.single() as BlockWrapper.ListItem
-            assertEquals(BlockListKind.Ordered, ord1.kind)
-            assertEquals(BlockListKind.Ordered, ord2.kind)
+            val ord1 = rope.blockByIndex(4).attributes.wrappers.single() as MdBlockWrapper.ListItem
+            val ord2 = rope.blockByIndex(5).attributes.wrappers.single() as MdBlockWrapper.ListItem
+            assertEquals(MdListKind.Ordered, ord1.kind)
+            assertEquals(MdListKind.Ordered, ord2.kind)
             assertTrue(projections[4].opensContainerAt(0))
             assertTrue(projections[5].opensContainerAt(0))
 
             // Blocks 6, 7 are task items
-            val task1 = rope.blockByIndex(6).attributes.wrappers.single() as BlockWrapper.ListItem
-            val task2 = rope.blockByIndex(7).attributes.wrappers.single() as BlockWrapper.ListItem
+            val task1 = rope.blockByIndex(6).attributes.wrappers.single() as MdBlockWrapper.ListItem
+            val task2 = rope.blockByIndex(7).attributes.wrappers.single() as MdBlockWrapper.ListItem
             assertEquals(false, task1.checked)
             assertEquals(true, task2.checked)
 
             // Round-trip serialization preserves multi-block list item WrapperId grouping
             val serialized = MarkdownCodec.serialize(rope)
             val reparsed = MarkdownCodec.parse("peer-b", serialized)
-            val reparsedProj = WrapperProjection.project(reparsed.blocks.map { it.attributes })
-            assertEquals(rope.blockCount, reparsed.blockCount)
+            val reparsedProj = WrapperProjection.project(reparsed.currentRope.blocks.map { it.attributes })
+            assertEquals(rope.blockCount, reparsed.currentRope.blockCount)
             assertTrue(reparsedProj[0].opensContainerAt(0))
             assertTrue(reparsedProj[1].continuesContainerAt(0))
             assertTrue(reparsedProj[2].continuesContainerAt(0))
@@ -155,14 +154,14 @@ val MarkdownCodecAndTocTest by testSuite {
             doc.edit(coalesce = false) {
                 insertMarkdown(6, "**Bold** middle\n\n## Subheading")
             }
-            assertEquals(2, doc.blockCount)
-            assertEquals("BeforeBold middle", doc.text(doc.blockByIndex(0).charRange))
-            assertEquals("SubheadingAfter", doc.text(doc.blockByIndex(1).charRange))
-            assertEquals(BlockKind.Heading(2), doc.blockByIndex(1).attributes.kind)
-            assertEquals(1, doc.spans.size)
-            assertEquals(6, doc.spans[0].start)
-            assertEquals(10, doc.spans[0].end)
-            assertEquals(MdSpanStyle.Bold, doc.spans[0].payload.style)
+            assertEquals(2, doc.currentRope.blockCount)
+            assertEquals("BeforeBold middle", doc.currentRope.text(doc.currentRope.blockByIndex(0).charRange))
+            assertEquals("SubheadingAfter", doc.currentRope.text(doc.currentRope.blockByIndex(1).charRange))
+            assertEquals(MdBlockKind.Heading(2), doc.currentRope.blockByIndex(1).attributes.kind)
+            assertEquals(1, doc.currentRope.spans.size)
+            assertEquals(6, doc.currentRope.spans[0].start)
+            assertEquals(10, doc.currentRope.spans[0].end)
+            assertEquals(MdSpanStyle.Bold, doc.currentRope.spans[0].payload.style)
         }
     }
 

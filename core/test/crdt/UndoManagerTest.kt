@@ -167,33 +167,33 @@ val UndoManagerTest by testSuite {
                 seqA.edit { insert(length, ch.toString()) }
             }
             seqB.piece(seqA.currentState)
-            assertEquals("hello", seqB.text())
+            assertEquals("hello", seqB.currentRope.text())
 
             // Peer B deletes "ll"
             seqB.edit { delete(2..2) } // removes first 'l'
             seqB.edit { delete(2..2) } // removes second 'l'
-            assertEquals("heo", seqB.text())
+            assertEquals("heo", seqB.currentRope.text())
 
             // Concurrently Peer A types " world"
             for (ch in " world") {
                 seqA.edit { insert(length, ch.toString()) }
             }
-            assertEquals("hello world", seqA.text())
+            assertEquals("hello world", seqA.currentRope.text())
 
             // Sync
             seqA.piece(seqB.currentState)
             seqB.piece(seqA.currentState)
-            assertEquals("heo world", seqA.text())
-            assertEquals("heo world", seqB.text())
+            assertEquals("heo world", seqA.currentRope.text())
+            assertEquals("heo world", seqB.currentRope.text())
 
             // Peer B undos deletion
             assertTrue(seqB.undo())
-            assertEquals("hello world", seqB.text())
+            assertEquals("hello world", seqB.currentRope.text())
 
             // Sync to Peer A
             seqA.piece(seqB.currentState)
-            assertEquals("hello world", seqA.text())
-            assertEquals("hello world", seqB.text())
+            assertEquals("hello world", seqA.currentRope.text())
+            assertEquals("hello world", seqB.currentRope.text())
         }
 
         test("concurrent deletions from multiple peers require all peers to undo before character revives.") {
@@ -209,22 +209,22 @@ val UndoManagerTest by testSuite {
 
             seqA.piece(seqB.currentState)
             seqB.piece(seqA.currentState)
-            assertEquals("", seqA.text())
-            assertEquals("", seqB.text())
+            assertEquals("", seqA.currentRope.text())
+            assertEquals("", seqB.currentRope.text())
 
             // Peer A undos deletion — but Peer B's deletion is still active
             assertTrue(seqA.undo())
-            assertEquals("", seqA.text()) // still deleted because Peer B deletion is still active
+            assertEquals("", seqA.currentRope.text()) // still deleted because Peer B deletion is still active
 
             seqB.piece(seqA.currentState)
-            assertEquals("", seqB.text())
+            assertEquals("", seqB.currentRope.text())
 
             // Now Peer B also undos deletion
             assertTrue(seqB.undo())
-            assertEquals("X", seqB.text())
+            assertEquals("X", seqB.currentRope.text())
 
             seqA.piece(seqB.currentState)
-            assertEquals("X", seqA.text())
+            assertEquals("X", seqA.currentRope.text())
         }
     }
 
@@ -234,10 +234,10 @@ val UndoManagerTest by testSuite {
             doc.edit { insert(0, "H") }
             doc.edit { insert(1, "i") }
             doc.flushActiveGroup()
-            assertEquals("Hi", doc.text())
+            assertEquals("Hi", doc.currentRope.text())
 
             assertTrue(doc.undo())
-            assertEquals("", doc.text())
+            assertEquals("", doc.currentRope.text())
         }
 
         test("redoing restores the undone text.") {
@@ -247,10 +247,10 @@ val UndoManagerTest by testSuite {
             doc.flushActiveGroup()
 
             doc.undo()
-            assertEquals("", doc.text())
+            assertEquals("", doc.currentRope.text())
 
             assertTrue(doc.redo())
-            assertEquals("Hi", doc.text())
+            assertEquals("Hi", doc.currentRope.text())
         }
 
         test("new local edits clear the redo stack.") {

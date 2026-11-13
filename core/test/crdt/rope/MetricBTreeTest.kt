@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.crdt.rope
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.BlockRange
+import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.Position
 import io.github.ptitjes.lava.core.crdt.RichBlockRange
@@ -11,6 +12,8 @@ import io.github.ptitjes.lava.core.crdt.RichTextEditor
 import io.github.ptitjes.lava.core.crdt.RichTextRope
 import io.github.ptitjes.lava.core.crdt.TextEditor
 import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.crdt.delete
+import io.github.ptitjes.lava.core.crdt.insert
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
@@ -487,37 +490,23 @@ val MetricBTreeTest by testSuite {
                 override val blocks: List<RichBlockRange<PlainBlockAttr>> get() = listOf(headBlock)
                 override fun blockByIndex(blockIndex: Int): RichBlockRange<PlainBlockAttr> = headBlock
                 override fun blockAt(index: Int): RichBlockRange<PlainBlockAttr> = headBlock
-                override fun blockAt(position: Position): RichBlockRange<PlainBlockAttr> = headBlock
                 override fun blockById(blockId: BlockId): RichBlockRange<PlainBlockAttr>? =
                     headBlock.takeIf { it.id == blockId }
                 override val spans: List<RichSpanRange<PlainSpanAttr>> = emptyList()
                 override fun spanById(spanId: SpanId): RichSpanRange<PlainSpanAttr>? = null
                 override fun spansAt(index: Int): List<RichSpanRange<PlainSpanAttr>> = emptyList()
-                override fun spansAt(position: Position): List<RichSpanRange<PlainSpanAttr>> = emptyList()
                 override fun spansIn(range: IntRange): List<RichSpanRange<PlainSpanAttr>> = emptyList()
                 override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
                     CaretAnchor(FugueId.HEAD, bias)
-                override fun resolveCaretAnchor(anchor: CaretAnchor): Int = 0
+                override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? = 0
 
                 override fun insert(index: Int, text: CharSequence, bias: CaretBias) {
                     content.insert(index, text)
                 }
-                override fun insert(position: Position, text: CharSequence, bias: CaretBias) {
-                    insert(positionToIndex(position), text, bias)
-                }
                 override fun delete(range: IntRange) {
                     content.deleteRange(range.first, range.last + 1)
                 }
-                override fun delete(position: Position, count: Int) {
-                    val start = positionToIndex(position)
-                    delete(start..<(start + count))
-                }
-                override fun replace(range: IntRange, text: CharSequence, bias: CaretBias) {
-                    delete(range)
-                    insert(range.first, text, bias)
-                }
                 override fun splitBlock(index: Int, newBlockAttributes: PlainBlockAttr): BlockId = BlockId.HEAD
-                override fun splitBlock(position: Position, newBlockAttributes: PlainBlockAttr): BlockId = BlockId.HEAD
                 override fun joinBlock(blockId: BlockId): Boolean = false
                 override fun updateBlock(blockId: BlockId, attributes: PlainBlockAttr): Boolean = true
                 override fun addSpan(
@@ -530,9 +519,9 @@ val MetricBTreeTest by testSuite {
                 override fun updateSpan(spanId: SpanId, attributes: PlainSpanAttr): Boolean = false
             }
 
-            // Variance check: RichTextRope<out Block, out Span> and Rope
+            // Variance check: RichTextRope<out Block, out Span> and BlockRope
             val covariantRope: RichTextRope<Any, Any> = dummyRichEditor
-            val baseRope: TextRope = covariantRope
+            val baseRope: BlockRope<Any> = covariantRope
             assertEquals("Hello", baseRope.text())
 
             dummyRichEditor.insert(Position(0, 5), " World", CaretBias.Left)
@@ -553,31 +542,19 @@ val MetricBTreeTest by testSuite {
                 override fun indexToPosition(index: Int): Position = Position(0, index)
                 override fun positionToIndex(position: Position): Int = position.column
                 override fun lineRange(line: Int): IntRange = 0..<length
-                override val blocks: List<BlockRange>
+                override val blocks: List<BlockRange<Unit>>
                     get() = listOf(BlockRange(BlockId.HEAD, 0, 0..<length, 0..0))
-                override fun blockByIndex(blockIndex: Int): BlockRange = blocks[0]
-                override fun blockAt(index: Int): BlockRange = blocks[0]
-                override fun blockAt(position: Position): BlockRange = blocks[0]
-                override fun blockById(blockId: BlockId): BlockRange? = blocks[0].takeIf { it.id == blockId }
+                override fun blockByIndex(blockIndex: Int): BlockRange<Unit> = blocks[0]
+                override fun blockAt(index: Int): BlockRange<Unit> = blocks[0]
+                override fun blockById(blockId: BlockId): BlockRange<Unit>? = blocks[0].takeIf { it.id == blockId }
                 override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
                     CaretAnchor(FugueId.HEAD, bias)
-                override fun resolveCaretAnchor(anchor: CaretAnchor): Int = 0
+                override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? = 0
                 override fun insert(index: Int, text: CharSequence) {
                     sb.insert(index, text)
                 }
-                override fun insert(position: Position, text: CharSequence) {
-                    insert(positionToIndex(position), text)
-                }
                 override fun delete(range: IntRange) {
                     sb.deleteRange(range.first, range.last + 1)
-                }
-                override fun delete(position: Position, count: Int) {
-                    val idx = positionToIndex(position)
-                    delete(idx..<(idx + count))
-                }
-                override fun replace(range: IntRange, text: CharSequence) {
-                    delete(range)
-                    insert(range.first, text)
                 }
             }
             val textRopeRef: TextRope = dummyTextEditor

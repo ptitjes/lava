@@ -40,8 +40,7 @@ val DocumentTest by testSuite {
 
             assertEquals("", docA.state.value.text())
             assertEquals("", docA.currentRope.text())
-            assertEquals("", docA.text())
-            assertEquals(0, docA.length)
+            assertEquals(0, docA.currentRope.length)
 
             // Local insert via transactional edit
             docA.edit {
@@ -52,8 +51,7 @@ val DocumentTest by testSuite {
             assertEquals("Hi", docA.state.value.text())
             assertEquals("Hi", docA.rope.value.text())
             assertEquals("Hi", docA.currentRope.text())
-            assertEquals("Hi", docA.text())
-            assertEquals(2, docA.length)
+            assertEquals(2, docA.currentRope.length)
 
             // Undo
             assertTrue(docA.undo())
@@ -70,8 +68,8 @@ val DocumentTest by testSuite {
                 insert(0, "Yo")
             }
             docA.piece(docB.currentState)
-            assertEquals(true, docA.text().contains("Yo"))
-            assertEquals(docA.text(), docA.currentRope.text())
+            assertEquals(true, docA.currentRope.text().contains("Yo"))
+            assertEquals(docA.state.value.text(), docA.currentRope.text())
 
             yield()
 
@@ -86,13 +84,13 @@ val DocumentTest by testSuite {
             val doc = RichText<DummyPayload>("peer-rt")
 
             assertEquals("", doc.state.value.text())
-            assertEquals(0, doc.length)
+            assertEquals(0, doc.currentRope.length)
 
             doc.edit {
                 insert(0, "Hello")
             }
-            assertEquals("Hello", doc.text())
-            assertEquals(5, doc.length)
+            assertEquals("Hello", doc.currentRope.text())
+            assertEquals(5, doc.currentRope.length)
 
             doc.edit {
                 addSpan(
@@ -104,7 +102,7 @@ val DocumentTest by testSuite {
             }
 
             // Spans are queryable via SpanId and visible character coordinates only
-            val span = doc.spanById(SpanId("span-1"))
+            val span = doc.currentRope.spanById(SpanId("span-1"))
             assertEquals(0, span?.start)
             assertEquals(5, span?.end)
             assertEquals(DummyPayload("bold"), span?.payload)
@@ -114,19 +112,19 @@ val DocumentTest by testSuite {
                 updateSpan(SpanId("span-1"), DummyPayload("bold-italic"))
             }
             assertTrue(updated)
-            assertEquals(DummyPayload("bold-italic"), doc.spanById(SpanId("span-1"))?.payload)
+            assertEquals(DummyPayload("bold-italic"), doc.currentRope.spanById(SpanId("span-1"))?.payload)
 
             // Delete anchor pair
             val removed = doc.edit {
                 removeSpan(SpanId("span-1"))
             }
             assertTrue(removed)
-            assertEquals(null, doc.spanById(SpanId("span-1")))
+            assertEquals(null, doc.currentRope.spanById(SpanId("span-1")))
 
             // Undo restores the span
             assertTrue(doc.undo())
-            assertEquals(0, doc.spanById(SpanId("span-1"))?.start)
-            assertEquals(5, doc.spanById(SpanId("span-1"))?.end)
+            assertEquals(0, doc.currentRope.spanById(SpanId("span-1"))?.start)
+            assertEquals(5, doc.currentRope.spanById(SpanId("span-1"))?.end)
         }
 
         test("Transact and edit(coalesce = true/false) group multiple edits into a single atomic undo unit and single Patch emission.") {
@@ -144,17 +142,14 @@ val DocumentTest by testSuite {
             }
             yield()
 
-            assertEquals("First Second Third", doc.text())
             assertEquals("First Second Third", doc.currentRope.text())
             assertEquals(1, doc.undoStackDepth())
             assertEquals(1, patches.size)
 
             assertTrue(doc.undo())
-            assertEquals("", doc.text())
             assertEquals("", doc.currentRope.text())
 
             assertTrue(doc.redo())
-            assertEquals("First Second Third", doc.text())
             assertEquals("First Second Third", doc.currentRope.text())
 
             job.cancel()

@@ -1,11 +1,11 @@
 package io.github.ptitjes.lava.core.storage
 
+import io.github.ptitjes.lava.core.crdt.BlockEditor
+import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.Document
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
-import io.github.ptitjes.lava.core.crdt.TextEditor
-import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
@@ -36,7 +36,7 @@ public suspend fun Text.save(store: DurableStore, docId: String): PersistedDocum
     val frontierKey = DurableStoreKeys.docFrontier(docId)
 
     val contentBytes = TextCrdt.encode(currentState)
-    val txt = text()
+    val txt = currentRope.text()
     val textBytes = txt.encodeToByteArray()
     val frontierBytes =
         Cbor.encodeToByteArray(VersionVector.serializer(), currentState.causalFloor())
@@ -100,7 +100,7 @@ public suspend fun MdRichText.saveMd(
     store: DurableStore,
     docId: String,
 ): PersistedDocumentSnapshot {
-    val bytes = encode(MdBlock.serializer(), MdSpan.serializer())
+    val bytes = RichTextCrdt.encode(currentState, MdBlock.serializer(), MdSpan.serializer())
     val mdText = MarkdownCodec.serialize(currentRope)
     val plainText = currentRope.text()
     store.write(DurableStoreKeys.docContent(docId), bytes)
@@ -172,7 +172,7 @@ public suspend fun MdldRichText.saveMdld(
     store: DurableStore,
     docId: String,
 ): PersistedDocumentSnapshot {
-    val bytes = encode(MdldBlock.serializer(), MdldSpan.serializer())
+    val bytes = RichTextCrdt.encode(currentState, MdldBlock.serializer(), MdldSpan.serializer())
     val mdldText = MDLDCodec.serialize(currentRope)
     val plainText = currentRope.text()
     store.writeAtomically(DurableStoreKeys.docContent(docId), bytes)
@@ -248,7 +248,7 @@ public suspend fun loadDocumentByType(
     docId: String,
     docTypeId: String,
     replicaId: String,
-): Document<*, TextRope, out TextEditor>? =
+): Document<*, BlockRope<*>, out BlockEditor<*>>? =
     when (docTypeId) {
         DocTypeIds.TEXT -> loadTextDocument(store, docId, replicaId)
         DocTypeIds.MARKDOWN -> loadMdDocument(store, docId, ReplicaId(replicaId))
@@ -258,7 +258,7 @@ public suspend fun loadDocumentByType(
 /** Save any prose [Document] to [store] according to its [docTypeId]. */
 @Suppress("UNCHECKED_CAST")
 public suspend fun saveDocumentByType(
-    document: Document<*, TextRope, out TextEditor>,
+    document: Document<*, BlockRope<*>, out BlockEditor<*>>,
     docTypeId: String,
     store: DurableStore,
     docId: String,

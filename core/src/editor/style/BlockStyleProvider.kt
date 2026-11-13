@@ -1,9 +1,10 @@
 package io.github.ptitjes.lava.core.editor.style
 
 import io.github.ptitjes.lava.core.crdt.BlockRange
+import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.TextRope
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapperProjection
+import io.github.ptitjes.lava.core.crdt.markdown.BlockWrapperProjection
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
 import kotlinx.serialization.KSerializer
@@ -94,7 +95,7 @@ public data class SemanticPillDecoration(
  */
 @Serializable
 public data class BlockStyledRuns(
-    public val blockKind: BlockKind = BlockKind.Paragraph,
+    public val blockKind: MdBlockKind = MdBlockKind.Paragraph,
     public val wrapperProjection: BlockWrapperProjection? = null,
     public val orderedItemNumber: Int? = null,
     public val inlineRuns: List<InlineStyleRun> = emptyList(),
@@ -113,12 +114,12 @@ public data class BlockStyledRuns(
  * Pluggable block styling strategy bridging `TextRope` (`Stage 1`) and `RichTextRope` (`Stages 2 &
  * 3`) in the shared virtualized block layout pipeline.
  */
-public fun interface BlockStyleProvider<in R : TextRope, in B : BlockRange> {
+public fun interface BlockStyleProvider<in R : BlockRope<*>, in B : BlockRange<*>> {
     public fun provideStyledRuns(rope: R, block: B): BlockStyledRuns
 }
 
 /** Default [BlockStyleProvider] for plain-text documents (`Stage 1`), producing unstyled runs. */
-public object PlainTextStyleProvider : BlockStyleProvider<TextRope, BlockRange> {
-    override fun provideStyledRuns(rope: TextRope, block: BlockRange): BlockStyledRuns =
+public object PlainTextStyleProvider : BlockStyleProvider<TextRope, BlockRange<Unit>> {
+    override fun provideStyledRuns(rope: TextRope, block: BlockRange<Unit>): BlockStyledRuns =
         BlockStyledRuns.EMPTY
 }

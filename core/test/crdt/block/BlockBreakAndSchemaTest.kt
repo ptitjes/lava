@@ -8,6 +8,13 @@ import io.github.ptitjes.lava.core.crdt.QuiltedPayload
 import io.github.ptitjes.lava.core.crdt.RichText
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.StylePayload
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
+import io.github.ptitjes.lava.core.crdt.markdown.WrapperId
+import io.github.ptitjes.lava.core.crdt.markdown.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
@@ -50,8 +57,8 @@ val BlockBreakAndSchemaTest by testSuite {
             val (seq1, breakOp) = seq.insertAt(ReplicaId("peer-a"), 0, RichTextItem.BlockBreak)
             seq = seq1
 
-            val encodedBreakOp = RichText.encodeOp(breakOp)
-            val decodedBreakOp = RichText.decodeOp(encodedBreakOp)
+            val encodedBreakOp = RichTextCrdt.encodeOp(breakOp)
+            val decodedBreakOp = RichTextCrdt.decodeOp(encodedBreakOp)
             assertEquals(breakOp, decodedBreakOp)
 
             // Verify full RichTextCrdt state containing Text, Anchor, and BlockBreak round-trips through CBOR
@@ -74,9 +81,8 @@ val BlockBreakAndSchemaTest by testSuite {
             seqWithBlock = seqWithBlock.insertAt(ReplicaId("peer-a"), 0, RichTextItem.BlockBreak).first
             val rt = RichText(
                 replicaId = "peer-a",
-                initialFugue = seqWithBlock,
+                initialState = RichTextCrdt(baseSequence = seqWithBlock),
                 defaultBlockAttributes = NoBlock,
-                initialSpanAttributes = AttributeMap.empty<SpanId, QuiltedPayload>(),
             )
             rt.edit {
                 insert(1, "X")
@@ -86,7 +92,7 @@ val BlockBreakAndSchemaTest by testSuite {
                     RichTextItem.BlockBreak,
                     RichTextItem.Text('X'),
                 ),
-                rt.baseSequence.toList(),
+                rt.currentState.baseSequence.toList(),
             )
         }
     }
@@ -176,8 +182,8 @@ val BlockBreakAndSchemaTest by testSuite {
         }
     }
 
-    testSuite("Compound block schema: WrapperId, BlockKind, BlockWrapper, and BlockAttributes") {
-        test("merges BlockAttributes deterministically via LWW/semilattice piece across independent registers.") {
+    testSuite("Compound block schema: WrapperId, MdBlockKind, MdBlockWrapper, and MdBlock") {
+        test("merges MdBlock deterministically via LWW/semilattice piece across independent registers.") {
             val peerA = ReplicaId("peer-a")
             val peerB = ReplicaId("peer-b")
             val peerC = ReplicaId("peer-c")
@@ -185,29 +191,29 @@ val BlockBreakAndSchemaTest by testSuite {
             val wQuote = WrapperId.mint(peerA, 1L)
             val wList = WrapperId.mint(peerB, 2L)
 
-            val base = BlockAttributes(
-                kind = BlockKind.Paragraph,
+            val base = MdBlock(
+                kind = MdBlockKind.Paragraph,
                 wrappers = emptyList(),
                 lamport = 1L,
                 replicaId = peerA,
             )
 
             // Peer A updates block kind to Heading(2) at lamport 2 (keeping wrappers at lamport 1)
-            val fromA = base.withKind(BlockKind.Heading(2), lamport = 2L, replicaId = peerA)
+            val fromA = base.withKind(MdBlockKind.Heading(2), lamport = 2L, replicaId = peerA)
 
             // Peer B concurrently updates wrappers to [Blockquote(wQuote), ListItem(wList)] at lamport 2 (keeping kind at lamport 1)
             val wrappersFromB = listOf(
-                BlockWrapper.Blockquote(wQuote),
-                BlockWrapper.ListItem(id = wList, kind = BlockListKind.Task, checked = true),
+                MdBlockWrapper.Blockquote(wQuote),
+                MdBlockWrapper.ListItem(id = wList, kind = MdListKind.Task, checked = true),
             )
             val fromB = base.withWrappers(wrappersFromB, lamport = 2L, replicaId = peerB)
 
             // Peer C concurrently updates block kind to CodeBlock("kotlin") at lamport 2 (tie-broken by replicaId > peerA)
-            val fromC = base.withKind(BlockKind.CodeBlock("kotlin"), lamport = 2L, replicaId = peerC)
+            val fromC = base.withKind(MdBlockKind.CodeBlock("kotlin"), lamport = 2L, replicaId = peerC)
 
             // Merge A and B: both independent changes are preserved!
             val mergedAB = fromA.piece(fromB)
-            assertEquals(BlockKind.Heading(2), mergedAB.kind)
+            assertEquals(MdBlockKind.Heading(2), mergedAB.kind)
             assertEquals(wrappersFromB, mergedAB.wrappers)
             assertEquals(fromB.piece(fromA), mergedAB)
 
@@ -215,52 +221,52 @@ val BlockBreakAndSchemaTest by testSuite {
             assertEquals(fromA, fromA.piece(fromA))
             assertEquals(fromA.piece(fromC), fromC.piece(fromA))
             assertEquals((fromA.piece(fromB)).piece(fromC), fromA.piece(fromB.piece(fromC)))
-            assertEquals(BlockKind.CodeBlock("kotlin"), fromA.piece(fromC).kind)
+            assertEquals(MdBlockKind.CodeBlock("kotlin"), fromA.piece(fromC).kind)
 
             // Same-stamp tie-breaking commutativity when both lamport and replicaId match
-            val sameStamp1 = BlockAttributes.heading(1, lamport = 5L, replicaId = peerA)
-            val sameStamp2 = BlockAttributes.heading(3, lamport = 5L, replicaId = peerA)
+            val sameStamp1 = MdBlock.heading(1, lamport = 5L, replicaId = peerA)
+            val sameStamp2 = MdBlock.heading(3, lamport = 5L, replicaId = peerA)
             assertEquals(sameStamp1.piece(sameStamp2), sameStamp2.piece(sameStamp1))
         }
 
-        test("serializes and deserializes all BlockKind, BlockWrapper, and BlockAttributes variants in CBOR.") {
+        test("serializes and deserializes all MdBlockKind, MdBlockWrapper, and MdBlock variants in CBOR.") {
             val w1 = WrapperId.fromFugueId(FugueId(10L, ReplicaId("peer-a"), 1L))
             val w2 = WrapperId("wrap-callout-1")
             val w3 = WrapperId("wrap-list-1")
 
             val samples = listOf(
-                BlockAttributes.DEFAULT,
-                BlockAttributes.heading(
+                MdBlock.DEFAULT,
+                MdBlock.heading(
                     level = 3,
-                    wrappers = listOf(BlockWrapper.Blockquote(w1)),
+                    wrappers = listOf(MdBlockWrapper.Blockquote(w1)),
                     lamport = 5L,
                     replicaId = ReplicaId("peer-a"),
                 ),
-                BlockAttributes.codeBlock(
+                MdBlock.codeBlock(
                     language = "kotlin",
                     wrappers = listOf(
-                        BlockWrapper.Callout(id = w2, kind = BlockCalloutKind.Warning),
-                        BlockWrapper.ListItem(id = w3, kind = BlockListKind.Ordered, ordinal = 2),
+                        MdBlockWrapper.Callout(id = w2, kind = MdCalloutKind.Warning),
+                        MdBlockWrapper.ListItem(id = w3, kind = MdListKind.Ordered, ordinal = 2),
                     ),
                     lamport = 8L,
                     replicaId = ReplicaId("peer-b"),
                 ),
-                BlockAttributes(
-                    kind = BlockKind.HorizontalRule,
+                MdBlock(
+                    kind = MdBlockKind.HorizontalRule,
                     wrappers = listOf(
-                        BlockWrapper.ListItem(id = w3, kind = BlockListKind.Task, checked = false),
+                        MdBlockWrapper.ListItem(id = w3, kind = MdListKind.Task, checked = false),
                     ),
                     lamport = 9L,
                     replicaId = ReplicaId("peer-c"),
                 ),
-                BlockAttributes(
-                    kind = BlockKind.TableEmbed(tableId = "tbl-42"),
+                MdBlock(
+                    kind = MdBlockKind.TableEmbed(tableId = "tbl-42"),
                     wrappers = emptyList(),
                     lamport = 10L,
                     replicaId = ReplicaId("peer-a"),
                 ),
-                BlockAttributes(
-                    kind = BlockKind.Embed(embedId = "img-1", kind = "image"),
+                MdBlock(
+                    kind = MdBlockKind.Embed(embedId = "img-1", kind = "image"),
                     wrappers = emptyList(),
                     lamport = 11L,
                     replicaId = ReplicaId("peer-b"),
@@ -268,12 +274,12 @@ val BlockBreakAndSchemaTest by testSuite {
             )
 
             for (sample in samples) {
-                val bytes = cbor.encodeToByteArray(BlockAttributes.serializer(), sample)
-                val decoded = cbor.decodeFromByteArray(BlockAttributes.serializer(), bytes)
+                val bytes = cbor.encodeToByteArray(MdBlock.serializer(), sample)
+                val decoded = cbor.decodeFromByteArray(MdBlock.serializer(), bytes)
                 assertEquals(sample, decoded)
             }
 
-            // Also verify AttributeMap<BlockId, BlockAttributes> CBOR round-trip
+            // Also verify AttributeMap<BlockId, MdBlock> CBOR round-trip
             val bHead = BlockId.HEAD
             val bNext = BlockId(FugueId(1L, ReplicaId("peer-a"), 1L))
             val blockMap = AttributeMap(
@@ -283,11 +289,11 @@ val BlockBreakAndSchemaTest by testSuite {
                 )
             )
             val mapBytes = cbor.encodeToByteArray(
-                AttributeMap.serializer(BlockId.serializer(), BlockAttributes.serializer()),
+                AttributeMap.serializer(BlockId.serializer(), MdBlock.serializer()),
                 blockMap,
             )
             val decodedMap = cbor.decodeFromByteArray(
-                AttributeMap.serializer(BlockId.serializer(), BlockAttributes.serializer()),
+                AttributeMap.serializer(BlockId.serializer(), MdBlock.serializer()),
                 mapBytes,
             )
             assertEquals(blockMap, decodedMap)
@@ -304,22 +310,22 @@ val BlockBreakAndSchemaTest by testSuite {
             // Block 1: >   First bullet, para 2 (continues quote-1 at depth 0, continues item-1 at depth 1)
             // Block 2: > - Second bullet, para 1 (continues quote-1 at depth 0, opens item-2 at depth 1)
             val blocks = listOf(
-                BlockAttributes.paragraph(
+                MdBlock.paragraph(
                     wrappers = listOf(
-                        BlockWrapper.Blockquote(wQuote),
-                        BlockWrapper.ListItem(id = wItem1, kind = BlockListKind.Bullet),
+                        MdBlockWrapper.Blockquote(wQuote),
+                        MdBlockWrapper.ListItem(id = wItem1, kind = MdListKind.Bullet),
                     ),
                 ),
-                BlockAttributes.paragraph(
+                MdBlock.paragraph(
                     wrappers = listOf(
-                        BlockWrapper.Blockquote(wQuote),
-                        BlockWrapper.ListItem(id = wItem1, kind = BlockListKind.Bullet),
+                        MdBlockWrapper.Blockquote(wQuote),
+                        MdBlockWrapper.ListItem(id = wItem1, kind = MdListKind.Bullet),
                     ),
                 ),
-                BlockAttributes.paragraph(
+                MdBlock.paragraph(
                     wrappers = listOf(
-                        BlockWrapper.Blockquote(wQuote),
-                        BlockWrapper.ListItem(id = wItem2, kind = BlockListKind.Bullet),
+                        MdBlockWrapper.Blockquote(wQuote),
+                        MdBlockWrapper.ListItem(id = wItem2, kind = MdListKind.Bullet),
                     ),
                 ),
             )
@@ -353,13 +359,13 @@ val BlockBreakAndSchemaTest by testSuite {
             val wCallout = WrapperId("callout-1")
             val wList = WrapperId("list-1")
             val sharedWrappers = listOf(
-                BlockWrapper.Callout(id = wCallout, kind = BlockCalloutKind.Info),
-                BlockWrapper.ListItem(id = wList, kind = BlockListKind.Ordered, ordinal = 1),
+                MdBlockWrapper.Callout(id = wCallout, kind = MdCalloutKind.Info),
+                MdBlockWrapper.ListItem(id = wList, kind = MdListKind.Ordered, ordinal = 1),
             )
 
-            val p1 = BlockAttributes.paragraph(wrappers = sharedWrappers)
-            val p2 = BlockAttributes.paragraph(wrappers = sharedWrappers)
-            val p3 = BlockAttributes.paragraph(wrappers = sharedWrappers)
+            val p1 = MdBlock.paragraph(wrappers = sharedWrappers)
+            val p2 = MdBlock.paragraph(wrappers = sharedWrappers)
+            val p3 = MdBlock.paragraph(wrappers = sharedWrappers)
 
             // Case A: First block (p1) is deleted -> remaining visible blocks are [p2, p3]
             // p2 is now at index 0 and automatically opens both containers without mutating p2's attributes!
@@ -371,7 +377,7 @@ val BlockBreakAndSchemaTest by testSuite {
 
             // Case B: First block (p1) is converted to an unwrapped Heading(1) -> [Heading(1, []), p2, p3]
             // p2 immediately follows an unwrapped heading, so p2 opens the Callout and ListItem containers cleanly!
-            val convertedFirst = BlockAttributes.heading(level = 1, wrappers = emptyList())
+            val convertedFirst = MdBlock.heading(level = 1, wrappers = emptyList())
             val afterConvertFirst = WrapperProjection.project(listOf(convertedFirst, p2, p3))
             assertTrue(afterConvertFirst[0].steps.isEmpty())
             assertTrue(afterConvertFirst[1].opensContainerAt(0))
@@ -384,15 +390,15 @@ val BlockBreakAndSchemaTest by testSuite {
             val wQuote = WrapperId("quote-1")
             val wItem = WrapperId("item-1")
             val fullWrappers = listOf(
-                BlockWrapper.Blockquote(wQuote),
-                BlockWrapper.ListItem(id = wItem, kind = BlockListKind.Bullet),
+                MdBlockWrapper.Blockquote(wQuote),
+                MdBlockWrapper.ListItem(id = wItem, kind = MdListKind.Bullet),
             )
 
             // Initially 3 paragraphs in the same blockquote and list item
-            val p1 = BlockAttributes.paragraph(wrappers = fullWrappers)
+            val p1 = MdBlock.paragraph(wrappers = fullWrappers)
             // Middle paragraph is un-indented out of the list item (retaining only the outer Blockquote)
-            val p2Unindented = BlockAttributes.paragraph(wrappers = listOf(BlockWrapper.Blockquote(wQuote)))
-            val p3 = BlockAttributes.paragraph(wrappers = fullWrappers)
+            val p2Unindented = MdBlock.paragraph(wrappers = listOf(MdBlockWrapper.Blockquote(wQuote)))
+            val p3 = MdBlock.paragraph(wrappers = fullWrappers)
 
             val projected = WrapperProjection.project(listOf(p1, p2Unindented, p3))
 
@@ -412,17 +418,17 @@ val BlockBreakAndSchemaTest by testSuite {
             assertFalse(projected[2].continuesContainerAt(1))
 
             // What if the middle paragraph is completely unwrapped (empty wrappers)?
-            val p2Unwrapped = BlockAttributes.paragraph(wrappers = emptyList())
+            val p2Unwrapped = MdBlock.paragraph(wrappers = emptyList())
             val projectedUnwrapped = WrapperProjection.project(listOf(p1, p2Unwrapped, p3))
             // Now p3 opens a new container at BOTH depth 0 and depth 1
             assertTrue(projectedUnwrapped[2].opensContainerAt(0))
             assertTrue(projectedUnwrapped[2].opensContainerAt(1))
 
             // Verify per-depth rule strictly compares wrappers[d].id
-            val p2DiffOuter = BlockAttributes.paragraph(
+            val p2DiffOuter = MdBlock.paragraph(
                 wrappers = listOf(
-                    BlockWrapper.Blockquote(WrapperId("quote-2")),
-                    BlockWrapper.ListItem(id = wItem, kind = BlockListKind.Bullet),
+                    MdBlockWrapper.Blockquote(WrapperId("quote-2")),
+                    MdBlockWrapper.ListItem(id = wItem, kind = MdListKind.Bullet),
                 )
             )
             val projectedDiffOuter = WrapperProjection.project(listOf(p1, p2DiffOuter))
@@ -442,18 +448,18 @@ val BlockBreakAndSchemaTest by testSuite {
             val b2 = BlockId(FugueId(2L, ReplicaId("peer-a"), 2L))
             val b3 = BlockId(FugueId(3L, ReplicaId("peer-a"), 3L))
 
-            val attrsW1 = BlockAttributes.paragraph(
+            val attrsW1 = MdBlock.paragraph(
                 wrappers = listOf(
-                    BlockWrapper.Blockquote(wQuote),
-                    BlockWrapper.ListItem(id = w1, kind = BlockListKind.Bullet),
+                    MdBlockWrapper.Blockquote(wQuote),
+                    MdBlockWrapper.ListItem(id = w1, kind = MdListKind.Bullet),
                 ),
                 lamport = 1L,
                 replicaId = ReplicaId("peer-a"),
             )
-            val attrsOther = BlockAttributes.paragraph(
+            val attrsOther = MdBlock.paragraph(
                 wrappers = listOf(
-                    BlockWrapper.Blockquote(wQuote),
-                    BlockWrapper.ListItem(id = wOther, kind = BlockListKind.Bullet),
+                    MdBlockWrapper.Blockquote(wQuote),
+                    MdBlockWrapper.ListItem(id = wOther, kind = MdListKind.Bullet),
                 ),
                 lamport = 1L,
                 replicaId = ReplicaId("peer-a"),

@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.format.mdld
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -35,7 +35,7 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             assertEquals(MdldPrefixDeclaration("schema", "http://schema.org/"), rope.blockByIndex(1).attributes.prefixDeclaration)
 
             val h1 = rope.blockByIndex(2)
-            assertEquals(BlockKind.Heading(1), h1.attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), h1.attributes.kind)
             assertEquals("Project Lava", rope.text(h1.charRange))
             val h1Ld = h1.attributes.ld
             assertNotNull(h1Ld)
@@ -65,7 +65,7 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             assertTrue(serialized.contains("**CRDT Engine** {schema:about}"))
 
             val reparsed = MDLDCodec.parse("peer-b", serialized)
-            assertEquals(rope.text(), reparsed.text())
+            assertEquals(rope.text(), reparsed.currentRope.text())
             val quads1 = QuadExtractor.extractQuads(rope, "doc-1")
             val quads2 = QuadExtractor.extractQuads(reparsed.currentRope, "doc-1")
             assertEquals(quads1, quads2)
@@ -88,7 +88,7 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             assertEquals(3, rope.blockCount)
 
             val h1 = rope.blockByIndex(0)
-            assertEquals(BlockKind.Heading(1), h1.attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), h1.attributes.kind)
             assertEquals("Developer Guide", rope.text(h1.charRange))
             val h1Ld = h1.attributes.ld
             assertNotNull(h1Ld)
@@ -109,7 +109,7 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             assertTrue((fmtSpans[1].payload as MdldSpan.Formatting).style is MdSpanStyle.Link)
 
             val code = rope.blockByIndex(2)
-            assertEquals(BlockKind.CodeBlock("kotlin"), code.attributes.kind)
+            assertEquals(MdBlockKind.CodeBlock("kotlin"), code.attributes.kind)
             assertEquals("val x = 42", rope.text(code.charRange))
             val codeLd = code.attributes.ld
             assertNotNull(codeLd)

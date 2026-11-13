@@ -1,11 +1,12 @@
 package io.github.ptitjes.lava.core.crdt
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.format.mdld.MDLDClassSpec
 import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
-import io.github.ptitjes.lava.core.format.mdld.MDLDPredicate
+import io.github.ptitjes.lava.core.format.mdld.MDLDPredicateSpec
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
@@ -70,28 +71,28 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             treeC.updateMetadata(docRef, LavaNodeMetadata(name = "Design Doc v2", sortOrder = 3.0))
 
             // 3. Concurrent rich text document operations on doc-1:
-            val richTextA = RichText<BlockAttributes, MDLDPayload>(
+            val richTextA = RichText<MdBlock, MDLDPayload>(
                 replicaId = "peer-a",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                defaultBlockAttributes = MdBlock.DEFAULT,
             )
-            val richTextB = RichText<BlockAttributes, MDLDPayload>(
+            val richTextB = RichText<MdBlock, MDLDPayload>(
                 replicaId = "peer-b",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                defaultBlockAttributes = MdBlock.DEFAULT,
             )
-            val richTextC = RichText<BlockAttributes, MDLDPayload>(
+            val richTextC = RichText<MdBlock, MDLDPayload>(
                 replicaId = "peer-c",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                defaultBlockAttributes = MdBlock.DEFAULT,
             )
 
             // Shared initial text
             richTextA.edit {
                 insert(0, "Lava CRDT Core")
-                updateBlock(BlockId.HEAD, BlockAttributes.heading(1))
+                updateBlock(BlockId.HEAD, MdBlock.heading(1))
                 addSpan(
                     range = 5..<9,
                     attributes = MDLDPayload(
                         iri = "http://example.org/CRDT",
-                        classes = setOf("schema:Concept"),
+                        typeSpecs = setOf(MDLDClassSpec("schema:Concept")),
                         label = "Conflict-free Replicated Data Type",
                     ),
                     expand = ExpandBehavior.None,
@@ -110,8 +111,8 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
                     SpanId("span-entity"),
                     MDLDPayload(
                         iri = "http://example.org/CRDT",
-                        predicates = listOf(MDLDPredicate("http://schema.org/category", "System")),
-                        classes = setOf("schema:Concept", "schema:CRDT"),
+                        predicates = listOf(MDLDPredicateSpec("http://schema.org/category", explicitObject = "System")),
+                        typeSpecs = setOf(MDLDClassSpec("schema:Concept"), MDLDClassSpec("schema:CRDT")),
                     ),
                 )
             }
@@ -124,10 +125,14 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
                     MDLDPayload(
                         iri = "http://example.org/CRDT",
                         predicates = listOf(
-                            MDLDPredicate("http://schema.org/category", "System"),
-                            MDLDPredicate("http://schema.org/status", "Active"),
+                            MDLDPredicateSpec("http://schema.org/category", explicitObject = "System"),
+                            MDLDPredicateSpec("http://schema.org/status", explicitObject = "Active"),
                         ),
-                        classes = setOf("schema:Concept", "schema:CRDT", "schema:Semilattice"),
+                        typeSpecs = setOf(
+                            MDLDClassSpec("schema:Concept"),
+                            MDLDClassSpec("schema:CRDT"),
+                            MDLDClassSpec("schema:Semilattice"),
+                        ),
                     ),
                 )
             }
@@ -169,15 +174,15 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             richTextB.piece(richTextA)
 
             // Verify rich text convergence properties without data loss:
-            assertEquals(richTextA.text(), richTextB.text())
-            assertEquals(richTextB.text(), richTextC.text())
-            assertTrue(richTextA.text().contains("CRDT"))
-            assertTrue(richTextA.text().contains("with Quilted"))
-            assertTrue(richTextA.text().startsWith("# "))
+            assertEquals(richTextA.currentRope.text(), richTextB.currentRope.text())
+            assertEquals(richTextB.currentRope.text(), richTextC.currentRope.text())
+            assertTrue(richTextA.currentRope.text().contains("CRDT"))
+            assertTrue(richTextA.currentRope.text().contains("with Quilted"))
+            assertTrue(richTextA.currentRope.text().startsWith("# "))
 
-            val spansA = richTextA.spans.associateBy { it.spanId.value }
-            val spansB = richTextB.spans.associateBy { it.spanId.value }
-            val spansC = richTextC.spans.associateBy { it.spanId.value }
+            val spansA = richTextA.currentRope.spans.associateBy { it.spanId.value }
+            val spansB = richTextB.currentRope.spans.associateBy { it.spanId.value }
+            val spansC = richTextC.currentRope.spans.associateBy { it.spanId.value }
 
             assertEquals(spansA.keys, spansB.keys)
             assertEquals(spansB.keys, spansC.keys)

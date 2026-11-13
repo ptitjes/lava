@@ -1,14 +1,14 @@
 package io.github.ptitjes.lava.core.crdt
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
-import io.github.ptitjes.lava.core.crdt.block.WrapperId
-import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.fugue.gc.DocumentGcCoordinator
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
+import io.github.ptitjes.lava.core.crdt.markdown.WrapperId
+import io.github.ptitjes.lava.core.crdt.markdown.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.rope.BTreeRichTextRope
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
@@ -65,6 +65,63 @@ data class QuiltedPayload(
     override fun causalFloor(): VersionVector = VersionVector()
 }
 
+private val <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.length: Int
+    get() = currentRope.length
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.text(): String =
+    currentRope.text()
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.text(range: IntRange): String =
+    currentRope.text(range)
+
+private val <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.blocks: List<BlockRange<B>>
+    get() = currentRope.blocks
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.blockByIndex(blockIndex: Int): BlockRange<B> =
+    currentRope.blockByIndex(blockIndex)
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.blockById(blockId: BlockId): BlockRange<B>? =
+    currentRope.blockById(blockId)
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spanById(spanId: SpanId): RichSpanRange<S>? =
+    currentRope.spanById(spanId)
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spansAt(index: Int): List<RichSpanRange<S>> =
+    currentRope.spansAt(index)
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spansIn(range: IntRange): List<RichSpanRange<S>> =
+    currentRope.spansIn(range)
+
+private val <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.baseSequence: Fugue<RichTextItem>
+    get() = currentState.baseSequence
+
+private val <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spanAttributes: AttributeMap<SpanId, S>
+    get() = currentState.spanAttributes
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.entityLength(): Int =
+    currentState.entityCount
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.allItems(): List<RichTextItem> =
+    currentState.allItems()
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.unicodeToEntityIndex(
+    index: Int,
+): Int = (currentRope as BTreeRichTextRope<B, S>).resolveSpanStartEntityIndex(index)
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.entityToUnicodeIndex(entityIndex: Int): Int =
+    (currentRope as BTreeRichTextRope<B, S>).entityIndexToCharIndex(entityIndex)
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.beginAtomicGroup() {
+    undoManager.beginAtomicGroup()
+}
+
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.endAtomicGroup() {
+    undoManager.endAtomicGroup()
+}
+
+private fun <B : Quilted<B>, S : Quilted<S>, T> RichText<B, S>.transact(block: () -> T): T =
+    undoManager.transact(block)
+
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.insertChar(
     index: Int,
     ch: Char,
@@ -107,7 +164,8 @@ private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.updateSpanPayload(sp
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.getPayload(spanId: SpanId): S? =
     spanById(spanId)?.payload
 
-private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spans(): List<RichSpanRange<S>> = spans
+private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spans(): List<RichSpanRange<S>> =
+    currentRope.spans
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.span(spanId: SpanId): RichSpanRange<S>? =
     spanById(spanId)
@@ -357,7 +415,7 @@ val RichTextTest by testSuite {
     testSuite("RichTextCrdt pure CRDT delta-mutator methods") {
         test("RichTextCrdt mutators return EditResult satisfying delta homomorphism.") {
             val replica = ReplicaId("peer1")
-            var state = RichTextCrdt.empty<BlockAttributes, QuiltedPayload>()
+            var state = RichTextCrdt.empty<MdBlock, QuiltedPayload>()
 
             // Insert characters via entityIndex
             val res1 = state.insertChar(replica, 0, 'H')
@@ -382,7 +440,7 @@ val RichTextTest by testSuite {
             assertEquals(state.piece(res3.patch.delta), res3.state)
             state = res3.state
 
-            val ropeAfterSpan = BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT)
+            val ropeAfterSpan = BTreeRichTextRope.fromCrdt(state, MdBlock.DEFAULT)
             assertEquals(1, ropeAfterSpan.spans.size)
             assertEquals("Hi", state.text())
 
@@ -410,7 +468,7 @@ val RichTextTest by testSuite {
             assertTrue(res6.value)
             state = res6.state
 
-            assertEquals(0, BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT).spans.size)
+            assertEquals(0, BTreeRichTextRope.fromCrdt(state, MdBlock.DEFAULT).spans.size)
             assertEquals("Hi", state.text())
 
             // Revive anchor pair
@@ -419,19 +477,19 @@ val RichTextTest by testSuite {
             assertTrue(res7.value)
             state = res7.state
 
-            val ropeRevived = BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT)
+            val ropeRevived = BTreeRichTextRope.fromCrdt(state, MdBlock.DEFAULT)
             assertEquals(1, ropeRevived.spans.size)
             assertEquals(setOf("bold", "italic"), state.spanAttribute(SpanId("s1"))?.tags)
 
             // Insert block break (BlockBreak) and updateBlock
-            val headingAttr = BlockAttributes.heading(2, lamport = 10L, replicaId = replica)
+            val headingAttr = MdBlock.heading(2, lamport = 10L, replicaId = replica)
             val res8 = state.insertBlockBreak(replica, state.entityCount, headingAttr)
             assertEquals(state.piece(res8.patch.delta), res8.state)
             state = res8.state
             val newBlockId = res8.value
             assertEquals(headingAttr, state.blockAttribute(newBlockId))
 
-            val updatedBlockAttr = BlockAttributes.heading(3, lamport = 11L, replicaId = replica)
+            val updatedBlockAttr = MdBlock.heading(3, lamport = 11L, replicaId = replica)
             val res9 = state.updateBlock(newBlockId, updatedBlockAttr)
             assertEquals(state.piece(res9.patch.delta), res9.state)
             state = res9.state
@@ -440,12 +498,12 @@ val RichTextTest by testSuite {
             val res10 = state.deleteBlockBreak(replica, newBlockId)
             assertEquals(state.piece(res10.patch.delta), res10.state)
             state = res10.state
-            assertEquals(1, BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT).blockCount)
+            assertEquals(1, BTreeRichTextRope.fromCrdt(state, MdBlock.DEFAULT).blockCount)
 
             val res11 = state.undeleteBlockBreak(replica, newBlockId)
             assertEquals(state.piece(res11.patch.delta), res11.state)
             state = res11.state
-            assertEquals(2, BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT).blockCount)
+            assertEquals(2, BTreeRichTextRope.fromCrdt(state, MdBlock.DEFAULT).blockCount)
         }
     }
 
@@ -881,10 +939,10 @@ val RichTextTest by testSuite {
     testSuite("Wire serialization and deserialization") {
         test("round-trips empty sequence.") {
             val rt = RichText<StylePayload>(replicaId = "peer1")
-            val bytes = rt.encode(StylePayload.serializer())
+            val bytes = RichTextCrdt.encode(rt.currentState, StylePayload.serializer())
             assertTrue(bytes.isNotEmpty())
 
-            val restoredState = RichText.decode(bytes, StylePayload.serializer())
+            val restoredState = RichTextCrdt.decode(bytes, StylePayload.serializer())
             val restored = RichText("peer1", restoredState)
             assertEquals("", restored.text())
             assertEquals(0, restored.entityLength())
@@ -940,11 +998,11 @@ val RichTextTest by testSuite {
             assertEquals(peerA.allItems(), peerB.allItems())
 
             // Serialize Peer A's complex rich text state to binary CBOR
-            val bytes = peerA.encode(QuiltedPayload.serializer())
+            val bytes = RichTextCrdt.encode(peerA.currentState, QuiltedPayload.serializer())
             assertTrue(bytes.isNotEmpty())
 
             // Decode from bytes and reconstruct a fresh RichText instance
-            val restored = RichText.fromBytes("peer-c", bytes, QuiltedPayload.serializer())
+            val restored = RichText("peer-c", RichTextCrdt.decode(bytes, QuiltedPayload.serializer()))
 
             // Verify visible character output is identical
             assertEquals(peerA.text(), restored.text())
@@ -977,10 +1035,10 @@ val RichTextTest by testSuite {
                 0,
                 RichTextItem.Text('Z'),
             )
-            val encodedTextOp = RichText.encodeOp(insertTextOp)
+            val encodedTextOp = RichTextCrdt.encodeOp(insertTextOp)
             assertTrue(encodedTextOp.isNotEmpty())
 
-            val decodedTextOp = RichText.decodeOp(encodedTextOp)
+            val decodedTextOp = RichTextCrdt.decodeOp(encodedTextOp)
             assertEquals(insertTextOp, decodedTextOp)
 
             // Generate an insert Anchor operation on seqWithText
@@ -989,10 +1047,10 @@ val RichTextTest by testSuite {
                 1,
                 RichTextItem.Anchor(SpanId("span-op"), AnchorType.Start, ExpandBehavior.Both),
             )
-            val encodedAnchorOp = RichText.encodeOp(insertAnchorOp)
+            val encodedAnchorOp = RichTextCrdt.encodeOp(insertAnchorOp)
             assertTrue(encodedAnchorOp.isNotEmpty())
 
-            val decodedAnchorOp = RichText.decodeOp(encodedAnchorOp)
+            val decodedAnchorOp = RichTextCrdt.decodeOp(encodedAnchorOp)
             assertEquals(insertAnchorOp, decodedAnchorOp)
 
             // Apply decoded operations to a fresh sequence
@@ -1512,23 +1570,23 @@ val RichTextTest by testSuite {
 
         test("Compaction purges BlockAttributeMap and SpanAttributeMap entries when blocks and paired anchors are compacted.") {
             val peerA = ReplicaId("peer-a")
-            var crdt = RichTextCrdt.empty<BlockAttributes, StylePayload>()
+            var crdt = RichTextCrdt.empty<MdBlock, StylePayload>()
 
             crdt = crdt.insertText(peerA, 0, "Hello Beautiful World!").state
             crdt = crdt.insertAnchorPair(peerA, SpanId("span-beautiful"), 6, 15, StylePayload("beautiful"), ExpandBehavior.Both).state
 
             // Also insert a block break at the end and update HEAD block attributes
-            val headAttr = BlockAttributes.heading(1, lamport = 1L, replicaId = peerA)
+            val headAttr = MdBlock.heading(1, lamport = 1L, replicaId = peerA)
             crdt = crdt.updateBlock(BlockId.HEAD, headAttr).state
             val splitRes = crdt.insertBlockBreak(
                 peerA,
                 crdt.entityCount,
-                BlockAttributes.paragraph(lamport = 2L, replicaId = peerA),
+                MdBlock.paragraph(lamport = 2L, replicaId = peerA),
             )
             crdt = splitRes.state
             val splitBlockId = splitRes.value
 
-            assertEquals(1, BTreeRichTextRope.fromCrdt(crdt, BlockAttributes.DEFAULT).spans.size)
+            assertEquals(1, BTreeRichTextRope.fromCrdt(crdt, MdBlock.DEFAULT).spans.size)
             assertNotNull(crdt.spanAttributes[SpanId("span-beautiful")])
             assertNotNull(crdt.blockAttributes[splitBlockId])
             assertNotNull(crdt.blockAttributes[BlockId.HEAD])
@@ -1536,7 +1594,7 @@ val RichTextTest by testSuite {
             // Delete the anchor pair and the split block break
             crdt = crdt.deleteAnchorPair(peerA, SpanId("span-beautiful")).state
             crdt = crdt.deleteBlockBreak(peerA, splitBlockId).state
-            assertEquals(0, BTreeRichTextRope.fromCrdt(crdt, BlockAttributes.DEFAULT).spans.size)
+            assertEquals(0, BTreeRichTextRope.fromCrdt(crdt, MdBlock.DEFAULT).spans.size)
             // Attributes still present before compaction
             assertNotNull(crdt.spanAttributes[SpanId("span-beautiful")])
             assertNotNull(crdt.blockAttributes[splitBlockId])
@@ -1592,11 +1650,11 @@ val RichTextTest by testSuite {
             val peerA = ReplicaId("peer-a")
             val peerB = ReplicaId("peer-b")
 
-            val insRes = RichTextCrdt.empty<BlockAttributes, StylePayload>().insertText(peerA, 0, "CompactedText")
+            val insRes = RichTextCrdt.empty<MdBlock, StylePayload>().insertText(peerA, 0, "CompactedText")
             var docA = insRes.state
             val charIds = insRes.value
             docA = docA.insertAnchorPair(peerA, SpanId("span-text"), 9, 13, StylePayload("text-style"), ExpandBehavior.Both).state
-            val splitRes = docA.insertBlockBreak(peerA, docA.entityCount, BlockAttributes.heading(2, lamport = 5L, replicaId = peerA))
+            val splitRes = docA.insertBlockBreak(peerA, docA.entityCount, MdBlock.heading(2, lamport = 5L, replicaId = peerA))
             docA = splitRes.state
             val splitBlockId = splitRes.value
 
@@ -1634,7 +1692,7 @@ val RichTextTest by testSuite {
             assertEquals(compactedA, compactedA.piece(compactedA))
 
             // Associativity: (a.piece(b)).piece(c) == a.piece(b.piece(c))
-            var docC = RichTextCrdt.empty<BlockAttributes, StylePayload>()
+            var docC = RichTextCrdt.empty<MdBlock, StylePayload>()
             docC = docC.insertChar(peerB, 0, 'Z').state
             val assoc1 = (compactedA.piece(docB)).piece(docC)
             val assoc2 = compactedA.piece(docB.piece(docC))
@@ -1646,10 +1704,10 @@ val RichTextTest by testSuite {
             val testJob = SupervisorJob()
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
-                val insRes = RichTextCrdt.empty<BlockAttributes, StylePayload>().insertText(peerA, 0, "Hello World")
+                val insRes = RichTextCrdt.empty<MdBlock, StylePayload>().insertText(peerA, 0, "Hello World")
                 var crdt = insRes.state
                 val ids = insRes.value
-                val splitRes = crdt.insertBlockBreak(peerA, crdt.entityCount, BlockAttributes.heading(2, lamport = 1L, replicaId = peerA))
+                val splitRes = crdt.insertBlockBreak(peerA, crdt.entityCount, MdBlock.heading(2, lamport = 1L, replicaId = peerA))
                 crdt = splitRes.state
                 val splitBlockId = splitRes.value
                 crdt = crdt.deleteBlockBreak(peerA, splitBlockId).state
@@ -1661,7 +1719,7 @@ val RichTextTest by testSuite {
                 val cutFlow = MutableStateFlow(CutFrontier(VersionVector(), VersionVector()))
                 val delFlow = MutableStateFlow(VersionVector())
 
-                var appliedPatch: Patch<RichTextCrdt<BlockAttributes, StylePayload>>? = null
+                var appliedPatch: Patch<RichTextCrdt<MdBlock, StylePayload>>? = null
                 val coordinator = DocumentGcCoordinator(
                     state = stateFlow,
                     cutFrontier = cutFlow,
@@ -1698,38 +1756,38 @@ val RichTextTest by testSuite {
 
     testSuite("Transactional RichTextEditor and Block/Span Undo/Redo") {
         test("supports block and span mutations with undo and redo.") {
-            val doc = RichText<BlockAttributes, QuiltedPayload>(
+            val doc = RichText<MdBlock, QuiltedPayload>(
                 replicaId = "peer-editor",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                defaultBlockAttributes = MdBlock.DEFAULT,
             )
 
             // 1. Insert text and split into Heading + Paragraph
             var secondBlockId: BlockId = BlockId.HEAD
             doc.edit {
                 insert(0, "TitleBody")
-                updateBlock(BlockId.HEAD, BlockAttributes.heading(1))
-                secondBlockId = splitBlock(5, BlockAttributes.paragraph())
+                updateBlock(BlockId.HEAD, MdBlock.heading(1))
+                secondBlockId = splitBlock(5, MdBlock.paragraph())
             }
 
             assertEquals("Title\nBody", doc.text())
             assertEquals(2, doc.currentRope.blockCount)
-            assertEquals(BlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
             assertEquals("Title", doc.currentRope.text(doc.blockByIndex(0).charRange))
             assertEquals(secondBlockId, doc.blockByIndex(1).id)
-            assertEquals(BlockKind.Paragraph, doc.blockByIndex(1).attributes.kind)
+            assertEquals(MdBlockKind.Paragraph, doc.blockByIndex(1).attributes.kind)
             assertEquals("Body", doc.currentRope.text(doc.blockByIndex(1).charRange))
 
             // 2. Update block 1 to Heading(2), then undo and redo UPDATE_BLOCK
             doc.edit {
-                updateBlock(secondBlockId, BlockAttributes.heading(2))
+                updateBlock(secondBlockId, MdBlock.heading(2))
             }
-            assertEquals(BlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
+            assertEquals(MdBlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
 
             assertTrue(doc.undo())
-            assertEquals(BlockKind.Paragraph, doc.blockById(secondBlockId)?.attributes?.kind)
+            assertEquals(MdBlockKind.Paragraph, doc.blockById(secondBlockId)?.attributes?.kind)
 
             assertTrue(doc.redo())
-            assertEquals(BlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
+            assertEquals(MdBlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
 
             // 3. Add span, updateSpan, then undo and redo UPDATE_SPAN
             val spanId = SpanId("span-body")
@@ -1765,7 +1823,7 @@ val RichTextTest by testSuite {
             assertTrue(doc.undo())
             assertEquals("Title\nBody", doc.text())
             assertEquals(2, doc.currentRope.blockCount)
-            assertEquals(BlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
+            assertEquals(MdBlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
 
             assertTrue(doc.redo())
             assertEquals("TitleBody", doc.text())
@@ -1778,22 +1836,22 @@ val RichTextTest by testSuite {
             val wItem2 = WrapperId("list-item-2")
             val wItemOther = WrapperId("list-item-other")
 
-            val item1Attrs = BlockAttributes.paragraph(
+            val item1Attrs = MdBlock.paragraph(
                 wrappers = listOf(
-                    BlockWrapper.Blockquote(wQuote),
-                    BlockWrapper.ListItem(id = wItem1, kind = BlockListKind.Bullet),
+                    MdBlockWrapper.Blockquote(wQuote),
+                    MdBlockWrapper.ListItem(id = wItem1, kind = MdListKind.Bullet),
                 ),
             )
-            val otherItemAttrs = BlockAttributes.paragraph(
+            val otherItemAttrs = MdBlock.paragraph(
                 wrappers = listOf(
-                    BlockWrapper.Blockquote(wQuote),
-                    BlockWrapper.ListItem(id = wItemOther, kind = BlockListKind.Bullet),
+                    MdBlockWrapper.Blockquote(wQuote),
+                    MdBlockWrapper.ListItem(id = wItemOther, kind = MdListKind.Bullet),
                 ),
             )
 
-            val doc = RichText<BlockAttributes, StylePayload>(
+            val doc = RichText<MdBlock, StylePayload>(
                 replicaId = "peer-split",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                defaultBlockAttributes = MdBlock.DEFAULT,
             )
 
             // Create 4 blocks:
@@ -1822,10 +1880,10 @@ val RichTextTest by testSuite {
             assertEquals(wItemOther, doc.blockByIndex(3).attributes.wrappers[1].id)
 
             // Split Block 0 ("Para 1a") at index 4 ("Para| 1a") with new list item wrapper wItem2
-            val newBlockAttrs = BlockAttributes.paragraph(
+            val newBlockAttrs = MdBlock.paragraph(
                 wrappers = listOf(
-                    BlockWrapper.Blockquote(wQuote),
-                    BlockWrapper.ListItem(id = wItem2, kind = BlockListKind.Bullet),
+                    MdBlockWrapper.Blockquote(wQuote),
+                    MdBlockWrapper.ListItem(id = wItem2, kind = MdListKind.Bullet),
                 ),
             )
             val splitId = doc.edit {
@@ -1882,24 +1940,24 @@ val RichTextTest by testSuite {
             val wItem3 = WrapperId("item-3-nest")
 
             val nestedWrappers1 = listOf(
-                BlockWrapper.Blockquote(wQuote),
-                BlockWrapper.Callout(wCallout, BlockCalloutKind.Note),
-                BlockWrapper.ListItem(id = wItem1, kind = BlockListKind.Ordered, ordinal = 1),
+                MdBlockWrapper.Blockquote(wQuote),
+                MdBlockWrapper.Callout(wCallout, MdCalloutKind.Note),
+                MdBlockWrapper.ListItem(id = wItem1, kind = MdListKind.Ordered, ordinal = 1),
             )
             val nestedWrappers2 = listOf(
-                BlockWrapper.Blockquote(wQuote),
-                BlockWrapper.Callout(wCallout, BlockCalloutKind.Note),
-                BlockWrapper.ListItem(id = wItem2, kind = BlockListKind.Ordered, ordinal = 2),
+                MdBlockWrapper.Blockquote(wQuote),
+                MdBlockWrapper.Callout(wCallout, MdCalloutKind.Note),
+                MdBlockWrapper.ListItem(id = wItem2, kind = MdListKind.Ordered, ordinal = 2),
             )
             val nestedWrappers3 = listOf(
-                BlockWrapper.Blockquote(wQuote),
-                BlockWrapper.Callout(wCallout, BlockCalloutKind.Note),
-                BlockWrapper.ListItem(id = wItem3, kind = BlockListKind.Ordered, ordinal = 3),
+                MdBlockWrapper.Blockquote(wQuote),
+                MdBlockWrapper.Callout(wCallout, MdCalloutKind.Note),
+                MdBlockWrapper.ListItem(id = wItem3, kind = MdListKind.Ordered, ordinal = 3),
             )
 
-            val doc = RichText<BlockAttributes, StylePayload>(
+            val doc = RichText<MdBlock, StylePayload>(
                 replicaId = "peer-nested",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                defaultBlockAttributes = MdBlock.DEFAULT,
             )
 
             // 1. Build document with 4 blocks: b0, b1, b2 in item1, b3 in item3
@@ -1909,13 +1967,13 @@ val RichTextTest by testSuite {
 
             doc.edit {
                 insert(0, "Item 1 Line A")
-                updateBlock(BlockId.HEAD, BlockAttributes.paragraph(wrappers = nestedWrappers1))
+                updateBlock(BlockId.HEAD, MdBlock.paragraph(wrappers = nestedWrappers1))
                 // Append at end of document with identical wrappers (short-circuits rebinding)
-                b1 = splitBlock(length, BlockAttributes.paragraph(wrappers = nestedWrappers1))
+                b1 = splitBlock(length, MdBlock.paragraph(wrappers = nestedWrappers1))
                 insert(length, "Item 1 Line B")
-                b2 = splitBlock(length, BlockAttributes.paragraph(wrappers = nestedWrappers1))
+                b2 = splitBlock(length, MdBlock.paragraph(wrappers = nestedWrappers1))
                 insert(length, "Item 1 Line C")
-                b3 = splitBlock(length, BlockAttributes.paragraph(wrappers = nestedWrappers3))
+                b3 = splitBlock(length, MdBlock.paragraph(wrappers = nestedWrappers3))
                 insert(length, "Item 3 Line A")
             }
 
@@ -1923,7 +1981,7 @@ val RichTextTest by testSuite {
 
             // 2. Split b0 in middle ("Item 1| Line A") with nestedWrappers2 (splits item1 into item2)
             val splitBlockId = doc.edit {
-                splitBlock(6, BlockAttributes.paragraph(wrappers = nestedWrappers2))
+                splitBlock(6, MdBlock.paragraph(wrappers = nestedWrappers2))
             }
 
             // Invariants:
@@ -1955,11 +2013,11 @@ val RichTextTest by testSuite {
         }
 
         test("splits and appends without re-scanning when wrapper depths or contents are empty.") {
-            val doc = RichText<BlockAttributes, StylePayload>(
+            val doc = RichText<MdBlock, StylePayload>(
                 replicaId = "peer-plain",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                defaultBlockAttributes = MdBlock.DEFAULT,
             )
-            val plain = BlockAttributes.paragraph()
+            val plain = MdBlock.paragraph()
 
             doc.edit {
                 insert(0, "Line 1")
@@ -1979,9 +2037,9 @@ val RichTextTest by testSuite {
 
         test("coalesces single-character typing within 750ms and groups multi-op edits atomically.") {
             var fakeTime = 1000L
-            val doc = RichText<BlockAttributes, StylePayload>(
-                replicaId = "peer-coalesce",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+            val doc = RichText<MdBlock, StylePayload>(
+                replicaId = ReplicaId("peer-coalesce"),
+                defaultBlockAttributes = MdBlock.DEFAULT,
                 clock = { fakeTime },
             )
 
@@ -2003,24 +2061,24 @@ val RichTextTest by testSuite {
             doc.edit {
                 insert(4, "ef")
                 addSpan(0..<6, StylePayload("bold"), ExpandBehavior.Both, SpanId("s-all"))
-                updateBlock(BlockId.HEAD, BlockAttributes.heading(1))
+                updateBlock(BlockId.HEAD, MdBlock.heading(1))
             }
             assertEquals(3, doc.undoStackDepth())
             assertEquals("abcdef", doc.text())
             assertEquals(1, doc.spans().size)
-            assertEquals(BlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
 
             // Undo the atomic multi-op group in one step
             assertTrue(doc.undo())
             assertEquals("abcd", doc.text())
             assertEquals(0, doc.spans().size)
-            assertEquals(BlockKind.Paragraph, doc.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Paragraph, doc.blockByIndex(0).attributes.kind)
 
             // Redo the atomic multi-op group in one step
             assertTrue(doc.redo())
             assertEquals("abcdef", doc.text())
             assertEquals(1, doc.spans().size)
-            assertEquals(BlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
         }
     }
 }

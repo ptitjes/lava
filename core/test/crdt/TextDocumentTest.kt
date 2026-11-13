@@ -41,8 +41,8 @@ val TextDocumentTest by testSuite {
 
             // Both start empty, piece should be a no-op
             docA.piece(docB.currentState)
-            assertEquals("", docA.text())
-            assertEquals("", docB.text())
+            assertEquals("", docA.currentRope.text())
+            assertEquals("", docB.currentRope.text())
         }
 
         test("two peers with same initial state converge after piecing.") {
@@ -53,7 +53,7 @@ val TextDocumentTest by testSuite {
             docA.piece(docB.currentState)
             docB.piece(docA.currentState)
 
-            assertEquals(docA.text(), docB.text())
+            assertEquals(docA.currentRope.text(), docB.currentRope.text())
         }
 
         test("deleting character and typing maintains strict character order.") {
@@ -61,23 +61,23 @@ val TextDocumentTest by testSuite {
             for (ch in "Hello World") {
                 doc.edit { insert(length, ch.toString()) }
             }
-            assertEquals("Hello World", doc.text())
+            assertEquals("Hello World", doc.currentRope.text())
 
             // Delete "World" (5 chars starting at offset 6)
             for (i in 0 until 5) {
                 doc.edit { delete(6..6) }
             }
-            assertEquals("Hello ", doc.text())
+            assertEquals("Hello ", doc.currentRope.text())
 
             // Type "Earth" at offset 6
             for ((idx, ch) in "Earth".withIndex()) {
                 doc.edit { insert(6 + idx, ch.toString()) }
             }
-            assertEquals("Hello Earth", doc.text())
+            assertEquals("Hello Earth", doc.currentRope.text())
 
             // Type "!" at the very end
             doc.edit { insert(length, "!") }
-            assertEquals("Hello Earth!", doc.text())
+            assertEquals("Hello Earth!", doc.currentRope.text())
         }
 
         test("inserting inside a word and backspacing deletes the newly inserted characters.") {
@@ -85,24 +85,24 @@ val TextDocumentTest by testSuite {
             for (ch in "world") {
                 doc.edit { insert(length, ch.toString()) }
             }
-            assertEquals("world", doc.text())
+            assertEquals("world", doc.currentRope.text())
 
             // Move caret inside word at index 2 ("wo|rld") and insert "xyz"
             doc.edit { insert(2, "x") }
             doc.edit { insert(3, "y") }
             doc.edit { insert(4, "z") }
-            assertEquals("woxyzrld", doc.text())
+            assertEquals("woxyzrld", doc.currentRope.text())
 
             // Backspace 'z' and 'y' (indices 4 and 3)
             doc.edit { delete(4..4) }
-            assertEquals("woxyrld", doc.text())
+            assertEquals("woxyrld", doc.currentRope.text())
 
             doc.edit { delete(3..3) }
-            assertEquals("woxrld", doc.text())
+            assertEquals("woxrld", doc.currentRope.text())
 
             // Backspace 'x' (index 2)
             doc.edit { delete(2..2) }
-            assertEquals("world", doc.text())
+            assertEquals("world", doc.currentRope.text())
         }
     }
 
@@ -124,7 +124,7 @@ val TextDocumentTest by testSuite {
             for ((idx, ch) in "Slow ".withIndex()) {
                 docA.edit { insert(4 + idx, ch.toString()) }
             }
-            assertEquals("The Slow Brown Fox", docA.text())
+            assertEquals("The Slow Brown Fox", docA.currentRope.text())
 
             // Persist to DurableStore
             docA.save(store, docId)
@@ -132,8 +132,8 @@ val TextDocumentTest by testSuite {
             // Reconstruct in a new Text session
             val restored = loadTextDocument(store, docId, replicaId = "peer-b")
             assertNotNull(restored)
-            assertEquals(docA.text(), restored.text())
-            assertEquals(docA.length, restored.length)
+            assertEquals(docA.currentRope.text(), restored.currentRope.text())
+            assertEquals(docA.currentRope.length, restored.currentRope.length)
 
             // Verify bit-for-bit CRDT equality
             assertEquals(docA.currentState, restored.currentState)
@@ -144,7 +144,7 @@ val TextDocumentTest by testSuite {
             docA.piece(restored.currentState)
             restored.piece(docA.currentState)
 
-            assertEquals(docA.text(), restored.text())
+            assertEquals(docA.currentRope.text(), restored.currentRope.text())
             assertEquals(docA.currentState, restored.currentState)
         }
 
@@ -172,8 +172,8 @@ val TextDocumentTest by testSuite {
             // Initial sync: both empty
             docB.piece(docA.currentState)
             docA.piece(docB.currentState)
-            assertEquals("", docA.text())
-            assertEquals("", docB.text())
+            assertEquals("", docA.currentRope.text())
+            assertEquals("", docB.currentRope.text())
 
             // Save and verify persistence
             docA.save(storeA, "doc-1")
@@ -212,7 +212,7 @@ val TextDocumentTest by testSuite {
             docA.piece(docB.currentState)
             docB.piece(docA.currentState)
 
-            assertEquals(docA.text(), docB.text())
+            assertEquals(docA.currentRope.text(), docB.currentRope.text())
 
             handleA.release()
             handleB.release()
@@ -260,9 +260,9 @@ val TextDocumentTest by testSuite {
                     }
                 }
 
-                until(3.seconds) { docB.text() == docA.text() }
+                until(3.seconds) { docB.currentRope.text() == docA.currentRope.text() }
 
-                assertEquals(docA.text(), docB.text())
+                assertEquals(docA.currentRope.text(), docB.currentRope.text())
                 assertEquals(docA.currentState, docB.currentState)
 
                 repA.close()
@@ -298,8 +298,8 @@ val TextDocumentTest by testSuite {
                 )
                 repA.broadcastOp(insertOp)
 
-                until(3.seconds) { docB.text() == "Q" }
-                assertEquals("Q", docB.text())
+                until(3.seconds) { docB.currentRope.text() == "Q" }
+                assertEquals("Q", docB.currentRope.text())
 
                 repA.close()
                 repB.close()
@@ -427,12 +427,12 @@ val TextDocumentTest by testSuite {
 
             // Entire multi-op edit block is undone in one step
             kotlin.test.assertTrue(doc.undo())
-            assertEquals("", doc.text())
+            assertEquals("", doc.currentRope.text())
             assertEquals(0, doc.currentRope.length)
 
             // And redone in one step
             kotlin.test.assertTrue(doc.redo())
-            assertEquals("Header\nLine 2\nLine", doc.text())
+            assertEquals("Header\nLine 2\nLine", doc.currentRope.text())
             doc.currentRope.checkInvariants()
         }
 
@@ -476,7 +476,7 @@ val TextDocumentTest by testSuite {
             docB.piece(docA.currentState)
             docA.currentRope.checkInvariants()
             docB.currentRope.checkInvariants()
-            assertEquals(docA.text(), docB.text())
+            assertEquals(docA.currentRope.text(), docB.currentRope.text())
             assertEquals(docA.currentRope.blocks, docB.currentRope.blocks)
 
             // Undo & Redo on docA (triggers O(log N) incremental rope update)
@@ -488,7 +488,7 @@ val TextDocumentTest by testSuite {
 
             kotlin.test.assertTrue(docA.redo())
             docA.currentRope.checkInvariants()
-            assertEquals(docB.text(), docA.text())
+            assertEquals(docB.currentRope.text(), docA.currentRope.text())
             assertEquals(docB.currentRope.blocks, docA.currentRope.blocks)
 
             // Causal compaction (triggers O(N) bottom-up rebuild)
@@ -501,7 +501,7 @@ val TextDocumentTest by testSuite {
             val vv = us.tractat.kuilt.crdt.VersionVector(mapOf(peerA to 200L, peerB to 200L))
             kotlin.test.assertTrue(docA.compact(vv, vv, vv))
             docA.currentRope.checkInvariants()
-            assertEquals(docB.text(), docA.text())
+            assertEquals(docB.currentRope.text(), docA.currentRope.text())
             assertEquals(docB.currentRope.blocks, docA.currentRope.blocks)
             kotlin.test.assertTrue(docA.currentRope.entityCount < entityCountBeforeCompact)
             val freshAfterCompact = BTreeTextRope.fromFugue(docA.currentState.fugue)

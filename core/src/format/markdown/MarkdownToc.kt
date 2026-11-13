@@ -3,13 +3,15 @@ package io.github.ptitjes.lava.core.format.markdown
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.Position
 import io.github.ptitjes.lava.core.crdt.RichTextRope
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MarkdownBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import kotlinx.serialization.Serializable
 
-/** Flat Table of Contents entry extracted from a [BlockKind.Heading] block in a [RichTextRope]. */
+/**
+ * Flat Table of Contents entry extracted from a [MdBlockKind.Heading] block in a [RichTextRope].
+ */
 @Serializable
 public data class TocEntry(
     public val blockId: BlockId,
@@ -34,23 +36,23 @@ public fun slugifyHeadingTitle(title: String): String =
 
 /**
  * Extract the flat ordered list of [TocEntry] headings from any [RichTextRope] whose block
- * attributes carry or project [BlockAttributes].
+ * attributes carry or project [MdBlock].
  */
 public fun <B> RichTextRope<B, *>.tocWith(
-    extractBlockAttributes: (B) -> BlockAttributes,
+    extractBlockAttributes: (B) -> MdBlock,
 ): List<TocEntry> {
     val result = ArrayList<TocEntry>()
     val slugCounts = HashMap<String, Int>()
     for (block in blocks) {
         val raw = block.attributes
-        val attrs: BlockAttributes =
-            when (raw) {
-                is BlockAttributes -> raw
-                is MdldBlock -> raw.markdown
-                else -> extractBlockAttributes(raw)
+        val attrs: MdBlock =
+            if (raw is MarkdownBlock<*>) {
+                raw.markdown
+            } else {
+                extractBlockAttributes(raw)
             }
         val kind = attrs.kind
-        if (kind is BlockKind.Heading) {
+        if (kind is MdBlockKind.Heading) {
             val title = text(block.charRange).trim()
             val baseSlug = slugifyHeadingTitle(title)
             val count = slugCounts[baseSlug] ?: 0
@@ -73,9 +75,10 @@ public fun <B> RichTextRope<B, *>.tocWith(
 }
 
 /**
- * Extract the flat ordered list of [TocEntry] headings from a [RichTextRope]`<BlockAttributes, *>`.
+ * Extract the flat ordered list of [TocEntry] headings from a [RichTextRope] whose blocks implement
+ * [MarkdownBlock].
  */
-public fun RichTextRope<BlockAttributes, *>.toc(): List<TocEntry> = tocWith { it }
+public fun <B : MarkdownBlock<*>> RichTextRope<B, *>.toc(): List<TocEntry> = tocWith { it.markdown }
 
 /**
  * Fold a flat list of [TocEntry] items into a hierarchical [TocNode] forest nested by heading level
@@ -108,8 +111,11 @@ public fun buildTocTree(entries: List<TocEntry>): List<TocNode> {
     return roots.map { it.toImmutable() }
 }
 
-/** Extract the hierarchical [TocNode] forest from a [RichTextRope]`<BlockAttributes, *>`. */
-public fun RichTextRope<BlockAttributes, *>.tocTree(): List<TocNode> = buildTocTree(toc())
+/**
+ * Extract the hierarchical [TocNode] forest from a [RichTextRope] whose blocks implement
+ * [MarkdownBlock].
+ */
+public fun <B : MarkdownBlock<*>> RichTextRope<B, *>.tocTree(): List<TocNode> = buildTocTree(toc())
 
 /**
  * Resolve the active [TocEntry] covering visible character [index] (or `null` if [index] precedes
@@ -134,16 +140,18 @@ public fun resolveActiveTocEntry(entries: List<TocEntry>, index: Int, ropeLength
     return best
 }
 
-public fun RichTextRope<BlockAttributes, *>.activeTocEntryAt(index: Int): TocEntry? =
+public fun <B : MarkdownBlock<*>> RichTextRope<B, *>.activeTocEntryAt(index: Int): TocEntry? =
     resolveActiveTocEntry(toc(), index, length)
 
-public fun RichTextRope<BlockAttributes, *>.activeTocEntryAt(position: Position): TocEntry? =
-    activeTocEntryAt(positionToIndex(position))
+public fun <B : MarkdownBlock<*>> RichTextRope<B, *>.activeTocEntryAt(
+    position: Position,
+): TocEntry? = activeTocEntryAt(positionToIndex(position))
 
-public fun RichTextRope<BlockAttributes, *>.tocEntryBySlug(slug: String): TocEntry? {
+public fun <B : MarkdownBlock<*>> RichTextRope<B, *>.tocEntryBySlug(slug: String): TocEntry? {
     val clean = slug.removePrefix("#")
     return toc().firstOrNull { it.slug == clean }
 }
 
-public fun RichTextRope<BlockAttributes, *>.tocEntryByBlockId(blockId: BlockId): TocEntry? =
-    toc().firstOrNull { it.blockId == blockId }
+public fun <B : MarkdownBlock<*>> RichTextRope<B, *>.tocEntryByBlockId(
+    blockId: BlockId,
+): TocEntry? = toc().firstOrNull { it.blockId == blockId }

@@ -50,20 +50,13 @@ public class Text(
         initialRope = BTreeTextRope.fromFugue(initialState.fugue),
         initialLamportClock = initialLamportClock,
         clock = clock,
-    ),
-    TextRope {
+    ) {
 
     public constructor(
         replicaId: String,
         initialState: TextCrdt = TextCrdt.empty(),
         initialLamportClock: Long = 0L,
     ) : this(ReplicaId(replicaId), initialState, initialLamportClock)
-
-    public val baseSequence: Fugue<Char>
-        get() = currentState.baseSequence
-
-    public val deletions: ReversibleDeletions<FugueId>
-        get() = currentState.deletions
 
     override val undoManager: UndoManager<TextUndoEntry, TextEditType> = UndoManager()
 
@@ -74,7 +67,7 @@ public class Text(
 
     override fun createTransaction(
         forceAtomicGroup: Boolean,
-    ): BaseEditorTransaction<TextCrdt, *, *, *> =
+    ): BaseEditorTransaction<TextCrdt, *, *, *, *> =
         TextEditorTransaction(
             initialState = currentState,
             initialRope = currentBTreeRope,
@@ -86,7 +79,7 @@ public class Text(
         initialRope: BTreeTextRope,
         forceAtomicGroup: Boolean,
     ) :
-        BaseEditorTransaction<TextCrdt, BTreeTextRope, TextUndoEntry, TextEditType>(
+        BaseEditorTransaction<TextCrdt, Unit, BTreeTextRope, TextUndoEntry, TextEditType>(
             document = this@Text,
             undoManager = undoManager,
             workingState = initialState,
@@ -146,10 +139,6 @@ public class Text(
             }
         }
 
-        override fun insert(position: Position, text: CharSequence) {
-            insert(workingRope.positionToIndex(position), text)
-        }
-
         override fun delete(range: IntRange) {
             editorMethodCallCount++
             if (range.isEmpty()) {
@@ -201,14 +190,6 @@ public class Text(
                     recordedEntries.add(undoEntries[i])
                 }
             }
-        }
-
-        override fun delete(position: Position, count: Int) {
-            deleteAtPosition(position, count) { delete(it) }
-        }
-
-        override fun replace(range: IntRange, text: CharSequence) {
-            replaceRange(range, text, ::delete, ::insert)
         }
 
         override fun buildPatch(): Patch<TextCrdt> =

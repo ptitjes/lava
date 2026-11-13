@@ -836,6 +836,9 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             "spans=${spanAttributes.size}, deleted=${allDeletedIds().size})"
 
     public companion object {
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        internal val cbor = kotlinx.serialization.cbor.Cbor { ignoreUnknownKeys = true }
+
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> empty():
             RichTextCrdt<Block, Span> = RichTextCrdt()
 
@@ -845,10 +848,16 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             blockSerializer: KSerializer<Block>,
             spanSerializer: KSerializer<Span>,
         ): ByteArray =
-            RichText.cbor.encodeToByteArray(
+            cbor.encodeToByteArray(
                 RichTextCrdt.serializer(blockSerializer, spanSerializer),
                 crdt,
             )
+
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        public fun <Span : Quilted<Span>> encode(
+            crdt: RichTextCrdt<NoBlock, Span>,
+            spanSerializer: KSerializer<Span>,
+        ): ByteArray = encode(crdt, NoBlock.serializer(), spanSerializer)
 
         @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
         public fun <Block : Quilted<Block>, Span : Quilted<Span>> decode(
@@ -856,8 +865,28 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             blockSerializer: KSerializer<Block>,
             spanSerializer: KSerializer<Span>,
         ): RichTextCrdt<Block, Span> =
-            RichText.cbor.decodeFromByteArray(
+            cbor.decodeFromByteArray(
                 RichTextCrdt.serializer(blockSerializer, spanSerializer),
+                bytes,
+            )
+
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        public fun <Span : Quilted<Span>> decode(
+            bytes: ByteArray,
+            spanSerializer: KSerializer<Span>,
+        ): RichTextCrdt<NoBlock, Span> = decode(bytes, NoBlock.serializer(), spanSerializer)
+
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        public fun encodeOp(op: FugueOp<RichTextItem>): ByteArray =
+            cbor.encodeToByteArray(
+                Fugue.opSerializer(RichTextItem.serializer()),
+                op,
+            )
+
+        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+        public fun decodeOp(bytes: ByteArray): FugueOp<RichTextItem> =
+            cbor.decodeFromByteArray(
+                Fugue.opSerializer(RichTextItem.serializer()),
                 bytes,
             )
 

@@ -2,7 +2,7 @@ package io.github.ptitjes.lava.core.format.mdld
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
@@ -88,12 +88,12 @@ val MdldRichTextSchemaTest by testSuite {
             docB.piece(docA.currentState)
             docC.piece(docA.currentState)
 
-            val firstBlockId = docA.blocks.first().id
+            val firstBlockId = docA.currentRope.blocks.first().id
 
             // Peer A sets block Heading(1) and bolds "Project Alpha" (0..<13)
             docA.edit(coalesce = false) {
                 val cur = blockById(firstBlockId)!!.attributes
-                updateBlock(firstBlockId, cur.withKind(BlockKind.Heading(1)))
+                updateBlock(firstBlockId, cur.withKind(MdBlockKind.Heading(1)))
                 addSpan(0..<13, MdldSpan.Formatting(MdSpan(MdSpanStyle.Bold)), ExpandBehavior.Both)
             }
             // Peer B sets block LD {=ex:alpha .schema:Project} and semantic span on "Alice" (22..<27)
@@ -128,16 +128,16 @@ val MdldRichTextSchemaTest by testSuite {
             docC.piece(docA.currentState)
             docC.piece(docB.currentState)
 
-            assertEquals(docA.blocks, docB.blocks)
-            assertEquals(docB.blocks, docC.blocks)
-            assertEquals(docA.spans, docB.spans)
-            assertEquals(docB.spans, docC.spans)
+            assertEquals(docA.currentRope.blocks, docB.currentRope.blocks)
+            assertEquals(docB.currentRope.blocks, docC.currentRope.blocks)
+            assertEquals(docA.currentRope.spans, docB.currentRope.spans)
+            assertEquals(docB.currentRope.spans, docC.currentRope.spans)
 
-            val headAttrs = docA.blockById(firstBlockId)!!.attributes
-            assertEquals(BlockKind.Heading(1), headAttrs.kind)
+            val headAttrs = docA.currentRope.blockById(firstBlockId)!!.attributes
+            assertEquals(MdBlockKind.Heading(1), headAttrs.kind)
             assertEquals("ex:alpha", headAttrs.ld?.iri)
             assertEquals(MdldPrefixDeclaration("ex", "http://example.org/"), headAttrs.prefixDeclaration)
-            assertNotNull(docA.spanById(aliceSpanId))
+            assertNotNull(docA.currentRope.spanById(aliceSpanId))
         }
 
         test("deleting or replacing all carrier text of an MdldSpan.Semantic span automatically removes the span in the same UndoGroup.") {
@@ -149,29 +149,29 @@ val MdldRichTextSchemaTest by testSuite {
                     MDLDPayload(iri = "ex:alice", subjectKind = SubjectDeclarationKind.PersistentSubject),
                 )
             }
-            assertNotNull(doc.spanById(pillSpanId))
-            assertEquals(1, doc.spans.size)
+            assertNotNull(doc.currentRope.spanById(pillSpanId))
+            assertEquals(1, doc.currentRope.spans.size)
 
             // Delete "Alice" (6..<11) in a single transaction -> semantic span becomes empty and is auto-removed!
             doc.edit(coalesce = false) {
                 delete(6..<11)
             }
-            assertEquals("Hello  World", doc.text())
-            assertNull(doc.spanById(pillSpanId))
-            assertTrue(doc.spans.isEmpty())
+            assertEquals("Hello  World", doc.currentRope.text())
+            assertNull(doc.currentRope.spanById(pillSpanId))
+            assertTrue(doc.currentRope.spans.isEmpty())
 
             // Single undo restores BOTH "Alice" carrier text AND the MdldSpan.Semantic span!
             assertTrue(doc.undo())
-            assertEquals("Hello Alice World", doc.text())
-            val restoredSpan = doc.spanById(pillSpanId)
+            assertEquals("Hello Alice World", doc.currentRope.text())
+            val restoredSpan = doc.currentRope.spanById(pillSpanId)
             assertNotNull(restoredSpan)
             assertEquals(6, restoredSpan.start)
             assertEquals(11, restoredSpan.end)
 
             // Redo re-deletes both
             assertTrue(doc.redo())
-            assertEquals("Hello  World", doc.text())
-            assertNull(doc.spanById(pillSpanId))
+            assertEquals("Hello  World", doc.currentRope.text())
+            assertNull(doc.currentRope.spanById(pillSpanId))
         }
 
         test("deleting text in localized region prunes only overlapping empty semantic spans while distant spans remain intact.") {
@@ -199,26 +199,26 @@ val MdldRichTextSchemaTest by testSuite {
                     )
             }
 
-            assertEquals(2, doc.spans.size)
+            assertEquals(2, doc.currentRope.spans.size)
 
             // Delete "Paris" (14..<19)
             doc.edit(coalesce = false) {
                 delete(14..<19)
             }
 
-            assertEquals("Alice visited  and saw the Eiffel Tower.", doc.text())
-            assertEquals(1, doc.spans.size)
-            assertNull(doc.spanById(spanParis))
-            val towerSpan = doc.spanById(spanTower)
+            assertEquals("Alice visited  and saw the Eiffel Tower.", doc.currentRope.text())
+            assertEquals(1, doc.currentRope.spans.size)
+            assertNull(doc.currentRope.spanById(spanParis))
+            val towerSpan = doc.currentRope.spanById(spanTower)
             assertNotNull(towerSpan)
             assertEquals(27, towerSpan.start)
             assertEquals(39, towerSpan.end)
 
             // Undo restores Paris text and its semantic span
             assertTrue(doc.undo())
-            assertEquals("Alice visited Paris and saw the Eiffel Tower.", doc.text())
-            assertEquals(2, doc.spans.size)
-            val restoredParis = doc.spanById(spanParis)
+            assertEquals("Alice visited Paris and saw the Eiffel Tower.", doc.currentRope.text())
+            assertEquals(2, doc.currentRope.spans.size)
+            val restoredParis = doc.currentRope.spanById(spanParis)
             assertNotNull(restoredParis)
             assertEquals(14, restoredParis.start)
             assertEquals(19, restoredParis.end)
