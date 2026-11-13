@@ -1,13 +1,13 @@
 package io.github.ptitjes.lava.core.storage
 
 import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.text.MdRichText
 import io.github.ptitjes.lava.core.document.text.RichTextCrdt
 import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.text.TextCrdt
-import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.document.text.md.MdBlock
 import io.github.ptitjes.lava.core.document.text.md.MdSpan
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
@@ -245,26 +245,19 @@ public suspend fun loadDocumentByType(
     docId: String,
     docTypeId: String,
     replicaId: String,
-    registry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
-        DocumentTypeRegistry.INSTANCE,
-): Document<*, out TextRope<*>, *>? =
+    registry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
+): Document<*, *, *>? =
     registry.handlerFor(docTypeId).loadDocument(store, docId, ReplicaId(replicaId))
 
 /** Save any prose [Document] to [store] according to its [docTypeId]. */
 @Suppress("UNCHECKED_CAST")
 public suspend fun saveDocumentByType(
-    document: Document<*, out TextRope<*>, *>,
+    document: Document<*, *, *>,
     docTypeId: String,
     store: DurableStore,
     docId: String,
-    registry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
-        DocumentTypeRegistry.INSTANCE,
+    registry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
 ): PersistedDocumentSnapshot {
-    val handler =
-        registry.handlerFor(docTypeId)
-                as
-                io.github.ptitjes.lava.core.document.DocumentTypeHandler<
-                        Document<*, out TextRope<*>, *>,
-                        >
+    val handler = registry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
     return handler.saveDocument(store, docId, document)
 }

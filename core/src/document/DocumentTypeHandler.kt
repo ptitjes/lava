@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.document
 
-import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
@@ -16,7 +15,7 @@ import us.tractat.kuilt.session.Room
  * Unified strategy interface defining all storage, text codec, CRDT patching, replication, and
  * projection behaviors for a specific document type.
  */
-public interface DocumentTypeHandler<D : Document<*, out TextRope<*>, *>> {
+public interface DocumentTypeHandler<D : Document<*, *, *>> {
     public val docTypeId: String
     public val defaultFileExtension: String
 

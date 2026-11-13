@@ -1,7 +1,12 @@
 package io.github.ptitjes.lava.core.document
 
 /** Shared transactional editing coordinator for [Text] and [RichText]. */
-internal abstract class EditorTransaction<S : DocumentCrdt<S>, R, U : UndoOperation<*>, E>(
+internal abstract class EditorTransaction<
+    S : DocumentCrdt<S>,
+    R : DocumentView,
+    U : UndoOperation<*>,
+    E,
+>(
     private val undoManager: UndoManager<U, *>,
     var forceAtomicGroup: Boolean,
 ) {

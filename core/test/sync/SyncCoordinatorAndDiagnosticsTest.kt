@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.sync
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.TestLavaWorkspace
 import io.github.ptitjes.lava.core.access.AccessRole
+import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.repository.DevicePairingState
@@ -10,7 +11,6 @@ import io.github.ptitjes.lava.core.repository.PeerMetricsState
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
-import kotlinx.coroutines.flow.first
 import us.tractat.kuilt.core.PeerId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -88,7 +88,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 // Peer B observes convergence
                 withClue("Peer B receives edit via reactive DocumentReplicationService") {
                     until(10.seconds) {
-                        leaseB.document.currentRope.text() == "Collaborative Reactive Content"
+                        (leaseB.document.currentRope as TextRope<*>).text() == "Collaborative Reactive Content"
                     }
                 }
 

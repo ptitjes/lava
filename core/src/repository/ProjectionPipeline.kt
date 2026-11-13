@@ -248,7 +248,7 @@ public class ProjectionPipeline(
             }
             is DocumentChangeEvent.TitleChanged -> {
                 val liveText =
-                    documentStore.peekDocument(event.docId)?.currentRope?.text()
+                    (documentStore.peekDocument(event.docId)?.currentRope as? TextRope<*>)?.text()
                         ?: event.markdownText
                 if (liveText.isNotEmpty()) {
                     queueDocumentProjection(
@@ -387,10 +387,10 @@ public class ProjectionPipeline(
         }
 
         if (docId != null && title != null) {
-            val loadedText =
-                documentStore.peekDocument(docId)?.currentRope?.text()
+            val liveText = (documentStore.peekDocument(docId)?.currentRope as? TextRope<*>)?.text()
+            val text =
+                liveText
                     ?: runSuspendCatching { documentStore.readDocumentText(docId) }.getOrDefault("")
-            val text = documentStore.peekDocument(docId)?.currentRope?.text() ?: loadedText
             if (text.isNotEmpty()) {
                 projectDocument(
                     docId = docId,
@@ -449,10 +449,10 @@ public class ProjectionPipeline(
             }
         }
 
-        val loadedText =
-            documentStore.peekDocument(docId)?.currentRope?.text()
+        val liveText = (documentStore.peekDocument(docId)?.currentRope as? TextRope<*>)?.text()
+        val text =
+            liveText
                 ?: runSuspendCatching { documentStore.readDocumentText(docId) }.getOrDefault("")
-        val text = documentStore.peekDocument(docId)?.currentRope?.text() ?: loadedText
         if (text.isNotEmpty()) {
             projectDocument(
                 docId = docId,
@@ -508,14 +508,14 @@ public class ProjectionPipeline(
         @Suppress("UNCHECKED_CAST")
         val handler =
             typeRegistry.handlerFor(docTypeId)
-                    as
-                    DocumentTypeHandler<
-                            Document<
-                                    *,
-                                    out TextRope<*>,
-                                    *,
-                                    >,
-                            >
+                as
+                DocumentTypeHandler<
+                    Document<
+                        *,
+                        *,
+                        *,
+                    >,
+                >
         val projData =
             if (liveDoc != null) {
                 handler.extractProjection(docId, liveDoc, event.quads)
@@ -568,14 +568,14 @@ public class ProjectionPipeline(
         @Suppress("UNCHECKED_CAST")
         val handler =
             typeRegistry.handlerFor(docTypeId)
-                    as
-                    DocumentTypeHandler<
-                            Document<
-                                    *,
-                                    out TextRope<*>,
-                                    *,
-                                    >,
-                            >
+                as
+                DocumentTypeHandler<
+                    Document<
+                        *,
+                        *,
+                        *,
+                    >,
+                >
         val projData =
             if (liveDoc != null) {
                 handler.extractProjection(docId, liveDoc)
@@ -695,14 +695,14 @@ public class ProjectionPipeline(
         @Suppress("UNCHECKED_CAST")
         val handler =
             typeRegistry.handlerFor(docTypeId)
-                    as
-                    DocumentTypeHandler<
-                            Document<
-                                    *,
-                                    out TextRope<*>,
-                                    *,
-                                    >,
-                            >
+                as
+                DocumentTypeHandler<
+                    Document<
+                        *,
+                        *,
+                        *,
+                    >,
+                >
         val projData =
             if (liveDoc != null) {
                 handler.extractProjection(docId, liveDoc)
@@ -852,14 +852,14 @@ public class ProjectionPipeline(
                 @Suppress("UNCHECKED_CAST")
                 val handler =
                     typeRegistry.handlerFor(docTypeId)
-                            as
-                            DocumentTypeHandler<
-                                    Document<
-                                            *,
-                                            out TextRope<*>,
-                                            *,
-                                            >,
-                                    >
+                        as
+                        DocumentTypeHandler<
+                            Document<
+                                *,
+                                *,
+                                *,
+                            >,
+                        >
                 val projData =
                     if (liveDoc != null) {
                         handler.extractProjection(docId, liveDoc)
@@ -1031,14 +1031,14 @@ public class ProjectionPipeline(
                 @Suppress("UNCHECKED_CAST")
                 val handler =
                     typeRegistry.handlerFor(docTypeId)
-                            as
-                            DocumentTypeHandler<
-                                    Document<
-                                            *,
-                                            out TextRope<*>,
-                                            *,
-                                            >,
-                                    >
+                        as
+                        DocumentTypeHandler<
+                            Document<
+                                *,
+                                *,
+                                *,
+                            >,
+                        >
                 val text = handler.serializeToText(doc)
                 projectDocument(
                     docId = docId,

@@ -51,7 +51,7 @@ public data class DocumentMetadata(
 public interface DocumentLease : AutoCloseable {
     public val docId: String
     public val docTypeId: String
-    public val document: Document<*, out TextRope<*>, *>
+    public val document: Document<*, *, *>
     public val isReleased: Boolean
 
     public fun release()
@@ -77,7 +77,7 @@ public interface DocumentStore : AutoCloseable {
     public fun getOrCreateDocument(
         docId: String,
         docTypeId: String,
-    ): Document<*, out TextRope<*>, *>? = peekDocument(docId)
+    ): Document<*, *, *>? = peekDocument(docId)
 
     override fun close() {}
 
@@ -91,7 +91,7 @@ public interface DocumentStore : AutoCloseable {
      * Peek the active canonical document for [docId] without acquiring a lease or modifying ref
      * count.
      */
-    public fun peekDocument(docId: String): Document<*, out TextRope<*>, *>?
+    public fun peekDocument(docId: String): Document<*, *, *>?
 
     /** Non-suspending peek at an active in-memory document's [DocTypeIds]. */
     public fun peekDocTypeId(docId: String): String? = null
@@ -228,7 +228,7 @@ public class LavaDocumentStore(
     private class ManagedDocument(
         val docId: String,
         var docTypeId: String,
-        val document: Document<*, out TextRope<*>, *>,
+        val document: Document<*, *, *>,
         val refCount: AtomicReference<Int> = AtomicReference(0),
         var evictionJob: Job? = null,
         var observationJob: Job? = null,
@@ -240,7 +240,7 @@ public class LavaDocumentStore(
 
     private val managedDocuments = AtomicReference<Map<String, ManagedDocument>>(emptyMap())
 
-    override fun peekDocument(docId: String): Document<*, out TextRope<*>, *>? =
+    override fun peekDocument(docId: String): Document<*, *, *>? =
         managedDocuments.load()[docId]?.document
 
     override fun peekDocTypeId(docId: String): String? = managedDocuments.load()[docId]?.docTypeId
@@ -248,14 +248,14 @@ public class LavaDocumentStore(
     override fun getOrCreateDocument(
         docId: String,
         docTypeId: String,
-    ): Document<*, out TextRope<*>, *> {
+    ): Document<*, *, *> {
         val existing = managedDocuments.load()[docId]
         if (existing != null) {
             return existing.document
         }
         val repId = ReplicaId(peerId)
         val handler = typeRegistry.handlerFor(docTypeId)
-        val doc: Document<*, out TextRope<*>, *> = handler.createDocument(repId)
+        val doc: Document<*, *, *> = handler.createDocument(repId)
         val managed =
             ManagedDocument(
                 docId = docId,
@@ -283,7 +283,7 @@ public class LavaDocumentStore(
             val loaded = handler.loadDocument(store, docId, repId)
             if (loaded != null) {
                 @Suppress("UNCHECKED_CAST")
-                (handler as DocumentTypeHandler<Document<*, out TextRope<*>, *>>).mergeLoadedState(
+                (handler as DocumentTypeHandler<Document<*, *, *>>).mergeLoadedState(
                     doc,
                     loaded,
                 )
@@ -387,7 +387,7 @@ public class LavaDocumentStore(
 
         // Load canonical document
         val handler = typeRegistry.handlerFor(effectiveType)
-        val doc: Document<*, out TextRope<*>, *> =
+        val doc: Document<*, *, *> =
             handler.loadDocument(store, docId, ReplicaId(peerId))
                 ?: handler.createDocument(ReplicaId(peerId))
 
@@ -456,15 +456,14 @@ public class LavaDocumentStore(
             snap
         }
             .getOrElse {
-                val txt = doc.currentRope.text()
+                val txt = (doc.currentRope as? TextRope<*>)?.text() ?: ""
                 PersistedDocumentSnapshot(txt, txt)
             }
 
         managed.lastPersistedLamportClock.store(doc.lamportClock)
 
         @Suppress("UNCHECKED_CAST")
-        val handler =
-            typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+        val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
         val quads = handler.extractProjection(docId, doc).quads
 
         val event =
@@ -542,7 +541,7 @@ public class LavaDocumentStore(
         override val docTypeId: String
             get() = managed.docTypeId
 
-        override val document: Document<*, out TextRope<*>, *>
+        override val document: Document<*, *, *>
             get() = managed.document
 
         override val isReleased: Boolean
@@ -562,8 +561,7 @@ public class LavaDocumentStore(
         if (openDoc != null) {
             @Suppress("UNCHECKED_CAST")
             val handler =
-                typeRegistry.handlerFor(entry.docTypeId)
-                        as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                typeRegistry.handlerFor(entry.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
             return handler.serializeToText(openDoc)
         }
         val bytes = store.read(DurableStoreKeys.docText(docId))
@@ -572,8 +570,7 @@ public class LavaDocumentStore(
         }
         val docTypeId = getDocTypeIdOrNullInternal(docId) ?: DocTypeIds.MARKDOWN_LD
         @Suppress("UNCHECKED_CAST")
-        val handler =
-            typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+        val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
         val loaded = handler.loadDocument(store, docId, ReplicaId(peerId))
         return if (loaded != null) {
             handler.serializeToText(loaded)
@@ -615,7 +612,7 @@ public class LavaDocumentStore(
                 @Suppress("UNCHECKED_CAST")
                 val handler =
                     typeRegistry.handlerFor(managed.docTypeId)
-                            as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                        as DocumentTypeHandler<Document<*, *, *>>
                 val changed = handler.applyRemotePatch(doc, remoteBytes)
                 if (changed) {
                     flushPendingPersistence(managed, force = true, forceRemote = true)
@@ -647,7 +644,7 @@ public class LavaDocumentStore(
                     docId = docId,
                     rootId = rootId,
                     title = docId,
-                    text = doc.currentRope.text(),
+                    text = (doc.currentRope as? TextRope<*>)?.text() ?: "",
                     lamportClock = doc.lamportClock,
                     isLoaded = true,
                     canUndo = doc.canUndo(),
@@ -661,7 +658,7 @@ public class LavaDocumentStore(
                         docId = docId,
                         rootId = rootId,
                         title = docId,
-                        text = r.text(),
+                        text = (r as? TextRope<*>)?.text() ?: "",
                         lamportClock = doc.lamportClock,
                         isLoaded = true,
                         canUndo = doc.canUndo(),
@@ -681,8 +678,7 @@ public class LavaDocumentStore(
             val doc = lease.document
             @Suppress("UNCHECKED_CAST")
             val handler =
-                typeRegistry.handlerFor(lease.docTypeId)
-                        as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                typeRegistry.handlerFor(lease.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
             handler.insertText(doc, offset, text)
             doc.flushActiveGroup()
             saveDocument(docId)
@@ -710,11 +706,10 @@ public class LavaDocumentStore(
         val lease = acquireLease(docId)
         try {
             val doc = lease.document
-            val len = doc.currentRope.length
+            val len = (doc.currentRope as? TextRope<*>)?.length ?: 0
             @Suppress("UNCHECKED_CAST")
             val handler =
-                typeRegistry.handlerFor(lease.docTypeId)
-                        as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                typeRegistry.handlerFor(lease.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
             handler.replaceText(doc, 0, len, newText)
             doc.flushActiveGroup()
             saveDocument(docId)
@@ -756,6 +751,13 @@ public class LavaDocumentStore(
             managed.observationJob?.cancel()
             managed.evictionJob?.cancel()
             managed.debounceJob?.cancel()
+            if (managed.hasPendingPersistence.load()) {
+                val _ = runCatching {
+                    kotlinx.coroutines.runBlocking(dispatcher) {
+                        flushPendingPersistence(managed, force = true)
+                    }
+                }
+            }
         }
         scope.cancel()
         managedDocuments.store(emptyMap())

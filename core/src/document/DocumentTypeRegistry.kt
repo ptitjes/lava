@@ -23,21 +23,25 @@ public class DocumentTypeRegistry(
     private val typeHandlers: Map<String, DocumentTypeHandler<*>> = ALL_HANDLERS,
 ) {
     public fun handlerFor(docType: String): DocumentTypeHandler<*> =
-        typeHandlers[docType] ?: error("No document type handler found for docType: $docType")
+        typeHandlers[docType]
+            ?: typeHandlers[DocTypeIds.MARKDOWN_LD]
+            ?: error("No document type handler found for docType: $docType")
 
     public fun findByExtension(extension: String): DocumentTypeHandler<*>? =
         typeHandlers.values.firstOrNull {
             it.defaultFileExtension.equals(extension, ignoreCase = true)
         }
 
-    public val all: List<DocumentTypeHandler<*>> get() = typeHandlers.values.toList()
+    public val all: List<DocumentTypeHandler<*>>
+        get() = typeHandlers.values.toList()
 
     public companion object {
-        private val ALL_HANDLERS: Map<String, DocumentTypeHandler<*>> = mapOf(
-            DocTypeIds.TEXT to TextDocumentTypeHandler(),
-            DocTypeIds.MARKDOWN to MdDocumentTypeHandler(),
-            DocTypeIds.MARKDOWN_LD to MdLdDocumentTypeHandler(),
-        )
+        private val ALL_HANDLERS: Map<String, DocumentTypeHandler<*>> =
+            mapOf(
+                DocTypeIds.TEXT to TextDocumentTypeHandler(),
+                DocTypeIds.MARKDOWN to MdDocumentTypeHandler(),
+                DocTypeIds.MARKDOWN_LD to MdLdDocumentTypeHandler(),
+            )
 
         public val INSTANCE: DocumentTypeRegistry = DocumentTypeRegistry()
     }
