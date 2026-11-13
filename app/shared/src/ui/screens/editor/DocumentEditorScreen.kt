@@ -109,8 +109,7 @@ public data class DocumentEditorScreen(
         val title: String,
         val text: String,
         val stageController: StageEditorController,
-        val stageAdapter: DocumentStageAdapter =
-            DefaultDocumentStageAdapters.getFor(docTypeId, stageController),
+        val stageAdapter: DocumentStageAdapter = DocumentStageRegistry.INSTANCE.adapterFor(docTypeId),
         val mode: EditorMode = EditorMode.Edit,
         val selection: EditorSelection = EditorSelection.ZERO,
         val imeComposition: RopeImeCompositionState? = null,

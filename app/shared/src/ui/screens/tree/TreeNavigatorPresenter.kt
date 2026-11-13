@@ -19,10 +19,11 @@ import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.TreeViewStateStore
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
+import io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlin.random.Random
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 public val TreeItemRow.name: String
     get() =
@@ -39,7 +40,7 @@ public class TreeNavigatorPresenter(
     private val treeViewStateStore: TreeViewStateStore,
     private val workspaceTreeProducer: WorkspaceTreeStateProducer,
     private val stageRegistry: io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry =
-        io.github.ptitjes.lava.ui.screens.editor.DefaultDocumentStageRegistry.INSTANCE,
+        DocumentStageRegistry.INSTANCE,
     @Assisted private val screen: TreeNavigatorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<TreeNavigatorScreen.State> {
@@ -54,7 +55,7 @@ public class TreeNavigatorPresenter(
         treeViewStateStore = treeViewStateStore,
         workspaceTreeProducer = WorkspaceTreeStateProducer(treeStore),
         stageRegistry =
-            io.github.ptitjes.lava.ui.screens.editor.DefaultDocumentStageRegistry.INSTANCE,
+            DocumentStageRegistry.INSTANCE,
         screen = screen,
         navigator = navigator,
     )
@@ -349,7 +350,7 @@ public class TreeNavigatorPresenter(
                                 } else {
                                     extMatch?.docTypeId ?: event.docTypeId
                                 }
-                            val effectiveAdapter = stageRegistry.get(effectiveDocTypeId)
+                            val effectiveAdapter = stageRegistry.adapterFor(effectiveDocTypeId)
                             val effectiveTitle =
                                 if (
                                     event.title.startsWith("Untitled", ignoreCase = true) &&

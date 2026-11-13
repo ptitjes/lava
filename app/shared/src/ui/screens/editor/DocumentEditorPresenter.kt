@@ -43,7 +43,7 @@ public class DocumentEditorPresenter(
     private val presenceService: PresenceService,
     private val treeStore: TreeStore,
     private val collaboratorPresenceProducer: CollaboratorPresenceStateProducer,
-    private val stageRegistry: DocumentStageRegistry = DefaultDocumentStageRegistry.INSTANCE,
+    private val stageRegistry: DocumentStageRegistry = DocumentStageRegistry.INSTANCE,
     @Assisted private val screen: DocumentEditorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<DocumentEditorScreen.State> {
@@ -59,7 +59,7 @@ public class DocumentEditorPresenter(
         presenceService = presenceService,
         treeStore = treeStore,
         collaboratorPresenceProducer = CollaboratorPresenceStateProducer(presenceService),
-        stageRegistry = DefaultDocumentStageRegistry.INSTANCE,
+        stageRegistry = DocumentStageRegistry.INSTANCE,
         screen = screen,
         navigator = navigator,
     )
@@ -102,7 +102,7 @@ public class DocumentEditorPresenter(
                 ?: documentStore.peekDocTypeId(docId)
                 ?: DocTypeIds.MARKDOWN_LD
 
-        val adapter = stageRegistry.get(effectiveDocTypeId)
+        val adapter = stageRegistry.adapterFor(effectiveDocTypeId)
 
         val stageController: StageEditorController =
             retain(docId, hasLiveDoc, effectiveDocTypeId) {

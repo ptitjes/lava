@@ -13,15 +13,15 @@ val DocumentTypeRegistryTest by testSuite {
         test("resolves standard document type handlers by docTypeId") {
             val registry = DocumentTypeRegistry.INSTANCE
 
-            val textHandler = registry.get(DocTypeIds.TEXT)
+            val textHandler = registry.handlerFor(DocTypeIds.TEXT)
             assertEquals(DocTypeIds.TEXT, textHandler.docTypeId)
             assertEquals("txt", textHandler.defaultFileExtension)
 
-            val mdHandler = registry.get(DocTypeIds.MARKDOWN)
+            val mdHandler = registry.handlerFor(DocTypeIds.MARKDOWN)
             assertEquals(DocTypeIds.MARKDOWN, mdHandler.docTypeId)
             assertEquals("md", mdHandler.defaultFileExtension)
 
-            val mdldHandler = registry.get(DocTypeIds.MARKDOWN_LD)
+            val mdldHandler = registry.handlerFor(DocTypeIds.MARKDOWN_LD)
             assertEquals(DocTypeIds.MARKDOWN_LD, mdldHandler.docTypeId)
             assertEquals("mdld", mdldHandler.defaultFileExtension)
 

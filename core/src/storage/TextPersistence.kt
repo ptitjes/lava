@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.storage
 
 import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.text.MdRichText
 import io.github.ptitjes.lava.core.document.text.RichTextCrdt
@@ -245,9 +246,9 @@ public suspend fun loadDocumentByType(
     docTypeId: String,
     replicaId: String,
     registry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
-        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
+        DocumentTypeRegistry.INSTANCE,
 ): Document<*, out TextRope<*>, *>? =
-    registry.get(docTypeId).loadDocument(store, docId, ReplicaId(replicaId))
+    registry.handlerFor(docTypeId).loadDocument(store, docId, ReplicaId(replicaId))
 
 /** Save any prose [Document] to [store] according to its [docTypeId]. */
 @Suppress("UNCHECKED_CAST")
@@ -257,13 +258,13 @@ public suspend fun saveDocumentByType(
     store: DurableStore,
     docId: String,
     registry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
-        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
+        DocumentTypeRegistry.INSTANCE,
 ): PersistedDocumentSnapshot {
     val handler =
-        registry.get(docTypeId)
-            as
-            io.github.ptitjes.lava.core.document.DocumentTypeHandler<
-                Document<*, out TextRope<*>, *>,
-            >
+        registry.handlerFor(docTypeId)
+                as
+                io.github.ptitjes.lava.core.document.DocumentTypeHandler<
+                        Document<*, out TextRope<*>, *>,
+                        >
     return handler.saveDocument(store, docId, document)
 }

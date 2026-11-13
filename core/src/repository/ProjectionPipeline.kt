@@ -4,7 +4,6 @@ import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
@@ -29,9 +28,6 @@ import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -42,6 +38,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 
 /**
  * Reactive unified projection pipeline that processes [TreeChangeEvent] and [DocumentChangeEvent]
@@ -59,7 +58,7 @@ public class ProjectionPipeline(
     public val peerId: String = "peer-default",
     public val userId: String = peerId,
     private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
-        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
+        DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
     public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
@@ -100,7 +99,7 @@ public class ProjectionPipeline(
         projectionDriver = projectionDriver,
         peerId = peerId,
         userId = peerId,
-        typeRegistry = io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
+        typeRegistry = DocumentTypeRegistry.INSTANCE,
         dispatcher = dispatcher,
         sqliteDispatcher = defaultSqliteDispatcher,
     )
@@ -508,15 +507,15 @@ public class ProjectionPipeline(
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
         val handler =
-            typeRegistry.get(docTypeId)
-                as
-                DocumentTypeHandler<
-                    Document<
-                        *,
-                        out TextRope<*>,
-                        *,
-                    >,
-                >
+            typeRegistry.handlerFor(docTypeId)
+                    as
+                    DocumentTypeHandler<
+                            Document<
+                                    *,
+                                    out TextRope<*>,
+                                    *,
+                                    >,
+                            >
         val projData =
             if (liveDoc != null) {
                 handler.extractProjection(docId, liveDoc, event.quads)
@@ -568,15 +567,15 @@ public class ProjectionPipeline(
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
         val handler =
-            typeRegistry.get(docTypeId)
-                as
-                DocumentTypeHandler<
-                    Document<
-                        *,
-                        out TextRope<*>,
-                        *,
-                    >,
-                >
+            typeRegistry.handlerFor(docTypeId)
+                    as
+                    DocumentTypeHandler<
+                            Document<
+                                    *,
+                                    out TextRope<*>,
+                                    *,
+                                    >,
+                            >
         val projData =
             if (liveDoc != null) {
                 handler.extractProjection(docId, liveDoc)
@@ -695,15 +694,15 @@ public class ProjectionPipeline(
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
         val handler =
-            typeRegistry.get(docTypeId)
-                as
-                DocumentTypeHandler<
-                    Document<
-                        *,
-                        out TextRope<*>,
-                        *,
-                    >,
-                >
+            typeRegistry.handlerFor(docTypeId)
+                    as
+                    DocumentTypeHandler<
+                            Document<
+                                    *,
+                                    out TextRope<*>,
+                                    *,
+                                    >,
+                            >
         val projData =
             if (liveDoc != null) {
                 handler.extractProjection(docId, liveDoc)
@@ -852,15 +851,15 @@ public class ProjectionPipeline(
                 val liveDoc = documentStore.peekDocument(docId)
                 @Suppress("UNCHECKED_CAST")
                 val handler =
-                    typeRegistry.get(docTypeId)
-                        as
-                        DocumentTypeHandler<
-                            Document<
-                                *,
-                                out TextRope<*>,
-                                *,
-                            >,
-                        >
+                    typeRegistry.handlerFor(docTypeId)
+                            as
+                            DocumentTypeHandler<
+                                    Document<
+                                            *,
+                                            out TextRope<*>,
+                                            *,
+                                            >,
+                                    >
                 val projData =
                     if (liveDoc != null) {
                         handler.extractProjection(docId, liveDoc)
@@ -1031,15 +1030,15 @@ public class ProjectionPipeline(
 
                 @Suppress("UNCHECKED_CAST")
                 val handler =
-                    typeRegistry.get(docTypeId)
-                        as
-                        DocumentTypeHandler<
-                            Document<
-                                *,
-                                out TextRope<*>,
-                                *,
-                            >,
-                        >
+                    typeRegistry.handlerFor(docTypeId)
+                            as
+                            DocumentTypeHandler<
+                                    Document<
+                                            *,
+                                            out TextRope<*>,
+                                            *,
+                                            >,
+                                    >
                 val text = handler.serializeToText(doc)
                 projectDocument(
                     docId = docId,

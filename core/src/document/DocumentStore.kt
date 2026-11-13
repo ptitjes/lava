@@ -14,9 +14,6 @@ import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -40,6 +37,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 
 /** Per-document metadata persisted in `docs/<docId>/meta.json`. */
 @Serializable
@@ -166,7 +166,7 @@ public class LavaDocumentStore(
     public val peerId: String = "peer-default",
     public val evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
     public val debounceTimeoutMs: Long = DEFAULT_DEBOUNCE_TIMEOUT_MS,
-    private val typeRegistry: DocumentTypeRegistry = DefaultDocumentTypeRegistry.INSTANCE,
+    private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : DocumentStore {
 
@@ -203,7 +203,7 @@ public class LavaDocumentStore(
         peerId = peerId,
         evictionTimeoutMs = DEFAULT_EVICTION_TIMEOUT_MS,
         debounceTimeoutMs = DEFAULT_DEBOUNCE_TIMEOUT_MS,
-        typeRegistry = DefaultDocumentTypeRegistry.INSTANCE,
+        typeRegistry = DocumentTypeRegistry.INSTANCE,
         dispatcher = dispatcher,
     )
 
@@ -254,7 +254,7 @@ public class LavaDocumentStore(
             return existing.document
         }
         val repId = ReplicaId(peerId)
-        val handler = typeRegistry.get(docTypeId)
+        val handler = typeRegistry.handlerFor(docTypeId)
         val doc: Document<*, out TextRope<*>, *> = handler.createDocument(repId)
         val managed =
             ManagedDocument(
@@ -386,7 +386,7 @@ public class LavaDocumentStore(
         }
 
         // Load canonical document
-        val handler = typeRegistry.get(effectiveType)
+        val handler = typeRegistry.handlerFor(effectiveType)
         val doc: Document<*, out TextRope<*>, *> =
             handler.loadDocument(store, docId, ReplicaId(peerId))
                 ?: handler.createDocument(ReplicaId(peerId))
@@ -464,7 +464,7 @@ public class LavaDocumentStore(
 
         @Suppress("UNCHECKED_CAST")
         val handler =
-            typeRegistry.get(docTypeId) as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+            typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
         val quads = handler.extractProjection(docId, doc).quads
 
         val event =
@@ -562,8 +562,8 @@ public class LavaDocumentStore(
         if (openDoc != null) {
             @Suppress("UNCHECKED_CAST")
             val handler =
-                typeRegistry.get(entry.docTypeId)
-                    as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                typeRegistry.handlerFor(entry.docTypeId)
+                        as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
             return handler.serializeToText(openDoc)
         }
         val bytes = store.read(DurableStoreKeys.docText(docId))
@@ -573,7 +573,7 @@ public class LavaDocumentStore(
         val docTypeId = getDocTypeIdOrNullInternal(docId) ?: DocTypeIds.MARKDOWN_LD
         @Suppress("UNCHECKED_CAST")
         val handler =
-            typeRegistry.get(docTypeId) as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+            typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
         val loaded = handler.loadDocument(store, docId, ReplicaId(peerId))
         return if (loaded != null) {
             handler.serializeToText(loaded)
@@ -614,8 +614,8 @@ public class LavaDocumentStore(
                 val doc = managed.document
                 @Suppress("UNCHECKED_CAST")
                 val handler =
-                    typeRegistry.get(managed.docTypeId)
-                        as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                    typeRegistry.handlerFor(managed.docTypeId)
+                            as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
                 val changed = handler.applyRemotePatch(doc, remoteBytes)
                 if (changed) {
                     flushPendingPersistence(managed, force = true, forceRemote = true)
@@ -681,8 +681,8 @@ public class LavaDocumentStore(
             val doc = lease.document
             @Suppress("UNCHECKED_CAST")
             val handler =
-                typeRegistry.get(lease.docTypeId)
-                    as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                typeRegistry.handlerFor(lease.docTypeId)
+                        as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
             handler.insertText(doc, offset, text)
             doc.flushActiveGroup()
             saveDocument(docId)
@@ -713,8 +713,8 @@ public class LavaDocumentStore(
             val len = doc.currentRope.length
             @Suppress("UNCHECKED_CAST")
             val handler =
-                typeRegistry.get(lease.docTypeId)
-                    as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
+                typeRegistry.handlerFor(lease.docTypeId)
+                        as DocumentTypeHandler<Document<*, out TextRope<*>, *>>
             handler.replaceText(doc, 0, len, newText)
             doc.flushActiveGroup()
             saveDocument(docId)
