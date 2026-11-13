@@ -1,75 +1,75 @@
 package io.github.ptitjes.lava.core.editor.controller
 
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.CaretBias
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.markdown.WrapperId
-import io.github.ptitjes.lava.core.crdt.markdown.clearFormatting
-import io.github.ptitjes.lava.core.crdt.markdown.indentBlock
-import io.github.ptitjes.lava.core.crdt.markdown.outdentBlock
-import io.github.ptitjes.lava.core.crdt.markdown.setBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.setLink
-import io.github.ptitjes.lava.core.crdt.markdown.toggleHeading
-import io.github.ptitjes.lava.core.crdt.markdown.toggleListItem
-import io.github.ptitjes.lava.core.crdt.markdown.toggleQuoteWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.toggleStyle
-import io.github.ptitjes.lava.core.crdt.markdown.toggleTaskChecked
-import io.github.ptitjes.lava.core.crdt.markdown.wrapInCallout
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextCrdt
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextEditor
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.crdt.mdld.removeSemanticSpan
-import io.github.ptitjes.lava.core.crdt.mdld.setBlockLd
-import io.github.ptitjes.lava.core.crdt.mdld.setBlockPrefix
-import io.github.ptitjes.lava.core.crdt.mdld.setSemanticSpan
-import io.github.ptitjes.lava.core.crdt.mdld.updateSemanticSpan
-import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
-import io.github.ptitjes.lava.core.crdt.span.SpanId
-import io.github.ptitjes.lava.core.editor.completion.CompositeMdldCompletionProvider
-import io.github.ptitjes.lava.core.editor.completion.MdldCompletionContext
-import io.github.ptitjes.lava.core.editor.completion.MdldCompletionProvider
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextCrdt
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextEditor
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.BlockRange
+import io.github.ptitjes.lava.core.document.text.base.CaretBias
+import io.github.ptitjes.lava.core.document.text.base.ExpandBehavior
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.document.text.md.MdListKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.document.text.md.WrapperId
+import io.github.ptitjes.lava.core.document.text.md.clearFormatting
+import io.github.ptitjes.lava.core.document.text.md.indentBlock
+import io.github.ptitjes.lava.core.document.text.md.outdentBlock
+import io.github.ptitjes.lava.core.document.text.md.setBlockKind
+import io.github.ptitjes.lava.core.document.text.md.setLink
+import io.github.ptitjes.lava.core.document.text.md.toggleHeading
+import io.github.ptitjes.lava.core.document.text.md.toggleListItem
+import io.github.ptitjes.lava.core.document.text.md.toggleQuoteWrapper
+import io.github.ptitjes.lava.core.document.text.md.toggleStyle
+import io.github.ptitjes.lava.core.document.text.md.toggleTaskChecked
+import io.github.ptitjes.lava.core.document.text.md.wrapInCallout
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateDirection
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPrefixDeclaration
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSubjectDeclarationKind
+import io.github.ptitjes.lava.core.document.text.removeSemanticSpan
+import io.github.ptitjes.lava.core.document.text.setBlockLd
+import io.github.ptitjes.lava.core.document.text.setBlockPrefix
+import io.github.ptitjes.lava.core.document.text.setSemanticSpan
+import io.github.ptitjes.lava.core.document.text.updateSemanticSpan
+import io.github.ptitjes.lava.core.editor.completion.CompositeMdLdCompletionProvider
+import io.github.ptitjes.lava.core.editor.completion.MdLdCompletionContext
+import io.github.ptitjes.lava.core.editor.completion.MdLdCompletionProvider
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSlashAction
 import io.github.ptitjes.lava.core.editor.model.EditorSlashCommandItem
 import io.github.ptitjes.lava.core.editor.model.LinkPopoverState
-import io.github.ptitjes.lava.core.editor.model.MdldCompletionCandidate
-import io.github.ptitjes.lava.core.editor.model.MdldCompletionKind
-import io.github.ptitjes.lava.core.editor.model.MdldCompletionState
-import io.github.ptitjes.lava.core.editor.model.MdldQuadInspectorState
+import io.github.ptitjes.lava.core.editor.model.MdLdCompletionCandidate
+import io.github.ptitjes.lava.core.editor.model.MdLdCompletionKind
+import io.github.ptitjes.lava.core.editor.model.MdLdCompletionState
+import io.github.ptitjes.lava.core.editor.model.MdLdQuadInspectorState
 import io.github.ptitjes.lava.core.editor.model.SlashCommandState
 import io.github.ptitjes.lava.core.editor.navigation.SemanticLinkRouter
 import io.github.ptitjes.lava.core.editor.navigation.resolveEntity
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
-import io.github.ptitjes.lava.core.editor.style.MdldStyleProvider
-import io.github.ptitjes.lava.core.editor.style.SemanticRole
+import io.github.ptitjes.lava.core.editor.style.MdLdStyleProvider
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
 import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.format.markdown.buildTocTree
 import io.github.ptitjes.lava.core.format.markdown.resolveActiveTocEntry
 import io.github.ptitjes.lava.core.format.markdown.toc
 import io.github.ptitjes.lava.core.format.mdld.MDLDAttributeGrammar
-import io.github.ptitjes.lava.core.format.mdld.MDLDClassSpec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
-import io.github.ptitjes.lava.core.format.mdld.MDLDPredicateSpec
-import io.github.ptitjes.lava.core.format.mdld.PredicateDirection
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractionTarget
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
-import io.github.ptitjes.lava.core.format.mdld.SubjectDeclarationKind
-import io.github.ptitjes.lava.core.format.mdld.insertMdld
+import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -83,7 +83,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Stage 3 MD-LD Slash Command Catalog extending Stage 2 items with Linked Data commands. */
-public object MdldSlashCommandCatalog {
+public object MdLdSlashCommandCatalog {
     public val stage3OnlyItems: List<EditorSlashCommandItem> =
         listOf(
             EditorSlashCommandItem(
@@ -93,7 +93,7 @@ public object MdldSlashCommandCatalog {
                 icon = "=",
                 category = "Linked Data",
                 keywords = listOf("subject", "entity", "iri", "ld"),
-                action = EditorSlashAction.InsertSemanticRole(SemanticRole.Subject, "Subject"),
+                action = EditorSlashAction.InsertSemanticRole(MdLdSemanticRole.Subject, "Subject"),
             ),
             EditorSlashCommandItem(
                 id = "predicate",
@@ -102,7 +102,7 @@ public object MdldSlashCommandCatalog {
                 icon = "?",
                 category = "Linked Data",
                 keywords = listOf("predicate", "property", "relation", "ld"),
-                action = EditorSlashAction.InsertSemanticRole(SemanticRole.Predicate, "Value"),
+                action = EditorSlashAction.InsertSemanticRole(MdLdSemanticRole.Predicate, "Value"),
             ),
             EditorSlashCommandItem(
                 id = "class",
@@ -112,7 +112,7 @@ public object MdldSlashCommandCatalog {
                 category = "Linked Data",
                 keywords = listOf("class", "type", "ontology", "ld"),
                 action =
-                    EditorSlashAction.InsertSemanticRole(SemanticRole.ClassAnnotation, "Concept"),
+                    EditorSlashAction.InsertSemanticRole(MdLdSemanticRole.ClassAnnotation, "Concept"),
             ),
             EditorSlashCommandItem(
                 id = "prefix",
@@ -130,35 +130,35 @@ public object MdldSlashCommandCatalog {
 }
 
 /**
- * Stage 3 MD-LD Linked Data Editor Controller (`lava:type:markdown-ld`) bound to [MdldRichText].
+ * Stage 3 MD-LD Linked Data Editor Controller (`lava:type:markdown-ld`) bound to [MdLdRichText].
  *
  * Composes all Stage 1 (`TextEditorController`) and Stage 2 (`MdEditorController`) capabilities
  * with Stage 3 Linked Data features:
  * - Zero-offset `Semantic Pill` styling and strict `ExpandBehavior.None` boundary typing
  * - Two-step live MD-LD auto-transforms (`[carrier] {...}`, `**carrier** {...}`, block `{...}`,
  *   `[prefix] <IRI>`) with single-`Backspace` native `document.undo()` reversion
- * - 3-tier `CompositeMdldCompletionProvider` for `@` entity mentions and `{` attribute completion
+ * - 3-tier `CompositeMdLdCompletionProvider` for `@` entity mentions and `{` attribute completion
  * - Anchored `QuadInspectorPopover` with live `QuadExtractor` preview in `Edit` mode and read-only
  *   view in `View` mode
  * - `SemanticLinkRouter` and `revealEntity(iriOrFragment)`
  */
-public class MdldEditorController(
-    document: MdldRichText,
+public class MdLdEditorController(
+    document: MdLdRichText,
     public val docId: String = "active-doc",
-    public val completionProvider: MdldCompletionProvider = CompositeMdldCompletionProvider(),
+    public val completionProvider: MdLdCompletionProvider = CompositeMdLdCompletionProvider(),
     public val linkRouter: SemanticLinkRouter = SemanticLinkRouter(),
-    override val styleProvider: BlockStyleProvider<MdldRichTextRope, BlockRange<MdldBlock>> =
-        MdldStyleProvider,
+    override val styleProvider: BlockStyleProvider<MdLdRichTextRope, BlockRange<MdLdBlock>> =
+        MdLdStyleProvider,
     initialMode: EditorMode = EditorMode.Edit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     inlineActionBarDebounceMs: Long = 150L,
 ) :
     BaseEditorController<
-        MdldRichTextCrdt,
-        MdldRichTextRope,
-        MdldRichTextEditor,
-        BlockRange<MdldBlock>,
+        MdLdRichTextCrdt,
+        MdLdRichTextRope,
+        MdLdRichTextEditor,
+        BlockRange<MdLdBlock>,
     >(
         document = document,
         styleProvider = styleProvider,
@@ -199,11 +199,11 @@ public class MdldEditorController(
         refreshTocAndQuads(document.currentRope, _selection.value.focus.index)
     }
 
-    override fun onLocalRopeUpdated(newRope: MdldRichTextRope) {
+    override fun onLocalRopeUpdated(newRope: MdLdRichTextRope) {
         refreshTocAndQuads(newRope, _selection.value.focus.index)
     }
 
-    override fun onDocumentRopeUpdated(newRope: MdldRichTextRope) {
+    override fun onDocumentRopeUpdated(newRope: MdLdRichTextRope) {
         if (newRope !== document.currentRope) return
         val prevRope = _rope.value
         super.onDocumentRopeUpdated(newRope)
@@ -233,7 +233,7 @@ public class MdldEditorController(
     }
 
     @Suppress("SENSELESS_COMPARISON")
-    private fun refreshTocAndQuads(rope: MdldRichTextRope, caretIndex: Int) {
+    private fun refreshTocAndQuads(rope: MdLdRichTextRope, caretIndex: Int) {
         if (_toc == null || _extractedQuads == null) return
         val entries = rope.toc()
         _toc.value = entries
@@ -285,7 +285,7 @@ public class MdldEditorController(
             if (ch == '>' && tryApplyPrefixDeclarationAutoTransform(currentBlock, caretAfter)) {
                 return
             }
-            if (ch == '}' && tryApplyMdldBracesAutoTransform(currentBlock, caretAfter)) {
+            if (ch == '}' && tryApplyMdLdBracesAutoTransform(currentBlock, caretAfter)) {
                 return
             }
             if (tryApplyMarkdownBlockPrefixAutoTransform(currentBlock, caretAfter)) {
@@ -297,7 +297,7 @@ public class MdldEditorController(
         }
 
         // 3. Update or trigger `@` EntityMention and `{` AttributeToken completion popups
-        updateOrTriggerMdldCompletionOnType(
+        updateOrTriggerMdLdCompletionOnType(
             text,
             wasCollapsed,
             caretBefore,
@@ -311,7 +311,7 @@ public class MdldEditorController(
      * declaration line.
      */
     private fun tryApplyPrefixDeclarationAutoTransform(
-        block: BlockRange<MdldBlock>,
+        block: BlockRange<MdLdBlock>,
         caretAfter: Int,
     ): Boolean {
         val currentRope = document.currentRope
@@ -327,7 +327,7 @@ public class MdldEditorController(
         performLocalEdit {
             document.edit(coalesce = false) {
                 delete(blockStart..<caretAfter)
-                setBlockPrefix(block.id, MdldPrefixDeclaration(prefix, nsIri))
+                setBlockPrefix(block.id, MdLdPrefixDeclaration(prefix, nsIri))
             }
             setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
         }
@@ -337,15 +337,15 @@ public class MdldEditorController(
 
     /**
      * Two-step MD-LD `{...}` auto-transform when closing `}` is typed:
-     * 1. `[carrier] {...}` -> strips `[` and `] {...}` and attaches `MdldSpan.Semantic(payload)` to
+     * 1. `[carrier] {...}` -> strips `[` and `] {...}` and attaches `MdLdSpan.Semantic(payload)` to
      *    `carrier`
      * 2. Styled/link carrier followed by `{...}` (e.g. `**carrier** {...}`) -> strips ` {...}` and
-     *    attaches `MdldSpan.Semantic(payload)` to the existing span range
+     *    attaches `MdLdSpan.Semantic(payload)` to the existing span range
      * 3. Block-trailing `{...}` (e.g. `# Heading {=ex:subj .Class}`) -> strips ` {...}` and updates
      *    `block.attributes.ld`
      */
-    private fun tryApplyMdldBracesAutoTransform(
-        block: BlockRange<MdldBlock>,
+    private fun tryApplyMdLdBracesAutoTransform(
+        block: BlockRange<MdLdBlock>,
         caretAfter: Int,
     ): Boolean {
         val currentRope = document.currentRope
@@ -381,7 +381,7 @@ public class MdldEditorController(
                         val spanEnd = openBracketDocIdx + carrierLen
                         addSpan(
                             range = spanStart..<spanEnd,
-                            attributes = MdldSpan.Semantic(payload),
+                            attributes = MdLdSpan.Semantic(payload),
                             expand = ExpandBehavior.None,
                         )
                     }
@@ -396,7 +396,7 @@ public class MdldEditorController(
         val trimEndDocIdx = blockStart + trimmedBeforeBrace.length
         val formattingSpanAtEnd =
             currentRope.spansIn(block.charRange).firstOrNull {
-                it.payload is MdldSpan.Formatting && it.end == trimEndDocIdx && it.start < it.end
+                it.payload is MdLdSpan.Formatting && it.end == trimEndDocIdx && it.start < it.end
             }
         if (formattingSpanAtEnd != null) {
             dismissOverlay()
@@ -405,7 +405,7 @@ public class MdldEditorController(
                     delete(trimEndDocIdx..<caretAfter)
                     addSpan(
                         range = formattingSpanAtEnd.start..<formattingSpanAtEnd.end,
-                        attributes = MdldSpan.Semantic(payload),
+                        attributes = MdLdSpan.Semantic(payload),
                         expand = ExpandBehavior.None,
                     )
                 }
@@ -455,7 +455,7 @@ public class MdldEditorController(
     }
 
     private fun tryApplyMarkdownBlockPrefixAutoTransform(
-        block: BlockRange<MdldBlock>,
+        block: BlockRange<MdLdBlock>,
         caretAfter: Int,
     ): Boolean {
         val currentRope = document.currentRope
@@ -578,7 +578,7 @@ public class MdldEditorController(
                     setBlockKind(block.id, MdBlockKind.HorizontalRule)
                     splitBlock(
                         blockStart,
-                        MdldBlock(
+                        MdLdBlock(
                             markdown = MdBlock.paragraph(wrappers = block.attributes.wrappers),
                         ),
                     )
@@ -593,7 +593,7 @@ public class MdldEditorController(
     }
 
     private fun tryApplyMarkdownInlineDelimiterAutoTransform(
-        block: BlockRange<MdldBlock>,
+        block: BlockRange<MdLdBlock>,
         caretAfter: Int,
         typedChar: Char,
     ): Boolean {
@@ -617,7 +617,7 @@ public class MdldEditorController(
                             delete(matchDocStart..matchDocStart)
                             addSpan(
                                 range = matchDocStart..<(matchDocStart + label.length),
-                                attributes = MdldSpan.Formatting(MdSpan(MdSpanStyle.Link(url))),
+                                attributes = MdLdSpan.Formatting(MdSpan(MdSpanStyle.Link(url))),
                                 expand = ExpandBehavior.None,
                             )
                         }
@@ -650,7 +650,7 @@ public class MdldEditorController(
                                 delete(openDocIdx..<(openDocIdx + delim.length))
                                 addSpan(
                                     range = openDocIdx..<(openDocIdx + inner.length),
-                                    attributes = MdldSpan.Formatting(MdSpan(style)),
+                                    attributes = MdLdSpan.Formatting(MdSpan(style)),
                                     expand = style.defaultExpandBehavior,
                                 )
                             }
@@ -701,7 +701,7 @@ public class MdldEditorController(
                                 delete(openDocIdx..openDocIdx)
                                 addSpan(
                                     range = openDocIdx..<(openDocIdx + inner.length),
-                                    attributes = MdldSpan.Formatting(MdSpan(style)),
+                                    attributes = MdLdSpan.Formatting(MdSpan(style)),
                                     expand = style.defaultExpandBehavior,
                                 )
                             }
@@ -721,24 +721,24 @@ public class MdldEditorController(
     // `@` EntityMention and `{` AttributeToken Completion Popup Management
     // =========================================================================
 
-    private fun updateOrTriggerMdldCompletionOnType(
+    private fun updateOrTriggerMdLdCompletionOnType(
         typedText: String,
         wasCollapsed: Boolean,
         caretBefore: Int,
         caretAfter: Int,
-        currentBlock: BlockRange<MdldBlock>,
+        currentBlock: BlockRange<MdLdBlock>,
     ) {
         val currentRope = document.currentRope
         val currentOverlay = _activeOverlay.value
 
-        if (currentOverlay is ActiveEditorOverlay.MdldCompletion) {
+        if (currentOverlay is ActiveEditorOverlay.MdLdCompletion) {
             val compState = currentOverlay.state
             if (currentBlock.id != compState.blockId || caretAfter <= compState.triggerIndex) {
                 dismissOverlay()
                 return
             }
             when (compState.kind) {
-                MdldCompletionKind.EntityMention -> {
+                MdLdCompletionKind.EntityMention -> {
                     val rawAfterAt = currentRope.text((compState.triggerIndex + 1)..<caretAfter)
                     if (rawAfterAt.contains(' ') || rawAfterAt.contains('\n')) {
                         dismissOverlay()
@@ -746,15 +746,15 @@ public class MdldEditorController(
                     }
                     val candidates =
                         completionProvider.complete(
-                            MdldCompletionContext(
+                            MdLdCompletionContext(
                                 rope = currentRope,
-                                kind = MdldCompletionKind.EntityMention,
+                                kind = MdLdCompletionKind.EntityMention,
                                 tokenPrefix = "",
                                 query = rawAfterAt,
                             ),
                         )
                     _activeOverlay.value =
-                        ActiveEditorOverlay.MdldCompletion(
+                        ActiveEditorOverlay.MdLdCompletion(
                             compState.copy(
                                 query = rawAfterAt,
                                 candidates = candidates,
@@ -762,7 +762,7 @@ public class MdldEditorController(
                             ),
                         )
                 }
-                MdldCompletionKind.AttributeToken -> {
+                MdLdCompletionKind.AttributeToken -> {
                     if (typedText.contains('}') || typedText.contains('\n')) {
                         dismissOverlay()
                         return
@@ -780,15 +780,15 @@ public class MdldEditorController(
                     val (tokPrefix, tokQuery) = splitAttributeTokenPrefix(activeToken)
                     val candidates =
                         completionProvider.complete(
-                            MdldCompletionContext(
+                            MdLdCompletionContext(
                                 rope = currentRope,
-                                kind = MdldCompletionKind.AttributeToken,
+                                kind = MdLdCompletionKind.AttributeToken,
                                 tokenPrefix = tokPrefix,
                                 query = tokQuery,
                             ),
                         )
                     _activeOverlay.value =
-                        ActiveEditorOverlay.MdldCompletion(
+                        ActiveEditorOverlay.MdLdCompletion(
                             compState.copy(
                                 tokenPrefix = tokPrefix,
                                 query = tokQuery,
@@ -815,17 +815,17 @@ public class MdldEditorController(
             if (!insideUnclosedBraces && atStartOrSpace) {
                 val candidates =
                     completionProvider.complete(
-                        MdldCompletionContext(
+                        MdLdCompletionContext(
                             rope = currentRope,
-                            kind = MdldCompletionKind.EntityMention,
+                            kind = MdLdCompletionKind.EntityMention,
                             tokenPrefix = "",
                             query = "",
                         ),
                     )
                 openOverlay(
-                    ActiveEditorOverlay.MdldCompletion(
-                        MdldCompletionState(
-                            kind = MdldCompletionKind.EntityMention,
+                    ActiveEditorOverlay.MdLdCompletion(
+                        MdLdCompletionState(
+                            kind = MdLdCompletionKind.EntityMention,
                             blockId = currentBlock.id,
                             triggerIndex = triggerIndex,
                             tokenPrefix = "",
@@ -843,17 +843,17 @@ public class MdldEditorController(
         if (typedText == "{") {
             val candidates =
                 completionProvider.complete(
-                    MdldCompletionContext(
+                    MdLdCompletionContext(
                         rope = currentRope,
-                        kind = MdldCompletionKind.AttributeToken,
+                        kind = MdLdCompletionKind.AttributeToken,
                         tokenPrefix = "",
                         query = "",
                     ),
                 )
             openOverlay(
-                ActiveEditorOverlay.MdldCompletion(
-                    MdldCompletionState(
-                        kind = MdldCompletionKind.AttributeToken,
+                ActiveEditorOverlay.MdLdCompletion(
+                    MdLdCompletionState(
+                        kind = MdLdCompletionKind.AttributeToken,
                         blockId = currentBlock.id,
                         triggerIndex = caretBefore,
                         tokenPrefix = "",
@@ -883,23 +883,23 @@ public class MdldEditorController(
         }
 
     public fun moveCompletionSelection(delta: Int) {
-        val currentOverlay = _activeOverlay.value as? ActiveEditorOverlay.MdldCompletion ?: return
+        val currentOverlay = _activeOverlay.value as? ActiveEditorOverlay.MdLdCompletion ?: return
         val state = currentOverlay.state
         if (state.candidates.isEmpty()) return
         val nextIdx = (state.selectedIndex + delta).mod(state.candidates.size)
         _activeOverlay.value =
-            ActiveEditorOverlay.MdldCompletion(state.copy(selectedIndex = nextIdx))
+            ActiveEditorOverlay.MdLdCompletion(state.copy(selectedIndex = nextIdx))
     }
 
     /**
-     * Accept the currently selected (or passed) [MdldCompletionCandidate] in
-     * [ActiveEditorOverlay.MdldCompletion].
+     * Accept the currently selected (or passed) [MdLdCompletionCandidate] in
+     * [ActiveEditorOverlay.MdLdCompletion].
      */
     public fun acceptSelectedCompletionCandidate(
-        candidate: MdldCompletionCandidate? = null,
+        candidate: MdLdCompletionCandidate? = null,
     ): Boolean {
         val currentOverlay =
-            _activeOverlay.value as? ActiveEditorOverlay.MdldCompletion ?: return false
+            _activeOverlay.value as? ActiveEditorOverlay.MdLdCompletion ?: return false
         val state = currentOverlay.state
         val chosen = candidate ?: state.selectedCandidate ?: return false
         dismissOverlay()
@@ -908,13 +908,13 @@ public class MdldEditorController(
         val caretNow = _selection.value.focus.index.coerceIn(0, currentRope.length)
 
         when (state.kind) {
-            MdldCompletionKind.EntityMention -> {
+            MdLdCompletionKind.EntityMention -> {
                 val deleteStart = state.triggerIndex.coerceIn(0, caretNow)
                 val carrierLabel = chosen.label.ifEmpty { chosen.iriOrCurie }
                 val payload =
-                    MDLDPayload(
+                    MdLdPayload(
                         iri = chosen.iriOrCurie,
-                        subjectKind = SubjectDeclarationKind.SoftObject,
+                        subjectKind = MdLdSubjectDeclarationKind.SoftObject,
                     )
                 performLocalEdit {
                     document.edit(coalesce = false) {
@@ -936,7 +936,7 @@ public class MdldEditorController(
                 return true
             }
 
-            MdldCompletionKind.AttributeToken -> {
+            MdLdCompletionKind.AttributeToken -> {
                 val rawInsideBraces = currentRope.text((state.triggerIndex + 1)..<caretNow)
                 val lastSpaceIdx = rawInsideBraces.lastIndexOf(' ')
                 val tokenReplaceStart =
@@ -970,7 +970,7 @@ public class MdldEditorController(
 
     override fun insertNewline() {
         if (_mode.value != EditorMode.Edit) return
-        if (_activeOverlay.value is ActiveEditorOverlay.MdldCompletion) {
+        if (_activeOverlay.value is ActiveEditorOverlay.MdLdCompletion) {
             if (acceptSelectedCompletionCandidate()) return
         }
         if (_activeOverlay.value is ActiveEditorOverlay.SlashCommandMenu) {
@@ -998,7 +998,7 @@ public class MdldEditorController(
                         delete((targetStart - 1)..<targetStart)
                         splitBlock(
                             targetStart - 1,
-                            MdldBlock(markdown = MdBlock.paragraph(wrappers = wrappers)),
+                            MdLdBlock(markdown = MdBlock.paragraph(wrappers = wrappers)),
                         )
                     }
                     setCollapsedCaret(targetStart, CaretBias.Right, preferredX = null)
@@ -1066,7 +1066,7 @@ public class MdldEditorController(
                 splitBlock(
                     index = targetStart,
                     newBlockAttributes =
-                        MdldBlock(
+                        MdLdBlock(
                             markdown = MdBlock(kind = nextKind, wrappers = nextWrappers),
                         ),
                 )
@@ -1093,7 +1093,7 @@ public class MdldEditorController(
                 document.edit(coalesce = false) {
                     splitBlock(
                         blockEndExclusive,
-                        MdldBlock(markdown = MdBlock.paragraph(wrappers = wrappers)),
+                        MdLdBlock(markdown = MdBlock.paragraph(wrappers = wrappers)),
                     )
                 }
                 setCollapsedCaret(blockEndExclusive + 1, CaretBias.Right, preferredX = null)
@@ -1109,7 +1109,7 @@ public class MdldEditorController(
                 splitBlock(
                     index = targetStart,
                     newBlockAttributes =
-                        MdldBlock(
+                        MdLdBlock(
                             markdown = MdBlock(kind = MdBlockKind.Paragraph, wrappers = wrappers),
                         ),
                 )
@@ -1138,7 +1138,7 @@ public class MdldEditorController(
         cancelImeComposition()
 
         val currentOverlay = _activeOverlay.value
-        if (currentOverlay is ActiveEditorOverlay.MdldCompletion) {
+        if (currentOverlay is ActiveEditorOverlay.MdLdCompletion) {
             if (_selection.value.focus.index <= currentOverlay.state.triggerIndex + 1) {
                 dismissOverlay()
             }
@@ -1228,7 +1228,7 @@ public class MdldEditorController(
 
     public fun handleTab(isShift: Boolean): Boolean {
         if (_mode.value != EditorMode.Edit) return false
-        if (_activeOverlay.value is ActiveEditorOverlay.MdldCompletion) {
+        if (_activeOverlay.value is ActiveEditorOverlay.MdLdCompletion) {
             return acceptSelectedCompletionCandidate()
         }
         val currentRope = document.currentRope
@@ -1390,35 +1390,35 @@ public class MdldEditorController(
 
     /**
      * Annotate the current selection (or insert a placeholder carrier at a collapsed caret) with an
-     * [MdldSpan.Semantic] pill of [role] and open the anchored `QuadInspectorPopover`.
+     * [MdLdSpan.Semantic] pill of [role] and open the anchored `QuadInspectorPopover`.
      */
     public fun annotateSelectionWithSemanticRole(
-        role: SemanticRole,
+        role: MdLdSemanticRole,
         defaultIriOrClass: String = "",
     ): SpanId? {
         if (_mode.value != EditorMode.Edit) return null
         val sel = _selection.value
         val defaultPayload =
             when (role) {
-                SemanticRole.Subject ->
-                    MDLDPayload(
+                MdLdSemanticRole.Subject ->
+                    MdLdPayload(
                         iri = defaultIriOrClass.ifEmpty { "#subject" },
-                        subjectKind = SubjectDeclarationKind.PersistentSubject,
+                        subjectKind = MdLdSubjectDeclarationKind.PersistentSubject,
                     )
-                SemanticRole.Predicate ->
-                    MDLDPayload(
+                MdLdSemanticRole.Predicate ->
+                    MdLdPayload(
                         predicates =
                             listOf(
-                                MDLDPredicateSpec(
+                                MdLdPredicateSpec(
                                     predicate = defaultIriOrClass.ifEmpty { "schema:name" },
-                                    direction = PredicateDirection.SubjectToLiteral,
+                                    direction = MdLdPredicateDirection.SubjectToLiteral,
                                 ),
                             ),
                     )
-                SemanticRole.ClassAnnotation ->
-                    MDLDPayload(
+                MdLdSemanticRole.ClassAnnotation ->
+                    MdLdPayload(
                         typeSpecs =
-                            setOf(MDLDClassSpec(defaultIriOrClass.ifEmpty { "schema:Thing" })),
+                            setOf(MdLdClassSpec(defaultIriOrClass.ifEmpty { "schema:Thing" })),
                     )
             }
 
@@ -1447,7 +1447,7 @@ public class MdldEditorController(
     ) {
         val currentRope = document.currentRope
         val span = currentRope.spanById(spanId) ?: return
-        val sem = span.payload as? MdldSpan.Semantic ?: return
+        val sem = span.payload as? MdLdSpan.Semantic ?: return
         val block = currentRope.blockAt(span.start.coerceIn(0, currentRope.length))
         val carrierText = currentRope.text(span.start..<span.end)
         val previewQuads =
@@ -1458,7 +1458,7 @@ public class MdldEditorController(
             )
         openOverlay(
             ActiveEditorOverlay.QuadInspector(
-                MdldQuadInspectorState(
+                MdLdQuadInspectorState(
                     targetBlockId = block.id,
                     targetSpanId = spanId,
                     carrierText = carrierText,
@@ -1480,9 +1480,9 @@ public class MdldEditorController(
         val block = currentRope.blockById(blockId) ?: return
         val payload =
             block.attributes.ld
-                ?: MDLDPayload(
+                ?: MdLdPayload(
                     iri = "#section",
-                    subjectKind = SubjectDeclarationKind.PersistentSubject,
+                    subjectKind = MdLdSubjectDeclarationKind.PersistentSubject,
                 )
         val carrierText = currentRope.text(block.charRange)
         val previewQuads =
@@ -1493,7 +1493,7 @@ public class MdldEditorController(
             )
         openOverlay(
             ActiveEditorOverlay.QuadInspector(
-                MdldQuadInspectorState(
+                MdLdQuadInspectorState(
                     targetBlockId = blockId,
                     targetSpanId = null,
                     carrierText = carrierText,
@@ -1507,7 +1507,7 @@ public class MdldEditorController(
     }
 
     /** Apply updated [newPayload] from `QuadInspectorPopover` to the target span or block. */
-    public fun applyQuadInspectorPayload(newPayload: MDLDPayload) {
+    public fun applyQuadInspectorPayload(newPayload: MdLdPayload) {
         if (_mode.value != EditorMode.Edit) return
         val overlay = _activeOverlay.value as? ActiveEditorOverlay.QuadInspector ?: return
         val state = overlay.state
@@ -1550,14 +1550,14 @@ public class MdldEditorController(
         val existingLink =
             if (sel.isCollapsed) {
                 currentRope.spansAt(sel.focus.index).firstOrNull {
-                    (it.payload as? MdldSpan.Formatting)?.style is MdSpanStyle.Link
+                    (it.payload as? MdLdSpan.Formatting)?.style is MdSpanStyle.Link
                 }
             } else {
                 currentRope.spansIn(sel.range).firstOrNull {
-                    (it.payload as? MdldSpan.Formatting)?.style is MdSpanStyle.Link
+                    (it.payload as? MdLdSpan.Formatting)?.style is MdSpanStyle.Link
                 }
             }
-        val linkStyle = (existingLink?.payload as? MdldSpan.Formatting)?.style as? MdSpanStyle.Link
+        val linkStyle = (existingLink?.payload as? MdLdSpan.Formatting)?.style as? MdSpanStyle.Link
         val range = existingLink?.let { it.start..<it.end } ?: sel.range
         val carrierText = if (range.isEmpty()) "" else currentRope.text(range)
         openOverlay(
@@ -1594,7 +1594,7 @@ public class MdldEditorController(
                 if (state.spanId != null && !state.range.isEmpty()) {
                     updateSpan(
                         state.spanId,
-                        MdldSpan.Formatting(MdSpan(MdSpanStyle.Link(trimmedUrl, title.trim()))),
+                        MdLdSpan.Formatting(MdSpan(MdSpanStyle.Link(trimmedUrl, title.trim()))),
                     )
                 } else if (state.range.isEmpty()) {
                     val label = carrierText.ifBlank { trimmedUrl }
@@ -1617,7 +1617,7 @@ public class MdldEditorController(
         wasCollapsed: Boolean,
         caretBefore: Int,
         caretAfter: Int,
-        currentBlock: BlockRange<MdldBlock>,
+        currentBlock: BlockRange<MdLdBlock>,
     ): Boolean {
         val currentOverlay = _activeOverlay.value
         if (currentOverlay is ActiveEditorOverlay.SlashCommandMenu) {
@@ -1632,7 +1632,7 @@ public class MdldEditorController(
                 return false
             }
             val query = document.currentRope.text((slashState.triggerIndex + 1)..<caretAfter)
-            val filtered = EditorSlashCommandCatalog.filter(query, MdldSlashCommandCatalog.allItems)
+            val filtered = EditorSlashCommandCatalog.filter(query, MdLdSlashCommandCatalog.allItems)
             _activeOverlay.value =
                 ActiveEditorOverlay.SlashCommandMenu(
                     slashState.copy(query = query, items = filtered, selectedIndex = 0),
@@ -1657,7 +1657,7 @@ public class MdldEditorController(
                             blockId = currentBlock.id,
                             triggerIndex = caretBefore,
                             query = "",
-                            items = MdldSlashCommandCatalog.allItems,
+                            items = MdLdSlashCommandCatalog.allItems,
                             selectedIndex = 0,
                         ),
                     ),
@@ -1677,7 +1677,7 @@ public class MdldEditorController(
             return
         }
         val query = document.currentRope.text((slashState.triggerIndex + 1)..<caretNow)
-        val filtered = EditorSlashCommandCatalog.filter(query, MdldSlashCommandCatalog.allItems)
+        val filtered = EditorSlashCommandCatalog.filter(query, MdLdSlashCommandCatalog.allItems)
         _activeOverlay.value =
             ActiveEditorOverlay.SlashCommandMenu(
                 slashState.copy(query = query, items = filtered, selectedIndex = 0),
@@ -1720,7 +1720,7 @@ public class MdldEditorController(
                             setBlockKind(b.id, MdBlockKind.HorizontalRule)
                             splitBlock(
                                 deleteStart,
-                                MdldBlock(
+                                MdLdBlock(
                                     markdown = MdBlock.paragraph(wrappers = b.attributes.wrappers),
                                 ),
                             )
@@ -1731,23 +1731,23 @@ public class MdldEditorController(
                         insert(deleteStart, textToInsert)
                         val defaultPayload =
                             when (action.role) {
-                                SemanticRole.Subject ->
-                                    MDLDPayload(
+                                MdLdSemanticRole.Subject ->
+                                    MdLdPayload(
                                         iri = "#subject",
-                                        subjectKind = SubjectDeclarationKind.PersistentSubject,
+                                        subjectKind = MdLdSubjectDeclarationKind.PersistentSubject,
                                     )
-                                SemanticRole.Predicate ->
-                                    MDLDPayload(
+                                MdLdSemanticRole.Predicate ->
+                                    MdLdPayload(
                                         predicates =
                                             listOf(
-                                                MDLDPredicateSpec(
+                                                MdLdPredicateSpec(
                                                     "schema:name",
-                                                    PredicateDirection.SubjectToLiteral,
+                                                    MdLdPredicateDirection.SubjectToLiteral,
                                                 ),
                                             ),
                                     )
-                                SemanticRole.ClassAnnotation ->
-                                    MDLDPayload(typeSpecs = setOf(MDLDClassSpec("schema:Thing")))
+                                MdLdSemanticRole.ClassAnnotation ->
+                                    MdLdPayload(typeSpecs = setOf(MdLdClassSpec("schema:Thing")))
                             }
                         createdSpanId =
                             setSemanticSpan(
@@ -1758,7 +1758,7 @@ public class MdldEditorController(
                     EditorSlashAction.InsertPrefixDeclaration -> {
                         setBlockPrefix(
                             state.blockId,
-                            MdldPrefixDeclaration("ex", "http://example.org/"),
+                            MdLdPrefixDeclaration("ex", "http://example.org/"),
                         )
                     }
                 }
@@ -1775,13 +1775,13 @@ public class MdldEditorController(
     // Rich MD-LD Clipboard & Entity/Heading Reveal API
     // =========================================================================
 
-    public fun copySelectionMdld(): String? {
+    public fun copySelectionMdLd(): String? {
         val sel = _selection.value
         if (sel.isCollapsed) return null
         return MDLDCodec.serialize(document.currentRope, sel.range)
     }
 
-    public fun cutSelectionMdld(): String? {
+    public fun cutSelectionMdLd(): String? {
         if (_mode.value != EditorMode.Edit) return null
         val sel = _selection.value
         if (sel.isCollapsed) return null
@@ -1796,7 +1796,7 @@ public class MdldEditorController(
         return mdld
     }
 
-    public fun pasteMdld(mdldText: String): Job {
+    public fun pasteMdLd(mdldText: String): Job {
         if (_mode.value != EditorMode.Edit || mdldText.isEmpty()) {
             return CompletableDeferred(Unit)
         }
@@ -1814,7 +1814,7 @@ public class MdldEditorController(
         return scope.launch {
             val parsedBlocks =
                 withContext(dispatcher) {
-                    MDLDCodec.parseMdldBlocks(mdldText)
+                    MDLDCodec.parseMdLdBlocks(mdldText)
                 }
             if (parsedBlocks.isEmpty()) return@launch
             performLocalEdit {
@@ -1828,7 +1828,7 @@ public class MdldEditorController(
                     if (isSelectionNonCollapsed) {
                         delete(sel.range)
                     }
-                    insertMdld(index = targetStart, parsedBlocks = parsedBlocks)
+                    insertMdLd(index = targetStart, parsedBlocks = parsedBlocks)
                 }
                 val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
                 setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
@@ -1846,7 +1846,7 @@ public class MdldEditorController(
     }
 
     /**
-     * Locate [iriOrFragment] in the active [MdldRichTextRope] via `rope.resolveEntity` (or heading
+     * Locate [iriOrFragment] in the active [MdLdRichTextRope] via `rope.resolveEntity` (or heading
      * `#slug` fallback), scroll the viewport to the target block, and trigger a pulse highlight on
      * the target block or inline semantic pill `SpanId`.
      */

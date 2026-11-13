@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 
 object EditorIcons {

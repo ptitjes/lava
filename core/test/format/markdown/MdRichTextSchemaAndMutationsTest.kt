@@ -1,34 +1,32 @@
 package io.github.ptitjes.lava.core.format.markdown
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.markdown.WrapperId
-import io.github.ptitjes.lava.core.crdt.markdown.WrapperProjection
-import io.github.ptitjes.lava.core.crdt.markdown.clearFormatting
-import io.github.ptitjes.lava.core.crdt.markdown.indentBlock
-import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
-import io.github.ptitjes.lava.core.crdt.markdown.outdentBlock
-import io.github.ptitjes.lava.core.crdt.markdown.removeLink
-import io.github.ptitjes.lava.core.crdt.markdown.setBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.setLink
-import io.github.ptitjes.lava.core.crdt.markdown.toggleHeading
-import io.github.ptitjes.lava.core.crdt.markdown.toggleListItem
-import io.github.ptitjes.lava.core.crdt.markdown.toggleQuoteWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.toggleStyle
-import io.github.ptitjes.lava.core.crdt.markdown.toggleTaskChecked
-import io.github.ptitjes.lava.core.crdt.markdown.updateLink
-import io.github.ptitjes.lava.core.crdt.markdown.wrapInCallout
-import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
+import io.github.ptitjes.lava.core.document.text.MdRichText
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.ExpandBehavior
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.document.text.md.MdListKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.document.text.md.WrapperId
+import io.github.ptitjes.lava.core.document.text.md.WrapperProjection
+import io.github.ptitjes.lava.core.document.text.md.clearFormatting
+import io.github.ptitjes.lava.core.document.text.md.outdentBlock
+import io.github.ptitjes.lava.core.document.text.md.removeLink
+import io.github.ptitjes.lava.core.document.text.md.setBlockKind
+import io.github.ptitjes.lava.core.document.text.md.setLink
+import io.github.ptitjes.lava.core.document.text.md.toggleHeading
+import io.github.ptitjes.lava.core.document.text.md.toggleListItem
+import io.github.ptitjes.lava.core.document.text.md.toggleQuoteWrapper
+import io.github.ptitjes.lava.core.document.text.md.toggleStyle
+import io.github.ptitjes.lava.core.document.text.md.toggleTaskChecked
+import io.github.ptitjes.lava.core.document.text.md.updateLink
+import io.github.ptitjes.lava.core.document.text.md.wrapInCallout
 import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -55,7 +53,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
 
     testSuite("Coalesced inline span mutations on MdRichTextEditor") {
         test("toggleStyle formats, unformats partial ranges by splitting spans, and merges overlapping/adjacent spans atomically.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             doc.edit(coalesce = false) {
                 insert(0, "Hello brave new world")
             }
@@ -100,7 +98,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
         }
 
         test("setLink, updateLink, removeLink, and clearFormatting work atomically.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             doc.edit(coalesce = false) {
                 insert(0, "Click here for docs")
                 toggleStyle(0..<19, MdSpanStyle.Bold)
@@ -143,7 +141,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
 
     testSuite("Coalesced block and wrapper mutations with WrapperId rebinding") {
         test("toggleHeading, toggleQuoteWrapper, wrapInCallout, toggleListItem, indentBlock, outdentBlock, and toggleTaskChecked.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             doc.edit(coalesce = false) {
                 insert(0, "Title")
             }
@@ -199,9 +197,9 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
         }
 
         test("3-peer concurrent formatting and block mutations converge deterministically.") {
-            val peerA = mdRichText("peer-a")
-            val peerB = mdRichText("peer-b")
-            val peerC = mdRichText("peer-c")
+            val peerA = MdRichText("peer-a")
+            val peerB = MdRichText("peer-b")
+            val peerC = MdRichText("peer-c")
 
             peerA.edit(coalesce = false) {
                 insert(0, "Shared collaborative markdown paragraph")
@@ -249,7 +247,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
         }
 
         test("Markdown block splits and paste operations preserve wrapper continuity across list items, blockquotes, and callouts.") {
-            val doc = mdRichText("peer-paste")
+            val doc = MdRichText("peer-paste")
 
             // 1. Markdown content with list items, quotes, callouts
             val markdown = """

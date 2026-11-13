@@ -4,14 +4,14 @@ import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.crdt.RichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.RichText
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.projection.DocumentContent
@@ -31,9 +31,6 @@ import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -44,6 +41,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 
 /**
  * Reactive unified projection pipeline that processes [TreeChangeEvent] and [DocumentChangeEvent]
@@ -472,13 +472,13 @@ public class ProjectionPipeline(
         val primaryComment: String?,
     )
 
-    private fun extractPrimaryMetadataFromRope(rope: MdldRichTextRope): ExtractedPrimaryMetadata {
+    private fun extractPrimaryMetadataFromRope(rope: MdLdRichTextRope): ExtractedPrimaryMetadata {
         var primarySubject: String? = null
         var primaryType: String? = null
         var primaryLabel: String? = null
         var primaryComment: String? = null
 
-        fun inspectPayload(payload: MDLDPayload) {
+        fun inspectPayload(payload: MdLdPayload) {
             if (primarySubject == null && payload.iri.isNotBlank()) primarySubject = payload.iri
             if (primaryType == null && payload.classes.isNotEmpty())
                 primaryType = payload.classes.first()
@@ -491,7 +491,7 @@ public class ProjectionPipeline(
             block.attributes.ld?.let(::inspectPayload)
         }
         for (span in rope.spans) {
-            val sem = span.payload as? MdldSpan.Semantic ?: continue
+            val sem = span.payload as? MdLdSpan.Semantic ?: continue
             inspectPayload(sem.payload)
         }
         return ExtractedPrimaryMetadata(primarySubject, primaryType, primaryLabel, primaryComment)
@@ -509,18 +509,18 @@ public class ProjectionPipeline(
         val lamport = event.causalWatermark.toLong()
         val docTypeId = event.docTypeId
 
-        // If an active MdldDocument exists in documentStore for docId, read directly from its live
+        // If an active MdLdDocument exists in documentStore for docId, read directly from its live
         // rope without re-parsing!
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
-        val liveMdldDoc =
+        val liveMdLdDoc =
             if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                liveDoc as? RichText<MdldBlock, MdldSpan>
+                liveDoc as? RichText<MdLdBlock, MdLdSpan>
             } else null
 
         val (ftsContent, quads, meta) =
-            if (liveMdldDoc != null) {
-                val rope = liveMdldDoc.currentRope
+            if (liveMdLdDoc != null) {
+                val rope = liveMdLdDoc.currentRope
                 val qs =
                     if (event.quads.isNotEmpty()) event.quads
                     else QuadExtractor.extractQuads(rope, docId)
@@ -584,14 +584,14 @@ public class ProjectionPipeline(
         if (isClosed) return
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
-        val liveMdldDoc =
+        val liveMdLdDoc =
             if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                liveDoc as? RichText<MdldBlock, MdldSpan>
+                liveDoc as? RichText<MdLdBlock, MdLdSpan>
             } else null
 
         val (ftsContent, quads, meta) =
-            if (liveMdldDoc != null) {
-                val rope = liveMdldDoc.currentRope
+            if (liveMdLdDoc != null) {
+                val rope = liveMdLdDoc.currentRope
                 Triple(
                     rope.text(),
                     QuadExtractor.extractQuads(rope, docId),
@@ -713,14 +713,14 @@ public class ProjectionPipeline(
         if (isClosed) return
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
-        val liveMdldDoc =
+        val liveMdLdDoc =
             if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                liveDoc as? RichText<MdldBlock, MdldSpan>
+                liveDoc as? RichText<MdLdBlock, MdLdSpan>
             } else null
 
         val (ftsContent, quads, meta) =
-            if (liveMdldDoc != null) {
-                val rope = liveMdldDoc.currentRope
+            if (liveMdLdDoc != null) {
+                val rope = liveMdLdDoc.currentRope
                 Triple(
                     rope.text(),
                     QuadExtractor.extractQuads(rope, docId),
@@ -869,15 +869,15 @@ public class ProjectionPipeline(
 
                 val liveDoc = documentStore.peekDocument(docId)
                 @Suppress("UNCHECKED_CAST")
-                val liveMdldDoc =
+                val liveMdLdDoc =
                     if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                        liveDoc as? RichText<MdldBlock, MdldSpan>
+                        liveDoc as? RichText<MdLdBlock, MdLdSpan>
                     } else null
 
                 val (ftsText, quads, primaryMeta) =
                     when {
-                        liveMdldDoc != null -> {
-                            val rope = liveMdldDoc.currentRope
+                        liveMdLdDoc != null -> {
+                            val rope = liveMdLdDoc.currentRope
                             Triple(
                                 rope.text(),
                                 QuadExtractor.extractQuads(rope, docId),
@@ -1064,7 +1064,7 @@ public class ProjectionPipeline(
                     when {
                         docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *> -> {
                             @Suppress("UNCHECKED_CAST")
-                            MDLDCodec.serialize((doc as MdldRichText).currentRope)
+                            MDLDCodec.serialize((doc as MdLdRichText).currentRope)
                         }
                         else -> doc.currentRope.text()
                     }

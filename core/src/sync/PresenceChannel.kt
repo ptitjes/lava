@@ -1,10 +1,11 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.coalescing.framePaced
-import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -24,7 +25,6 @@ import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.Room
-import kotlin.time.Clock
 
 /**
  * A cursor position in a document, represented as a Unicode caret index and an optional

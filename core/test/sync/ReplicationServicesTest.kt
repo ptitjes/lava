@@ -5,7 +5,7 @@ import io.github.ptitjes.lava.core.access.KeyManagementService
 import io.github.ptitjes.lava.core.access.LavaAccessPolicyStore
 import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.LavaKeyManagementService
-import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.EnrolledDevice

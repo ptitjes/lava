@@ -146,9 +146,9 @@
     <ID>TooManyFunctions:LavaSyncCoordinator.kt:LavaSyncCoordinator : SyncCoordinatorAutoCloseable</ID>
     <ID>TooManyFunctions:MarkdownCodec.kt:MarkdownCodec</ID>
     <ID>TooManyFunctions:MdEditorController.kt:MdEditorController : BaseEditorController</ID>
-    <ID>TooManyFunctions:MdRichTextSchema.kt:io.github.ptitjes.lava.core.crdt.markdown.MdRichTextSchema.kt</ID>
+    <ID>TooManyFunctions:MdRichTextSchema.kt:io.github.ptitjes.lava.core.document.text.markdown.MdRichTextSchema.kt</ID>
     <ID>TooManyFunctions:MdldEditorController.kt:MdldEditorController : BaseEditorController</ID>
-    <ID>TooManyFunctions:MdldRichTextSchema.kt:io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextSchema.kt</ID>
+    <ID>TooManyFunctions:MdldRichTextSchema.kt:io.github.ptitjes.lava.core.document.text.mdld.MdldRichTextSchema.kt</ID>
     <ID>TooManyFunctions:MetricBTree.kt:MetricBTree&lt;E, M&gt; : Iterable</ID>
     <ID>TooManyFunctions:PresenceChannel.kt:PresenceChannel</ID>
     <ID>TooManyFunctions:ProjectionPipeline.kt:ProjectionPipeline : AutoCloseable</ID>

@@ -3,25 +3,23 @@ package io.github.ptitjes.lava.core.sync
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import io.github.ptitjes.lava.core.crdt.Document
-import io.github.ptitjes.lava.core.crdt.DocumentCrdt
-import io.github.ptitjes.lava.core.crdt.RichTextCrdt
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.TextCrdt
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.document.DocumentCrdt
 import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.MdRichText
+import io.github.ptitjes.lava.core.document.text.RichTextCrdt
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.TextCrdt
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -43,6 +41,8 @@ import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalSerializationApi::class)
 @SingleIn(AppScope::class)
@@ -100,10 +100,10 @@ public class DocumentReplicationService(
         when (docLease.docTypeId) {
             DocTypeIds.MARKDOWN_LD -> {
                 setupDocQuilter(
-                    doc = docLease.document as MdldRichText,
+                    doc = docLease.document as MdLdRichText,
                     emptyState = RichTextCrdt.empty(),
                     serializer =
-                        RichTextCrdt.serializer(MdldBlock.serializer(), MdldSpan.serializer()),
+                        RichTextCrdt.serializer(MdLdBlock.serializer(), MdLdSpan.serializer()),
                     seam = seam,
                     qConfig = qConfig,
                 )

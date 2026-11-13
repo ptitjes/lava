@@ -1,35 +1,30 @@
 package io.github.ptitjes.lava.editor
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
-import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
-import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.ui.screens.editor.MdEditorView
-import io.github.ptitjes.lava.ui.screens.editor.MdldEditorView
+import io.github.ptitjes.lava.ui.screens.editor.MdLdEditorView
 import io.github.ptitjes.lava.ui.screens.editor.TextEditorView
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 val CaretFollowViewportTest by testSuite {
@@ -367,18 +362,18 @@ val CaretFollowViewportTest by testSuite {
         }
     }
 
-    testSuite("MdldEditorView caret-following viewport scrolling") {
+    testSuite("MdLdEditorView caret-following viewport scrolling") {
         @OptIn(ExperimentalTestApi::class)
-        test("pressing DirectionDown past visible viewport scrolls MdldEditorView downward.") {
+        test("pressing DirectionDown past visible viewport scrolls MdLdEditorView downward.") {
             val lines = (1..40).joinToString("\n") { "MD-LD block line $it" }
             val doc = MDLDCodec.parse("peer-a", lines)
-            val controller = MdldEditorController(document = doc, docId = "doc-1")
+            val controller = MdLdEditorController(document = doc, docId = "doc-1")
 
             runComposeUiTest {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 200.dp)) {
-                            MdldEditorView(controller = controller)
+                            MdLdEditorView(controller = controller)
                         }
                     }
                 }
@@ -422,14 +417,14 @@ val CaretFollowViewportTest by testSuite {
                 }
             }
             val doc = MDLDCodec.parse("peer-a", md)
-            val controller = MdldEditorController(document = doc, docId = "doc-1")
+            val controller = MdLdEditorController(document = doc, docId = "doc-1")
             val listState = LazyListState()
 
             runComposeUiTest {
                 setContent {
                     LavaTheme {
                         Box(modifier = Modifier.size(400.dp, 400.dp)) {
-                            MdldEditorView(controller = controller, listState = listState)
+                            MdLdEditorView(controller = controller, listState = listState)
                         }
                     }
                 }

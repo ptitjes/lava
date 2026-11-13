@@ -40,19 +40,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
-import io.github.ptitjes.lava.core.editor.model.MdldCompletionCandidate
-import io.github.ptitjes.lava.core.editor.model.MdldCompletionKind
-import io.github.ptitjes.lava.core.editor.model.MdldCompletionState
-import io.github.ptitjes.lava.core.editor.model.MdldQuadInspectorState
-import io.github.ptitjes.lava.core.editor.style.SemanticRole
-import io.github.ptitjes.lava.core.format.mdld.MDLDClassSpec
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
-import io.github.ptitjes.lava.core.format.mdld.MDLDPredicateSpec
-import io.github.ptitjes.lava.core.format.mdld.PredicateDirection
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateDirection
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSubjectDeclarationKind
+import io.github.ptitjes.lava.core.editor.model.MdLdCompletionCandidate
+import io.github.ptitjes.lava.core.editor.model.MdLdCompletionKind
+import io.github.ptitjes.lava.core.editor.model.MdLdCompletionState
+import io.github.ptitjes.lava.core.editor.model.MdLdQuadInspectorState
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
-import io.github.ptitjes.lava.core.format.mdld.SubjectDeclarationKind
 import io.github.ptitjes.lava.ui.screens.editor.layout.EditorOverlayPositionProvider
 import io.github.ptitjes.lava.ui.screens.editor.layout.OverlayPreferredPlacement
 import io.github.ptitjes.lava.ui.screens.editor.layout.toIntRect
@@ -64,11 +64,11 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
  * [EditorOverlayPositionProvider] (`OverlayPreferredPlacement.BelowStart`).
  */
 @Composable
-public fun MdldCompletionPopup(
-    state: MdldCompletionState,
+public fun MdLdCompletionPopup(
+    state: MdLdCompletionState,
     anchorRectInWindow: Rect?,
     viewportBoundsInWindow: Rect?,
-    onSelectCandidate: (MdldCompletionCandidate) -> Unit,
+    onSelectCandidate: (MdLdCompletionCandidate) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -79,8 +79,8 @@ public fun MdldCompletionPopup(
 
     val headerTitle =
         when (state.kind) {
-            MdldCompletionKind.EntityMention -> "Mention Entity (@${state.query})"
-            MdldCompletionKind.AttributeToken ->
+            MdLdCompletionKind.EntityMention -> "Mention Entity (@${state.query})"
+            MdLdCompletionKind.AttributeToken ->
                 "Linked Data Attribute ({${state.tokenPrefix}${state.query})"
         }
 
@@ -118,19 +118,19 @@ public fun MdldCompletionPopup(
                     val isSelected = idx == state.selectedIndex
                     val (badgeBg, badgeBorder, badgeFg) =
                         when (cand.role) {
-                            SemanticRole.Subject ->
+                            MdLdSemanticRole.Subject ->
                                 Triple(
                                     colors.pillSubjectBackground,
                                     colors.pillSubjectBorder,
                                     colors.pillSubjectForeground,
                                 )
-                            SemanticRole.Predicate ->
+                            MdLdSemanticRole.Predicate ->
                                 Triple(
                                     colors.pillPredicateBackground,
                                     colors.pillPredicateBorder,
                                     colors.pillPredicateForeground,
                                 )
-                            SemanticRole.ClassAnnotation ->
+                            MdLdSemanticRole.ClassAnnotation ->
                                 Triple(
                                     colors.pillClassBackground,
                                     colors.pillClassBorder,
@@ -213,8 +213,8 @@ public fun MdldCompletionPopup(
 }
 
 /**
- * Anchored `QuadInspectorPopover` for inspecting or editing an `MdldSpan.Semantic` pill or
- * `MdldBlock.ld` badge via [EditorOverlayPositionProvider]
+ * Anchored `QuadInspectorPopover` for inspecting or editing an `MdLdSpan.Semantic` pill or
+ * `MdLdBlock.ld` badge via [EditorOverlayPositionProvider]
  * (`OverlayPreferredPlacement.BelowCenter`).
  *
  * - In `EditorMode.Edit` (`state.readOnly == false`): allows editing the IRI/CURIE, subject kind
@@ -225,11 +225,11 @@ public fun MdldCompletionPopup(
  */
 @Composable
 public fun QuadInspectorPopover(
-    state: MdldQuadInspectorState,
-    rope: MdldRichTextRope,
+    state: MdLdQuadInspectorState,
+    rope: MdLdRichTextRope,
     anchorRectInWindow: Rect?,
     viewportBoundsInWindow: Rect?,
-    onApply: (MDLDPayload) -> Unit,
+    onApply: (MdLdPayload) -> Unit,
     onRemove: () -> Unit,
     onNavigateToEntity: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -243,7 +243,7 @@ public fun QuadInspectorPopover(
     var iri by remember(state) { mutableStateOf(state.payload.iri) }
     var isSoftObject by
         remember(state) {
-            mutableStateOf(state.payload.subjectKind == SubjectDeclarationKind.SoftObject)
+            mutableStateOf(state.payload.subjectKind == MdLdSubjectDeclarationKind.SoftObject)
         }
     var classesInput by
         remember(state) {
@@ -255,9 +255,9 @@ public fun QuadInspectorPopover(
                 state.payload.predicates.joinToString(", ") { p ->
                     val dirPrefix =
                         when (p.direction) {
-                            PredicateDirection.SubjectToLiteral -> ""
-                            PredicateDirection.SubjectToObject -> "?"
-                            PredicateDirection.ObjectToSubject -> "!"
+                            MdLdPredicateDirection.SubjectToLiteral -> ""
+                            MdLdPredicateDirection.SubjectToObject -> "?"
+                            MdLdPredicateDirection.ObjectToSubject -> "!"
                         }
                     "$dirPrefix${p.predicate}"
                 },
@@ -272,7 +272,7 @@ public fun QuadInspectorPopover(
                     .split(',')
                     .map { it.trim().removePrefix(".") }
                     .filter { it.isNotEmpty() }
-                    .map { MDLDClassSpec(it) }
+                    .map { MdLdClassSpec(it) }
                     .toSet()
 
             val parsedPreds =
@@ -283,16 +283,16 @@ public fun QuadInspectorPopover(
                     .map { raw ->
                         when {
                             raw.startsWith("?") ->
-                                MDLDPredicateSpec(
+                                MdLdPredicateSpec(
                                     raw.substring(1).trim(),
-                                    PredicateDirection.SubjectToObject,
+                                    MdLdPredicateDirection.SubjectToObject,
                                 )
                             raw.startsWith("!") ->
-                                MDLDPredicateSpec(
+                                MdLdPredicateSpec(
                                     raw.substring(1).trim(),
-                                    PredicateDirection.ObjectToSubject,
+                                    MdLdPredicateDirection.ObjectToSubject,
                                 )
-                            else -> MDLDPredicateSpec(raw, PredicateDirection.SubjectToLiteral)
+                            else -> MdLdPredicateSpec(raw, MdLdPredicateDirection.SubjectToLiteral)
                         }
                     }
 
@@ -301,8 +301,8 @@ public fun QuadInspectorPopover(
                 subjectKind =
                     when {
                         iri.isBlank() -> null
-                        isSoftObject -> SubjectDeclarationKind.SoftObject
-                        else -> SubjectDeclarationKind.PersistentSubject
+                        isSoftObject -> MdLdSubjectDeclarationKind.SoftObject
+                        else -> MdLdSubjectDeclarationKind.PersistentSubject
                     },
                 typeSpecs = parsedClasses,
                 predicates = parsedPreds,

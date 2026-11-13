@@ -368,7 +368,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
                     name = "Guide.md",
                     docTypeId = DocTypeIds.MARKDOWN,
                 )
-            val docMdld =
+            val docMdLd =
                 treeStore.createDocRef(
                     rootId = root.rootId,
                     docId = "doc-mdld-1",

@@ -61,8 +61,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.BlockRange
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.BlockRange
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
@@ -75,10 +75,9 @@ import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistr
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorActionToolbar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.EditorInlineActionBar
 import io.github.ptitjes.lava.ui.theme.LavaTheme
-import kotlin.time.Clock
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 
 /**
  * Stage 1 Pure Text Editor composable (`lava:type:text`) backed by [TextEditorController].

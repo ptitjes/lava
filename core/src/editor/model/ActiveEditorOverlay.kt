@@ -1,13 +1,13 @@
 package io.github.ptitjes.lava.core.editor.model
 
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
-import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.document.text.md.MdListKind
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
-import io.github.ptitjes.lava.core.editor.style.SemanticRole
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractionTarget
 import kotlinx.serialization.Serializable
@@ -47,7 +47,7 @@ public sealed interface EditorSlashAction {
 
     @Serializable
     public data class InsertSemanticRole(
-        public val role: SemanticRole,
+        public val role: MdLdSemanticRole,
         public val defaultText: String = "",
     ) : EditorSlashAction
 
@@ -91,7 +91,7 @@ public data class LinkPopoverState(
 
 /** Kind of MD-LD completion popup trigger. */
 @Serializable
-public enum class MdldCompletionKind {
+public enum class MdLdCompletionKind {
     /** Triggered by `@` in prose — inserts `[label] {+iri}` or `[label] {=iri}`. */
     EntityMention,
 
@@ -104,7 +104,7 @@ public enum class MdldCompletionKind {
 
 /** Source tier of an MD-LD completion candidate. */
 @Serializable
-public enum class MdldCompletionSource {
+public enum class MdLdCompletionSource {
     ActiveDocument,
     LocalWorkspace,
     OntologyVocabulary,
@@ -112,41 +112,41 @@ public enum class MdldCompletionSource {
 
 /** Single candidate in the MD-LD autocomplete popup. */
 @Serializable
-public data class MdldCompletionCandidate(
+public data class MdLdCompletionCandidate(
     public val iriOrCurie: String,
     public val fullIri: String = iriOrCurie,
     public val label: String = iriOrCurie,
     public val description: String = "",
-    public val role: SemanticRole = SemanticRole.Subject,
-    public val source: MdldCompletionSource = MdldCompletionSource.ActiveDocument,
+    public val role: MdLdSemanticRole = MdLdSemanticRole.Subject,
+    public val source: MdLdCompletionSource = MdLdCompletionSource.ActiveDocument,
     public val tokenToInsert: String = iriOrCurie,
 )
 
 /** State of the `@` / `{` MD-LD autocomplete popup. */
 @Serializable
-public data class MdldCompletionState(
-    public val kind: MdldCompletionKind,
+public data class MdLdCompletionState(
+    public val kind: MdLdCompletionKind,
     public val blockId: BlockId,
     public val triggerIndex: Int,
     public val tokenPrefix: String = "",
     public val query: String = "",
-    public val candidates: List<MdldCompletionCandidate> = emptyList(),
+    public val candidates: List<MdLdCompletionCandidate> = emptyList(),
     public val selectedIndex: Int = 0,
 ) {
-    public val selectedCandidate: MdldCompletionCandidate?
+    public val selectedCandidate: MdLdCompletionCandidate?
         get() = candidates.getOrNull(selectedIndex)
 }
 
 /**
- * State of the anchored `QuadInspectorPopover` for inspecting or editing an `MdldSpan.Semantic`
- * pill or `MdldBlock.ld` badge.
+ * State of the anchored `QuadInspectorPopover` for inspecting or editing an `MdLdSpan.Semantic`
+ * pill or `MdLdBlock.ld` badge.
  */
 @Serializable
-public data class MdldQuadInspectorState(
+public data class MdLdQuadInspectorState(
     public val targetBlockId: BlockId,
     public val targetSpanId: SpanId? = null,
     public val carrierText: String,
-    public val payload: MDLDPayload,
+    public val payload: MdLdPayload,
     public val previewQuads: List<Quad> = emptyList(),
     public val docId: String = "",
     public val readOnly: Boolean = false,
@@ -176,8 +176,8 @@ public sealed interface ActiveEditorOverlay {
     ) : ActiveEditorOverlay
 
     @Serializable
-    public data class MdldCompletion(
-        public val state: MdldCompletionState,
+    public data class MdLdCompletion(
+        public val state: MdLdCompletionState,
     ) : ActiveEditorOverlay
 
     @Serializable
@@ -187,7 +187,7 @@ public sealed interface ActiveEditorOverlay {
 
     @Serializable
     public data class QuadInspector(
-        public val state: MdldQuadInspectorState,
+        public val state: MdLdQuadInspectorState,
     ) : ActiveEditorOverlay
 
     @Serializable

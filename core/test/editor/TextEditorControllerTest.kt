@@ -1,14 +1,14 @@
 package io.github.ptitjes.lava.core.editor
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.LinkPopoverState
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -195,8 +195,8 @@ val TextEditorControllerTest by testSuite {
         }
 
         test("typing fast does not insert letters at the left of the cursor.") {
-            val doc = io.github.ptitjes.lava.core.crdt.mdld.mdldRichText(replicaId = "peer-a")
-            val controller = io.github.ptitjes.lava.core.editor.controller.MdldEditorController(document = doc)
+            val doc = MdLdRichText(replicaId = "peer-a")
+            val controller = io.github.ptitjes.lava.core.editor.controller.MdLdEditorController(document = doc)
 
             val expected = StringBuilder()
             val sample = "The quick brown fox jumps over the lazy dog. "

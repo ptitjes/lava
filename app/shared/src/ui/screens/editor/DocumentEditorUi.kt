@@ -29,7 +29,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 /**
  * Top-level Circuit UI composable for collaborative prose document editing.
  *
- * Dispatches to Stage 1 ([TextEditorView]), Stage 2 ([MdEditorView]), or Stage 3 ([MdldEditorView])
+ * Dispatches to Stage 1 ([TextEditorView]), Stage 2 ([MdEditorView]), or Stage 3 ([MdLdEditorView])
  * according to [DocumentEditorScreen.State.stageController].
  */
 @CircuitInject(DocumentEditorScreen::class, AppScope::class)
@@ -145,8 +145,8 @@ public fun DocumentEditorView(
             )
         }
 
-        is StageEditorController.MdldStage -> {
-            MdldEditorView(
+        is StageEditorController.MdLdStage -> {
+            MdLdEditorView(
                 controller = sc.controller,
                 layoutRegistry = layoutRegistry,
                 viewportOverlayContent = presenceViewportOverlay,

@@ -2,21 +2,16 @@ package io.github.ptitjes.lava.core.document
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.kotest.assertions.nondeterministic.until
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.TextCrdt
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextEditor
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
-import io.github.ptitjes.lava.core.format.mdld.insertMdld
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.TextCrdt
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -37,7 +32,7 @@ val DocumentStoreTest by testSuite {
             val lease = docStore.acquireLease("doc-1", DocTypeIds.MARKDOWN_LD)
             assertEquals("doc-1", lease.docId)
             assertEquals(DocTypeIds.MARKDOWN_LD, lease.docTypeId)
-            assertTrue(lease.document is io.github.ptitjes.lava.core.crdt.RichText<*, *>)
+            assertTrue(lease.document is io.github.ptitjes.lava.core.document.text.RichText<*, *>)
             assertEquals(1, docStore.leaseCount("doc-1"))
 
             // Verify meta.json was written
@@ -305,7 +300,7 @@ val DocumentStoreTest by testSuite {
 
             val lease = docStore.acquireLease("md-doc", DocTypeIds.MARKDOWN_LD)
             @Suppress("UNCHECKED_CAST")
-            val mdldDoc = lease.document as MdldRichText
+            val mdldDoc = lease.document as MdLdRichText
 
             mdldDoc.edit {
                 insert(0, "Welcome to Lava")
@@ -336,11 +331,11 @@ val DocumentStoreTest by testSuite {
 
             val lease = docStore.acquireLease("quad-doc", DocTypeIds.MARKDOWN_LD)
             @Suppress("UNCHECKED_CAST")
-            val mdldDoc = lease.document as MdldRichText
+            val mdldDoc = lease.document as MdLdRichText
 
             // Insert text with MD-LD entity annotation
             mdldDoc.edit<Unit> {
-                insertMdld(0, "{#person1 .schema:Person}")
+                insertMdLd(0, "{#person1 .schema:Person}")
             }
 
             until(2.seconds) { events.isNotEmpty() && (events.last() as DocumentChangeEvent.ContentChanged).quads.isNotEmpty() }

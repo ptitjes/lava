@@ -42,22 +42,22 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.crdt.span.SpanId
-import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.BlockRange
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.document.text.md.MdListKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.navigation.SemanticNavigationTarget
-import io.github.ptitjes.lava.core.editor.style.SemanticRole
 import io.github.ptitjes.lava.ui.screens.editor.canvas.RichBlockRow
 import io.github.ptitjes.lava.ui.screens.editor.canvas.rememberCaretBlinkAlpha
 import io.github.ptitjes.lava.ui.screens.editor.ime.editorTextInput
@@ -65,7 +65,7 @@ import io.github.ptitjes.lava.ui.screens.editor.layout.BlockBadgeKind
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.screens.editor.popover.CodeLanguagePickerPopover
 import io.github.ptitjes.lava.ui.screens.editor.popover.LinkEditorPopover
-import io.github.ptitjes.lava.ui.screens.editor.popover.MdldCompletionPopup
+import io.github.ptitjes.lava.ui.screens.editor.popover.MdLdCompletionPopup
 import io.github.ptitjes.lava.ui.screens.editor.popover.QuadInspectorPopover
 import io.github.ptitjes.lava.ui.screens.editor.popover.SlashCommandPopup
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.BoldIcon
@@ -88,15 +88,14 @@ import io.github.ptitjes.lava.ui.screens.editor.toolbar.TaskListIcon
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.UnderlineIcon
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 
 /**
  * Stage 3 MD-LD Linked Data Editor composable (`lava:type:markdown-ld`) backed by
- * [MdldEditorController].
+ * [MdLdEditorController].
  */
 @Composable
-public fun MdldEditorView(
-    controller: MdldEditorController,
+public fun MdLdEditorView(
+    controller: MdLdEditorController,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     layoutRegistry: VisibleBlockLayoutRegistry = remember { VisibleBlockLayoutRegistry() },
@@ -172,7 +171,7 @@ public fun MdldEditorView(
         }
     val activeStyles =
         remember(activeSpansAtCaret) {
-            activeSpansAtCaret.mapNotNull { (it.payload as? MdldSpan.Formatting)?.style }
+            activeSpansAtCaret.mapNotNull { (it.payload as? MdLdSpan.Formatting)?.style }
         }
     val activeBlock =
         remember(rope, selection.focus.index) {
@@ -291,7 +290,7 @@ public fun MdldEditorView(
                             fontFamily = FontFamily.Monospace,
                             testTag = "toolbar_semantic_subject",
                             onClick = {
-                                controller.annotateSelectionWithSemanticRole(SemanticRole.Subject)
+                                controller.annotateSelectionWithSemanticRole(MdLdSemanticRole.Subject)
                                 onRequestFocus()
                             },
                         )
@@ -301,7 +300,7 @@ public fun MdldEditorView(
                             fontFamily = FontFamily.Monospace,
                             testTag = "toolbar_semantic_predicate",
                             onClick = {
-                                controller.annotateSelectionWithSemanticRole(SemanticRole.Predicate)
+                                controller.annotateSelectionWithSemanticRole(MdLdSemanticRole.Predicate)
                                 onRequestFocus()
                             },
                         )
@@ -312,7 +311,7 @@ public fun MdldEditorView(
                             testTag = "toolbar_semantic_class",
                             onClick = {
                                 controller.annotateSelectionWithSemanticRole(
-                                    SemanticRole.ClassAnnotation,
+                                    MdLdSemanticRole.ClassAnnotation,
                                 )
                                 onRequestFocus()
                             },
@@ -431,7 +430,7 @@ public fun MdldEditorView(
                     .focusable()
                     .editorTextInput(controller = controller, enabled = mode == EditorMode.Edit)
                     .onPreviewKeyEvent { event ->
-                        handleMdldHardwareKeyEvent(
+                        handleMdLdHardwareKeyEvent(
                             event = event,
                             controller = controller,
                             onCopyToClipboard = { clipboardManager.setText(AnnotatedString(it)) },
@@ -453,11 +452,11 @@ public fun MdldEditorView(
                                 hit.hitSemanticPillSpanId
                                     ?: rope
                                         .spansAt(hit.documentIndex)
-                                        .firstOrNull { it.payload is MdldSpan.Semantic }
+                                        .firstOrNull { it.payload is MdLdSpan.Semantic }
                                         ?.spanId
                             if (pillSpanId != null) {
                                 val semSpan =
-                                    rope.spanById(pillSpanId)?.payload as? MdldSpan.Semantic
+                                    rope.spanById(pillSpanId)?.payload as? MdLdSpan.Semantic
                                 val targetIri = semSpan?.payload?.iri.orEmpty()
                                 if (mode == EditorMode.View || isModPressed) {
                                     if (targetIri.isNotEmpty()) {
@@ -477,7 +476,7 @@ public fun MdldEditorView(
                                 rope
                                     .spansAt(hit.documentIndex)
                                     .mapNotNull {
-                                        ((it.payload as? MdldSpan.Formatting)?.style
+                                        ((it.payload as? MdLdSpan.Formatting)?.style
                                                 as? MdSpanStyle.Link)
                                             ?.url
                                     }
@@ -503,7 +502,7 @@ public fun MdldEditorView(
             ) {
                 items(
                     items = rope.blocks,
-                    key = { block: BlockRange<MdldBlock> -> block.id.toString() },
+                    key = { block: BlockRange<MdLdBlock> -> block.id.toString() },
                 ) { block ->
                     val blockText = rope.text(block.charRange)
                     val styledRuns =
@@ -592,19 +591,19 @@ public fun MdldEditorView(
                         selectionBoundsInWindow = selBounds,
                         viewportBoundsInWindow = vpBounds,
                         onCut = {
-                            controller.cutSelectionMdld()?.let {
+                            controller.cutSelectionMdLd()?.let {
                                 clipboardManager.setText(AnnotatedString(it))
                             }
                             onRequestFocus()
                         },
                         onCopy = {
-                            controller.copySelectionMdld()?.let {
+                            controller.copySelectionMdLd()?.let {
                                 clipboardManager.setText(AnnotatedString(it))
                             }
                             onRequestFocus()
                         },
                         onPaste = {
-                            clipboardManager.getText()?.text?.let { controller.pasteMdld(it) }
+                            clipboardManager.getText()?.text?.let { controller.pasteMdLd(it) }
                             onRequestFocus()
                         },
                         onSelectAll = {
@@ -665,7 +664,7 @@ public fun MdldEditorView(
                                 testTag = "inline_semantic_subject",
                                 onClick = {
                                     controller.annotateSelectionWithSemanticRole(
-                                        SemanticRole.Subject,
+                                        MdLdSemanticRole.Subject,
                                     )
                                     onRequestFocus()
                                 },
@@ -677,7 +676,7 @@ public fun MdldEditorView(
                                 testTag = "inline_semantic_predicate",
                                 onClick = {
                                     controller.annotateSelectionWithSemanticRole(
-                                        SemanticRole.Predicate,
+                                        MdLdSemanticRole.Predicate,
                                     )
                                     onRequestFocus()
                                 },
@@ -689,7 +688,7 @@ public fun MdldEditorView(
                                 testTag = "inline_semantic_class",
                                 onClick = {
                                     controller.annotateSelectionWithSemanticRole(
-                                        SemanticRole.ClassAnnotation,
+                                        MdLdSemanticRole.ClassAnnotation,
                                     )
                                     onRequestFocus()
                                 },
@@ -721,13 +720,13 @@ public fun MdldEditorView(
                     }
                 }
 
-                is ActiveEditorOverlay.MdldCompletion -> {
+                is ActiveEditorOverlay.MdLdCompletion -> {
                     val anchorRect =
                         remember(layoutRegistry.layoutRevision, rope, overlay.state.triggerIndex) {
                             layoutRegistry.cursorRectInWindow(rope, overlay.state.triggerIndex)
                         }
                     if (vpBounds == null || anchorRect != null) {
-                        MdldCompletionPopup(
+                        MdLdCompletionPopup(
                             state = overlay.state,
                             anchorRectInWindow = anchorRect,
                             viewportBoundsInWindow = vpBounds,
@@ -866,9 +865,9 @@ public fun MdldEditorView(
     }
 }
 
-private fun handleMdldHardwareKeyEvent(
+private fun handleMdLdHardwareKeyEvent(
     event: KeyEvent,
-    controller: MdldEditorController,
+    controller: MdLdEditorController,
     onCopyToClipboard: (String) -> Unit,
     onReadFromClipboard: () -> String?,
 ): Boolean {
@@ -879,7 +878,7 @@ private fun handleMdldHardwareKeyEvent(
     val isAlt = event.isAltPressed
 
     // MD-LD completion popup navigation
-    if (controller.activeOverlay.value is ActiveEditorOverlay.MdldCompletion) {
+    if (controller.activeOverlay.value is ActiveEditorOverlay.MdLdCompletion) {
         when (event.key) {
             Key.DirectionDown -> {
                 controller.moveCompletionSelection(1)
@@ -972,14 +971,14 @@ private fun handleMdldHardwareKeyEvent(
                 return true
             }
             Key.C -> {
-                controller.copySelectionMdld()?.let(onCopyToClipboard)
+                controller.copySelectionMdLd()?.let(onCopyToClipboard)
                 return true
             }
             Key.V -> {
                 if (isShift) {
                     onReadFromClipboard()?.let { controller.pastePlainText(it) }
                 } else {
-                    onReadFromClipboard()?.let { controller.pasteMdld(it) }
+                    onReadFromClipboard()?.let { controller.pasteMdLd(it) }
                 }
                 return true
             }
@@ -990,7 +989,7 @@ private fun handleMdldHardwareKeyEvent(
     return handleEditorHardwareKeyEvent(
         event = event,
         controller = controller,
-        onCopyToClipboard = { controller.copySelectionMdld()?.let(onCopyToClipboard) },
+        onCopyToClipboard = { controller.copySelectionMdLd()?.let(onCopyToClipboard) },
         onReadFromClipboard = onReadFromClipboard,
     )
 }

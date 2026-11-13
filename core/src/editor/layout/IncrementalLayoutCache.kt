@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.editor.layout
 
-import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.document.text.base.BlockId
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi

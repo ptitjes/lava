@@ -5,26 +5,23 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.crdt.Document
-import io.github.ptitjes.lava.core.crdt.RichText
-import io.github.ptitjes.lava.core.crdt.RichTextCrdt
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.TextEditor
-import io.github.ptitjes.lava.core.crdt.TextRope
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
-import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.MdRichText
+import io.github.ptitjes.lava.core.document.text.MdRichTextRope
+import io.github.ptitjes.lava.core.document.text.RichText
+import io.github.ptitjes.lava.core.document.text.RichTextCrdt
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.TextEditor
+import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
-import io.github.ptitjes.lava.core.format.mdld.insertMdld
+import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
@@ -32,11 +29,11 @@ import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.storage.getOrLoadMdDocument
-import io.github.ptitjes.lava.core.storage.getOrLoadMdldDocument
+import io.github.ptitjes.lava.core.storage.getOrLoadMdLdDocument
 import io.github.ptitjes.lava.core.storage.getOrLoadTextDocument
 import io.github.ptitjes.lava.core.storage.loadDocumentByType
 import io.github.ptitjes.lava.core.storage.loadMdDocument
-import io.github.ptitjes.lava.core.storage.loadMdldDocument
+import io.github.ptitjes.lava.core.storage.loadMdLdDocument
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
 import kotlinx.coroutines.CoroutineDispatcher
@@ -237,7 +234,7 @@ public class LavaDocumentStore(
     private class ManagedDocument(
         val docId: String,
         var docTypeId: String,
-        val document: Document<*, TextRope<*>, out TextEditor<*>>,
+        val document: Document<*, TextRope<*>, TextEditor<*>>,
         val refCount: AtomicReference<Int> = AtomicReference(0),
         var evictionJob: Job? = null,
         var observationJob: Job? = null,
@@ -257,18 +254,18 @@ public class LavaDocumentStore(
     override fun getOrCreateDocument(
         docId: String,
         docTypeId: String,
-    ): Document<*, TextRope<*>, out TextEditor<*>> {
+    ): Document<*, TextRope<*>, TextEditor<*>> {
         val existing = managedDocuments.load()[docId]
         if (existing != null) {
             return existing.document
         }
         val repId = ReplicaId(peerId)
-        val doc: Document<*, TextRope<*>, out TextEditor<*>> =
+        val doc: Document<*, TextRope<*>, TextEditor<*>> =
             when (docTypeId) {
                 DocTypeIds.TEXT -> Text(replicaId = repId)
-                DocTypeIds.MARKDOWN -> mdRichText(replicaId = repId)
-                else -> mdldRichText(replicaId = repId)
-            }
+                DocTypeIds.MARKDOWN -> MdRichText(replicaId = repId)
+                else -> MdLdRichText(replicaId = repId)
+            } as Document<*, TextRope<*>, TextEditor<*>>
         val managed =
             ManagedDocument(
                 docId = docId,
@@ -309,9 +306,9 @@ public class LavaDocumentStore(
                     }
                 }
                 else -> {
-                    val loaded = loadMdldDocument(store, docId, repId)
+                    val loaded = loadMdLdDocument(store, docId, repId)
                     if (loaded != null && doc is RichText<*, *>) {
-                        @Suppress("UNCHECKED_CAST") (doc as MdldRichText).piece(loaded.currentState)
+                        @Suppress("UNCHECKED_CAST") (doc as MdLdRichText).piece(loaded.currentState)
                         managed.lastPersistedLamportClock.store(doc.lamportClock)
                     }
                 }
@@ -343,7 +340,7 @@ public class LavaDocumentStore(
         val contentBytes = store.read(DurableStoreKeys.docContent(docId))
         if (contentBytes != null) {
             val isText = runCatching {
-                io.github.ptitjes.lava.core.crdt.TextCrdt.decode(contentBytes)
+                io.github.ptitjes.lava.core.document.text.TextCrdt.decode(contentBytes)
             }
                 .isSuccess
             if (isText) return DocTypeIds.TEXT
@@ -413,12 +410,12 @@ public class LavaDocumentStore(
         }
 
         // Load canonical document
-        val doc: Document<*, TextRope<*>, out TextEditor<*>> =
+        val doc: Document<*, TextRope<*>, TextEditor<*>> =
             when (effectiveType) {
                 DocTypeIds.TEXT -> getOrLoadTextDocument(store, docId, peerId)
                 DocTypeIds.MARKDOWN -> getOrLoadMdDocument(store, docId, peerId)
-                else -> getOrLoadMdldDocument(store, docId, peerId)
-            }
+                else -> getOrLoadMdLdDocument(store, docId, peerId)
+            } as Document<*, TextRope<*>, TextEditor<*>>
 
         val managed =
             ManagedDocument(
@@ -494,7 +491,7 @@ public class LavaDocumentStore(
         val quads =
             if (docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *>) {
                 @Suppress("UNCHECKED_CAST")
-                QuadExtractor.extractQuads(doc.currentRope as MdldRichTextRope, docId)
+                QuadExtractor.extractQuads(doc.currentRope as MdLdRichTextRope, docId)
             } else {
                 emptyList()
             }
@@ -596,7 +593,7 @@ public class LavaDocumentStore(
                 DocTypeIds.MARKDOWN_LD ->
                     if (openDoc is RichText<*, *>) {
                         @Suppress("UNCHECKED_CAST")
-                        MDLDCodec.serialize(openDoc.currentRope as MdldRichTextRope)
+                        MDLDCodec.serialize(openDoc.currentRope as MdLdRichTextRope)
                     } else openDoc.currentRope.text()
                 DocTypeIds.MARKDOWN ->
                     if (openDoc is RichText<*, *>) {
@@ -617,7 +614,7 @@ public class LavaDocumentStore(
                 DocTypeIds.MARKDOWN_LD ->
                     if (loaded is RichText<*, *>) {
                         @Suppress("UNCHECKED_CAST")
-                        MDLDCodec.serialize(loaded.currentRope as MdldRichTextRope)
+                        MDLDCodec.serialize(loaded.currentRope as MdLdRichTextRope)
                     } else loaded.currentRope.text()
                 DocTypeIds.MARKDOWN ->
                     if (loaded is RichText<*, *>) {
@@ -664,8 +661,8 @@ public class LavaDocumentStore(
                 val changed =
                     when (managed.docTypeId) {
                         DocTypeIds.TEXT -> {
-                            val crdt = io.github.ptitjes.lava.core.crdt.TextCrdt.decode(remoteBytes)
-                            (doc as io.github.ptitjes.lava.core.crdt.Text).piece(crdt)
+                            val crdt = io.github.ptitjes.lava.core.document.text.TextCrdt.decode(remoteBytes)
+                            (doc as io.github.ptitjes.lava.core.document.text.Text).piece(crdt)
                         }
                         DocTypeIds.MARKDOWN -> {
                             val crdt =
@@ -680,10 +677,10 @@ public class LavaDocumentStore(
                             val crdt =
                                 RichTextCrdt.decode(
                                     remoteBytes,
-                                    MdldBlock.serializer(),
-                                    MdldSpan.serializer(),
+                                    MdLdBlock.serializer(),
+                                    MdLdSpan.serializer(),
                                 )
-                            @Suppress("UNCHECKED_CAST") (doc as MdldRichText).piece(crdt)
+                            @Suppress("UNCHECKED_CAST") (doc as MdLdRichText).piece(crdt)
                         }
                     }
                 if (changed) {
@@ -754,7 +751,7 @@ public class LavaDocumentStore(
                     text.contains('{') &&
                     text.contains('}')
             ) {
-                @Suppress("UNCHECKED_CAST") val mdld = doc as MdldRichText
+                @Suppress("UNCHECKED_CAST") val mdld = doc as MdLdRichText
                 mdld.edit(coalesce = false) {
                     if (
                         text.startsWith(" ") &&
@@ -762,9 +759,9 @@ public class LavaDocumentStore(
                             mdld.currentRope.text().getOrNull(safeOffset - 1) != ' '
                     ) {
                         insert(safeOffset, " ")
-                        insertMdld(safeOffset + 1, text.trimStart())
+                        insertMdLd(safeOffset + 1, text.trimStart())
                     } else {
-                        insertMdld(safeOffset, text)
+                        insertMdLd(safeOffset, text)
                     }
                 }
             } else {
@@ -806,11 +803,11 @@ public class LavaDocumentStore(
                     newText.contains('}')
             ) {
                 @Suppress("UNCHECKED_CAST")
-                (doc as MdldRichText).edit(coalesce = false) {
+                (doc as MdLdRichText).edit(coalesce = false) {
                     if (len > 0) {
                         delete(0..<len)
                     }
-                    insertMdld(0, newText)
+                    insertMdLd(0, newText)
                 }
             } else {
                 @Suppress("UNCHECKED_CAST")
@@ -867,7 +864,7 @@ public class LavaDocumentStore(
     }
 }
 
-private fun containsMdldOrMarkdownMarkup(text: String): Boolean =
+private fun containsMdLdOrMarkdownMarkup(text: String): Boolean =
     (text.contains('{') && text.contains('}')) ||
         text.startsWith("#") ||
         text.contains("**") ||

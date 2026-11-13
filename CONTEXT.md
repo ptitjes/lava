@@ -208,7 +208,7 @@ _Avoid_: Monolithic CRDT, nested document, flat attributes
 The domain-agnostic `Quilted` attribute CRDT data structures (`Block : Quilted<Block>` and `Span : Quilted<Span>`) associated with `BlockId` markers and paired `SpanId` anchors in `RichTextCrdt<Block, Span>`.
 _Avoid_: Style string, tag map, format property
 
-**Core CRDT Package (`core/src/crdt/`)**:
+**Core Text Package (`core/src/document/text`)**:
 The pure CRDT package in `core` providing `TextCrdt`, `RichTextCrdt<Block, Span>`, `UndoableFugue`, `Rope`-backed `Text` and `RichText<Block, Span>` documents, Peritext intent preservation, and collaborative undo/redo.
 _Avoid_: Text engine, editor core, rich-text library
 

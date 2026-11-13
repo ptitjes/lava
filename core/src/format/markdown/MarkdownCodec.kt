@@ -1,25 +1,24 @@
 package io.github.ptitjes.lava.core.format.markdown
 
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
-import io.github.ptitjes.lava.core.crdt.ParsedRichSpan
-import io.github.ptitjes.lava.core.crdt.RichTextEditor
-import io.github.ptitjes.lava.core.crdt.RichTextRope
-import io.github.ptitjes.lava.core.crdt.SpanRange
-import io.github.ptitjes.lava.core.crdt.markdown.BlockWrapperProjection
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextEditor
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.markdown.WrapperId
-import io.github.ptitjes.lava.core.crdt.markdown.WrapperProjection
-import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
+import io.github.ptitjes.lava.core.document.text.MdRichText
+import io.github.ptitjes.lava.core.document.text.MdRichTextEditor
+import io.github.ptitjes.lava.core.document.text.MdRichTextRope
+import io.github.ptitjes.lava.core.document.text.RichTextEditor
+import io.github.ptitjes.lava.core.document.text.RichTextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.ParsedRichBlock
+import io.github.ptitjes.lava.core.document.text.base.ParsedRichSpan
+import io.github.ptitjes.lava.core.document.text.base.SpanRange
+import io.github.ptitjes.lava.core.document.text.md.BlockWrapperProjection
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.document.text.md.MdListKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.document.text.md.WrapperId
+import io.github.ptitjes.lava.core.document.text.md.WrapperProjection
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -362,7 +361,7 @@ public object MarkdownCodec {
     private val flavour = LavaGfmFlavourDescriptor()
 
     public fun parse(replicaId: ReplicaId, markdown: String): MdRichText {
-        val doc = mdRichText(replicaId)
+        val doc = MdRichText(replicaId)
         val parsedBlocks = parseBlocks(markdown)
         if (parsedBlocks.isEmpty()) return doc
 

@@ -11,18 +11,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
+import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
-import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.core.workspace.PaneNode
-import io.github.ptitjes.lava.ui.screens.editor.MdEditorView
-import io.github.ptitjes.lava.ui.screens.editor.MdldEditorView
-import io.github.ptitjes.lava.ui.screens.editor.TextEditorView
 import io.github.ptitjes.lava.ui.screens.grid.EditorGridScreen
 import io.github.ptitjes.lava.ui.screens.grid.EditorPaneView
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -191,8 +187,8 @@ val DocumentNavigationFocusTest by testSuite {
         test("switching to semantic MD-LD tab focuses editor canvas for immediate typing") {
             val doc1 = MDLDCodec.parse("peer-a", "Semantic One")
             val doc2 = MDLDCodec.parse("peer-a", "Semantic Two")
-            val ctrl1 = MdldEditorController(document = doc1, docId = "doc-1")
-            val ctrl2 = MdldEditorController(document = doc2, docId = "doc-2")
+            val ctrl1 = MdLdEditorController(document = doc1, docId = "doc-1")
+            val ctrl2 = MdLdEditorController(document = doc2, docId = "doc-2")
 
             val tab1 = EditorTab(id = "tab-ld-1", rootId = "root-1", docId = "doc-1", title = "Semantic 1")
             val tab2 = EditorTab(id = "tab-ld-2", rootId = "root-1", docId = "doc-2", title = "Semantic 2")
@@ -223,8 +219,8 @@ val DocumentNavigationFocusTest by testSuite {
                             },
                             editorContent = { tab ->
                                 when (tab.docId) {
-                                    "doc-1" -> MdldEditorView(controller = ctrl1)
-                                    "doc-2" -> MdldEditorView(controller = ctrl2)
+                                    "doc-1" -> MdLdEditorView(controller = ctrl1)
+                                    "doc-2" -> MdLdEditorView(controller = ctrl2)
                                 }
                             },
                         )
@@ -397,14 +393,14 @@ val DocumentNavigationFocusTest by testSuite {
             ctrl.close()
         }
 
-        test("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in MdldEditorView") {
+        test("pressing DirectionUp on first line and DirectionDown on last line preserves caret position in MdLdEditorView") {
             val doc = MDLDCodec.parse("peer-a", "First block\n\nSecond block\n\nThird block")
-            val ctrl = MdldEditorController(document = doc)
+            val ctrl = MdLdEditorController(document = doc)
 
             runComposeUiTest {
                 setContent {
                     LavaTheme {
-                        MdldEditorView(controller = ctrl)
+                        MdLdEditorView(controller = ctrl)
                     }
                 }
                 waitForIdle()

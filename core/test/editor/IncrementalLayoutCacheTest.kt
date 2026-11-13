@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.editor
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.style.PlainTextStyleProvider
 import kotlinx.coroutines.Dispatchers

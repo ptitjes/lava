@@ -1,21 +1,19 @@
 package io.github.ptitjes.lava.core.editor
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
+import io.github.ptitjes.lava.core.document.text.MdRichText
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.document.text.md.MdListKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
-import io.github.ptitjes.lava.core.editor.model.EditorMode
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -23,7 +21,7 @@ val MdEditorControllerTest by testSuite {
 
     testSuite("MdEditorController structural key transitions") {
         test("Enter, Mod+Enter, Shift+Enter, Backspace at column 0, and Tab/Shift+Tab follow Stage 2 structural rules.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             // 1. Heading at end -> Enter splits into Paragraph
@@ -78,7 +76,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("CodeBlock Enter inserts bare newline, trailing double-newline or Mod+Enter exits CodeBlock, and Tab inserts 4 spaces.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             ctrl.setBlockKind(MdBlockKind.CodeBlock("kotlin"))
@@ -101,7 +99,7 @@ val MdEditorControllerTest by testSuite {
 
     testSuite("Two-step live Markdown prefix and inline delimiter auto-transforms with single-Backspace undo reversion") {
         test("prefix auto-transform (`## `, `- [ ] `, `> [!TIP] `) converts block and reverts to literal prefix on immediate Backspace.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             // Type "##" then " " -> two-step auto-transform to Heading(2) with empty text
@@ -146,7 +144,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("inline delimiter auto-transform (`**bold**`, `` `code` ``, `[label](url)`) strips delimiters, creates MdSpan, and reverts on immediate Backspace.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             // Type "**bold*" then closing "*"
@@ -186,7 +184,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("slash command menu triggers at start of block or after space, filters items, and executes selected item.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             ctrl.typeText("/")
@@ -207,7 +205,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("typing unknown slash command keeps overlay active with empty items and restores items on backspace.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             ctrl.typeText("/")
@@ -255,7 +253,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("pressing newline with unknown slash command dismisses overlay and inserts newline cleanly.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             ctrl.typeText("/")
@@ -272,7 +270,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("copy/cut/paste preserves structured Markdown via MarkdownCodec and revealHeading scrolls and pulses target block.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             val job = ctrl.pasteMarkdown("# Section 1\n\nParagraph with **bold** text.")
@@ -294,7 +292,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("pasting markdown structures headings, spans, callouts, and code blocks asynchronously.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             val markdownPayload =
@@ -329,7 +327,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("pasting over active selection replaces selected range.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             ctrl.typeText("Prefix OldContent Suffix")
@@ -349,7 +347,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("pasting large markdown payload constructs all blocks.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             val sb = StringBuilder()
@@ -370,7 +368,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("pasting large markdown commits all blocks in a single atomic edit and reverts in a single undo step.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             val sb = StringBuilder()
@@ -407,7 +405,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("pasting over active selection replaces selection atomically and single undo restores replaced selection.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             ctrl.typeText("OriginalPrefix [ToReplace] OriginalSuffix")
@@ -440,7 +438,7 @@ val MdEditorControllerTest by testSuite {
         }
 
         test("pasting inside code block falls back to plain text insertion.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             ctrl.setBlockKind(MdBlockKind.CodeBlock("kotlin"))
@@ -458,7 +456,7 @@ val MdEditorControllerTest by testSuite {
 
     testSuite("MdEditorController table of contents updates") {
         test("TOC updates correctly on document edits and activeTocEntry tracks cursor movement without recomputing TOC lists.") {
-            val doc = mdRichText("peer-a")
+            val doc = MdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
             ctrl.typeText("Title Section")

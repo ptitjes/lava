@@ -45,14 +45,14 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
-import io.github.ptitjes.lava.core.editor.style.SemanticRole
 import io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenCategory
 import io.github.ptitjes.lava.ui.screens.editor.layout.BlockLayoutKey
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayout
@@ -366,26 +366,26 @@ public fun BlockTextCanvas(
 
 private fun DrawScope.drawSemanticPillDecorations(
     rects: List<Rect>,
-    role: SemanticRole,
+    role: MdLdSemanticRole,
     colors: LavaColors,
     isPulsed: Boolean,
     pulseAlpha: Float,
 ) {
     val (bgColor, borderColor, fgColor) =
         when (role) {
-            SemanticRole.Subject ->
+            MdLdSemanticRole.Subject ->
                 Triple(
                     colors.pillSubjectBackground,
                     colors.pillSubjectBorder,
                     colors.pillSubjectForeground,
                 )
-            SemanticRole.Predicate ->
+            MdLdSemanticRole.Predicate ->
                 Triple(
                     colors.pillPredicateBackground,
                     colors.pillPredicateBorder,
                     colors.pillPredicateForeground,
                 )
-            SemanticRole.ClassAnnotation ->
+            MdLdSemanticRole.ClassAnnotation ->
                 Triple(
                     colors.pillClassBackground,
                     colors.pillClassBorder,
@@ -446,7 +446,7 @@ public fun buildBlockAnnotatedString(
     colors: LavaColors,
 ): AnnotatedString {
     val isHeading =
-        styledRuns.blockKind is io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind.Heading
+        styledRuns.blockKind is io.github.ptitjes.lava.core.document.text.md.MdBlockKind.Heading
 
     return buildAnnotatedString {
         val effectiveText =
@@ -490,9 +490,9 @@ public fun buildBlockAnnotatedString(
 
                 val fgColor =
                     when {
-                        run.semanticRole == SemanticRole.Subject -> colors.pillSubjectForeground
-                        run.semanticRole == SemanticRole.Predicate -> colors.pillPredicateForeground
-                        run.semanticRole == SemanticRole.ClassAnnotation ->
+                        run.semanticRole == MdLdSemanticRole.Subject -> colors.pillSubjectForeground
+                        run.semanticRole == MdLdSemanticRole.Predicate -> colors.pillPredicateForeground
+                        run.semanticRole == MdLdSemanticRole.ClassAnnotation ->
                             colors.pillClassForeground
                         run.linkUrl != null -> colors.accentPrimary
                         else -> Color.Unspecified

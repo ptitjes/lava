@@ -10,22 +10,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
-import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.presence.PresenceDensity
-import io.github.ptitjes.lava.ui.screens.editor.CollaboratorHeaderRoster
 import io.github.ptitjes.lava.ui.screens.editor.MdEditorView
-import io.github.ptitjes.lava.ui.screens.editor.MdldEditorView
+import io.github.ptitjes.lava.ui.screens.editor.MdLdEditorView
 import io.github.ptitjes.lava.ui.screens.editor.PresenceDensityToolbar
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 import kotlin.test.assertEquals
@@ -311,19 +309,19 @@ val EditorToolbarVisualAndContextualTest by testSuite {
         }
     }
 
-    testSuite("MdldEditorView contextual toolbar action visibility and semantic role actions") {
+    testSuite("MdLdEditorView contextual toolbar action visibility and semantic role actions") {
         @OptIn(ExperimentalTestApi::class)
         test("shows inline formatting and semantic role actions only when text is selected.") {
             val mdld = """
                 Maintained by [Alice].
             """.trimIndent()
             val doc = MDLDCodec.parse("peer-a", mdld)
-            val ctrl = MdldEditorController(document = doc, docId = "doc-test")
+            val ctrl = MdLdEditorController(document = doc, docId = "doc-test")
 
             runComposeUiTest {
                 setContent {
                     LavaTheme {
-                        MdldEditorView(controller = ctrl)
+                        MdLdEditorView(controller = ctrl)
                     }
                 }
 

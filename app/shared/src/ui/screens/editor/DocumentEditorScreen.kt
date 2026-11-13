@@ -3,10 +3,10 @@ package io.github.ptitjes.lava.ui.screens.editor
 import com.slack.circuit.runtime.CircuitUiEvent
 import com.slack.circuit.runtime.CircuitUiState
 import com.slack.circuit.runtime.screen.Screen
-import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
-import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
@@ -39,8 +39,8 @@ public sealed interface StageEditorController {
             get() = controller
     }
 
-    public data class MdldStage(
-        public val controller: MdldEditorController,
+    public data class MdLdStage(
+        public val controller: MdLdEditorController,
     ) : StageEditorController {
         override val baseController: BaseEditorController<*, *, *, *>
             get() = controller

@@ -51,7 +51,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 /**
  * Extensible top action toolbar shared across Stage 1 (`TextEditorView`), Stage 2
- * (`RichTextEditorView`), and Stage 3 (`MdldEditorView`).
+ * (`RichTextEditorView`), and Stage 3 (`MdLdEditorView`).
  */
 @Composable
 public fun EditorActionToolbar(

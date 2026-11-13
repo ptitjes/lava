@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.format.mdld
 
-import io.github.ptitjes.lava.core.crdt.RichTextRope
-import io.github.ptitjes.lava.core.crdt.markdown.MarkdownBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.RichTextRope
+import io.github.ptitjes.lava.core.document.text.base.MarkdownBlock
 import io.github.ptitjes.lava.core.editor.navigation.resolveEntity
 import io.github.ptitjes.lava.core.format.markdown.toc
 import kotlinx.serialization.Serializable
@@ -49,10 +49,10 @@ public object FragmentResolver {
 
     /**
      * Resolve a fragment identifier (`#slug`, semantic entity IRI/CURIE, or `SpanId`) directly
-     * against a Stage 3 [MdldRichTextRope] without scanning raw text lines.
+     * against a Stage 3 [MdLdRichTextRope] without scanning raw text lines.
      */
     public fun resolve(
-        rope: MdldRichTextRope,
+        rope: MdLdRichTextRope,
         fragment: String,
     ): FragmentResolution? {
         val clean = fragment.removePrefix("#").trim()

@@ -1,16 +1,15 @@
 package io.github.ptitjes.lava.core.sync
 
-import io.github.ptitjes.lava.core.crdt.Document
-import io.github.ptitjes.lava.core.crdt.DocumentCrdt
-import io.github.ptitjes.lava.core.crdt.NoBlock
-import io.github.ptitjes.lava.core.crdt.RichText
-import io.github.ptitjes.lava.core.crdt.RichTextCrdt
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.TextCrdt
-import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
-import io.github.ptitjes.lava.core.crdt.fugue.gc.DocumentGcCoordinator
+import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.document.DocumentCrdt
+import io.github.ptitjes.lava.core.document.DocumentGcCoordinator
+import io.github.ptitjes.lava.core.document.text.RichText
+import io.github.ptitjes.lava.core.document.text.RichTextCrdt
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.TextCrdt
+import io.github.ptitjes.lava.core.document.text.base.NoBlock
+import io.github.ptitjes.lava.core.document.util.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.util.runSuspendCatching
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -27,6 +26,7 @@ import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.RoomReplicator
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Replicates a [Document] managing [S] over a [Room] using the dedicated Content Channel

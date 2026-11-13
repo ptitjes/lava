@@ -1,17 +1,18 @@
 package io.github.ptitjes.lava.core.editor.style
 
-import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.markdown.BlockWrapperProjection
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.markdown.WrapperProjection
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.MdRichTextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockRange
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.md.BlockWrapperProjection
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.document.text.md.MdListKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.document.text.md.WrapperProjection
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
 
 /**
@@ -74,7 +75,7 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, BlockRa
     }
 
     internal fun mapMdSpanToInlineRun(
-        spanId: io.github.ptitjes.lava.core.crdt.span.SpanId,
+        spanId: SpanId,
         style: MdSpanStyle,
         localRange: IntRange,
         docRange: IntRange,
@@ -164,17 +165,17 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, BlockRa
 }
 
 /**
- * Stage 3 [BlockStyleProvider] for [MdldRichTextRope] (`RichTextRope<MdldBlock, MdldSpan>`).
+ * Stage 3 [BlockStyleProvider] for [MdLdRichTextRope] (`RichTextRope<MdLdBlock, MdLdSpan>`).
  *
  * Extends [MarkdownStyleProvider] with zero-offset [SemanticPillDecoration]s for
- * `MdldSpan.Semantic` spans, block-level `MDLDPayload` badges, and `[prefix] <IRI>` declaration
+ * `MdLdSpan.Semantic` spans, block-level `MDLDPayload` badges, and `[prefix] <IRI>` declaration
  * metadata.
  */
-public object MdldStyleProvider : BlockStyleProvider<MdldRichTextRope, BlockRange<MdldBlock>> {
+public object MdLdStyleProvider : BlockStyleProvider<MdLdRichTextRope, BlockRange<MdLdBlock>> {
 
     override fun provideStyledRuns(
-        rope: MdldRichTextRope,
-        block: BlockRange<MdldBlock>,
+        rope: MdLdRichTextRope,
+        block: BlockRange<MdLdBlock>,
     ): BlockStyledRuns {
         val allBlocks = rope.blocks
         val projections = WrapperProjection.project(allBlocks.map { it.attributes })
@@ -206,7 +207,7 @@ public object MdldStyleProvider : BlockStyleProvider<MdldRichTextRope, BlockRang
                 val docRange = span.start..<span.end
 
                 when (val p = span.payload) {
-                    is MdldSpan.Formatting -> {
+                    is MdLdSpan.Formatting -> {
                         inlineRuns.add(
                             MarkdownStyleProvider.mapMdSpanToInlineRun(
                                 spanId = span.spanId,
@@ -216,7 +217,7 @@ public object MdldStyleProvider : BlockStyleProvider<MdldRichTextRope, BlockRang
                             ),
                         )
                     }
-                    is MdldSpan.Semantic -> {
+                    is MdLdSpan.Semantic -> {
                         val role = p.payload.semanticRole
                         inlineRuns.add(
                             InlineStyleRun(

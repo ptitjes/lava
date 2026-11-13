@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.editor.syntax
 
-import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockRange
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
 
@@ -104,7 +104,7 @@ public object CodeSyntaxHighlighter {
             ),
             JsonTokenizer,
             TurtleSparqlTokenizer,
-            MarkdownMdldTokenizer,
+            MarkdownMdLdTokenizer,
             SqlTokenizer,
             BashTokenizer,
             YamlTomlTokenizer,
@@ -553,7 +553,7 @@ public object CodeSyntaxHighlighter {
         }
     }
 
-    private object MarkdownMdldTokenizer : SyntaxTokenizer {
+    private object MarkdownMdLdTokenizer : SyntaxTokenizer {
         override val descriptor =
             SyntaxLanguageDescriptor(
                 id = "markdown",

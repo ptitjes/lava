@@ -1,16 +1,16 @@
 package io.github.ptitjes.lava.core.editor.controller
 
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.CaretBias
-import io.github.ptitjes.lava.core.crdt.Document
-import io.github.ptitjes.lava.core.crdt.DocumentCrdt
-import io.github.ptitjes.lava.core.crdt.Position
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.TextCrdt
-import io.github.ptitjes.lava.core.crdt.TextEditor
-import io.github.ptitjes.lava.core.crdt.TextRope
-import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.document.DocumentCrdt
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.TextCrdt
+import io.github.ptitjes.lava.core.document.text.TextEditor
+import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.BlockRange
+import io.github.ptitjes.lava.core.document.text.base.CaretBias
+import io.github.ptitjes.lava.core.document.text.base.Position
+import io.github.ptitjes.lava.core.document.text.base.SpanId
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
 import io.github.ptitjes.lava.core.editor.model.CaretPosition
@@ -60,7 +60,7 @@ public interface VisualNavigationDelegate {
 
 /**
  * Base rope-backed editor controller shared across Stage 1 (`TextEditorController`), Stage 2
- * (`RichTextEditorController`), and Stage 3 (`MdldEditorController`).
+ * (`RichTextEditorController`), and Stage 3 (`MdLdEditorController`).
  */
 @OptIn(ExperimentalAtomicApi::class)
 public open class BaseEditorController<
