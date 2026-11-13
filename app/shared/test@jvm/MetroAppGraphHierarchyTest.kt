@@ -2,8 +2,8 @@ package io.github.ptitjes.lava
 
 import com.slack.circuit.test.FakeNavigator
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.format.mdld.insertMdld
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
@@ -119,10 +119,10 @@ val MetroAppGraphHierarchyTest by testSuite {
             // User edits the document
             val lease = initialGraph.documentStore.acquireLease("Custom.md")
             try {
-                val doc = lease.document as io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+                val doc = lease.document as MdLdRichText
                 doc.edit(coalesce = false) {
                     delete(0..<doc.currentRope.length)
-                    insertMdld(0, "# User Edited Title\n\nCustom user content that must not be lost.")
+                    insertMdLd(0, "# User Edited Title\n\nCustom user content that must not be lost.")
                 }
                 initialGraph.documentStore.saveDocument("Custom.md")
             } finally {

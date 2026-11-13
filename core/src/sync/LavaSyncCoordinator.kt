@@ -8,10 +8,10 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -407,10 +407,10 @@ public class LavaSyncCoordinator(
             @Suppress("UNCHECKED_CAST")
             DocumentReplicator.forRichText(
                 docId = docId,
-                richText = doc as MdldRichText,
+                richText = doc as MdLdRichText,
                 room = room,
-                blockSerializer = MdldBlock.serializer(),
-                spanSerializer = MdldSpan.serializer(),
+                blockSerializer = MdLdBlock.serializer(),
+                spanSerializer = MdLdSpan.serializer(),
                 scope = scope,
             )
         }

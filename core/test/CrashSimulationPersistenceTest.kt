@@ -8,7 +8,7 @@ import io.github.ptitjes.lava.core.access.LavaAccessPolicyStore
 import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.LavaKeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
-import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.storage.CrashSimulatedDurableStore

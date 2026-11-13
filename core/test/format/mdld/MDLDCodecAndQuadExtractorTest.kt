@@ -1,10 +1,12 @@
 package io.github.ptitjes.lava.core.format.mdld
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateDirection
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPrefixDeclaration
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSubjectDeclarationKind
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -31,8 +33,8 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             // Block 2: # Project Lava {=ex:lava .schema:SoftwareSourceCode schema:name}
             // Block 3: Paragraph "Lead developer is Alice working on CRDT Engine."
             assertEquals(4, rope.blockCount)
-            assertEquals(MdldPrefixDeclaration("ex", "http://example.org/"), rope.blockByIndex(0).attributes.prefixDeclaration)
-            assertEquals(MdldPrefixDeclaration("schema", "http://schema.org/"), rope.blockByIndex(1).attributes.prefixDeclaration)
+            assertEquals(MdLdPrefixDeclaration("ex", "http://example.org/"), rope.blockByIndex(0).attributes.prefixDeclaration)
+            assertEquals(MdLdPrefixDeclaration("schema", "http://schema.org/"), rope.blockByIndex(1).attributes.prefixDeclaration)
 
             val h1 = rope.blockByIndex(2)
             assertEquals(MdBlockKind.Heading(1), h1.attributes.kind)
@@ -40,22 +42,22 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             val h1Ld = h1.attributes.ld
             assertNotNull(h1Ld)
             assertEquals("ex:lava", h1Ld.iri)
-            assertEquals(SubjectDeclarationKind.PersistentSubject, h1Ld.subjectKind)
+            assertEquals(MdLdSubjectDeclarationKind.PersistentSubject, h1Ld.subjectKind)
             assertTrue(h1Ld.typeSpecs.any { it.classIri == "schema:SoftwareSourceCode" })
-            assertTrue(h1Ld.predicates.any { it.predicate == "schema:name" && it.direction == PredicateDirection.SubjectToLiteral })
+            assertTrue(h1Ld.predicates.any { it.predicate == "schema:name" && it.direction == MdLdPredicateDirection.SubjectToLiteral })
 
             val pBlock = rope.blockByIndex(3)
             assertEquals("Lead developer is Alice working on CRDT Engine.", rope.text(pBlock.charRange))
             val pSpans = rope.spansIn(pBlock.charRange)
             // Should have semantic span on "Alice", Bold formatting span on "CRDT Engine", and semantic span on "CRDT Engine"
-            val semanticSpans = pSpans.filter { it.payload is MdldSpan.Semantic }
-            val formattingSpans = pSpans.filter { it.payload is MdldSpan.Formatting }
+            val semanticSpans = pSpans.filter { it.payload is MdLdSpan.Semantic }
+            val formattingSpans = pSpans.filter { it.payload is MdLdSpan.Formatting }
             assertEquals(2, semanticSpans.size)
             assertEquals(1, formattingSpans.size)
             assertEquals("Alice", rope.text(semanticSpans[0].start..<semanticSpans[0].end))
             assertEquals("CRDT Engine", rope.text(semanticSpans[1].start..<semanticSpans[1].end))
             assertEquals("CRDT Engine", rope.text(formattingSpans[0].start..<formattingSpans[0].end))
-            assertEquals(MdSpanStyle.Bold, (formattingSpans[0].payload as MdldSpan.Formatting).style)
+            assertEquals(MdSpanStyle.Bold, (formattingSpans[0].payload as MdLdSpan.Formatting).style)
 
             // Round-trip serialize and re-parse
             val serialized = MDLDCodec.serialize(rope)
@@ -98,15 +100,15 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             val p = rope.blockByIndex(1)
             assertEquals("See Alice_Smith and Lava.", rope.text(p.charRange))
             val pSpans = rope.spansIn(p.charRange)
-            val semSpans = pSpans.filter { it.payload is MdldSpan.Semantic }
-            val fmtSpans = pSpans.filter { it.payload is MdldSpan.Formatting }
+            val semSpans = pSpans.filter { it.payload is MdLdSpan.Semantic }
+            val fmtSpans = pSpans.filter { it.payload is MdLdSpan.Formatting }
             assertEquals(2, semSpans.size)
             assertEquals(2, fmtSpans.size)
             assertEquals("Alice_Smith", rope.text(semSpans[0].start..<semSpans[0].end))
-            assertEquals("ex:alice_smith", (semSpans[0].payload as MdldSpan.Semantic).payload.iri)
-            assertEquals(MdSpanStyle.Bold, (fmtSpans[0].payload as MdldSpan.Formatting).style)
+            assertEquals("ex:alice_smith", (semSpans[0].payload as MdLdSpan.Semantic).payload.iri)
+            assertEquals(MdSpanStyle.Bold, (fmtSpans[0].payload as MdLdSpan.Formatting).style)
             assertEquals("Lava", rope.text(semSpans[1].start..<semSpans[1].end))
-            assertTrue((fmtSpans[1].payload as MdldSpan.Formatting).style is MdSpanStyle.Link)
+            assertTrue((fmtSpans[1].payload as MdLdSpan.Formatting).style is MdSpanStyle.Link)
 
             val code = rope.blockByIndex(2)
             assertEquals(MdBlockKind.CodeBlock("kotlin"), code.attributes.kind)

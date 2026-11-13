@@ -9,8 +9,7 @@ import androidx.compose.runtime.setValue
 import com.slack.circuit.retained.collectAsRetainedState
 import com.slack.circuit.runtime.CircuitUiState
 import dev.zacsweers.metro.Inject
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.FollowModeCoordinator
@@ -56,7 +55,7 @@ public class CollaboratorPresenceStateProducer(
     @Composable
     public fun produce(
         docId: String,
-        rope: TextRope<*>? = null,
+        rope: io.github.ptitjes.lava.core.document.text.TextRope<*>? = null,
         onRevealBlock: ((BlockId) -> Unit)? = null,
         getCurrentSelection: (() -> EditorSelection)? = null,
     ): State {
@@ -265,7 +264,7 @@ public class CollaboratorPresenceStateProducer(
     @Composable
     public operator fun invoke(
         docId: String,
-        rope: TextRope<*>? = null,
+        rope: io.github.ptitjes.lava.core.document.text.TextRope<*>? = null,
         onRevealBlock: ((BlockId) -> Unit)? = null,
         getCurrentSelection: (() -> EditorSelection)? = null,
     ): State = produce(docId, rope, onRevealBlock, getCurrentSelection)

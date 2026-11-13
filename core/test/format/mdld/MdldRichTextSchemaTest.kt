@@ -1,55 +1,56 @@
 package io.github.ptitjes.lava.core.format.mdld
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.removeSemanticSpan
-import io.github.ptitjes.lava.core.crdt.mdld.setBlockLd
-import io.github.ptitjes.lava.core.crdt.mdld.setBlockPrefix
-import io.github.ptitjes.lava.core.crdt.mdld.setSemanticSpan
-import io.github.ptitjes.lava.core.crdt.mdld.updateSemanticSpan
-import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
-import io.github.ptitjes.lava.core.editor.style.SemanticRole
-import us.tractat.kuilt.crdt.ReplicaId
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.base.ExpandBehavior
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateDirection
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPrefixDeclaration
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdStatementPolarity
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSubjectDeclarationKind
+import io.github.ptitjes.lava.core.document.text.setBlockLd
+import io.github.ptitjes.lava.core.document.text.setBlockPrefix
+import io.github.ptitjes.lava.core.document.text.setSemanticSpan
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-val MdldRichTextSchemaTest by testSuite {
+val MdLdRichTextSchemaTest by testSuite {
 
-    testSuite("MDLDPayload, MdldBlock, and MdldSpan CRDT join-semilattice laws") {
+    testSuite("MDLDPayload, MdLdBlock, and MdLdSpan CRDT join-semilattice laws") {
         test("MDLDPayload piece satisfies commutativity, associativity, idempotence, and Retract polarity resolution.") {
-            val p1 = MDLDPayload(
+            val p1 = MdLdPayload(
                 iri = "ex:alpha",
-                subjectKind = SubjectDeclarationKind.PersistentSubject,
+                subjectKind = MdLdSubjectDeclarationKind.PersistentSubject,
                 predicates = listOf(
-                    MDLDPredicateSpec("schema:name", PredicateDirection.SubjectToLiteral),
+                    MdLdPredicateSpec("schema:name", MdLdPredicateDirection.SubjectToLiteral),
                 ),
-                typeSpecs = setOf(MDLDClassSpec("schema:Project")),
+                typeSpecs = setOf(MdLdClassSpec("schema:Project")),
                 datatype = "xsd:string",
                 lang = "en",
                 label = "Alpha",
             )
-            val p2 = MDLDPayload(
+            val p2 = MdLdPayload(
                 iri = "ex:beta",
-                subjectKind = SubjectDeclarationKind.SoftObject,
+                subjectKind = MdLdSubjectDeclarationKind.SoftObject,
                 predicates = listOf(
-                    MDLDPredicateSpec("schema:lead", PredicateDirection.SubjectToObject, explicitObject = "ex:alice"),
+                    MdLdPredicateSpec("schema:lead", MdLdPredicateDirection.SubjectToObject, explicitObject = "ex:alice"),
                 ),
-                typeSpecs = setOf(MDLDClassSpec("schema:Thing")),
+                typeSpecs = setOf(MdLdClassSpec("schema:Thing")),
                 comment = "Project note",
             )
-            val p3 = MDLDPayload(
+            val p3 = MdLdPayload(
                 typeSpecs = setOf(
-                    MDLDClassSpec("schema:Project", polarity = StatementPolarity.Retract),
-                    MDLDClassSpec("prov:Entity", polarity = StatementPolarity.Assert),
+                    MdLdClassSpec("schema:Project", polarity = MdLdStatementPolarity.Retract),
+                    MdLdClassSpec("prov:Entity", polarity = MdLdStatementPolarity.Assert),
                 ),
             )
 
@@ -68,19 +69,19 @@ val MdldRichTextSchemaTest by testSuite {
 
             // Polarity invariant: asserts ∩ retracts = ∅ (Retract wins over Assert for schema:Project)
             val merged13 = p1.piece(p3)
-            assertTrue(merged13.typeSpecs.none { it.classIri == "schema:Project" && it.polarity == StatementPolarity.Assert })
-            assertTrue(merged13.typeSpecs.any { it.classIri == "schema:Project" && it.polarity == StatementPolarity.Retract })
+            assertTrue(merged13.typeSpecs.none { it.classIri == "schema:Project" && it.polarity == MdLdStatementPolarity.Assert })
+            assertTrue(merged13.typeSpecs.any { it.classIri == "schema:Project" && it.polarity == MdLdStatementPolarity.Retract })
 
             // Derived SemanticRole
-            assertEquals(SemanticRole.Subject, p1.semanticRole)
-            assertEquals(SemanticRole.Predicate, p2.semanticRole)
-            assertEquals(SemanticRole.ClassAnnotation, p3.semanticRole)
+            assertEquals(MdLdSemanticRole.Subject, p1.semanticRole)
+            assertEquals(MdLdSemanticRole.Predicate, p2.semanticRole)
+            assertEquals(MdLdSemanticRole.ClassAnnotation, p3.semanticRole)
         }
 
-        test("MdldBlock and MdldSpan compose Stage 2 Markdown and Stage 3 Linked Data independently.") {
-            val docA = mdldRichText("peer-a")
-            val docB = mdldRichText("peer-b")
-            val docC = mdldRichText("peer-c")
+        test("MdLdBlock and MdLdSpan compose Stage 2 Markdown and Stage 3 Linked Data independently.") {
+            val docA = MdLdRichText("peer-a")
+            val docB = MdLdRichText("peer-b")
+            val docC = MdLdRichText("peer-c")
 
             docA.edit(coalesce = false) {
                 insert(0, "Project Alpha lead is Alice")
@@ -94,30 +95,30 @@ val MdldRichTextSchemaTest by testSuite {
             docA.edit(coalesce = false) {
                 val cur = blockById(firstBlockId)!!.attributes
                 updateBlock(firstBlockId, cur.withKind(MdBlockKind.Heading(1)))
-                addSpan(0..<13, MdldSpan.Formatting(MdSpan(MdSpanStyle.Bold)), ExpandBehavior.Both)
+                addSpan(0..<13, MdLdSpan.Formatting(MdSpan(MdSpanStyle.Bold)), ExpandBehavior.Both)
             }
             // Peer B sets block LD {=ex:alpha .schema:Project} and semantic span on "Alice" (22..<27)
             val aliceSpanId = docB.edit(coalesce = false) {
                 setBlockLd(
                     firstBlockId,
-                    MDLDPayload(
+                    MdLdPayload(
                         iri = "ex:alpha",
-                        subjectKind = SubjectDeclarationKind.PersistentSubject,
-                        typeSpecs = setOf(MDLDClassSpec("schema:Project")),
+                        subjectKind = MdLdSubjectDeclarationKind.PersistentSubject,
+                        typeSpecs = setOf(MdLdClassSpec("schema:Project")),
                     ),
                 )
                 setSemanticSpan(
                     22..<27,
-                    MDLDPayload(
+                    MdLdPayload(
                         iri = "ex:alice",
-                        subjectKind = SubjectDeclarationKind.SoftObject,
-                        predicates = listOf(MDLDPredicateSpec("schema:lead", PredicateDirection.SubjectToObject)),
+                        subjectKind = MdLdSubjectDeclarationKind.SoftObject,
+                        predicates = listOf(MdLdPredicateSpec("schema:lead", MdLdPredicateDirection.SubjectToObject)),
                     ),
                 )
             }
             // Peer C sets block prefix declaration [ex] <http://example.org/>
             docC.edit(coalesce = false) {
-                setBlockPrefix(firstBlockId, MdldPrefixDeclaration("ex", "http://example.org/"))
+                setBlockPrefix(firstBlockId, MdLdPrefixDeclaration("ex", "http://example.org/"))
             }
 
             // 3-peer mesh sync
@@ -136,17 +137,17 @@ val MdldRichTextSchemaTest by testSuite {
             val headAttrs = docA.currentRope.blockById(firstBlockId)!!.attributes
             assertEquals(MdBlockKind.Heading(1), headAttrs.kind)
             assertEquals("ex:alpha", headAttrs.ld?.iri)
-            assertEquals(MdldPrefixDeclaration("ex", "http://example.org/"), headAttrs.prefixDeclaration)
+            assertEquals(MdLdPrefixDeclaration("ex", "http://example.org/"), headAttrs.prefixDeclaration)
             assertNotNull(docA.currentRope.spanById(aliceSpanId))
         }
 
-        test("deleting or replacing all carrier text of an MdldSpan.Semantic span automatically removes the span in the same UndoGroup.") {
-            val doc = mdldRichText("peer-a")
+        test("deleting or replacing all carrier text of an MdLdSpan.Semantic span automatically removes the span in the same UndoGroup.") {
+            val doc = MdLdRichText("peer-a")
             val pillSpanId = doc.edit(coalesce = false) {
                 insert(0, "Hello Alice World")
                 setSemanticSpan(
                     6..<11, // "Alice"
-                    MDLDPayload(iri = "ex:alice", subjectKind = SubjectDeclarationKind.PersistentSubject),
+                    MdLdPayload(iri = "ex:alice", subjectKind = MdLdSubjectDeclarationKind.PersistentSubject),
                 )
             }
             assertNotNull(doc.currentRope.spanById(pillSpanId))
@@ -160,7 +161,7 @@ val MdldRichTextSchemaTest by testSuite {
             assertNull(doc.currentRope.spanById(pillSpanId))
             assertTrue(doc.currentRope.spans.isEmpty())
 
-            // Single undo restores BOTH "Alice" carrier text AND the MdldSpan.Semantic span!
+            // Single undo restores BOTH "Alice" carrier text AND the MdLdSpan.Semantic span!
             assertTrue(doc.undo())
             assertEquals("Hello Alice World", doc.currentRope.text())
             val restoredSpan = doc.currentRope.spanById(pillSpanId)
@@ -175,26 +176,26 @@ val MdldRichTextSchemaTest by testSuite {
         }
 
         test("deleting text in localized region prunes only overlapping empty semantic spans while distant spans remain intact.") {
-            val doc = mdldRichText("peer-a")
-            var spanParis: io.github.ptitjes.lava.core.crdt.span.SpanId = io.github.ptitjes.lava.core.crdt.span.SpanId.random()
-            var spanTower: io.github.ptitjes.lava.core.crdt.span.SpanId = io.github.ptitjes.lava.core.crdt.span.SpanId.random()
+            val doc = MdLdRichText("peer-a")
+            var spanParis: SpanId = SpanId.random()
+            var spanTower: SpanId = SpanId.random()
 
             doc.edit(coalesce = false) {
                 insert(0, "Alice visited Paris and saw the Eiffel Tower.")
                 spanParis =
                     setSemanticSpan(
                         14..<19, // "Paris"
-                        MDLDPayload(
+                        MdLdPayload(
                             iri = "wd:Q90",
-                            subjectKind = SubjectDeclarationKind.SoftObject,
+                            subjectKind = MdLdSubjectDeclarationKind.SoftObject,
                         ),
                     )
                 spanTower =
                     setSemanticSpan(
                         32..<44, // "Eiffel Tower"
-                        MDLDPayload(
+                        MdLdPayload(
                             iri = "wd:Q243",
-                            subjectKind = SubjectDeclarationKind.SoftObject,
+                            subjectKind = MdLdSubjectDeclarationKind.SoftObject,
                         ),
                     )
             }

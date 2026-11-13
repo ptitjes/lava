@@ -1,26 +1,22 @@
 package io.github.ptitjes.lava.core.editor
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPrefixDeclaration
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.editor.completion.BuiltInOntologyVocabularyProvider
-import io.github.ptitjes.lava.core.editor.completion.CompositeMdldCompletionProvider
+import io.github.ptitjes.lava.core.editor.completion.CompositeMdLdCompletionProvider
 import io.github.ptitjes.lava.core.editor.completion.LocalWorkspaceEntityItem
-import io.github.ptitjes.lava.core.editor.completion.MdldCompletionContext
-import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.editor.completion.MdLdCompletionContext
+import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
-import io.github.ptitjes.lava.core.editor.model.EditorMode
-import io.github.ptitjes.lava.core.editor.model.MdldCompletionKind
-import io.github.ptitjes.lava.core.editor.model.MdldCompletionSource
+import io.github.ptitjes.lava.core.editor.model.MdLdCompletionKind
+import io.github.ptitjes.lava.core.editor.model.MdLdCompletionSource
 import io.github.ptitjes.lava.core.editor.navigation.SemanticLinkRouter
 import io.github.ptitjes.lava.core.editor.navigation.SemanticNavigationTarget
 import io.github.ptitjes.lava.core.editor.navigation.resolveEntity
-import io.github.ptitjes.lava.core.editor.style.MdldStyleProvider
-import io.github.ptitjes.lava.core.editor.style.SemanticRole
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import kotlin.test.assertEquals
@@ -29,9 +25,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-val MdldCompletionAndNavigationTest by testSuite {
+val MdLdCompletionAndNavigationTest by testSuite {
 
-    testSuite("CompositeMdldCompletionProvider 3-tier ranking and CURIE folding") {
+    testSuite("CompositeMdLdCompletionProvider 3-tier ranking and CURIE folding") {
         test("merges active document, local workspace, and built-in ontology vocabulary with CURIE compaction.") {
             val mdld = """
                 [ex] <http://example.org/>
@@ -44,7 +40,7 @@ val MdldCompletionAndNavigationTest by testSuite {
             val doc = MDLDCodec.parse("peer-a", mdld)
             val rope = doc.currentRope
 
-            val provider = CompositeMdldCompletionProvider(
+            val provider = CompositeMdLdCompletionProvider(
                 workspaceEntitiesProvider = {
                     listOf(
                         LocalWorkspaceEntityItem(
@@ -59,21 +55,21 @@ val MdldCompletionAndNavigationTest by testSuite {
 
             // 1. EntityMention (`@`) query for "al" -> returns active-doc `ex:alpha` and `ex:alice` first!
             val mentionResults = provider.complete(
-                MdldCompletionContext(
+                MdLdCompletionContext(
                     rope = rope,
-                    kind = MdldCompletionKind.EntityMention,
+                    kind = MdLdCompletionKind.EntityMention,
                     tokenPrefix = "",
                     query = "al",
                 ),
             )
-            assertTrue(mentionResults.any { it.iriOrCurie == "ex:alpha" && it.source == MdldCompletionSource.ActiveDocument })
-            assertTrue(mentionResults.any { it.iriOrCurie == "ex:alice" && it.source == MdldCompletionSource.ActiveDocument })
+            assertTrue(mentionResults.any { it.iriOrCurie == "ex:alpha" && it.source == MdLdCompletionSource.ActiveDocument })
+            assertTrue(mentionResults.any { it.iriOrCurie == "ex:alice" && it.source == MdLdCompletionSource.ActiveDocument })
 
             // 2. EntityMention (`@`) query for "beta" -> compacts workspace `http://example.org/beta` to `ex:beta`!
             val betaResults = provider.complete(
-                MdldCompletionContext(
+                MdLdCompletionContext(
                     rope = rope,
-                    kind = MdldCompletionKind.EntityMention,
+                    kind = MdLdCompletionKind.EntityMention,
                     tokenPrefix = "",
                     query = "beta",
                 ),
@@ -81,31 +77,31 @@ val MdldCompletionAndNavigationTest by testSuite {
             val betaCand = betaResults.firstOrNull { it.fullIri == "http://example.org/beta" }
             assertNotNull(betaCand)
             assertEquals("ex:beta", betaCand.iriOrCurie)
-            assertEquals(MdldCompletionSource.LocalWorkspace, betaCand.source)
+            assertEquals(MdLdCompletionSource.LocalWorkspace, betaCand.source)
 
             // 3. AttributeToken (`.`) query for "Person" -> returns `.schema:Person` from ontology vocabulary
             val classResults = provider.complete(
-                MdldCompletionContext(
+                MdLdCompletionContext(
                     rope = rope,
-                    kind = MdldCompletionKind.AttributeToken,
+                    kind = MdLdCompletionKind.AttributeToken,
                     tokenPrefix = ".",
                     query = "Person",
                 ),
             )
-            assertTrue(classResults.any { it.tokenToInsert == ".schema:Person" && it.role == SemanticRole.ClassAnnotation })
+            assertTrue(classResults.any { it.tokenToInsert == ".schema:Person" && it.role == MdLdSemanticRole.ClassAnnotation })
         }
     }
 
-    testSuite("MdldEditorController two-step auto-transforms, boundary typing, popups, and QuadInspector") {
+    testSuite("MdLdEditorController two-step auto-transforms, boundary typing, popups, and QuadInspector") {
         test("executes two-step [carrier] {...}, **carrier** {...}, block {...}, and [prefix] <IRI> auto-transforms with single-Backspace undo.") {
-            val doc = mdldRichText("peer-a")
-            val ctrl = MdldEditorController(document = doc, docId = "doc-1")
+            val doc = MdLdRichText("peer-a")
+            val ctrl = MdLdEditorController(document = doc, docId = "doc-1")
 
             // 1. `[prefix] <http://example.org/>`
             ctrl.typeText("[ex] <http://example.org/")
             ctrl.typeText(">")
             assertEquals("", ctrl.rope.value.text())
-            assertEquals(MdldPrefixDeclaration("ex", "http://example.org/"), ctrl.rope.value.blockByIndex(0).attributes.prefixDeclaration)
+            assertEquals(MdLdPrefixDeclaration("ex", "http://example.org/"), ctrl.rope.value.blockByIndex(0).attributes.prefixDeclaration)
 
             // Immediate Backspace reverts prefix declaration auto-transform via document.undo()!
             ctrl.deleteBackward()
@@ -121,7 +117,7 @@ val MdldCompletionAndNavigationTest by testSuite {
             val pillSpan = ctrl.rope.value.spans.single()
             assertEquals(5, pillSpan.start)
             assertEquals(10, pillSpan.end)
-            assertTrue(pillSpan.payload is MdldSpan.Semantic)
+            assertTrue(pillSpan.payload is MdLdSpan.Semantic)
 
             // Immediate Backspace reverts ONLY the auto-transform via document.undo(), restoring "Meet [Alice] {=ex:alice .schema:Person}"!
             ctrl.deleteBackward()
@@ -166,22 +162,22 @@ val MdldCompletionAndNavigationTest by testSuite {
                 # Project Lava {=ex:lava .schema:SoftwareSourceCode}
             """.trimIndent()
             val doc = MDLDCodec.parse("peer-a", mdld)
-            val ctrl = MdldEditorController(document = doc, docId = "doc-lava")
+            val ctrl = MdLdEditorController(document = doc, docId = "doc-lava")
 
             // Move to end, split into new paragraph, type "@lav" -> triggers EntityMention completion!
             ctrl.setCollapsedCaret(ctrl.rope.value.length)
             ctrl.insertNewline()
             ctrl.typeText("@")
-            assertTrue(ctrl.activeOverlay.value is ActiveEditorOverlay.MdldCompletion)
+            assertTrue(ctrl.activeOverlay.value is ActiveEditorOverlay.MdLdCompletion)
             ctrl.typeText("lav")
-            val compOverlay = ctrl.activeOverlay.value as ActiveEditorOverlay.MdldCompletion
-            assertEquals(MdldCompletionKind.EntityMention, compOverlay.state.kind)
+            val compOverlay = ctrl.activeOverlay.value as ActiveEditorOverlay.MdLdCompletion
+            assertEquals(MdLdCompletionKind.EntityMention, compOverlay.state.kind)
             assertTrue(compOverlay.state.candidates.any { it.iriOrCurie == "ex:lava" })
 
             // Accept selected candidate -> replaces "@lav" with semantic pill!
             assertTrue(ctrl.acceptSelectedCompletionCandidate())
             assertEquals(ActiveEditorOverlay.None, ctrl.activeOverlay.value)
-            val insertedPill = ctrl.rope.value.spans.firstOrNull { it.payload is MdldSpan.Semantic }
+            val insertedPill = ctrl.rope.value.spans.firstOrNull { it.payload is MdLdSpan.Semantic }
             assertNotNull(insertedPill)
 
             // Open QuadInspectorPopover for the pill in Edit mode -> live previewQuads is populated!
@@ -194,15 +190,15 @@ val MdldCompletionAndNavigationTest by testSuite {
             val updatedPayload = inspectorOverlay.state.payload.copy(label = "Updated Lava Ref")
             ctrl.applyQuadInspectorPayload(updatedPayload)
             assertEquals(ActiveEditorOverlay.None, ctrl.activeOverlay.value)
-            val updatedSpan = ctrl.rope.value.spanById(insertedPill.spanId)?.payload as? MdldSpan.Semantic
+            val updatedSpan = ctrl.rope.value.spanById(insertedPill.spanId)?.payload as? MdLdSpan.Semantic
             assertEquals("Updated Lava Ref", updatedSpan?.payload?.label)
 
             ctrl.close()
         }
 
         test("typing unknown slash command in MD-LD editor keeps overlay active and restores items on backspace.") {
-            val doc = mdldRichText("peer-a")
-            val ctrl = MdldEditorController(document = doc, docId = "doc-slash")
+            val doc = MdLdRichText("peer-a")
+            val ctrl = MdLdEditorController(document = doc, docId = "doc-slash")
 
             ctrl.typeText("/")
             val overlay1 = ctrl.activeOverlay.value
@@ -259,7 +255,7 @@ val MdldCompletionAndNavigationTest by testSuite {
             """.trimIndent()
             val doc = MDLDCodec.parse("peer-a", mdld)
             val rope = doc.currentRope
-            val ctrl = MdldEditorController(document = doc, docId = "doc-1")
+            val ctrl = MdLdEditorController(document = doc, docId = "doc-1")
 
             // 1. resolveEntity finds both block-level ex:overview and span-level ex:alice (by CURIE or full IRI)
             val overviewLoc = rope.resolveEntity("http://example.org/overview")
@@ -318,13 +314,13 @@ val MdldCompletionAndNavigationTest by testSuite {
             """
                     .trimIndent()
             val doc = MDLDCodec.parse("peer-a", mdld)
-            val ctrl = MdldEditorController(document = doc, docId = "doc-paste")
+            val ctrl = MdLdEditorController(document = doc, docId = "doc-paste")
 
             ctrl.setCollapsedCaret(ctrl.rope.value.length)
             ctrl.insertNewline()
 
             val job =
-                ctrl.pasteMdld(
+                ctrl.pasteMdLd(
                     """
                 ## Section 2 {=ex:sec2 .schema:Chapter}
                 
@@ -341,15 +337,15 @@ val MdldCompletionAndNavigationTest by testSuite {
                         it.attributes.ld?.iri == "ex:sec2"
                 }
             assertNotNull(headingBlock)
-            assertTrue(ctrl.rope.value.spans.any { it.payload is MdldSpan.Semantic })
-            assertTrue(ctrl.rope.value.spans.any { it.payload is MdldSpan.Formatting })
+            assertTrue(ctrl.rope.value.spans.any { it.payload is MdLdSpan.Semantic })
+            assertTrue(ctrl.rope.value.spans.any { it.payload is MdLdSpan.Formatting })
 
             ctrl.close()
         }
 
         test("pasting large MD-LD payload commits all blocks in a single atomic edit and reverts in single undo.") {
-            val doc = mdldRichText("peer-a")
-            val ctrl = MdldEditorController(document = doc, docId = "doc-large")
+            val doc = MdLdRichText("peer-a")
+            val ctrl = MdLdEditorController(document = doc, docId = "doc-large")
 
             val sb = StringBuilder()
             sb.append("[ex] <http://example.org/>\n\n")
@@ -360,13 +356,13 @@ val MdldCompletionAndNavigationTest by testSuite {
             }
 
             val initialTextBeforePaste = ctrl.rope.value.text()
-            val job = ctrl.pasteMdld(sb.toString())
+            val job = ctrl.pasteMdLd(sb.toString())
             job.join()
 
             val firstBlock = ctrl.rope.value.blockByIndex(0)
             assertTrue(firstBlock.attributes.prefixDeclaration != null || ctrl.rope.value.text().isNotEmpty())
             assertTrue(ctrl.rope.value.blockCount >= 101)
-            assertEquals(50, ctrl.rope.value.spans.count { it.payload is MdldSpan.Semantic })
+            assertEquals(50, ctrl.rope.value.spans.count { it.payload is MdLdSpan.Semantic })
 
             // Single atomic undo restores exact pre-paste state
             ctrl.undo()
@@ -378,6 +374,6 @@ val MdldCompletionAndNavigationTest by testSuite {
     }
 }
 
-private fun MdldEditorController.RedoOrReapplyHelper() {
+private fun MdLdEditorController.RedoOrReapplyHelper() {
     redo()
 }

@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.session
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.repository.DocTypeIds

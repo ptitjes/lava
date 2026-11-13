@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.editor
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.Text
+import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
 import io.github.ptitjes.lava.core.editor.syntax.SyntaxHighlightingTextStyleProvider
 import io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenCategory

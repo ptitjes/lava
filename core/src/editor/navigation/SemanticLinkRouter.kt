@@ -1,17 +1,17 @@
 package io.github.ptitjes.lava.core.editor.navigation
 
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import io.github.ptitjes.lava.core.format.markdown.toc
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import kotlinx.serialization.Serializable
 
-/** Resolved location of an entity or fragment inside an [MdldRichTextRope]. */
+/** Resolved location of an entity or fragment inside an [MdLdRichTextRope]. */
 @Serializable
-public data class MdldEntityLocation(
+public data class MdLdEntityLocation(
     public val iri: String,
     public val blockId: BlockId,
     public val spanId: SpanId? = null,
@@ -23,7 +23,7 @@ public data class MdldEntityLocation(
 public sealed interface SemanticNavigationTarget {
     @Serializable
     public data class InDocumentEntity(
-        public val location: MdldEntityLocation,
+        public val location: MdLdEntityLocation,
     ) : SemanticNavigationTarget
 
     @Serializable
@@ -45,10 +45,10 @@ public sealed interface SemanticNavigationTarget {
 }
 
 /**
- * Locate the first block or inline `MdldSpan.Semantic` declaration matching [iriOrFragment] (by
- * full IRI, compacted CURIE, or `#fragment` suffix) in this [MdldRichTextRope].
+ * Locate the first block or inline `MdLdSpan.Semantic` declaration matching [iriOrFragment] (by
+ * full IRI, compacted CURIE, or `#fragment` suffix) in this [MdLdRichTextRope].
  */
-public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLocation? {
+public fun MdLdRichTextRope.resolveEntity(iriOrFragment: String): MdLdEntityLocation? {
     val cleanQuery = iriOrFragment.trim()
     if (cleanQuery.isEmpty()) return null
     val prefixes = QuadExtractor.collectActivePrefixes(this)
@@ -77,7 +77,7 @@ public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLoca
             val (matched, expanded) = matchesIri(blockLd.iri, currentSubjectBase)
             currentSubjectBase = expanded.substringBefore('#')
             if (matched) {
-                return MdldEntityLocation(
+                return MdLdEntityLocation(
                     iri = expanded,
                     blockId = block.id,
                     spanId = null,
@@ -88,12 +88,12 @@ public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLoca
 
         if (!block.charRange.isEmpty()) {
             for (span in spansIn(block.charRange)) {
-                val sem = span.payload as? MdldSpan.Semantic ?: continue
+                val sem = span.payload as? MdLdSpan.Semantic ?: continue
                 val rawIri = sem.payload.iri
                 if (rawIri.isNotEmpty()) {
                     val (matched, expanded) = matchesIri(rawIri, currentSubjectBase)
                     if (matched) {
-                        return MdldEntityLocation(
+                        return MdLdEntityLocation(
                             iri = expanded,
                             blockId = block.id,
                             spanId = span.spanId,
@@ -106,14 +106,14 @@ public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLoca
     }
     // Also check if any semantic span has a matching label slug
     for (span in spans) {
-        val sem = span.payload as? MdldSpan.Semantic ?: continue
+        val sem = span.payload as? MdLdSpan.Semantic ?: continue
         if (sem.payload.label.isNotEmpty()) {
             val labelSlug =
                 sem.payload.label.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
             val queryClean = cleanQuery.removePrefix("#")
             if (labelSlug.isNotEmpty() && labelSlug == queryClean) {
                 val block = blockAt(span.start.coerceIn(0, length))
-                return MdldEntityLocation(
+                return MdLdEntityLocation(
                     iri = sem.payload.iri.ifEmpty { sem.payload.label },
                     blockId = block.id,
                     spanId = span.spanId,
@@ -136,7 +136,7 @@ public class SemanticLinkRouter(
 ) {
 
     public fun resolveTarget(
-        rope: MdldRichTextRope,
+        rope: MdLdRichTextRope,
         targetIriOrUrl: String,
     ): SemanticNavigationTarget? {
         val trimmed = targetIriOrUrl.trim()

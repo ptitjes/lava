@@ -1,15 +1,15 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.RichText
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
-import io.github.ptitjes.lava.core.crdt.span.SpanId
-import io.github.ptitjes.lava.core.format.mdld.MDLDClassSpec
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
-import io.github.ptitjes.lava.core.format.mdld.MDLDPredicateSpec
+import io.github.ptitjes.lava.core.document.text.RichText
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.ExpandBehavior
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateSpec
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +32,7 @@ val RichTextReplicatorTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, _) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val rt = RichText<MdBlock, MDLDPayload>(
+                val rt = RichText<MdBlock, MdLdPayload>(
                     replicaId = "peer-a",
                     defaultBlockAttributes = MdBlock.DEFAULT,
                 )
@@ -41,7 +41,7 @@ val RichTextReplicatorTest by testSuite {
                     document = rt,
                     room = roomA,
                     blockSerializer = MdBlock.serializer(),
-                    spanSerializer = MDLDPayload.serializer(),
+                    spanSerializer = MdLdPayload.serializer(),
                     scope = scope,
                 )
 
@@ -58,17 +58,17 @@ val RichTextReplicatorTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val rtA = RichText<MdBlock, MDLDPayload>(
+                val rtA = RichText<MdBlock, MdLdPayload>(
                     replicaId = "peer-a",
                     defaultBlockAttributes = MdBlock.DEFAULT,
                 )
-                val rtB = RichText<MdBlock, MDLDPayload>(
+                val rtB = RichText<MdBlock, MdLdPayload>(
                     replicaId = "peer-b",
                     defaultBlockAttributes = MdBlock.DEFAULT,
                 )
 
-                val repA = DocumentReplicator("doc-1", rtA, roomA, MdBlock.serializer(), MDLDPayload.serializer(), scope)
-                val repB = DocumentReplicator("doc-1", rtB, roomB, MdBlock.serializer(), MDLDPayload.serializer(), scope)
+                val repA = DocumentReplicator("doc-1", rtA, roomA, MdBlock.serializer(), MdLdPayload.serializer(), scope)
+                val repB = DocumentReplicator("doc-1", rtB, roomB, MdBlock.serializer(), MdLdPayload.serializer(), scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
@@ -78,9 +78,9 @@ val RichTextReplicatorTest by testSuite {
                     updateBlock(BlockId.HEAD, MdBlock.heading(1))
                     addSpan(
                         range = 0..<15,
-                        attributes = MDLDPayload(
+                        attributes = MdLdPayload(
                             iri = "http://example.org/KnowledgeGraph",
-                            typeSpecs = setOf(MDLDClassSpec("schema:Dataset")),
+                            typeSpecs = setOf(MdLdClassSpec("schema:Dataset")),
                             label = "Knowledge Graph Entity",
                         ),
                         expand = ExpandBehavior.None,
@@ -104,10 +104,10 @@ val RichTextReplicatorTest by testSuite {
                 rtB.edit {
                     updateSpan(
                         SpanId("span-kg"),
-                        MDLDPayload(
+                        MdLdPayload(
                             iri = "http://example.org/KnowledgeGraph",
-                            predicates = listOf(MDLDPredicateSpec(predicate = "http://schema.org/status", explicitObject = "Active")),
-                            typeSpecs = setOf(MDLDClassSpec("schema:Dataset"), MDLDClassSpec("schema:Semilattice")),
+                            predicates = listOf(MdLdPredicateSpec(predicate = "http://schema.org/status", explicitObject = "Active")),
+                            typeSpecs = setOf(MdLdClassSpec("schema:Dataset"), MdLdClassSpec("schema:Semilattice")),
                         ),
                     )
                     insert(length, "!")

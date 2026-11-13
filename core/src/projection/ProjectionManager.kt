@@ -1,13 +1,13 @@
 package io.github.ptitjes.lava.core.projection
 
 import app.cash.sqldelight.db.SqlDriver
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.loadMdldDocument
+import io.github.ptitjes.lava.core.storage.loadMdLdDocument
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
@@ -45,14 +45,14 @@ public class ProjectionManager(
     private val json = Json { ignoreUnknownKeys = true }
 
     private fun extractPrimaryMetadata(
-        rope: MdldRichTextRope,
+        rope: MdLdRichTextRope,
     ): Array<String?> {
         var primarySubject: String? = null
         var primaryType: String? = null
         var primaryLabel: String? = null
         var primaryComment: String? = null
 
-        fun inspect(payload: MDLDPayload) {
+        fun inspect(payload: MdLdPayload) {
             if (primarySubject == null && payload.iri.isNotBlank()) {
                 primarySubject = payload.iri
             }
@@ -71,7 +71,7 @@ public class ProjectionManager(
             block.attributes.ld?.let(::inspect)
         }
         for (span in rope.spans) {
-            (span.payload as? MdldSpan.Semantic)?.payload?.let(::inspect)
+            (span.payload as? MdLdSpan.Semantic)?.payload?.let(::inspect)
         }
         return arrayOf(primarySubject, primaryType, primaryLabel, primaryComment)
     }
@@ -129,7 +129,7 @@ public class ProjectionManager(
 
         for (docId in allDocIds) {
             val mdldDoc =
-                loadMdldDocument(store, docId, ReplicaId(peerId))
+                loadMdLdDocument(store, docId, ReplicaId(peerId))
                     ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
                         MDLDCodec.parse(
                             replicaId = ReplicaId(peerId),
@@ -241,7 +241,7 @@ public class ProjectionManager(
 
         for (docId in allDocIds) {
             val mdldDoc =
-                loadMdldDocument(store, docId, ReplicaId(peerId))
+                loadMdLdDocument(store, docId, ReplicaId(peerId))
                     ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
                         MDLDCodec.parse(
                             replicaId = ReplicaId(peerId),

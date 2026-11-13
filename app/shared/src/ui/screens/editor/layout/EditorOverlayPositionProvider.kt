@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.TextRope
-import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.SpanId
 import io.github.ptitjes.lava.core.editor.controller.VisualNavigationDelegate
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
@@ -659,7 +659,7 @@ public enum class OverlayPreferredPlacement {
 
 /**
  * Shared [PopupPositionProvider] for all floating editor overlays (`EditorInlineActionBar`,
- * `SlashCommandMenuView`, `MdldCompletionPopup`, `LinkEditorPopover`, `QuadInspectorPopover`, and
+ * `SlashCommandMenuView`, `MdLdCompletionPopup`, `LinkEditorPopover`, `QuadInspectorPopover`, and
  * `CodeLanguagePickerPopover`), implementing horizontal viewport clamping and automatic vertical
  * top/bottom flip when near viewport boundaries.
  */

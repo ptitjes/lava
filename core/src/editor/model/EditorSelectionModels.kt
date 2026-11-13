@@ -1,6 +1,6 @@
 package io.github.ptitjes.lava.core.editor.model
 
-import io.github.ptitjes.lava.core.crdt.CaretBias
+import io.github.ptitjes.lava.core.document.text.base.CaretBias
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.FugueId
 

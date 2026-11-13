@@ -16,12 +16,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.MdRichText
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
-import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
+import io.github.ptitjes.lava.core.editor.controller.MdLdEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.presence.PresenceService
@@ -121,8 +121,8 @@ public class DocumentEditorPresenter(
                     }
                     liveDoc != null -> {
                         @Suppress("UNCHECKED_CAST")
-                        StageEditorController.MdldStage(
-                            MdldEditorController(document = liveDoc as MdldRichText, docId = docId),
+                        StageEditorController.MdLdStage(
+                            MdLdEditorController(document = liveDoc as MdLdRichText, docId = docId),
                         )
                     }
                     effectiveDocTypeId == DocTypeIds.TEXT -> {
@@ -148,8 +148,8 @@ public class DocumentEditorPresenter(
                     }
                     else -> {
                         val fallbackDoc = MDLDCodec.parse("local-fallback", docState.text)
-                        StageEditorController.MdldStage(
-                            MdldEditorController(document = fallbackDoc, docId = docId),
+                        StageEditorController.MdLdStage(
+                            MdLdEditorController(document = fallbackDoc, docId = docId),
                         )
                     }
                 }
@@ -173,7 +173,7 @@ public class DocumentEditorPresenter(
                 val activeTocEntry by stageController.controller.activeTocEntry.collectAsState()
                 TocSnapshot(toc = toc, tocTree = tocTree, activeTocEntry = activeTocEntry)
             }
-            is StageEditorController.MdldStage -> {
+            is StageEditorController.MdLdStage -> {
                 val toc by stageController.controller.toc.collectAsState()
                 val tocTree by stageController.controller.tocTree.collectAsState()
                 val activeTocEntry by stageController.controller.activeTocEntry.collectAsState()

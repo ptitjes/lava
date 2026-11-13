@@ -11,18 +11,17 @@ import com.slack.circuit.test.TestEventSink
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.TestLavaWorkspace
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.Document
-import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.TextEditor
-import io.github.ptitjes.lava.core.crdt.TextRope
-import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
-import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
+import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.MdRichText
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.TextEditor
+import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.insertMarkdown
-import io.github.ptitjes.lava.core.format.mdld.insertMdld
+import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
@@ -60,7 +59,7 @@ val DocumentEditorCircuitTest by testSuite {
 
     testSuite("Multi-type AnyDocumentSession and DocumentEditorPresenter stage dispatch") {
 
-        test("dispatches Text, MdRichText, and MdldRichText by DocTypeId and feeds FTS5 + QuadStore projections directly from rope.") {
+        test("dispatches Text, MdRichText, and MdLdRichText by DocTypeId and feeds FTS5 + QuadStore projections directly from rope.") {
             val ws = TestLavaWorkspace(peerId = "peer-a")
             try {
                 val root = ws.treeStore.createRoot("WorkspaceRoot", rootId = "root-1")
@@ -85,16 +84,16 @@ val DocumentEditorCircuitTest by testSuite {
 
                 val hText = ws.documentStore.acquireLease("doc-text", DocTypeIds.TEXT)
                 val hMd = ws.documentStore.acquireLease("doc-md", DocTypeIds.MARKDOWN)
-                val hMdld = ws.documentStore.acquireLease("doc-mdld", DocTypeIds.MARKDOWN_LD)
+                val hMdLd = ws.documentStore.acquireLease("doc-mdld", DocTypeIds.MARKDOWN_LD)
                 try {
                     assertTrue(hText.document is Text)
                     assertEquals(DocTypeIds.MARKDOWN, hMd.docTypeId)
-                    assertEquals(DocTypeIds.MARKDOWN_LD, hMdld.docTypeId)
+                    assertEquals(DocTypeIds.MARKDOWN_LD, hMdLd.docTypeId)
 
-                    // Edit Stage 3 MD-LD document directly via MdldRichText.edit with insertMdld
-                    val mdldDoc = hMdld.document as MdldRichText
+                    // Edit Stage 3 MD-LD document directly via MdLdRichText.edit with insertMdLd
+                    val mdldDoc = hMdLd.document as MdLdRichText
                     mdldDoc.edit(coalesce = false) {
-                        insertMdld(
+                        insertMdLd(
                             0,
                             "[ex] <http://example.org/>\n\n# Lava {=ex:lava .ex:Project}\n\nBuilt by [Alice] {+ex:alice ?ex:author}.",
                         )
@@ -141,17 +140,17 @@ val DocumentEditorCircuitTest by testSuite {
                     val mdldScreen = DocumentEditorScreen("root-1", "doc-mdld")
                     DocumentEditorPresenter(ws.documentStore, ws.presenceService, ws.treeStore, mdldScreen, FakeNavigator(mdldScreen)).test {
                         var s = awaitItem()
-                        while (s.stageController !is StageEditorController.MdldStage) {
+                        while (s.stageController !is StageEditorController.MdLdStage) {
                             s = awaitItem()
                         }
-                        assertTrue(s.stageController is StageEditorController.MdldStage)
+                        assertTrue(s.stageController is StageEditorController.MdLdStage)
                         s.stageController.baseController.close()
                         cancelAndIgnoreRemainingEvents()
                     }
                 } finally {
                     hText.release()
                     hMd.release()
-                    hMdld.release()
+                    hMdLd.release()
                 }
             } finally {
                 ws.close()
@@ -282,7 +281,7 @@ val DocumentEditorCircuitTest by testSuite {
 
                         wsA.documentStore.mergeRemoteDocumentState(
                             "doc-live",
-                            io.github.ptitjes.lava.core.crdt.TextCrdt.encode((handleB.document as Text).currentState),
+                            io.github.ptitjes.lava.core.document.text.TextCrdt.encode((handleB.document as Text).currentState),
                         )
                         wsA.presenceService.updateRemotePresence(
                             "doc-live",
@@ -324,7 +323,7 @@ val DocumentEditorCircuitTest by testSuite {
                 pingLatencyMs = 28L,
                 isFollowed = false,
             )
-            val mdDoc = mdRichText("peer-a").apply {
+            val mdDoc = MdRichText("peer-a").apply {
                 edit(coalesce = false) { insert(0, "Collab text") }
             }
             val mdCtrl = MdEditorController(document = mdDoc)

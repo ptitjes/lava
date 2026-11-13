@@ -5,14 +5,14 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.setSemanticSpan
-import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.setSemanticSpan
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
 import io.github.ptitjes.lava.core.format.mdld.FragmentType
-import io.github.ptitjes.lava.core.format.mdld.MDLDClassSpec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.projection.QuadStoreProjection
@@ -517,13 +517,13 @@ val FragmentResolverTest by testSuite {
 
     testSuite("Fragment resolution priority") {
         test("resolves entity IRI with highest priority.") {
-            val richText = mdldRichText(replicaId = "test-peer")
+            val richText = MdLdRichText(replicaId = "test-peer")
             // Insert "Hi" then "world" then anchor around "world"
             richText.edit {
                 insert(0, "Hiworld")
                 setSemanticSpan(
                     range = 2..<7,
-                    payload = MDLDPayload(iri = "http://example.org/World"),
+                    payload = MdLdPayload(iri = "http://example.org/World"),
                     spanId = SpanId("span-1"),
                 )
             }
@@ -541,7 +541,7 @@ val FragmentResolverTest by testSuite {
         }
 
         test("resolves heading slug when no entity IRI matches.") {
-            val richText = mdldRichText(replicaId = "test-peer")
+            val richText = MdLdRichText(replicaId = "test-peer")
             // Insert "# Introduction\nSome text"
             richText.edit {
                 insert(0, "# Introduction\nSome")
@@ -554,12 +554,12 @@ val FragmentResolverTest by testSuite {
         }
 
         test("resolves span ID as fallback when no IRI or heading matches.") {
-            val richText = mdldRichText(replicaId = "test-peer")
+            val richText = MdLdRichText(replicaId = "test-peer")
             richText.edit {
                 insert(0, "Anchor")
                 setSemanticSpan(
                     range = 3..<6,
-                    payload = MDLDPayload(label = "Test"),
+                    payload = MdLdPayload(label = "Test"),
                     spanId = SpanId("custom-span-id"),
                 )
             }
@@ -572,7 +572,7 @@ val FragmentResolverTest by testSuite {
         }
 
         test("returns null for non-existent fragment.") {
-            val richText = mdldRichText(replicaId = "test-peer")
+            val richText = MdLdRichText(replicaId = "test-peer")
             richText.edit {
                 insert(0, "Hi")
             }
@@ -584,7 +584,7 @@ val FragmentResolverTest by testSuite {
 
     testSuite("Heading slug generation") {
         test("slugifies heading text with special characters.") {
-            val richText = mdldRichText(replicaId = "test-peer")
+            val richText = MdLdRichText(replicaId = "test-peer")
             // Insert "## Getting Started!\nContent"
             val heading = "## Getting Started!"
             val content = "Content"
@@ -601,12 +601,12 @@ val FragmentResolverTest by testSuite {
 
     testSuite("Entity IRI resolution variants") {
         test("resolves by label slug.") {
-            val richText = mdldRichText(replicaId = "test-peer")
+            val richText = MdLdRichText(replicaId = "test-peer")
             richText.edit {
                 insert(0, "My Concept")
                 setSemanticSpan(
                     range = 0..<10,
-                    payload = MDLDPayload(iri = "http://example.org/Concept", label = "My Concept"),
+                    payload = MdLdPayload(iri = "http://example.org/Concept", label = "My Concept"),
                     spanId = SpanId("span-label"),
                 )
             }
@@ -717,7 +717,7 @@ val QuadStoreEndToEndTest by testSuite {
         }
 
         test("undoing an entity span removes anchors and retracts quads via serializer.") {
-            val rt = mdldRichText(replicaId = "peer-test")
+            val rt = MdLdRichText(replicaId = "peer-test")
             rt.edit {
                 insert(0, "Hello World!")
             }
@@ -726,9 +726,9 @@ val QuadStoreEndToEndTest by testSuite {
             rt.edit(coalesce = false) {
                 setSemanticSpan(
                     range = 6..<11,
-                    payload = MDLDPayload(
+                    payload = MdLdPayload(
                         iri = "http://example.org/World",
-                        typeSpecs = setOf(MDLDClassSpec("schema:Place")),
+                        typeSpecs = setOf(MdLdClassSpec("schema:Place")),
                         label = "World",
                     ),
                     spanId = SpanId("entity-world"),

@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
@@ -457,8 +458,8 @@ public class LavaSearchQueryService(
             val liveDoc = projectionPipeline.documentStore.peekDocument(docId)
             @Suppress("UNCHECKED_CAST")
             val liveRope =
-                (liveDoc as? io.github.ptitjes.lava.core.crdt.RichText<*, *>)?.currentRope
-                    as? io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
+                (liveDoc as? io.github.ptitjes.lava.core.document.text.RichText<*, *>)?.currentRope
+                    as? MdLdRichTextRope
             if (liveRope != null) {
                 return@withContext FragmentResolver.resolve(liveRope, fragment)
             }

@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.ui.screens.editor
 
-import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.editor.controller.BaseEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.format.markdown.TocEntry
@@ -131,21 +131,21 @@ public class DefaultDocumentSession(
     override fun revealHeading(blockId: BlockId) {
         when (val sc = stageController) {
             is StageEditorController.MarkdownStage -> sc.controller.revealHeading(blockId)
-            is StageEditorController.MdldStage -> sc.controller.revealHeading(blockId)
+            is StageEditorController.MdLdStage -> sc.controller.revealHeading(blockId)
             is StageEditorController.TextStage -> sc.controller.revealBlock(blockId)
         }
     }
 
     override fun revealEntity(iriOrFragment: String): Boolean {
         return when (val sc = stageController) {
-            is StageEditorController.MdldStage -> sc.controller.revealEntity(iriOrFragment)
+            is StageEditorController.MdLdStage -> sc.controller.revealEntity(iriOrFragment)
             else -> false
         }
     }
 
     override fun navigateToFragment(fragment: String): Boolean {
         return when (val sc = stageController) {
-            is StageEditorController.MdldStage -> sc.controller.revealEntity(fragment)
+            is StageEditorController.MdLdStage -> sc.controller.revealEntity(fragment)
             is StageEditorController.MarkdownStage -> {
                 val entry =
                     sc.controller.toc.value.firstOrNull {

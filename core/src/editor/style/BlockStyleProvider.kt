@@ -1,11 +1,12 @@
 package io.github.ptitjes.lava.core.editor.style
 
-import io.github.ptitjes.lava.core.crdt.BlockRange
-import io.github.ptitjes.lava.core.crdt.TextRope
-import io.github.ptitjes.lava.core.crdt.markdown.BlockWrapperProjection
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.span.SpanId
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
+import io.github.ptitjes.lava.core.document.text.TextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockRange
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.md.BlockWrapperProjection
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -48,14 +49,6 @@ public object IntRangeAsPairSerializer : KSerializer<IntRange> {
         }
 }
 
-/** Semantic role classification for Linked Data (`MD-LD`) annotations. */
-@Serializable
-public enum class SemanticRole {
-    Subject,
-    Predicate,
-    ClassAnnotation,
-}
-
 /**
  * Inline formatting run within a single block's local character coordinates
  * (`0..blockText.length`).
@@ -73,19 +66,19 @@ public data class InlineStyleRun(
     public val inlineCode: Boolean = false,
     public val linkUrl: String? = null,
     public val linkTitle: String = "",
-    public val semanticRole: SemanticRole? = null,
+    public val semanticRole: MdLdSemanticRole? = null,
 )
 
 /**
- * Zero-offset Semantic Pill canvas decoration for a single `MdldSpan.Semantic` span within a block.
+ * Zero-offset Semantic Pill canvas decoration for a single `MdLdSpan.Semantic` span within a block.
  */
 @Serializable
 public data class SemanticPillDecoration(
     public val spanId: SpanId,
     @Serializable(with = IntRangeAsPairSerializer::class) public val localRange: IntRange,
     @Serializable(with = IntRangeAsPairSerializer::class) public val docRange: IntRange,
-    public val role: SemanticRole,
-    public val payload: MDLDPayload,
+    public val role: MdLdSemanticRole,
+    public val payload: MdLdPayload,
 )
 
 /**
@@ -101,7 +94,7 @@ public data class BlockStyledRuns(
     public val syntaxTokens: List<io.github.ptitjes.lava.core.editor.syntax.SyntaxTokenRange> =
         emptyList(),
     public val semanticPills: List<SemanticPillDecoration> = emptyList(),
-    public val blockLdPayload: MDLDPayload? = null,
+    public val blockLdPayload: MdLdPayload? = null,
     public val blockPrefixDeclaration: Pair<String, String>? = null,
 ) {
     public companion object {

@@ -1,23 +1,28 @@
 package io.github.ptitjes.lava.core.format.mdld
 
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.LWWRegister
-import io.github.ptitjes.lava.core.crdt.ParsedRichBlock
-import io.github.ptitjes.lava.core.crdt.ParsedRichSpan
-import io.github.ptitjes.lava.core.crdt.SpanRange
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
-import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
-import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
-import io.github.ptitjes.lava.core.crdt.mdld.MdldPrefixDeclaration
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichText
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextEditor
-import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
-import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
-import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
-import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
-import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextEditor
+import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.ExpandBehavior
+import io.github.ptitjes.lava.core.document.text.base.ParsedRichBlock
+import io.github.ptitjes.lava.core.document.text.base.ParsedRichSpan
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.base.SpanRange
+import io.github.ptitjes.lava.core.document.text.md.MdBlock
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.document.text.md.MdSpanStyle
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateDirection
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateSpec
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPrefixDeclaration
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdStatementPolarity
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSubjectDeclarationKind
+import io.github.ptitjes.lava.core.document.util.crdt.LWWRegister
 import io.github.ptitjes.lava.core.format.markdown.LavaGfmFlavourDescriptor
 import io.github.ptitjes.lava.core.format.markdown.LavaGfmMarkerProcessor
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
@@ -62,12 +67,12 @@ import org.intellij.markdown.parser.sequentialparsers.impl.LinkParserUtil
 import us.tractat.kuilt.crdt.ReplicaId
 
 /** Custom `org.jetbrains:markdown` token and element types for Lava's Stage 3 MD-LD flavour. */
-internal object MdldTokenTypes {
+internal object MdLdTokenTypes {
     val LBRACE: IElementType = MarkdownElementType("{", true)
     val RBRACE: IElementType = MarkdownElementType("}", true)
 }
 
-internal object MdldElementTypes {
+internal object MdLdElementTypes {
     val PREFIX_DECLARATION: IElementType = MarkdownElementType("PREFIX_DECLARATION")
     val LD_ATTRIBUTES: IElementType = MarkdownElementType("LD_ATTRIBUTES")
     val LEGACY_CLOSE: IElementType = MarkdownElementType("LEGACY_CLOSE")
@@ -75,7 +80,7 @@ internal object MdldElementTypes {
 }
 
 /** Single-line marker block for MD-LD `[prefix] <namespaceIri>` prefix declarations. */
-internal class MdldPrefixMarkerBlock(
+internal class MdLdPrefixMarkerBlock(
     myConstraints: MarkdownConstraints,
     marker: ProductionHolder.Marker,
 ) : MarkerBlockImpl(myConstraints, marker) {
@@ -99,14 +104,14 @@ internal class MdldPrefixMarkerBlock(
     override fun calcNextInterestingOffset(pos: LookaheadText.Position): Int =
         pos.nextLineOrEofOffset
 
-    override fun getDefaultNodeType(): IElementType = MdldElementTypes.PREFIX_DECLARATION
+    override fun getDefaultNodeType(): IElementType = MdLdElementTypes.PREFIX_DECLARATION
 }
 
 /**
  * Block provider recognizing `[prefix] <namespaceIri>` lines ahead of paragraph and link reference
  * providers.
  */
-internal class MdldPrefixMarkerBlockProvider : MarkerBlockProvider<MarkerProcessor.StateInfo> {
+internal class MdLdPrefixMarkerBlockProvider : MarkerBlockProvider<MarkerProcessor.StateInfo> {
     override fun createMarkerBlocks(
         pos: LookaheadText.Position,
         productionHolder: ProductionHolder,
@@ -114,7 +119,7 @@ internal class MdldPrefixMarkerBlockProvider : MarkerBlockProvider<MarkerProcess
     ): List<MarkerBlock> {
         if (matches(pos, stateInfo.currentConstraints)) {
             return listOf(
-                MdldPrefixMarkerBlock(stateInfo.currentConstraints, productionHolder.mark()),
+                MdLdPrefixMarkerBlock(stateInfo.currentConstraints, productionHolder.mark()),
             )
         }
         return emptyList()
@@ -132,11 +137,11 @@ internal class MdldPrefixMarkerBlockProvider : MarkerBlockProvider<MarkerProcess
 }
 
 /**
- * Decorator around [_GFMLexer] splitting `{` and `}` into [MdldTokenTypes.LBRACE] and
- * [MdldTokenTypes.RBRACE] outside backtick tokens so MD-LD `{...}` blocks align on exact token
+ * Decorator around [_GFMLexer] splitting `{` and `}` into [MdLdTokenTypes.LBRACE] and
+ * [MdLdTokenTypes.RBRACE] outside backtick tokens so MD-LD `{...}` blocks align on exact token
  * boundaries in [TokensCache].
  */
-internal class MdldGeneratedLexer(
+internal class MdLdGeneratedLexer(
     private val delegate: GeneratedLexer = _GFMLexer(),
 ) : GeneratedLexer {
     private var buffer: CharSequence = ""
@@ -187,11 +192,11 @@ internal class MdldGeneratedLexer(
         val ch = buffer[tokenStart]
         if (ch == '{') {
             tokenEnd = tokenStart + 1
-            return MdldTokenTypes.LBRACE
+            return MdLdTokenTypes.LBRACE
         }
         if (ch == '}') {
             tokenEnd = tokenStart + 1
-            return MdldTokenTypes.RBRACE
+            return MdLdTokenTypes.RBRACE
         }
         var k = tokenStart + 1
         while (k < currentBaseEnd && buffer[k] != '{' && buffer[k] != '}') {
@@ -203,10 +208,10 @@ internal class MdldGeneratedLexer(
 }
 
 /**
- * Sequential parser recognizing MD-LD `{...}` attribute blocks ([MdldElementTypes.LD_ATTRIBUTES])
- * and legacy `{/}` close markers ([MdldElementTypes.LEGACY_CLOSE]).
+ * Sequential parser recognizing MD-LD `{...}` attribute blocks ([MdLdElementTypes.LD_ATTRIBUTES])
+ * and legacy `{/}` close markers ([MdLdElementTypes.LEGACY_CLOSE]).
  */
-internal class MdldAttributesSequentialParser : SequentialParser {
+internal class MdLdAttributesSequentialParser : SequentialParser {
     override fun parse(
         tokens: TokensCache,
         rangesToGlue: List<IntRange>,
@@ -216,24 +221,24 @@ internal class MdldAttributesSequentialParser : SequentialParser {
         var iterator: TokensCache.Iterator = tokens.RangesListIterator(rangesToGlue)
 
         while (iterator.type != null) {
-            if (iterator.type == MdldTokenTypes.LBRACE) {
+            if (iterator.type == MdLdTokenTypes.LBRACE) {
                 var probe = iterator.advance()
                 while (
                     probe.type != null &&
                         probe.type != MarkdownTokenTypes.EOL &&
-                        probe.type != MdldTokenTypes.LBRACE &&
-                        probe.type != MdldTokenTypes.RBRACE
+                        probe.type != MdLdTokenTypes.LBRACE &&
+                        probe.type != MdLdTokenTypes.RBRACE
                 ) {
                     probe = probe.advance()
                 }
-                if (probe.type == MdldTokenTypes.RBRACE) {
+                if (probe.type == MdLdTokenTypes.RBRACE) {
                     val braceContent =
                         tokens.originalText.subSequence(iterator.end, probe.start).toString()
                     if (braceContent.trim() == "/") {
                         result.withNode(
                             SequentialParser.Node(
                                 iterator.index..probe.index + 1,
-                                MdldElementTypes.LEGACY_CLOSE,
+                                MdLdElementTypes.LEGACY_CLOSE,
                             ),
                         )
                         iterator = probe.advance()
@@ -243,7 +248,7 @@ internal class MdldAttributesSequentialParser : SequentialParser {
                         result.withNode(
                             SequentialParser.Node(
                                 iterator.index..probe.index + 1,
-                                MdldElementTypes.LD_ATTRIBUTES,
+                                MdLdElementTypes.LD_ATTRIBUTES,
                             ),
                         )
                         iterator = probe.advance()
@@ -263,7 +268,7 @@ internal class MdldAttributesSequentialParser : SequentialParser {
  * Sequential parser recognizing `[carrier]` brackets that are immediately followed by a valid
  * `{...}` MD-LD attribute block, delegating the inner carrier range to subsequent inline parsers.
  */
-internal class MdldBracketCarrierParser : SequentialParser {
+internal class MdLdBracketCarrierParser : SequentialParser {
     override fun parse(
         tokens: TokensCache,
         rangesToGlue: List<IntRange>,
@@ -283,7 +288,7 @@ internal class MdldBracketCarrierParser : SequentialParser {
                         result.withNode(
                             SequentialParser.Node(
                                 iterator.index..rbracketIt.index + 1,
-                                MdldElementTypes.BRACKET_CARRIER,
+                                MdLdElementTypes.BRACKET_CARRIER,
                             ),
                         )
                         for (ranges in linkText.rangesToProcessFurther) {
@@ -323,46 +328,46 @@ internal class MdldBracketCarrierParser : SequentialParser {
 
 /**
  * Marker processor for Lava's Stage 3 MD-LD flavour extending [LavaGfmMarkerProcessor] with
- * [MdldPrefixMarkerBlockProvider].
+ * [MdLdPrefixMarkerBlockProvider].
  */
-internal class MdldMarkerProcessor(
+internal class MdLdMarkerProcessor(
     productionHolder: ProductionHolder,
     constraintsBase: CommonMarkdownConstraints,
 ) : LavaGfmMarkerProcessor(productionHolder, constraintsBase) {
 
     private val mdldBlockProviders =
-        listOf(MdldPrefixMarkerBlockProvider()).plus(super.getMarkerBlockProviders())
+        listOf(MdLdPrefixMarkerBlockProvider()).plus(super.getMarkerBlockProviders())
 
     override fun getMarkerBlockProviders(): List<MarkerBlockProvider<StateInfo>> =
         mdldBlockProviders
 
     object Factory : MarkerProcessorFactory {
         override fun createMarkerProcessor(productionHolder: ProductionHolder): MarkerProcessor<*> =
-            MdldMarkerProcessor(productionHolder, GFMConstraints.BASE)
+            MdLdMarkerProcessor(productionHolder, GFMConstraints.BASE)
     }
 }
 
 /**
  * Stage 3 MD-LD `MarkdownFlavourDescriptor` extending [LavaGfmFlavourDescriptor] with
- * [MdldMarkerProcessor], [MdldGeneratedLexer], [MdldAttributesSequentialParser], and
- * [MdldBracketCarrierParser].
+ * [MdLdMarkerProcessor], [MdLdGeneratedLexer], [MdLdAttributesSequentialParser], and
+ * [MdLdBracketCarrierParser].
  */
-internal class MdldFlavourDescriptor : LavaGfmFlavourDescriptor() {
-    override val markerProcessorFactory: MarkerProcessorFactory = MdldMarkerProcessor.Factory
+internal class MdLdFlavourDescriptor : LavaGfmFlavourDescriptor() {
+    override val markerProcessorFactory: MarkerProcessorFactory = MdLdMarkerProcessor.Factory
 
-    override fun createInlinesLexer(): MarkdownLexer = MarkdownLexer(MdldGeneratedLexer())
+    override fun createInlinesLexer(): MarkdownLexer = MarkdownLexer(MdLdGeneratedLexer())
 
     override val sequentialParserManager: SequentialParserManager =
         object : SequentialParserManager() {
             override fun getParserSequence(): List<SequentialParser> =
                 listOf(
                     BacktickParser(),
-                    MdldAttributesSequentialParser(),
+                    MdLdAttributesSequentialParser(),
                     AutolinkParser(listOf(MarkdownTokenTypes.AUTOLINK, GFMTokenTypes.GFM_AUTOLINK)),
                     UnderlineTagParser(),
                     ImageParser(),
                     InlineLinkParser(),
-                    MdldBracketCarrierParser(),
+                    MdLdBracketCarrierParser(),
                     EmphasisLikeParser(EmphStrongDelimiterParser(), StrikeThroughDelimiterParser()),
                 )
         }
@@ -389,27 +394,27 @@ public object MDLDAttributeGrammar {
      * Parse the interior of an MD-LD `{...}` attribute block (with or without outer braces).
      * Returns `null` if the string does not contain any valid MD-LD tokens.
      */
-    public fun parseAttributes(rawBracesContent: String): MDLDPayload? {
+    public fun parseAttributes(rawBracesContent: String): MdLdPayload? {
         val content = rawBracesContent.trim().removePrefix("{").removeSuffix("}").trim()
         if (content.isEmpty() || content == "/") return null
 
         // Legacy `{:label}` or `{#comment}` whole-brace forms
         if (content.startsWith(":") && !content.contains(" ")) {
             val lbl = content.substring(1).trim()
-            return if (lbl.isNotEmpty()) MDLDPayload(label = lbl) else null
+            return if (lbl.isNotEmpty()) MdLdPayload(label = lbl) else null
         }
         if (content.startsWith("#") && !content.startsWith("#=") && !content.contains(" ")) {
             val cmt = content.substring(1).trim()
-            return if (cmt.isNotEmpty()) MDLDPayload(comment = cmt) else null
+            return if (cmt.isNotEmpty()) MdLdPayload(comment = cmt) else null
         }
 
         val tokens = tokenizeWhitespacePreservingQuotes(content)
         if (tokens.isEmpty()) return null
 
         var iri = ""
-        var subjectKind: SubjectDeclarationKind? = null
-        val predicates = mutableListOf<MDLDPredicateSpec>()
-        val typeSpecs = LinkedHashSet<MDLDClassSpec>()
+        var subjectKind: MdLdSubjectDeclarationKind? = null
+        val predicates = mutableListOf<MdLdPredicateSpec>()
+        val typeSpecs = LinkedHashSet<MdLdClassSpec>()
         var datatype = ""
         var lang = ""
         var label = ""
@@ -422,7 +427,7 @@ public object MDLDAttributeGrammar {
             when {
                 token.startsWith("=") && token.length > 1 -> {
                     iri = token.substring(1).trim().removeSurrounding("<", ">")
-                    subjectKind = SubjectDeclarationKind.PersistentSubject
+                    subjectKind = MdLdSubjectDeclarationKind.PersistentSubject
                     recognizedAny = true
                 }
                 token.startsWith("+") &&
@@ -432,21 +437,21 @@ public object MDLDAttributeGrammar {
                     !token.startsWith("+!") -> {
                     iri = token.substring(1).trim().removeSurrounding("<", ">")
                     if (subjectKind == null) {
-                        subjectKind = SubjectDeclarationKind.SoftObject
+                        subjectKind = MdLdSubjectDeclarationKind.SoftObject
                     }
                     recognizedAny = true
                 }
                 token.startsWith("-.") && token.length > 2 -> {
                     val cls = token.substring(2).trim().removeSurrounding("<", ">")
                     if (cls.isNotEmpty()) {
-                        typeSpecs.add(MDLDClassSpec(cls, StatementPolarity.Retract))
+                        typeSpecs.add(MdLdClassSpec(cls, MdLdStatementPolarity.Retract))
                         recognizedAny = true
                     }
                 }
                 token.startsWith(".") && token.length > 1 -> {
                     val cls = token.substring(1).trim().removeSurrounding("<", ">")
                     if (cls.isNotEmpty()) {
-                        typeSpecs.add(MDLDClassSpec(cls, StatementPolarity.Assert))
+                        typeSpecs.add(MdLdClassSpec(cls, MdLdStatementPolarity.Assert))
                         recognizedAny = true
                     }
                 }
@@ -454,10 +459,10 @@ public object MDLDAttributeGrammar {
                     val pred = token.substring(2).trim().removeSurrounding("<", ">")
                     if (pred.isNotEmpty()) {
                         predicates.add(
-                            MDLDPredicateSpec(
+                            MdLdPredicateSpec(
                                 predicate = pred,
-                                direction = PredicateDirection.SubjectToObject,
-                                polarity = StatementPolarity.Retract,
+                                direction = MdLdPredicateDirection.SubjectToObject,
+                                polarity = MdLdStatementPolarity.Retract,
                             ),
                         )
                         recognizedAny = true
@@ -467,10 +472,10 @@ public object MDLDAttributeGrammar {
                     val pred = token.substring(1).trim().removeSurrounding("<", ">")
                     if (pred.isNotEmpty()) {
                         predicates.add(
-                            MDLDPredicateSpec(
+                            MdLdPredicateSpec(
                                 predicate = pred,
-                                direction = PredicateDirection.SubjectToObject,
-                                polarity = StatementPolarity.Assert,
+                                direction = MdLdPredicateDirection.SubjectToObject,
+                                polarity = MdLdStatementPolarity.Assert,
                             ),
                         )
                         recognizedAny = true
@@ -480,10 +485,10 @@ public object MDLDAttributeGrammar {
                     val pred = token.substring(2).trim().removeSurrounding("<", ">")
                     if (pred.isNotEmpty()) {
                         predicates.add(
-                            MDLDPredicateSpec(
+                            MdLdPredicateSpec(
                                 predicate = pred,
-                                direction = PredicateDirection.ObjectToSubject,
-                                polarity = StatementPolarity.Retract,
+                                direction = MdLdPredicateDirection.ObjectToSubject,
+                                polarity = MdLdStatementPolarity.Retract,
                             ),
                         )
                         recognizedAny = true
@@ -493,10 +498,10 @@ public object MDLDAttributeGrammar {
                     val pred = token.substring(1).trim().removeSurrounding("<", ">")
                     if (pred.isNotEmpty()) {
                         predicates.add(
-                            MDLDPredicateSpec(
+                            MdLdPredicateSpec(
                                 predicate = pred,
-                                direction = PredicateDirection.ObjectToSubject,
-                                polarity = StatementPolarity.Assert,
+                                direction = MdLdPredicateDirection.ObjectToSubject,
+                                polarity = MdLdStatementPolarity.Assert,
                             ),
                         )
                         recognizedAny = true
@@ -523,10 +528,10 @@ public object MDLDAttributeGrammar {
                     isCurieOrPropertyToken(token.substring(1)) -> {
                     val pred = token.substring(1).trim().removeSurrounding("<", ">")
                     predicates.add(
-                        MDLDPredicateSpec(
+                        MdLdPredicateSpec(
                             predicate = pred,
-                            direction = PredicateDirection.SubjectToLiteral,
-                            polarity = StatementPolarity.Retract,
+                            direction = MdLdPredicateDirection.SubjectToLiteral,
+                            polarity = MdLdStatementPolarity.Retract,
                         ),
                     )
                     recognizedAny = true
@@ -539,7 +544,7 @@ public object MDLDAttributeGrammar {
                             predicates.add(
                                 last.copy(
                                     explicitObject = rawIri,
-                                    direction = PredicateDirection.SubjectToObject,
+                                    direction = MdLdPredicateDirection.SubjectToObject,
                                 ),
                             )
                             recognizedAny = true
@@ -550,10 +555,10 @@ public object MDLDAttributeGrammar {
                     } else {
                         val pred = token.removeSurrounding("<", ">")
                         predicates.add(
-                            MDLDPredicateSpec(
+                            MdLdPredicateSpec(
                                 predicate = pred,
-                                direction = PredicateDirection.SubjectToLiteral,
-                                polarity = StatementPolarity.Assert,
+                                direction = MdLdPredicateDirection.SubjectToLiteral,
+                                polarity = MdLdStatementPolarity.Assert,
                             ),
                         )
                         recognizedAny = true
@@ -567,7 +572,7 @@ public object MDLDAttributeGrammar {
         }
 
         if (!recognizedAny) return null
-        return MDLDPayload(
+        return MdLdPayload(
             iri = iri,
             subjectKind = subjectKind,
             predicates = predicates,
@@ -579,30 +584,30 @@ public object MDLDAttributeGrammar {
         )
     }
 
-    /** Format an [MDLDPayload] into canonical `{...}` MD-LD attribute syntax. */
-    public fun formatAttributes(payload: MDLDPayload): String {
+    /** Format an [MdLdPayload] into canonical `{...}` MD-LD attribute syntax. */
+    public fun formatAttributes(payload: MdLdPayload): String {
         val parts = mutableListOf<String>()
         if (payload.iri.isNotEmpty()) {
             val prefix =
                 when (payload.subjectKind) {
-                    SubjectDeclarationKind.SoftObject -> "+"
-                    SubjectDeclarationKind.PersistentSubject,
+                    MdLdSubjectDeclarationKind.SoftObject -> "+"
+                    MdLdSubjectDeclarationKind.PersistentSubject,
                     null -> "="
                 }
             parts.add("$prefix${payload.iri}")
         }
         for (pred in payload.predicates) {
-            val pol = if (pred.polarity == StatementPolarity.Retract) "-" else ""
+            val pol = if (pred.polarity == MdLdStatementPolarity.Retract) "-" else ""
             val dir =
                 when (pred.direction) {
-                    PredicateDirection.SubjectToLiteral -> ""
-                    PredicateDirection.SubjectToObject -> "?"
-                    PredicateDirection.ObjectToSubject -> "!"
+                    MdLdPredicateDirection.SubjectToLiteral -> ""
+                    MdLdPredicateDirection.SubjectToObject -> "?"
+                    MdLdPredicateDirection.ObjectToSubject -> "!"
                 }
             parts.add("$pol$dir${pred.predicate}")
         }
         for (cls in payload.typeSpecs) {
-            val pol = if (cls.polarity == StatementPolarity.Retract) "-." else "."
+            val pol = if (cls.polarity == MdLdStatementPolarity.Retract) "-." else "."
             parts.add("$pol${cls.classIri}")
         }
         if (payload.datatype.isNotEmpty()) {
@@ -683,17 +688,17 @@ public object MDLDAttributeGrammar {
  *   `` `carrier` {...}``, `[label](url) {...}`)
  * - Legacy `{=IRI}carrier{/}` compatibility
  */
-internal typealias ParsedMdldInlineSpan = ParsedRichSpan<MdldSpan>
+internal typealias ParsedMdLdInlineSpan = ParsedRichSpan<MdLdSpan>
 
-internal typealias ParsedMdldBlock = ParsedRichBlock<MdldBlock, MdldSpan>
+internal typealias ParsedMdLdBlock = ParsedRichBlock<MdLdBlock, MdLdSpan>
 
 public object MDLDCodec {
 
-    private val flavour = MdldFlavourDescriptor()
+    private val flavour = MdLdFlavourDescriptor()
 
-    public fun parse(replicaId: ReplicaId, mdldText: String): MdldRichText {
-        val doc = mdldRichText(replicaId)
-        val parsedBlocks = parseMdldBlocks(mdldText)
+    public fun parse(replicaId: ReplicaId, mdldText: String): MdLdRichText {
+        val doc = MdLdRichText(replicaId)
+        val parsedBlocks = parseMdLdBlocks(mdldText)
         if (parsedBlocks.isEmpty()) return doc
 
         doc.edit(coalesce = false) {
@@ -702,18 +707,18 @@ public object MDLDCodec {
         return doc
     }
 
-    public fun parse(replicaId: String, mdldText: String): MdldRichText =
+    public fun parse(replicaId: String, mdldText: String): MdLdRichText =
         parse(ReplicaId(replicaId), mdldText)
 
     public fun serialize(
-        rope: MdldRichTextRope,
+        rope: MdLdRichTextRope,
         range: IntRange = 0..<rope.length,
     ): String =
         MarkdownSerializer.serializeRichTextRope(
             rope = rope,
             range = range,
             markdownAttributes = { it.markdown },
-            serializeInlines = ::serializeMdldInlineSpans,
+            serializeInlines = ::serializeMdLdInlineSpans,
             serializeCustomBlock = { attrs, blockPlainText ->
                 val prefixDecl = attrs.prefixDeclaration
                 if (prefixDecl != null && blockPlainText.isBlank()) {
@@ -730,13 +735,13 @@ public object MDLDCodec {
             },
         )
 
-    internal fun parseMdldBlocks(mdldText: String): List<ParsedMdldBlock> =
+    internal fun parseMdLdBlocks(mdldText: String): List<ParsedMdLdBlock> =
         MarkdownCodec.parseRichBlocks(
             text = mdldText,
             flavour = flavour,
             buildLeafBlock = { kind, wrappers, plainText ->
                 ParsedRichBlock(
-                    block = MdldBlock(markdown = MdBlock(kind = kind, wrappers = wrappers)),
+                    block = MdLdBlock(markdown = MdBlock(kind = kind, wrappers = wrappers)),
                     plainText = plainText,
                     inlineSpans = emptyList(),
                 )
@@ -745,7 +750,7 @@ public object MDLDCodec {
                 val (cleanLang, codeLd) = extractCodeFenceInfoLd(rawInfo)
                 ParsedRichBlock(
                     block =
-                        MdldBlock(
+                        MdLdBlock(
                             markdown =
                                 MdBlock(
                                     kind = MdBlockKind.CodeBlock(cleanLang),
@@ -759,14 +764,14 @@ public object MDLDCodec {
             },
             buildInlineBlock = { kind, wrappers, trimmedChildren, sourceText ->
                 val (blockLd, plain, spans) =
-                    extractMdldBlockAndInlines(
+                    extractMdLdBlockAndInlines(
                         children = trimmedChildren,
                         sourceText = sourceText,
                         isHeading = kind is MdBlockKind.Heading,
                     )
                 ParsedRichBlock(
                     block =
-                        MdldBlock(
+                        MdLdBlock(
                             markdown = MdBlock(kind = kind, wrappers = wrappers),
                             ldRegister = LWWRegister(blockLd),
                         ),
@@ -775,7 +780,7 @@ public object MDLDCodec {
                 )
             },
             onCustomBlockNode = { node, wrappers, sourceText ->
-                if (node.type == MdldElementTypes.PREFIX_DECLARATION) {
+                if (node.type == MdLdElementTypes.PREFIX_DECLARATION) {
                     val lineText = node.getTextInNode(sourceText).toString().trim()
                     val prefixMatch = PREFIX_DECL_REGEX.matchEntire(lineText)
                     if (prefixMatch != null) {
@@ -783,14 +788,14 @@ public object MDLDCodec {
                         val nsIri = prefixMatch.groupValues[2]
                         ParsedRichBlock(
                             block =
-                                MdldBlock(
+                                MdLdBlock(
                                     markdown =
                                         MdBlock(
                                             kind = MdBlockKind.Paragraph,
                                             wrappers = wrappers,
                                         ),
                                     prefixRegister =
-                                        LWWRegister(MdldPrefixDeclaration(prefix, nsIri)),
+                                        LWWRegister(MdLdPrefixDeclaration(prefix, nsIri)),
                                 ),
                             plainText = "",
                             inlineSpans = emptyList(),
@@ -804,7 +809,7 @@ public object MDLDCodec {
             },
         )
 
-    private fun extractCodeFenceInfoLd(rawInfo: String): Pair<String, MDLDPayload?> {
+    private fun extractCodeFenceInfoLd(rawInfo: String): Pair<String, MdLdPayload?> {
         val trimmed = rawInfo.trim()
         if (!trimmed.endsWith("}")) return trimmed to null
         val openBrace = trimmed.lastIndexOf('{')
@@ -815,22 +820,22 @@ public object MDLDCodec {
     }
 
     private val CARRIER_NODE_TYPES: Set<IElementType> =
-        MarkdownCodec.INLINE_FORMATTING_NODE_TYPES + MdldElementTypes.BRACKET_CARRIER
+        MarkdownCodec.INLINE_FORMATTING_NODE_TYPES + MdLdElementTypes.BRACKET_CARRIER
 
-    private fun extractMdldBlockAndInlines(
+    private fun extractMdLdBlockAndInlines(
         children: List<ASTNode>,
         sourceText: String,
         isHeading: Boolean,
-    ): Triple<MDLDPayload?, String, List<ParsedMdldInlineSpan>> {
+    ): Triple<MdLdPayload?, String, List<ParsedMdLdInlineSpan>> {
         if (children.isEmpty()) return Triple(null, "", emptyList())
 
         var startIdx = 0
         var endIdxExclusive = children.size
-        var trailingLd: MDLDPayload? = null
-        var leadingLd: MDLDPayload? = null
+        var trailingLd: MdLdPayload? = null
+        var leadingLd: MdLdPayload? = null
 
         // 1. Check for block-trailing LD_ATTRIBUTES node
-        if (children[endIdxExclusive - 1].type == MdldElementTypes.LD_ATTRIBUTES) {
+        if (children[endIdxExclusive - 1].type == MdLdElementTypes.LD_ATTRIBUTES) {
             var prevNonWs = endIdxExclusive - 2
             while (prevNonWs >= 0 && children[prevNonWs].type == MarkdownTokenTypes.WHITE_SPACE) {
                 prevNonWs--
@@ -855,11 +860,11 @@ public object MDLDCodec {
         // 2. Check for block-leading LD_ATTRIBUTES node (when followed by prose and not closed by
         // `{/}`)
         if (
-            startIdx < endIdxExclusive && children[startIdx].type == MdldElementTypes.LD_ATTRIBUTES
+            startIdx < endIdxExclusive && children[startIdx].type == MdLdElementTypes.LD_ATTRIBUTES
         ) {
             val hasLegacyClose =
                 (startIdx + 1 until endIdxExclusive).any {
-                    children[it].type == MdldElementTypes.LEGACY_CLOSE
+                    children[it].type == MdLdElementTypes.LEGACY_CLOSE
                 }
             var nextNonWs = startIdx + 1
             while (
@@ -870,7 +875,7 @@ public object MDLDCodec {
             }
             val hasSubsequentProse =
                 (nextNonWs until endIdxExclusive).any {
-                    children[it].type != MdldElementTypes.LD_ATTRIBUTES &&
+                    children[it].type != MdLdElementTypes.LD_ATTRIBUTES &&
                         children[it].type != MarkdownTokenTypes.WHITE_SPACE
                 }
             if (!hasLegacyClose && hasSubsequentProse) {
@@ -893,30 +898,30 @@ public object MDLDCodec {
             } else {
                 emptyList()
             }
-        val (plain, spans) = extractMdldInlineNodes(activeNodes, sourceText)
+        val (plain, spans) = extractMdLdInlineNodes(activeNodes, sourceText)
         return Triple(effectiveBlockLd, plain, spans)
     }
 
-    private fun mdldSpanOf(span: MdldSpan): Pair<MdldSpan, ExpandBehavior> =
+    private fun mdldSpanOf(span: MdLdSpan): Pair<MdLdSpan, ExpandBehavior> =
         span to span.expandBehavior
 
-    private fun extractMdldInlineNodes(
+    private fun extractMdLdInlineNodes(
         children: List<ASTNode>,
         sourceText: String,
-    ): Pair<String, List<ParsedMdldInlineSpan>> {
+    ): Pair<String, List<ParsedMdLdInlineSpan>> {
         val sb = StringBuilder()
-        val spans = mutableListOf<ParsedMdldInlineSpan>()
+        val spans = mutableListOf<ParsedMdLdInlineSpan>()
         var atLineStart = false
 
-        fun addSpanRange(start: Int, end: Int, mdldSpan: MdldSpan) {
+        fun addSpanRange(start: Int, end: Int, mdldSpan: MdLdSpan) {
             if (start < end) {
                 val (attr, expand) = mdldSpanOf(mdldSpan)
                 spans.add(ParsedRichSpan(start, end, attr, expand))
             }
         }
 
-        fun consumeAttachedLd(nodes: List<ASTNode>, fromIndex: Int): Pair<MDLDPayload, Int>? {
-            if (fromIndex < nodes.size && nodes[fromIndex].type == MdldElementTypes.LD_ATTRIBUTES) {
+        fun consumeAttachedLd(nodes: List<ASTNode>, fromIndex: Int): Pair<MdLdPayload, Int>? {
+            if (fromIndex < nodes.size && nodes[fromIndex].type == MdLdElementTypes.LD_ATTRIBUTES) {
                 val payload =
                     MDLDAttributeGrammar.parseAttributes(
                         nodes[fromIndex].getTextInNode(sourceText).toString(),
@@ -926,7 +931,7 @@ public object MDLDCodec {
             if (
                 fromIndex + 1 < nodes.size &&
                     nodes[fromIndex].type == MarkdownTokenTypes.WHITE_SPACE &&
-                    nodes[fromIndex + 1].type == MdldElementTypes.LD_ATTRIBUTES
+                    nodes[fromIndex + 1].type == MdLdElementTypes.LD_ATTRIBUTES
             ) {
                 val payload =
                     MDLDAttributeGrammar.parseAttributes(
@@ -961,7 +966,7 @@ public object MDLDCodec {
                         i++
                     }
 
-                    MdldElementTypes.BRACKET_CARRIER -> {
+                    MdLdElementTypes.BRACKET_CARRIER -> {
                         atLineStart = false
                         val inner =
                             if (child.children.size >= 2) {
@@ -974,7 +979,7 @@ public object MDLDCodec {
                         val end = sb.length
                         val attached = consumeAttachedLd(nodes, i + 1)
                         if (attached != null) {
-                            addSpanRange(start, end, MdldSpan.Semantic(attached.first))
+                            addSpanRange(start, end, MdLdSpan.Semantic(attached.first))
                             i = attached.second
                         } else {
                             i++
@@ -992,17 +997,17 @@ public object MDLDCodec {
                                 walkInner = ::walk,
                             )
                         val end = sb.length
-                        addSpanRange(start, end, MdldSpan.Formatting(MdSpan(style)))
+                        addSpanRange(start, end, MdLdSpan.Formatting(MdSpan(style)))
                         val attached = consumeAttachedLd(nodes, i + 1)
                         if (attached != null) {
-                            addSpanRange(start, end, MdldSpan.Semantic(attached.first))
+                            addSpanRange(start, end, MdLdSpan.Semantic(attached.first))
                             i = attached.second
                         } else {
                             i++
                         }
                     }
 
-                    MdldElementTypes.LD_ATTRIBUTES -> {
+                    MdLdElementTypes.LD_ATTRIBUTES -> {
                         atLineStart = false
                         val payload =
                             MDLDAttributeGrammar.parseAttributes(
@@ -1011,13 +1016,13 @@ public object MDLDCodec {
                         if (payload != null) {
                             val closeIdx =
                                 (i + 1 until nodes.size).firstOrNull {
-                                    nodes[it].type == MdldElementTypes.LEGACY_CLOSE
+                                    nodes[it].type == MdLdElementTypes.LEGACY_CLOSE
                                 }
                             if (closeIdx != null && closeIdx > i + 1) {
                                 val start = sb.length
                                 walk(nodes.subList(i + 1, closeIdx))
                                 val end = sb.length
-                                addSpanRange(start, end, MdldSpan.Semantic(payload))
+                                addSpanRange(start, end, MdLdSpan.Semantic(payload))
                                 i = closeIdx + 1
                             } else {
                                 val carrier =
@@ -1031,7 +1036,7 @@ public object MDLDCodec {
                                 val start = sb.length
                                 sb.append(carrier)
                                 val end = sb.length
-                                addSpanRange(start, end, MdldSpan.Semantic(payload))
+                                addSpanRange(start, end, MdLdSpan.Semantic(payload))
                                 i = if (closeIdx != null) closeIdx + 1 else i + 1
                             }
                         } else {
@@ -1040,7 +1045,7 @@ public object MDLDCodec {
                         }
                     }
 
-                    MdldElementTypes.LEGACY_CLOSE -> {
+                    MdLdElementTypes.LEGACY_CLOSE -> {
                         i++
                     }
 
@@ -1061,15 +1066,15 @@ public object MDLDCodec {
         return sb.toString() to spans
     }
 
-    internal fun serializeMdldInlineSpans(
+    internal fun serializeMdLdInlineSpans(
         plainText: String,
         blockStartOffset: Int,
-        spans: List<SpanRange<MdldSpan>>,
+        spans: List<SpanRange<MdLdSpan>>,
     ): String {
         if (plainText.isEmpty() || spans.isEmpty()) return plainText
 
         data class LocalFmt(val start: Int, val end: Int, val style: MdSpanStyle, val priority: Int)
-        data class LocalSem(val start: Int, val end: Int, val payload: MDLDPayload)
+        data class LocalSem(val start: Int, val end: Int, val payload: MdLdPayload)
 
         val fmtSpans = mutableListOf<LocalFmt>()
         val semSpans = mutableListOf<LocalSem>()
@@ -1079,8 +1084,8 @@ public object MDLDCodec {
             val en = (s.end - blockStartOffset).coerceIn(st, plainText.length)
             if (st >= en) continue
             when (val p = s.payload) {
-                is MdldSpan.Formatting -> fmtSpans.add(LocalFmt(st, en, p.style, p.style.priority))
-                is MdldSpan.Semantic -> semSpans.add(LocalSem(st, en, p.payload))
+                is MdLdSpan.Formatting -> fmtSpans.add(LocalFmt(st, en, p.style, p.style.priority))
+                is MdLdSpan.Semantic -> semSpans.add(LocalSem(st, en, p.payload))
             }
         }
 
@@ -1145,16 +1150,16 @@ public object MDLDCodec {
     internal val PREFIX_DECL_REGEX = Regex("""^\[([A-Za-z_][A-Za-z0-9_-]*)]\s+<([^>]+)>\s*$""")
 }
 
-/** Insert structured MD-LD content at [index] in this [MdldRichTextEditor]. */
-public fun MdldRichTextEditor.insertMdld(index: Int, mdldText: String) {
-    val parsedBlocks = MDLDCodec.parseMdldBlocks(mdldText)
-    insertMdld(index = index, parsedBlocks = parsedBlocks)
+/** Insert structured MD-LD content at [index] in this [MdLdRichTextEditor]. */
+public fun MdLdRichTextEditor.insertMdLd(index: Int, mdldText: String) {
+    val parsedBlocks = MDLDCodec.parseMdLdBlocks(mdldText)
+    insertMdLd(index = index, parsedBlocks = parsedBlocks)
 }
 
-/** Insert pre-parsed MD-LD content at [index] in this [MdldRichTextEditor]. */
-internal fun MdldRichTextEditor.insertMdld(
+/** Insert pre-parsed MD-LD content at [index] in this [MdLdRichTextEditor]. */
+internal fun MdLdRichTextEditor.insertMdLd(
     index: Int,
-    parsedBlocks: List<ParsedMdldBlock>,
+    parsedBlocks: List<ParsedMdLdBlock>,
 ) {
     insertParsedRichBlocks(
         index = index,
@@ -1198,7 +1203,7 @@ internal fun MdldRichTextEditor.insertMdld(
 }
 
 /**
- * Document-order RDF Quad Extractor operating directly on [MdldRichTextRope].
+ * Document-order RDF Quad Extractor operating directly on [MdLdRichTextRope].
  *
  * Resolves `[prefix] <namespaceIri>` CURIE declarations, tracks scoped `PersistentSubject` context
  * (`=IRI` and `=#fragment`), distinguishes `SoftObject` (`+IRI`) carriers, emits directional
@@ -1223,7 +1228,7 @@ public object QuadExtractor {
             "prov" to "http://www.w3.org/ns/prov#",
         )
 
-    public fun collectActivePrefixes(rope: MdldRichTextRope): Map<String, String> {
+    public fun collectActivePrefixes(rope: MdLdRichTextRope): Map<String, String> {
         val prefixes = LinkedHashMap<String, String>(BUILT_IN_PREFIXES)
         for (block in rope.blocks) {
             val decl = block.attributes.prefixDeclaration
@@ -1259,7 +1264,7 @@ public object QuadExtractor {
     }
 
     /** Extract all RDF [Quad]s from [rope] in document order. */
-    public fun extractQuads(rope: MdldRichTextRope, docId: String): List<Quad> {
+    public fun extractQuads(rope: MdLdRichTextRope, docId: String): List<Quad> {
         val prefixes = collectActivePrefixes(rope)
         var currentSubject = "lava:doc:$docId"
         var currentSubjectBase = currentSubject
@@ -1268,7 +1273,7 @@ public object QuadExtractor {
         val retracted = LinkedHashSet<Quad>()
 
         fun processPayload(
-            payload: MDLDPayload,
+            payload: MdLdPayload,
             carrierText: String,
             linkTargetUrl: String?,
             isBlockLevel: Boolean,
@@ -1283,7 +1288,7 @@ public object QuadExtractor {
                     ""
                 }
 
-            val isSoftObject = payload.subjectKind == SubjectDeclarationKind.SoftObject
+            val isSoftObject = payload.subjectKind == MdLdSubjectDeclarationKind.SoftObject
             if (declaredIri.isNotEmpty() && !isSoftObject) {
                 currentSubject = declaredIri
                 currentSubjectBase = currentSubject.substringBefore('#')
@@ -1316,7 +1321,7 @@ public object QuadExtractor {
                         obj = expandedClass,
                         graph = docId,
                     )
-                if (typeSpec.polarity == StatementPolarity.Retract) {
+                if (typeSpec.polarity == MdLdStatementPolarity.Retract) {
                     retracted.add(quad)
                     asserted.remove(quad)
                 } else if (quad !in retracted) {
@@ -1331,7 +1336,7 @@ public object QuadExtractor {
                 if (expandedPred.isEmpty()) continue
                 val quad =
                     when (predSpec.direction) {
-                        PredicateDirection.SubjectToLiteral -> {
+                        MdLdPredicateDirection.SubjectToLiteral -> {
                             val litObj = predSpec.explicitObject.ifEmpty { carrierText }
                             if (litObj.isEmpty()) continue
                             Quad(
@@ -1341,7 +1346,7 @@ public object QuadExtractor {
                                 graph = docId,
                             )
                         }
-                        PredicateDirection.SubjectToObject -> {
+                        MdLdPredicateDirection.SubjectToObject -> {
                             val targetObj =
                                 if (predSpec.explicitObject.isNotEmpty()) {
                                     expandCurieOrIri(
@@ -1360,7 +1365,7 @@ public object QuadExtractor {
                                 graph = docId,
                             )
                         }
-                        PredicateDirection.ObjectToSubject -> {
+                        MdLdPredicateDirection.ObjectToSubject -> {
                             val sourceObj =
                                 if (predSpec.explicitObject.isNotEmpty()) {
                                     expandCurieOrIri(
@@ -1380,7 +1385,7 @@ public object QuadExtractor {
                             )
                         }
                     }
-                if (predSpec.polarity == StatementPolarity.Retract) {
+                if (predSpec.polarity == MdLdStatementPolarity.Retract) {
                     retracted.add(quad)
                     asserted.remove(quad)
                 } else if (quad !in retracted) {
@@ -1438,22 +1443,22 @@ public object QuadExtractor {
                 val blockSpans = rope.spansIn(block.charRange)
                 val semanticSpans =
                     blockSpans
-                        .filter { it.payload is MdldSpan.Semantic && it.start in block.charRange }
+                        .filter { it.payload is MdLdSpan.Semantic && it.start in block.charRange }
                         .sortedWith(
-                            compareBy<SpanRange<MdldSpan>> { it.start }.thenBy { it.end },
+                            compareBy<SpanRange<MdLdSpan>> { it.start }.thenBy { it.end },
                         )
 
                 for (semSpan in semanticSpans) {
-                    val semPayload = (semSpan.payload as MdldSpan.Semantic).payload
+                    val semPayload = (semSpan.payload as MdLdSpan.Semantic).payload
                     val carrierText = rope.text(semSpan.start..<semSpan.end).trim()
                     if (carrierText.isEmpty()) continue
                     val matchingLink = blockSpans.firstOrNull {
                         it.start == semSpan.start &&
                             it.end == semSpan.end &&
-                            (it.payload as? MdldSpan.Formatting)?.style is MdSpanStyle.Link
+                            (it.payload as? MdLdSpan.Formatting)?.style is MdSpanStyle.Link
                     }
                     val linkUrl =
-                        ((matchingLink?.payload as? MdldSpan.Formatting)?.style
+                        ((matchingLink?.payload as? MdLdSpan.Formatting)?.style
                                 as? MdSpanStyle.Link)
                             ?.url
                     processPayload(semPayload, carrierText, linkUrl, isBlockLevel = false)
@@ -1468,7 +1473,7 @@ public object QuadExtractor {
      * Preview the RDF [Quad]s emitted specifically by [target] (used by `QuadInspectorPopover`).
      */
     public fun extractQuadsForTarget(
-        rope: MdldRichTextRope,
+        rope: MdLdRichTextRope,
         docId: String,
         target: QuadExtractionTarget,
     ): List<Quad> {
@@ -1483,7 +1488,7 @@ public object QuadExtractor {
                 if (
                     blockCarrier.isNotEmpty() &&
                         blockLd.iri.isNotEmpty() &&
-                        blockLd.subjectKind != SubjectDeclarationKind.SoftObject
+                        blockLd.subjectKind != MdLdSubjectDeclarationKind.SoftObject
                 ) {
                     currentSubject = expandCurieOrIri(blockLd.iri, prefixes, currentSubjectBase)
                     currentSubjectBase = currentSubject.substringBefore('#')
@@ -1505,17 +1510,17 @@ public object QuadExtractor {
                 val blockSpans = rope.spansIn(block.charRange)
                 val semanticSpans =
                     blockSpans
-                        .filter { it.payload is MdldSpan.Semantic && it.start in block.charRange }
+                        .filter { it.payload is MdLdSpan.Semantic && it.start in block.charRange }
                         .sortedWith(
-                            compareBy<SpanRange<MdldSpan>> { it.start }.thenBy { it.end },
+                            compareBy<SpanRange<MdLdSpan>> { it.start }.thenBy { it.end },
                         )
                 for (semSpan in semanticSpans) {
-                    val semPayload = (semSpan.payload as MdldSpan.Semantic).payload
+                    val semPayload = (semSpan.payload as MdLdSpan.Semantic).payload
                     val carrierText = rope.text(semSpan.start..<semSpan.end).trim()
                     if (
                         carrierText.isNotEmpty() &&
                             semPayload.iri.isNotEmpty() &&
-                            semPayload.subjectKind != SubjectDeclarationKind.SoftObject
+                            semPayload.subjectKind != MdLdSubjectDeclarationKind.SoftObject
                     ) {
                         currentSubject =
                             expandCurieOrIri(semPayload.iri, prefixes, currentSubjectBase)
@@ -1527,10 +1532,10 @@ public object QuadExtractor {
                         val matchingLink = blockSpans.firstOrNull {
                             it.start == semSpan.start &&
                                 it.end == semSpan.end &&
-                                (it.payload as? MdldSpan.Formatting)?.style is MdSpanStyle.Link
+                                (it.payload as? MdLdSpan.Formatting)?.style is MdSpanStyle.Link
                         }
                         val linkUrl =
-                            ((matchingLink?.payload as? MdldSpan.Formatting)?.style
+                            ((matchingLink?.payload as? MdLdSpan.Formatting)?.style
                                     as? MdSpanStyle.Link)
                                 ?.url
                         return computeSingleTargetQuads(
@@ -1550,7 +1555,7 @@ public object QuadExtractor {
     }
 
     private fun computeSingleTargetQuads(
-        payload: MDLDPayload,
+        payload: MdLdPayload,
         carrierText: String,
         linkTargetUrl: String?,
         prefixes: Map<String, String>,
@@ -1565,7 +1570,7 @@ public object QuadExtractor {
             } else {
                 ""
             }
-        val isSoftObject = payload.subjectKind == SubjectDeclarationKind.SoftObject
+        val isSoftObject = payload.subjectKind == MdLdSubjectDeclarationKind.SoftObject
         val effectiveSubject =
             if (declaredIri.isNotEmpty() && !isSoftObject) declaredIri else activeSubject
         val typeTargetSubject =
@@ -1581,7 +1586,7 @@ public object QuadExtractor {
 
         val quads = mutableListOf<Quad>()
         for (typeSpec in payload.typeSpecs) {
-            if (typeSpec.polarity == StatementPolarity.Assert) {
+            if (typeSpec.polarity == MdLdStatementPolarity.Assert) {
                 val cls = expandCurieOrIri(typeSpec.classIri, prefixes, activeSubjectBase)
                 if (cls.isNotEmpty()) {
                     quads.add(Quad(typeTargetSubject, RDF_TYPE, cls, docId))
@@ -1589,11 +1594,11 @@ public object QuadExtractor {
             }
         }
         for (predSpec in payload.predicates) {
-            if (predSpec.polarity == StatementPolarity.Assert) {
+            if (predSpec.polarity == MdLdStatementPolarity.Assert) {
                 val pred = expandCurieOrIri(predSpec.predicate, prefixes, activeSubjectBase)
                 if (pred.isEmpty()) continue
                 when (predSpec.direction) {
-                    PredicateDirection.SubjectToLiteral ->
+                    MdLdPredicateDirection.SubjectToLiteral ->
                         quads.add(
                             Quad(
                                 effectiveSubject,
@@ -1602,7 +1607,7 @@ public object QuadExtractor {
                                 docId,
                             ),
                         )
-                    PredicateDirection.SubjectToObject ->
+                    MdLdPredicateDirection.SubjectToObject ->
                         quads.add(
                             Quad(
                                 effectiveSubject,
@@ -1617,7 +1622,7 @@ public object QuadExtractor {
                                 docId,
                             ),
                         )
-                    PredicateDirection.ObjectToSubject ->
+                    MdLdPredicateDirection.ObjectToSubject ->
                         quads.add(
                             Quad(
                                 if (predSpec.explicitObject.isNotEmpty())

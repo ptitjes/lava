@@ -32,19 +32,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
-import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
-import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
-import io.github.ptitjes.lava.core.crdt.span.SpanId
+import io.github.ptitjes.lava.core.document.text.base.BlockId
+import io.github.ptitjes.lava.core.document.text.base.SpanId
+import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
+import io.github.ptitjes.lava.core.document.text.md.MdBlockWrapper
+import io.github.ptitjes.lava.core.document.text.md.MdCalloutKind
+import io.github.ptitjes.lava.core.document.text.md.MdListKind
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.document.text.mdld.MdLdSemanticRole
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
 import io.github.ptitjes.lava.core.editor.model.EditorMode
 import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.style.BlockStyledRuns
-import io.github.ptitjes.lava.core.editor.style.SemanticRole
-import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
 import io.github.ptitjes.lava.ui.screens.editor.layout.VisibleBlockLayoutRegistry
 import io.github.ptitjes.lava.ui.screens.editor.popover.CodeBlockHeaderBar
 import io.github.ptitjes.lava.ui.screens.editor.toolbar.CalloutIcon
@@ -53,7 +53,7 @@ import io.github.ptitjes.lava.ui.theme.LavaTheme
 import io.github.ptitjes.lava.ui.theme.LavaTypography
 
 /**
- * Renders a single virtualized rich block (`MdBlock` or `MdldBlock`), wrapping [BlockTextCanvas]
+ * Renders a single virtualized rich block (`MdBlock` or `MdLdBlock`), wrapping [BlockTextCanvas]
  * with:
  * - Outer `WrapperProjection` chrome (`ListItem` bullets/numbers/checkboxes, continuous
  *   `Blockquote` left accent bars, and `Callout` cards with header banners only on
@@ -77,7 +77,7 @@ public fun RichBlockRow(
     onToggleTaskChecked: (BlockId) -> Unit,
     onOpenCodeLanguagePicker: (BlockId) -> Unit,
     onCopyCodeBlock: (String) -> Unit,
-    onClickBlockLdBadge: ((BlockId, MDLDPayload) -> Unit)? = null,
+    onClickBlockLdBadge: ((BlockId, MdLdPayload) -> Unit)? = null,
     highlightedSpanId: SpanId? = null,
     highlightPulseAlpha: Float = 0f,
     isBlockPulsed: Boolean = false,
@@ -453,7 +453,7 @@ private fun ListMarkerGutter(
 @Composable
 private fun BlockLdGutterBadge(
     blockId: BlockId,
-    payload: MDLDPayload,
+    payload: MdLdPayload,
     layoutRegistry: VisibleBlockLayoutRegistry,
     onClick: () -> Unit,
 ) {
@@ -464,19 +464,19 @@ private fun BlockLdGutterBadge(
     val role = payload.semanticRole
     val (bg, border, fg) =
         when (role) {
-            SemanticRole.Subject ->
+            MdLdSemanticRole.Subject ->
                 Triple(
                     colors.pillSubjectBackground,
                     colors.pillSubjectBorder,
                     colors.pillSubjectForeground,
                 )
-            SemanticRole.Predicate ->
+            MdLdSemanticRole.Predicate ->
                 Triple(
                     colors.pillPredicateBackground,
                     colors.pillPredicateBorder,
                     colors.pillPredicateForeground,
                 )
-            SemanticRole.ClassAnnotation ->
+            MdLdSemanticRole.ClassAnnotation ->
                 Triple(
                     colors.pillClassBackground,
                     colors.pillClassBorder,

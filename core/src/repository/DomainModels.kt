@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.repository
 
 import io.github.ptitjes.lava.core.access.AccessRole
-import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.identity.DeviceCertificate
