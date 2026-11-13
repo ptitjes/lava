@@ -178,6 +178,14 @@ val MdEditorUiTest by testSuite {
                 onNodeWithText("Operating Instructions").assertExists()
                 onNodeWithText("Pre-Toast Safety Checklist").assertExists()
                 onNodeWithTag("callout_header_warning").assertExists()
+            }
+
+            runComposeUiTest {
+                setContent {
+                    MdEditorPreview(initialFirstVisibleItemIndex = 12)
+                }
+
+                waitForIdle()
                 onNodeWithTag("callout_header_tip").assertExists()
                 onNodeWithTag("callout_header_note").assertExists()
             }

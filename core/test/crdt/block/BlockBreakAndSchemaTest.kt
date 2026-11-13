@@ -45,7 +45,7 @@ private sealed interface LegacyRichTextItem {
 }
 
 @OptIn(ExperimentalSerializationApi::class)
-val BlockMarkerAndSchemaTest by testSuite {
+val BlockBreakAndSchemaTest by testSuite {
     val cbor = Cbor { ignoreUnknownKeys = true }
 
     testSuite("RichTextItem.BlockBreak and CBOR serialization") {
