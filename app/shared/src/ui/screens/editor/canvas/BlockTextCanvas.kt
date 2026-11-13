@@ -445,7 +445,8 @@ public fun buildBlockAnnotatedString(
     imeOverlay: BlockImeOverlay?,
     colors: LavaColors,
 ): AnnotatedString {
-    val isHeading = styledRuns.blockKind is io.github.ptitjes.lava.core.crdt.block.BlockKind.Heading
+    val isHeading =
+        styledRuns.blockKind is io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind.Heading
 
     return buildAnnotatedString {
         val effectiveText =

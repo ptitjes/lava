@@ -33,10 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.layout.IncrementalLayoutCache
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
@@ -93,15 +93,15 @@ public fun RichBlockRow(
 
     // Check if any step opens a Callout banner
     val openedCalloutStep = steps.firstOrNull {
-        it.wrapper is BlockWrapper.Callout && it.opensNewContainer
+        it.wrapper is MdBlockWrapper.Callout && it.opensNewContainer
     }
-    val activeCalloutStep = steps.lastOrNull { it.wrapper is BlockWrapper.Callout }
-    val calloutKind = (activeCalloutStep?.wrapper as? BlockWrapper.Callout)?.kind
+    val activeCalloutStep = steps.lastOrNull { it.wrapper is MdBlockWrapper.Callout }
+    val calloutKind = (activeCalloutStep?.wrapper as? MdBlockWrapper.Callout)?.kind
     val calloutAccent = calloutKind?.let { calloutAccentColor(it, colors) }
-    val blockquoteSteps = steps.filter { it.wrapper is BlockWrapper.Blockquote }
+    val blockquoteSteps = steps.filter { it.wrapper is MdBlockWrapper.Blockquote }
     val isBlockquote = blockquoteSteps.isNotEmpty()
-    val isListItem = steps.any { it.wrapper is BlockWrapper.ListItem }
-    val heading = styledRuns.blockKind as? BlockKind.Heading
+    val isListItem = steps.any { it.wrapper is MdBlockWrapper.ListItem }
+    val heading = styledRuns.blockKind as? MdBlockKind.Heading
 
     val pulseModifier =
         if (isBlockPulsed && highlightPulseAlpha > 0.01f) {
@@ -180,13 +180,13 @@ public fun RichBlockRow(
         // 1. Render wrapper indentation, continuous quote/callout bars, and list markers
         for (step in steps) {
             when (val w = step.wrapper) {
-                is BlockWrapper.Blockquote -> {
+                is MdBlockWrapper.Blockquote -> {
                     Spacer(modifier = Modifier.width(14.dp))
                 }
-                is BlockWrapper.Callout -> {
+                is MdBlockWrapper.Callout -> {
                     // Callout styling is handled by containerBgMod and callout header banner
                 }
-                is BlockWrapper.ListItem -> {
+                is MdBlockWrapper.ListItem -> {
                     if (step.depth > 0) {
                         Spacer(modifier = Modifier.width((step.depth * 16).dp))
                     }
@@ -210,7 +210,7 @@ public fun RichBlockRow(
         // 2. Inner block column (Callout header if opening, Block LD badge, and Leaf BlockKind)
         Column(modifier = Modifier.weight(1f)) {
             if (openedCalloutStep != null) {
-                val cw = openedCalloutStep.wrapper as BlockWrapper.Callout
+                val cw = openedCalloutStep.wrapper as MdBlockWrapper.Callout
                 val cColor = calloutAccentColor(cw.kind, colors)
                 Row(
                     modifier =
@@ -253,7 +253,7 @@ public fun RichBlockRow(
                 )
             } else {
                 when (val kind = styledRuns.blockKind) {
-                    is BlockKind.HorizontalRule -> {
+                    is MdBlockKind.HorizontalRule -> {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.CenterStart,
@@ -284,7 +284,7 @@ public fun RichBlockRow(
                             )
                         }
                     }
-                    is BlockKind.CodeBlock -> {
+                    is MdBlockKind.CodeBlock -> {
                         Column(
                             modifier =
                                 Modifier.fillMaxWidth()
@@ -334,7 +334,7 @@ public fun RichBlockRow(
                                     editorMode == EditorMode.Edit
                             ) {
                                 when (kind) {
-                                    is BlockKind.Heading -> "Heading ${kind.level}"
+                                    is MdBlockKind.Heading -> "Heading ${kind.level}"
                                     else -> null
                                 }
                             } else {
@@ -367,7 +367,7 @@ public fun RichBlockRow(
 @Composable
 private fun ListMarkerGutter(
     blockId: BlockId,
-    listWrapper: BlockWrapper.ListItem,
+    listWrapper: MdBlockWrapper.ListItem,
     orderedNumber: Int?,
     editorMode: EditorMode,
     onToggleTask: () -> Unit,
@@ -376,7 +376,7 @@ private fun ListMarkerGutter(
     val typography = LavaTheme.typography
 
     when (listWrapper.kind) {
-        BlockListKind.Bullet -> {
+        MdListKind.Bullet -> {
             Box(
                 modifier = Modifier.width(22.dp).height(20.dp).offset(y = (-2).dp),
                 contentAlignment = Alignment.TopCenter,
@@ -390,7 +390,7 @@ private fun ListMarkerGutter(
                 )
             }
         }
-        BlockListKind.Ordered -> {
+        MdListKind.Ordered -> {
             Box(
                 modifier = Modifier.width(24.dp).height(20.dp),
                 contentAlignment = Alignment.TopEnd,
@@ -406,7 +406,7 @@ private fun ListMarkerGutter(
                 )
             }
         }
-        BlockListKind.Task -> {
+        MdListKind.Task -> {
             val isChecked = listWrapper.checked == true
             val clickMod =
                 if (editorMode == EditorMode.Edit) {
@@ -562,11 +562,11 @@ private fun PrefixDeclarationCard(
 }
 
 private fun resolveBlockTextStyle(
-    kind: BlockKind,
+    kind: MdBlockKind,
     typography: LavaTypography,
 ): TextStyle =
     when (kind) {
-        is BlockKind.Heading ->
+        is MdBlockKind.Heading ->
             when (kind.level) {
                 1 -> typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
                 2 -> typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp)
@@ -576,15 +576,15 @@ private fun resolveBlockTextStyle(
                 else -> typography.bodySmall.copy(fontWeight = FontWeight.Bold)
             }
 
-        is BlockKind.CodeBlock -> typography.codeMono
+        is MdBlockKind.CodeBlock -> typography.codeMono
         else -> typography.bodyLarge
     }
 
-private fun calloutAccentColor(kind: BlockCalloutKind, colors: LavaColors): Color =
+private fun calloutAccentColor(kind: MdCalloutKind, colors: LavaColors): Color =
     when (kind) {
-        BlockCalloutKind.Note -> colors.accentPrimary
-        BlockCalloutKind.Tip -> colors.syncSynced
-        BlockCalloutKind.Info -> colors.pillSubjectForeground
-        BlockCalloutKind.Warning -> colors.syncConnecting
-        BlockCalloutKind.Danger -> colors.error
+        MdCalloutKind.Note -> colors.accentPrimary
+        MdCalloutKind.Tip -> colors.syncSynced
+        MdCalloutKind.Info -> colors.pillSubjectForeground
+        MdCalloutKind.Warning -> colors.syncConnecting
+        MdCalloutKind.Danger -> colors.error
     }

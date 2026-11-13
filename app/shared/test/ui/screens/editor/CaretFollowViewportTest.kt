@@ -14,7 +14,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.Text
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
@@ -358,7 +358,7 @@ val CaretFollowViewportTest by testSuite {
                 val sel = controller.selection.value
                 val caretBlock = controller.rope.value.blockAt(sel.focus.index)
                 assertEquals(4, caretBlock.blockIndex)
-                assertEquals(BlockKind.HorizontalRule, caretBlock.attributes.kind)
+                assertEquals(MdBlockKind.HorizontalRule, caretBlock.attributes.kind)
 
                 assertEquals(0, listState.firstVisibleItemIndex)
             }
@@ -451,7 +451,7 @@ val CaretFollowViewportTest by testSuite {
                 val sel = controller.selection.value
                 val caretBlock = controller.rope.value.blockAt(sel.focus.index)
                 assertEquals(4, caretBlock.blockIndex)
-                assertEquals(BlockKind.HorizontalRule, caretBlock.attributes.kind)
+                assertEquals(MdBlockKind.HorizontalRule, caretBlock.attributes.kind)
 
                 assertEquals(0, listState.firstVisibleItemIndex)
             }

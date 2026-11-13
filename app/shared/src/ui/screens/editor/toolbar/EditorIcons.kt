@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 
 object EditorIcons {
@@ -2307,18 +2307,18 @@ public fun QuoteIcon(
 
 @Composable
 public fun CalloutIcon(
-    kind: BlockCalloutKind = BlockCalloutKind.Note,
+    kind: MdCalloutKind = MdCalloutKind.Note,
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
     size: Dp = 14.dp,
 ) {
     val imageVector =
         when (kind) {
-            BlockCalloutKind.Note,
-            BlockCalloutKind.Info -> EditorIcons.calloutInfo
-            BlockCalloutKind.Tip -> EditorIcons.calloutTip
-            BlockCalloutKind.Warning -> EditorIcons.calloutWarning
-            BlockCalloutKind.Danger -> EditorIcons.calloutDanger
+            MdCalloutKind.Note,
+            MdCalloutKind.Info -> EditorIcons.calloutInfo
+            MdCalloutKind.Tip -> EditorIcons.calloutTip
+            MdCalloutKind.Warning -> EditorIcons.calloutWarning
+            MdCalloutKind.Danger -> EditorIcons.calloutDanger
         }
     Icon(
         imageVector = imageVector,
