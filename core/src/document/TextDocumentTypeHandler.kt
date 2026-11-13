@@ -1,0 +1,124 @@
+package io.github.ptitjes.lava.core.document
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.document.text.Text
+import io.github.ptitjes.lava.core.document.text.TextCrdt
+import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
+import io.github.ptitjes.lava.core.storage.loadTextDocument
+import io.github.ptitjes.lava.core.storage.save
+import io.github.ptitjes.lava.core.sync.DocumentReplicator
+import io.github.ptitjes.lava.core.sync.setupDocQuilter
+import kotlinx.coroutines.CoroutineScope
+import us.tractat.kuilt.core.Seam
+import us.tractat.kuilt.crdt.ReplicaId
+import us.tractat.kuilt.quilter.Quilter
+import us.tractat.kuilt.quilter.QuilterConfig
+import us.tractat.kuilt.session.Room
+
+@SingleIn(AppScope::class)
+@Inject
+public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
+
+    override val docTypeId: String = DocTypeIds.TEXT
+    override val defaultFileExtension: String = "txt"
+
+    override fun createDocument(replicaId: ReplicaId): Text = Text(replicaId = replicaId)
+
+    override suspend fun loadDocument(
+        store: DurableStore,
+        docId: String,
+        replicaId: ReplicaId,
+    ): Text? = loadTextDocument(store, docId, replicaId)
+
+    override fun mergeLoadedState(target: Text, source: Text) {
+        target.piece(source.currentState)
+    }
+
+    override suspend fun saveDocument(
+        store: DurableStore,
+        docId: String,
+        document: Text,
+    ): PersistedDocumentSnapshot = document.save(store, docId)
+
+    override fun serializeToText(document: Text): String = document.currentRope.text()
+
+    override fun insertText(document: Text, offset: Int, text: String) {
+        val safeOffset = offset.coerceIn(0, document.currentRope.length)
+        document.edit(coalesce = false) {
+            insert(safeOffset, text)
+        }
+    }
+
+    override fun replaceText(document: Text, offset: Int, length: Int, text: String) {
+        document.edit(coalesce = false) {
+            if (length > 0) {
+                delete(offset..<(offset + length))
+            }
+            insert(offset, text)
+        }
+    }
+
+    override fun applyRemotePatch(document: Text, remoteBytes: ByteArray): Boolean {
+        val patch = runCatching { TextCrdt.decode(remoteBytes) }.getOrNull()
+        return if (patch != null) {
+            document.piece(patch)
+            true
+        } else {
+            false
+        }
+    }
+
+    override fun setupContentReplication(
+        document: Text,
+        seam: Seam,
+        scope: CoroutineScope,
+        config: QuilterConfig,
+    ): Quilter<*> =
+        setupDocQuilter(
+            doc = document,
+            emptyState = TextCrdt.empty(),
+            serializer = TextCrdt.serializer(),
+            seam = seam,
+            scope = scope,
+            qConfig = config,
+        )
+
+    override suspend fun connectDocumentReplication(
+        room: Room,
+        docId: String,
+        document: Text,
+        scope: CoroutineScope,
+    ): DocumentReplicator<*> =
+        DocumentReplicator.forText(
+            docId = docId,
+            document = document,
+            room = room,
+            scope = scope,
+        )
+
+    override fun extractProjection(
+        docId: String,
+        document: Text,
+        eventQuads: List<Quad>,
+    ): DocumentProjectionData =
+        DocumentProjectionData(
+            ftsContent = document.currentRope.text(),
+            quads = emptyList(),
+        )
+
+    override fun extractProjectionFromText(
+        docId: String,
+        text: String,
+        eventQuads: List<Quad>,
+        peerId: String,
+    ): DocumentProjectionData =
+        DocumentProjectionData(
+            ftsContent = text,
+            quads = emptyList(),
+        )
+}

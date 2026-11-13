@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slack.circuit.codegen.annotations.CircuitInject
 import dev.zacsweers.metro.AppScope
-import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
 @CircuitInject(TreeNavigatorScreen::class, AppScope::class)
@@ -229,102 +228,40 @@ public fun TreeNavigatorUi(
                                 },
                                 modifier = Modifier.testTag("menu_item_new_folder"),
                             )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "New Plain Text document",
-                                        style = typography.bodySmall,
-                                        color =
-                                            if (activeRootId.isNotBlank()) colors.textPrimary
-                                            else colors.textMuted,
-                                    )
-                                },
-                                leadingIcon = {
-                                    TreeTextDocumentIcon(
-                                        tint =
-                                            if (activeRootId.isNotBlank()) colors.accentPrimary
-                                            else colors.textMuted,
-                                        size = 14.dp,
-                                    )
-                                },
-                                enabled = activeRootId.isNotBlank(),
-                                onClick = {
-                                    isNewMenuOpen = false
-                                    state.eventSink(
-                                        TreeNavigatorScreen.Event.CreateDocument(
-                                            rootId = activeRootId,
-                                            title = "Untitled.txt",
-                                            docTypeId = DocTypeIds.TEXT,
-                                            parentFolderId = activeFolderId,
-                                        ),
-                                    )
-                                },
-                                modifier = Modifier.testTag("menu_item_new_txt"),
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "New Markdown document",
-                                        style = typography.bodySmall,
-                                        color =
-                                            if (activeRootId.isNotBlank()) colors.textPrimary
-                                            else colors.textMuted,
-                                    )
-                                },
-                                leadingIcon = {
-                                    TreeMarkdownDocumentIcon(
-                                        tint =
-                                            if (activeRootId.isNotBlank()) colors.accentPrimary
-                                            else colors.textMuted,
-                                        size = 14.dp,
-                                    )
-                                },
-                                enabled = activeRootId.isNotBlank(),
-                                onClick = {
-                                    isNewMenuOpen = false
-                                    state.eventSink(
-                                        TreeNavigatorScreen.Event.CreateDocument(
-                                            rootId = activeRootId,
-                                            title = "Untitled.md",
-                                            docTypeId = DocTypeIds.MARKDOWN,
-                                            parentFolderId = activeFolderId,
-                                        ),
-                                    )
-                                },
-                                modifier = Modifier.testTag("menu_item_new_md"),
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "New Markdown-LD document",
-                                        style = typography.bodySmall,
-                                        color =
-                                            if (activeRootId.isNotBlank()) colors.textPrimary
-                                            else colors.textMuted,
-                                    )
-                                },
-                                leadingIcon = {
-                                    TreeMarkdownLdDocumentIcon(
-                                        tint =
-                                            if (activeRootId.isNotBlank()) colors.accentPrimary
-                                            else colors.textMuted,
-                                        size = 14.dp,
-                                    )
-                                },
-                                enabled = activeRootId.isNotBlank(),
-                                onClick = {
-                                    isNewMenuOpen = false
-                                    state.eventSink(
-                                        TreeNavigatorScreen.Event.CreateDocument(
-                                            rootId = activeRootId,
-                                            title = "Untitled.mdld",
-                                            docTypeId = DocTypeIds.MARKDOWN_LD,
-                                            parentFolderId = activeFolderId,
-                                        ),
-                                    )
-                                },
-                                modifier = Modifier.testTag("menu_item_new_mdld"),
-                            )
+                            for (adapter in state.stageAdapters) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            adapter.displayName,
+                                            style = typography.bodySmall,
+                                            color =
+                                                if (activeRootId.isNotBlank()) colors.textPrimary
+                                                else colors.textMuted,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        adapter.RenderIcon(
+                                            tint =
+                                                if (activeRootId.isNotBlank()) colors.accentPrimary
+                                                else colors.textMuted,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    },
+                                    enabled = activeRootId.isNotBlank(),
+                                    onClick = {
+                                        isNewMenuOpen = false
+                                        state.eventSink(
+                                            TreeNavigatorScreen.Event.CreateDocument(
+                                                rootId = activeRootId,
+                                                title = adapter.defaultUntitledName,
+                                                docTypeId = adapter.docTypeId,
+                                                parentFolderId = activeFolderId,
+                                            ),
+                                        )
+                                    },
+                                    modifier = Modifier.testTag(adapter.menuItemTestTag),
+                                )
+                            }
                         }
                     }
 

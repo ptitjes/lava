@@ -8,10 +8,6 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
@@ -61,6 +57,8 @@ public class LavaSyncCoordinator(
     private val documentStore: DocumentStore,
     private val keyManagementService: KeyManagementService,
     private val presenceService: PresenceService,
+    private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
+        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : SyncCoordinator, AutoCloseable {
 
@@ -394,6 +392,10 @@ public class LavaSyncCoordinator(
         rootId: String,
     ): DocumentReplicator<*> {
         val peeked = documentStore.peekDocument(docId)
+        val docTypeId =
+            documentStore.peekDocTypeId(docId)
+                ?: documentStore.getDocTypeIdOrNull(docId)
+                ?: io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN_LD
         val doc =
             if (peeked != null) {
                 peeked
@@ -401,19 +403,18 @@ public class LavaSyncCoordinator(
                 val lease = documentStore.acquireLease(docId)
                 lease.document
             }
-        return if (doc is Text) {
-            DocumentReplicator.forText(docId, doc, room, scope)
-        } else {
-            @Suppress("UNCHECKED_CAST")
-            DocumentReplicator.forRichText(
-                docId = docId,
-                richText = doc as MdLdRichText,
-                room = room,
-                blockSerializer = MdLdBlock.serializer(),
-                spanSerializer = MdLdSpan.serializer(),
-                scope = scope,
-            )
-        }
+        @Suppress("UNCHECKED_CAST")
+        val handler =
+            typeRegistry.get(docTypeId)
+                as
+                io.github.ptitjes.lava.core.document.DocumentTypeHandler<
+                    io.github.ptitjes.lava.core.document.Document<
+                        *,
+                        out io.github.ptitjes.lava.core.document.text.TextRope<*>,
+                        *,
+                    >,
+                >
+        return handler.connectDocumentReplication(room, docId, doc, scope)
     }
 
     override fun connectTreeReplication(

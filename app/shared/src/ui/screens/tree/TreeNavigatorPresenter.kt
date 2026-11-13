@@ -38,6 +38,8 @@ public class TreeNavigatorPresenter(
     private val treeStore: TreeStore,
     private val treeViewStateStore: TreeViewStateStore,
     private val workspaceTreeProducer: WorkspaceTreeStateProducer,
+    private val stageRegistry: io.github.ptitjes.lava.ui.screens.editor.DocumentStageRegistry =
+        io.github.ptitjes.lava.ui.screens.editor.DefaultDocumentStageRegistry.INSTANCE,
     @Assisted private val screen: TreeNavigatorScreen,
     @Assisted private val navigator: Navigator,
 ) : Presenter<TreeNavigatorScreen.State> {
@@ -51,6 +53,8 @@ public class TreeNavigatorPresenter(
         treeStore = treeStore,
         treeViewStateStore = treeViewStateStore,
         workspaceTreeProducer = WorkspaceTreeStateProducer(treeStore),
+        stageRegistry =
+            io.github.ptitjes.lava.ui.screens.editor.DefaultDocumentStageRegistry.INSTANCE,
         screen = screen,
         navigator = navigator,
     )
@@ -160,6 +164,7 @@ public class TreeNavigatorPresenter(
             drag = dragState,
             joinRootDialog = joinRootDialogHolder.state,
             searchQuery = searchQuery,
+            stageAdapters = stageRegistry.all,
             eventSink = { event ->
                 when (event) {
                     is TreeNavigatorScreen.Event.SelectNode -> {
@@ -334,27 +339,28 @@ public class TreeNavigatorPresenter(
                         scope.launch {
                             val randomSuffix = Random.nextInt(1000, 9999)
                             val docId = "doc-${randomSuffix}"
+                            val extMatch =
+                                stageRegistry.findByExtension(
+                                    event.title.substringAfterLast('.', ""),
+                                )
                             val effectiveDocTypeId =
-                                when {
-                                    event.docTypeId != DocTypeIds.MARKDOWN_LD -> event.docTypeId
-                                    event.title.endsWith(".txt", ignoreCase = true) ->
-                                        DocTypeIds.TEXT
-                                    event.title.endsWith(".md", ignoreCase = true) ->
-                                        DocTypeIds.MARKDOWN
-                                    event.title.endsWith(".mdld", ignoreCase = true) ->
-                                        DocTypeIds.MARKDOWN_LD
-                                    else -> event.docTypeId
+                                if (event.docTypeId != DocTypeIds.MARKDOWN_LD) {
+                                    event.docTypeId
+                                } else {
+                                    extMatch?.docTypeId ?: event.docTypeId
                                 }
+                            val effectiveAdapter = stageRegistry.get(effectiveDocTypeId)
                             val effectiveTitle =
-                                when {
-                                    (event.title == "Untitled.mdld" || event.title == "Untitled") &&
-                                        effectiveDocTypeId == DocTypeIds.TEXT -> "Untitled.txt"
-                                    (event.title == "Untitled.mdld" || event.title == "Untitled") &&
-                                        effectiveDocTypeId == DocTypeIds.MARKDOWN -> "Untitled.md"
-                                    (event.title == "Untitled.mdld" || event.title == "Untitled") &&
-                                        effectiveDocTypeId == DocTypeIds.MARKDOWN_LD ->
-                                        "Untitled.mdld"
-                                    else -> event.title
+                                if (
+                                    event.title.startsWith("Untitled", ignoreCase = true) &&
+                                        (event.title == "Untitled.mdld" ||
+                                            event.title == "Untitled" ||
+                                            event.title == "Untitled.txt" ||
+                                            event.title == "Untitled.md")
+                                ) {
+                                    effectiveAdapter.defaultUntitledName
+                                } else {
+                                    event.title
                                 }
                             val newDoc =
                                 treeStore.createDocRef(

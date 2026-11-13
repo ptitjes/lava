@@ -4,14 +4,12 @@ import app.cash.sqldelight.db.SqlDriver
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry
+import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
-import io.github.ptitjes.lava.core.document.text.MdLdRichTextRope
-import io.github.ptitjes.lava.core.document.text.RichText
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
-import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
-import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.document.DocumentTypeHandler
+import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
+import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.projection.DocumentContent
@@ -31,6 +29,9 @@ import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -41,9 +42,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 
 /**
  * Reactive unified projection pipeline that processes [TreeChangeEvent] and [DocumentChangeEvent]
@@ -60,12 +58,34 @@ public class ProjectionPipeline(
     public val projectionDriver: SqlDriver? = null,
     public val peerId: String = "peer-default",
     public val userId: String = peerId,
+    private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
+        io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
     public val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
 ) : AutoCloseable {
 
     @Inject
+    public constructor(
+        store: DurableStore,
+        treeStore: TreeStore,
+        documentStore: DocumentStore,
+        projectionDriver: SqlDriver?,
+        peerId: String,
+        typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(
+        store = store,
+        treeStore = treeStore,
+        documentStore = documentStore,
+        projectionDriver = projectionDriver,
+        peerId = peerId,
+        userId = peerId,
+        typeRegistry = typeRegistry,
+        dispatcher = dispatcher,
+        sqliteDispatcher = defaultSqliteDispatcher,
+    )
+
     public constructor(
         store: DurableStore,
         treeStore: TreeStore,
@@ -80,6 +100,7 @@ public class ProjectionPipeline(
         projectionDriver = projectionDriver,
         peerId = peerId,
         userId = peerId,
+        typeRegistry = io.github.ptitjes.lava.core.document.DefaultDocumentTypeRegistry.INSTANCE,
         dispatcher = dispatcher,
         sqliteDispatcher = defaultSqliteDispatcher,
     )
@@ -472,31 +493,6 @@ public class ProjectionPipeline(
         val primaryComment: String?,
     )
 
-    private fun extractPrimaryMetadataFromRope(rope: MdLdRichTextRope): ExtractedPrimaryMetadata {
-        var primarySubject: String? = null
-        var primaryType: String? = null
-        var primaryLabel: String? = null
-        var primaryComment: String? = null
-
-        fun inspectPayload(payload: MdLdPayload) {
-            if (primarySubject == null && payload.iri.isNotBlank()) primarySubject = payload.iri
-            if (primaryType == null && payload.classes.isNotEmpty())
-                primaryType = payload.classes.first()
-            if (primaryLabel == null && payload.label.isNotBlank()) primaryLabel = payload.label
-            if (primaryComment == null && payload.comment.isNotBlank())
-                primaryComment = payload.comment
-        }
-
-        for (block in rope.blocks) {
-            block.attributes.ld?.let(::inspectPayload)
-        }
-        for (span in rope.spans) {
-            val sem = span.payload as? MdLdSpan.Semantic ?: continue
-            inspectPayload(sem.payload)
-        }
-        return ExtractedPrimaryMetadata(primarySubject, primaryType, primaryLabel, primaryComment)
-    }
-
     /**
      * Queue hot-path document projection directly from [DocumentChangeEvent.ContentChanged] using
      * pre-extracted `plainText` and `quads` from the live rope when available.
@@ -509,46 +505,27 @@ public class ProjectionPipeline(
         val lamport = event.causalWatermark.toLong()
         val docTypeId = event.docTypeId
 
-        // If an active MdLdDocument exists in documentStore for docId, read directly from its live
-        // rope without re-parsing!
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
-        val liveMdLdDoc =
-            if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                liveDoc as? RichText<MdLdBlock, MdLdSpan>
-            } else null
-
-        val (ftsContent, quads, meta) =
-            if (liveMdLdDoc != null) {
-                val rope = liveMdLdDoc.currentRope
-                val qs =
-                    if (event.quads.isNotEmpty()) event.quads
-                    else QuadExtractor.extractQuads(rope, docId)
-                Triple(rope.text(), qs, extractPrimaryMetadataFromRope(rope))
-            } else if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                if (event.quads.isNotEmpty()) {
-                    val firstSubj = event.quads.firstOrNull()?.subject
-                    val firstType =
-                        event.quads.firstOrNull { it.predicate == QuadExtractor.RDF_TYPE }?.obj
-                    Triple(
-                        event.plainText,
-                        event.quads,
-                        ExtractedPrimaryMetadata(firstSubj, firstType, null, null),
-                    )
-                } else {
-                    val parsed = MDLDCodec.parse(peerId, event.markdownText)
-                    val rope = parsed.currentRope
-                    Triple(
-                        rope.text(),
-                        QuadExtractor.extractQuads(rope, docId),
-                        extractPrimaryMetadataFromRope(rope),
-                    )
-                }
+        val handler =
+            typeRegistry.get(docTypeId)
+                as
+                DocumentTypeHandler<
+                    Document<
+                        *,
+                        out TextRope<*>,
+                        *,
+                    >,
+                >
+        val projData =
+            if (liveDoc != null) {
+                handler.extractProjection(docId, liveDoc, event.quads)
             } else {
-                Triple(
-                    event.plainText,
-                    emptyList(),
-                    ExtractedPrimaryMetadata(null, null, null, null),
+                handler.extractProjectionFromText(
+                    docId,
+                    event.markdownText.ifBlank { event.plainText },
+                    event.quads,
+                    peerId,
                 )
             }
 
@@ -561,9 +538,15 @@ public class ProjectionPipeline(
             docId = docId,
             rootId = resolvedRootId,
             title = resolvedTitle,
-            ftsContent = ftsContent,
-            quads = quads,
-            meta = meta,
+            ftsContent = projData.ftsContent,
+            quads = projData.quads,
+            meta =
+                ExtractedPrimaryMetadata(
+                    primarySubject = projData.primarySubject,
+                    primaryType = projData.primaryType,
+                    primaryLabel = projData.primaryLabel,
+                    primaryComment = projData.primaryComment,
+                ),
             lamport = lamport,
             docTypeId = docTypeId,
         )
@@ -584,29 +567,21 @@ public class ProjectionPipeline(
         if (isClosed) return
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
-        val liveMdLdDoc =
-            if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                liveDoc as? RichText<MdLdBlock, MdLdSpan>
-            } else null
-
-        val (ftsContent, quads, meta) =
-            if (liveMdLdDoc != null) {
-                val rope = liveMdLdDoc.currentRope
-                Triple(
-                    rope.text(),
-                    QuadExtractor.extractQuads(rope, docId),
-                    extractPrimaryMetadataFromRope(rope),
-                )
-            } else if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                val parsed = MDLDCodec.parse(peerId, text)
-                val rope = parsed.currentRope
-                Triple(
-                    rope.text(),
-                    QuadExtractor.extractQuads(rope, docId),
-                    extractPrimaryMetadataFromRope(rope),
-                )
+        val handler =
+            typeRegistry.get(docTypeId)
+                as
+                DocumentTypeHandler<
+                    Document<
+                        *,
+                        out TextRope<*>,
+                        *,
+                    >,
+                >
+        val projData =
+            if (liveDoc != null) {
+                handler.extractProjection(docId, liveDoc)
             } else {
-                Triple(text, emptyList<Quad>(), ExtractedPrimaryMetadata(null, null, null, null))
+                handler.extractProjectionFromText(docId, text, emptyList(), peerId)
             }
 
         val inMem = inMemoryDocs.load()[docId]
@@ -618,9 +593,15 @@ public class ProjectionPipeline(
             docId = docId,
             rootId = resolvedRootId,
             title = resolvedTitle,
-            ftsContent = ftsContent,
-            quads = quads,
-            meta = meta,
+            ftsContent = projData.ftsContent,
+            quads = projData.quads,
+            meta =
+                ExtractedPrimaryMetadata(
+                    primarySubject = projData.primarySubject,
+                    primaryType = projData.primaryType,
+                    primaryLabel = projData.primaryLabel,
+                    primaryComment = projData.primaryComment,
+                ),
             lamport = lamport,
             docTypeId = docTypeId,
         )
@@ -713,34 +694,35 @@ public class ProjectionPipeline(
         if (isClosed) return
         val liveDoc = documentStore.peekDocument(docId)
         @Suppress("UNCHECKED_CAST")
-        val liveMdLdDoc =
-            if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                liveDoc as? RichText<MdLdBlock, MdLdSpan>
-            } else null
-
-        val (ftsContent, quads, meta) =
-            if (liveMdLdDoc != null) {
-                val rope = liveMdLdDoc.currentRope
-                Triple(
-                    rope.text(),
-                    QuadExtractor.extractQuads(rope, docId),
-                    extractPrimaryMetadataFromRope(rope),
-                )
-            } else if (docTypeId == DocTypeIds.MARKDOWN_LD) {
+        val handler =
+            typeRegistry.get(docTypeId)
+                as
+                DocumentTypeHandler<
+                    Document<
+                        *,
+                        out TextRope<*>,
+                        *,
+                    >,
+                >
+        val projData =
+            if (liveDoc != null) {
+                handler.extractProjection(docId, liveDoc)
+            } else {
                 val rawText =
                     runSuspendCatching { documentStore.readDocumentText(docId) }
                         .getOrNull()
                         ?.ifEmpty { null } ?: text
-                val parsed = MDLDCodec.parse(peerId, rawText)
-                val rope = parsed.currentRope
-                Triple(
-                    rope.text(),
-                    QuadExtractor.extractQuads(rope, docId),
-                    extractPrimaryMetadataFromRope(rope),
-                )
-            } else {
-                Triple(text, emptyList<Quad>(), ExtractedPrimaryMetadata(null, null, null, null))
+                handler.extractProjectionFromText(docId, rawText, emptyList(), peerId)
             }
+        val ftsContent = projData.ftsContent
+        val quads = projData.quads
+        val meta =
+            ExtractedPrimaryMetadata(
+                primarySubject = projData.primarySubject,
+                primaryType = projData.primaryType,
+                primaryLabel = projData.primaryLabel,
+                primaryComment = projData.primaryComment,
+            )
 
         inMemoryDocs.update { current ->
             current +
@@ -869,49 +851,36 @@ public class ProjectionPipeline(
 
                 val liveDoc = documentStore.peekDocument(docId)
                 @Suppress("UNCHECKED_CAST")
-                val liveMdLdDoc =
-                    if (docTypeId == DocTypeIds.MARKDOWN_LD) {
-                        liveDoc as? RichText<MdLdBlock, MdLdSpan>
-                    } else null
-
-                val (ftsText, quads, primaryMeta) =
-                    when {
-                        liveMdLdDoc != null -> {
-                            val rope = liveMdLdDoc.currentRope
-                            Triple(
-                                rope.text(),
-                                QuadExtractor.extractQuads(rope, docId),
-                                extractPrimaryMetadataFromRope(rope),
-                            )
-                        }
-                        docTypeId == DocTypeIds.MARKDOWN_LD -> {
-                            val rawText =
-                                store.read(DurableStoreKeys.docText(docId))?.decodeToString()
-                                    ?: documentStore.readDocumentText(docId)
-                            val parsed = MDLDCodec.parse(peerId, rawText)
-                            val rope = parsed.currentRope
-                            Triple(
-                                rope.text(),
-                                QuadExtractor.extractQuads(rope, docId),
-                                extractPrimaryMetadataFromRope(rope),
-                            )
-                        }
-                        loadedDoc != null -> {
-                            Triple(
-                                loadedDoc.currentRope.text(),
-                                emptyList(),
-                                ExtractedPrimaryMetadata(null, null, null, null),
-                            )
-                        }
-                        else -> {
-                            val raw = documentStore.readDocumentText(docId)
-                            Triple(
-                                raw,
-                                emptyList(),
-                                ExtractedPrimaryMetadata(null, null, null, null),
-                            )
-                        }
+                val handler =
+                    typeRegistry.get(docTypeId)
+                        as
+                        DocumentTypeHandler<
+                            Document<
+                                *,
+                                out TextRope<*>,
+                                *,
+                            >,
+                        >
+                val projData =
+                    if (liveDoc != null) {
+                        handler.extractProjection(docId, liveDoc)
+                    } else if (loadedDoc != null) {
+                        handler.extractProjection(docId, loadedDoc)
+                    } else {
+                        val rawText =
+                            store.read(DurableStoreKeys.docText(docId))?.decodeToString()
+                                ?: documentStore.readDocumentText(docId)
+                        handler.extractProjectionFromText(docId, rawText, emptyList(), peerId)
                     }
+                val ftsText = projData.ftsContent
+                val quads = projData.quads
+                val primaryMeta =
+                    ExtractedPrimaryMetadata(
+                        primarySubject = projData.primarySubject,
+                        primaryType = projData.primaryType,
+                        primaryLabel = projData.primaryLabel,
+                        primaryComment = projData.primaryComment,
+                    )
 
                 if (driver != null) {
                     val docStateHash =
@@ -1060,14 +1029,18 @@ public class ProjectionPipeline(
                     }
                 }
 
-                val text =
-                    when {
-                        docTypeId == DocTypeIds.MARKDOWN_LD && doc is RichText<*, *> -> {
-                            @Suppress("UNCHECKED_CAST")
-                            MDLDCodec.serialize((doc as MdLdRichText).currentRope)
-                        }
-                        else -> doc.currentRope.text()
-                    }
+                @Suppress("UNCHECKED_CAST")
+                val handler =
+                    typeRegistry.get(docTypeId)
+                        as
+                        DocumentTypeHandler<
+                            Document<
+                                *,
+                                out TextRope<*>,
+                                *,
+                            >,
+                        >
+                val text = handler.serializeToText(doc)
                 projectDocument(
                     docId = docId,
                     rootId = rootId,
