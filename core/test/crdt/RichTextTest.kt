@@ -423,12 +423,12 @@ val RichTextTest by testSuite {
             assertEquals(1, ropeRevived.spans.size)
             assertEquals(setOf("bold", "italic"), state.spanAttribute(SpanId("s1"))?.tags)
 
-            // Insert block break ('\n' + BlockMarker) and updateBlock
+            // Insert block break (BlockBreak) and updateBlock
             val headingAttr = BlockAttributes.heading(2, lamport = 10L, replicaId = replica)
             val res8 = state.insertBlockBreak(replica, state.entityCount, headingAttr)
             assertEquals(state.piece(res8.patch.delta), res8.state)
             state = res8.state
-            val (newBlockId, _, markerId) = res8.value
+            val newBlockId = res8.value
             assertEquals(headingAttr, state.blockAttribute(newBlockId))
 
             val updatedBlockAttr = BlockAttributes.heading(3, lamport = 11L, replicaId = replica)
@@ -437,12 +437,12 @@ val RichTextTest by testSuite {
             state = res9.state
             assertEquals(updatedBlockAttr, state.blockAttribute(newBlockId))
 
-            val res10 = state.deleteBlockBreak(replica, newBlockId, markerId)
+            val res10 = state.deleteBlockBreak(replica, newBlockId)
             assertEquals(state.piece(res10.patch.delta), res10.state)
             state = res10.state
             assertEquals(1, BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT).blockCount)
 
-            val res11 = state.undeleteBlockBreak(replica, newBlockId, markerId)
+            val res11 = state.undeleteBlockBreak(replica, newBlockId)
             assertEquals(state.piece(res11.patch.delta), res11.state)
             state = res11.state
             assertEquals(2, BTreeRichTextRope.fromCrdt(state, BlockAttributes.DEFAULT).blockCount)
@@ -1526,7 +1526,7 @@ val RichTextTest by testSuite {
                 BlockAttributes.paragraph(lamport = 2L, replicaId = peerA),
             )
             crdt = splitRes.state
-            val (splitBlockId, _, splitMarkerId) = splitRes.value
+            val splitBlockId = splitRes.value
 
             assertEquals(1, BTreeRichTextRope.fromCrdt(crdt, BlockAttributes.DEFAULT).spans.size)
             assertNotNull(crdt.spanAttributes[SpanId("span-beautiful")])
@@ -1535,7 +1535,7 @@ val RichTextTest by testSuite {
 
             // Delete the anchor pair and the split block break
             crdt = crdt.deleteAnchorPair(peerA, SpanId("span-beautiful")).state
-            crdt = crdt.deleteBlockBreak(peerA, splitBlockId, splitMarkerId).state
+            crdt = crdt.deleteBlockBreak(peerA, splitBlockId).state
             assertEquals(0, BTreeRichTextRope.fromCrdt(crdt, BlockAttributes.DEFAULT).spans.size)
             // Attributes still present before compaction
             assertNotNull(crdt.spanAttributes[SpanId("span-beautiful")])
@@ -1598,13 +1598,13 @@ val RichTextTest by testSuite {
             docA = docA.insertAnchorPair(peerA, SpanId("span-text"), 9, 13, StylePayload("text-style"), ExpandBehavior.Both).state
             val splitRes = docA.insertBlockBreak(peerA, docA.entityCount, BlockAttributes.heading(2, lamport = 5L, replicaId = peerA))
             docA = splitRes.state
-            val (splitBlockId, _, splitMarkerId) = splitRes.value
+            val splitBlockId = splitRes.value
 
             // Peer B starts from the same uncompacted state before deletions
             var docB = docA
 
             // Peer A deletes block break, span, and "Text", then compacts
-            docA = docA.deleteBlockBreak(peerA, splitBlockId, splitMarkerId).state
+            docA = docA.deleteBlockBreak(peerA, splitBlockId).state
             docA = docA.deleteAnchorPair(peerA, SpanId("span-text")).state
             for (i in 9 until 13) {
                 docA = docA.deleteById(peerA, charIds[i]).state
@@ -1614,7 +1614,7 @@ val RichTextTest by testSuite {
             assertNotNull(compactedA)
 
             // Peer B deletes the same items without compacting
-            docB = docB.deleteBlockBreak(peerB, splitBlockId, splitMarkerId).state
+            docB = docB.deleteBlockBreak(peerB, splitBlockId).state
             docB = docB.deleteAnchorPair(peerB, SpanId("span-text")).state
             for (i in 9 until 13) {
                 docB = docB.deleteById(peerB, charIds[i]).state
@@ -1651,8 +1651,8 @@ val RichTextTest by testSuite {
                 val ids = insRes.value
                 val splitRes = crdt.insertBlockBreak(peerA, crdt.entityCount, BlockAttributes.heading(2, lamport = 1L, replicaId = peerA))
                 crdt = splitRes.state
-                val (splitBlockId, _, splitMarkerId) = splitRes.value
-                crdt = crdt.deleteBlockBreak(peerA, splitBlockId, splitMarkerId).state
+                val splitBlockId = splitRes.value
+                crdt = crdt.deleteBlockBreak(peerA, splitBlockId).state
                 for (i in 5 until 11) {
                     crdt = crdt.deleteById(peerA, ids[i]).state
                 }

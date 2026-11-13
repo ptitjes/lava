@@ -50,8 +50,12 @@ private class ReferenceRichTextModel<B, S>(
     fun text(): String {
         val sb = StringBuilder()
         for (e in entities) {
-            if (!e.deleted && e.item is RichTextItem.Text) {
-                sb.append(e.item.char)
+            if (!e.deleted) {
+                when (e.item) {
+                    is RichTextItem.Text -> sb.append(e.item.char)
+                    is RichTextItem.BlockBreak -> sb.append('\n')
+                    is RichTextItem.Anchor -> Unit
+                }
             }
         }
         return sb.toString()
@@ -79,7 +83,6 @@ private class ReferenceRichTextModel<B, S>(
         var currentStartLine = 0
         var charOffset = 0
         var lineOffset = 0
-        var lastNonDeleted: RichTextEntity? = null
 
         for (e in entities) {
             if (e.deleted) continue
@@ -90,31 +93,28 @@ private class ReferenceRichTextModel<B, S>(
                         lineOffset++
                     }
                 }
-                is RichTextItem.BlockMarker -> {
-                    val prev = lastNonDeleted
-                    if (prev != null && prev.item == RichTextItem.Text('\n')) {
-                        val endExclusiveChar = charOffset - 1
-                        val endInclusiveLine = lineOffset - 1
-                        result.add(
-                            RichBlockRange(
-                                id = currentId,
-                                blockIndex = currentBlockIdx,
-                                charRange = currentStartChar..<endExclusiveChar,
-                                lineRange = currentStartLine..endInclusiveLine,
-                                attributes = blockAttributes[currentId] ?: defaultBlockAttributes,
-                            ),
-                        )
-                        currentId = BlockId(prev.id)
-                        currentBlockIdx++
-                        currentStartChar = charOffset
-                        currentStartLine = lineOffset
-                    }
+                is RichTextItem.BlockBreak -> {
+                    charOffset++
+                    lineOffset++
+                    val endExclusiveChar = charOffset - 1
+                    val endInclusiveLine = lineOffset - 1
+                    result.add(
+                        RichBlockRange(
+                            id = currentId,
+                            blockIndex = currentBlockIdx,
+                            charRange = currentStartChar..<endExclusiveChar,
+                            lineRange = currentStartLine..endInclusiveLine,
+                            attributes = blockAttributes[currentId] ?: defaultBlockAttributes,
+                        ),
+                    )
+                    currentId = BlockId(e.id)
+                    currentBlockIdx++
+                    currentStartChar = charOffset
+                    currentStartLine = lineOffset
                 }
                 is RichTextItem.Anchor -> Unit
             }
-            lastNonDeleted = e
         }
-
         result.add(
             RichBlockRange(
                 id = currentId,
@@ -137,8 +137,7 @@ private class ReferenceRichTextModel<B, S>(
         for ((idx, e) in entities.withIndex()) {
             if (e.deleted) continue
             when (val item = e.item) {
-                is RichTextItem.Text -> charOffset++
-                is RichTextItem.BlockMarker -> Unit
+                is RichTextItem.Text, is RichTextItem.BlockBreak -> charOffset++
                 is RichTextItem.Anchor -> {
                     val info = AnchorInfo(idx, charOffset, e.id, item.expand)
                     when (item.type) {
@@ -234,20 +233,20 @@ val RichTextRopeTest by testSuite {
         }
     }
 
-    testSuite("Block boundary tracking: bare newline vs newline + BlockMarker") {
+    testSuite("Block boundary tracking: bare newline vs BlockBreak") {
         val peer = ReplicaId("peer-a")
 
-        test("distinguishes block-splitting newline + BlockMarker from intra-block bare newlines.") {
+        test("distinguishes block-splitting BlockBreak from intra-block bare newlines.") {
             // Construct document:
             // Block 0 (HEAD, heading): "Title" (chars 0..<5, line 0..0)
-            // '\n' (id = nl1, char 5) + BlockMarker -> splits to Block 1 (id = BlockId(nl1), codeblock)
+            // BlockBreak (id = brk1, char 5) -> splits to Block 1 (id = BlockId(brk1), codeblock)
             // Block 1 (codeblock): "val x = 1\nval y = 2\nreturn x + y"
             //   - Line 1: "val x = 1" (chars 6..<15)
             //   - bare '\n' (char 15) -> intra-block newline!
             //   - Line 2: "val y = 2" (chars 16..<25)
             //   - bare '\n' (char 25) -> intra-block newline!
             //   - Line 3: "return x + y" (chars 26..<38)
-            // '\n' (id = nl2, char 38) + BlockMarker -> splits to Block 2 (id = BlockId(nl2), paragraph)
+            // BlockBreak (id = brk2, char 38) -> splits to Block 2 (id = BlockId(brk2), paragraph)
             // Block 2 (paragraph): "Footer" (chars 39..<45, line 4..4)
 
             var seq = Fugue.empty<RichTextItem>()
@@ -262,10 +261,9 @@ val RichTextRopeTest by testSuite {
                 return ids
             }
             fun appendBlockSplit(): FugueId {
-                val (s1, nlOp) = seq.insertAt(peer, entityIdx++, RichTextItem.Text('\n'))
-                val (s2, _) = s1.insertAt(peer, entityIdx++, RichTextItem.BlockMarker)
-                seq = s2
-                return nlOp.id
+                val (s1, brkOp) = seq.insertAt(peer, entityIdx++, RichTextItem.BlockBreak)
+                seq = s1
+                return brkOp.id
             }
 
             appendText("Title")
@@ -295,7 +293,7 @@ val RichTextRopeTest by testSuite {
             assertEquals(expectedText, rope.text())
             assertEquals(45, rope.length)
             assertEquals(5, rope.lineCount) // 5 lines total (4 newlines)
-            assertEquals(3, rope.blockCount) // only 3 blocks (2 active BlockMarkers)
+            assertEquals(3, rope.blockCount) // only 3 blocks (2 BlockBreaks)
 
             val blocks = rope.blocks
             assertEquals(3, blocks.size)
@@ -362,17 +360,15 @@ val RichTextRopeTest by testSuite {
             }
         }
 
-        test("treats BlockMarker as inactive when its preceding newline is tombstoned and reactivates on undelete.") {
-            // "First\n" + BlockMarker + "Second"
+        test("tombstoning a BlockBreak merges blocks and reactivates on undelete.") {
+            // "First" + BlockBreak + "Second"
             var seq = Fugue.empty<RichTextItem>()
             var idx = 0
             for (ch in "First") {
                 seq = seq.insertAt(peer, idx++, RichTextItem.Text(ch)).first
             }
-            val (seqAfterNl, nlOp) = seq.insertAt(peer, idx++, RichTextItem.Text('\n'))
-            seq = seqAfterNl
-            val (seqAfterMarker, markerOp) = seq.insertAt(peer, idx++, RichTextItem.BlockMarker)
-            seq = seqAfterMarker
+            val (seqAfterBreak, breakOp) = seq.insertAt(peer, idx++, RichTextItem.BlockBreak)
+            seq = seqAfterBreak
             for (ch in "Second") {
                 seq = seq.insertAt(peer, idx++, RichTextItem.Text(ch)).first
             }
@@ -381,10 +377,10 @@ val RichTextRopeTest by testSuite {
             val bSplit = TestBlockAttr("p1")
             val blockAttrs = mapOf(
                 BlockId.HEAD to bHead,
-                BlockId(nlOp.id) to bSplit,
+                BlockId(breakOp.id) to bSplit,
             )
 
-            // 1. Both '\n' and BlockMarker are non-deleted -> 2 blocks
+            // 1. BlockBreak is non-deleted -> 2 blocks
             val ropeActive = BTreeRichTextRope.fromBaseAndDeletions<TestBlockAttr, TestSpanAttr>(
                 baseSequence = seq,
                 deletions = ReversibleDeletions.empty(),
@@ -396,15 +392,15 @@ val RichTextRopeTest by testSuite {
             assertEquals("First\nSecond", ropeActive.text())
             assertEquals(2, ropeActive.lineCount)
             assertEquals(2, ropeActive.blockCount)
-            assertNotNull(ropeActive.blockById(BlockId(nlOp.id)))
+            assertNotNull(ropeActive.blockById(BlockId(breakOp.id)))
 
-            // 2. Tombstone the '\n' while leaving BlockMarker non-deleted (e.g., concurrent or partial delete)
-            val ropeNlDeleted = ropeActive.setEntityDeleted(nlOp.id, true)
-            ropeNlDeleted.checkInvariants()
-            assertEquals("FirstSecond", ropeNlDeleted.text())
-            assertEquals(1, ropeNlDeleted.lineCount)
-            assertEquals(1, ropeNlDeleted.blockCount) // BlockMarker is now inactive!
-            assertNull(ropeNlDeleted.blockById(BlockId(nlOp.id)))
+            // 2. Tombstone the BlockBreak
+            val ropeBreakDeleted = ropeActive.setEntityDeleted(breakOp.id, true)
+            ropeBreakDeleted.checkInvariants()
+            assertEquals("FirstSecond", ropeBreakDeleted.text())
+            assertEquals(1, ropeBreakDeleted.lineCount)
+            assertEquals(1, ropeBreakDeleted.blockCount)
+            assertNull(ropeBreakDeleted.blockById(BlockId(breakOp.id)))
             assertEquals(
                 listOf(
                     RichBlockRange(
@@ -415,69 +411,42 @@ val RichTextRopeTest by testSuite {
                         attributes = bHead,
                     ),
                 ),
-                ropeNlDeleted.blocks,
+                ropeBreakDeleted.blocks,
             )
 
-            // Verify fresh bottom-up rebuild with deleted '\n' also produces 1 block
-            val delsNlOnly = ReversibleDeletions.of(nlOp.id, peer, deleted = true, lamport = 1L)
-            val ropeRebuiltNlDeleted = BTreeRichTextRope.fromBaseAndDeletions<TestBlockAttr, TestSpanAttr>(
+            // Verify fresh bottom-up rebuild with deleted BlockBreak also produces 1 block
+            val delsBreakOnly = ReversibleDeletions.of(breakOp.id, peer, deleted = true, lamport = 1L)
+            val ropeRebuiltBreakDeleted = BTreeRichTextRope.fromBaseAndDeletions<TestBlockAttr, TestSpanAttr>(
                 baseSequence = seq,
-                deletions = delsNlOnly,
+                deletions = delsBreakOnly,
                 defaultBlockAttributes = bHead,
                 blockAttributes = blockAttrs,
                 minDegree = 2,
             )
-            ropeRebuiltNlDeleted.checkInvariants()
-            assertEquals(1, ropeRebuiltNlDeleted.blockCount)
-            assertEquals(ropeNlDeleted.blocks, ropeRebuiltNlDeleted.blocks)
+            ropeRebuiltBreakDeleted.checkInvariants()
+            assertEquals(1, ropeRebuiltBreakDeleted.blockCount)
+            assertEquals(ropeBreakDeleted.blocks, ropeRebuiltBreakDeleted.blocks)
 
-            // 3. Undelete the '\n' -> BlockMarker automatically reactivates!
-            val ropeRevived = ropeNlDeleted.setEntityDeleted(nlOp.id, false)
+            // 3. Undelete the BlockBreak -> splits back into 2 blocks
+            val ropeRevived = ropeBreakDeleted.setEntityDeleted(breakOp.id, false)
             ropeRevived.checkInvariants()
             assertEquals("First\nSecond", ropeRevived.text())
             assertEquals(2, ropeRevived.lineCount)
             assertEquals(2, ropeRevived.blockCount)
             assertEquals(ropeActive.blocks, ropeRevived.blocks)
-
-            // 4. Tombstone the BlockMarker while leaving '\n' non-deleted -> '\n' becomes an intra-block bare newline!
-            val ropeMarkerDeleted = ropeRevived.setEntityDeleted(markerOp.id, true)
-            ropeMarkerDeleted.checkInvariants()
-            assertEquals("First\nSecond", ropeMarkerDeleted.text())
-            assertEquals(2, ropeMarkerDeleted.lineCount) // Still 2 lines!
-            assertEquals(1, ropeMarkerDeleted.blockCount) // Only 1 block covering lines 0..1!
-            assertNull(ropeMarkerDeleted.blockById(BlockId(nlOp.id)))
-            assertEquals(
-                listOf(
-                    RichBlockRange(
-                        id = BlockId.HEAD,
-                        blockIndex = 0,
-                        charRange = 0..<12,
-                        lineRange = 0..1,
-                        attributes = bHead,
-                    ),
-                ),
-                ropeMarkerDeleted.blocks,
-            )
-
-            // 5. Undelete the BlockMarker -> splits back into 2 blocks
-            val ropeMarkerRevived = ropeMarkerDeleted.setEntityDeleted(markerOp.id, false)
-            ropeMarkerRevived.checkInvariants()
-            assertEquals(2, ropeMarkerRevived.blockCount)
-            assertEquals(ropeActive.blocks, ropeMarkerRevived.blocks)
         }
     }
 
-    testSuite("Peritext entity-index resolution and BlockMarker stepping") {
+    testSuite("Peritext entity-index resolution") {
         val peer = ReplicaId("peer-a")
 
-        test("always steps past active BlockMarker after newline for character and span anchor insertions.") {
-            // Sequence: [0: 'A', 1: '\n', 2: BlockMarker, 3: 'B']
+        test("resolves insertion points for character and span anchor insertions across BlockBreak.") {
+            // Sequence: [0: 'A', 1: BlockBreak, 2: 'B']
             var seq = Fugue.empty<RichTextItem>()
             seq = seq.insertAt(peer, 0, RichTextItem.Text('A')).first
-            val (seq1, nlOp) = seq.insertAt(peer, 1, RichTextItem.Text('\n'))
+            val (seq1, breakOp) = seq.insertAt(peer, 1, RichTextItem.BlockBreak)
             seq = seq1
-            seq = seq.insertAt(peer, 2, RichTextItem.BlockMarker).first
-            seq = seq.insertAt(peer, 3, RichTextItem.Text('B')).first
+            seq = seq.insertAt(peer, 2, RichTextItem.Text('B')).first
 
             val rope = BTreeRichTextRope.fromBaseAndDeletions<NoBlock, TestSpanAttr>(
                 baseSequence = seq,
@@ -493,27 +462,27 @@ val RichTextRopeTest by testSuite {
             assertEquals(Position(0, 1), rope.indexToPosition(1))
             assertEquals(Position(1, 0), rope.indexToPosition(2))
 
-            // Inserting at index 1 (end of block 0, before '\n') resolves to entityIndex 1 (immediately after 'A')
+            // Inserting at index 1 (end of block 0, before BlockBreak) resolves to entityIndex 1 (immediately after 'A')
             assertEquals(1, rope.resolveInsertEntityIndex(1, CaretBias.Right))
             assertEquals(1, rope.resolveInsertEntityIndex(1, CaretBias.Left))
             assertEquals(1, rope.resolveInsertEntityIndex(Position(0, 1), CaretBias.Right))
 
-            // Inserting at index 2 / Position(1, 0) (start of block 1, after '\n') MUST step past BlockMarker at entityIndex 2 -> returns 3!
-            assertEquals(3, rope.resolveInsertEntityIndex(2, CaretBias.Right))
-            assertEquals(3, rope.resolveInsertEntityIndex(2, CaretBias.Left))
-            assertEquals(3, rope.resolveInsertEntityIndex(Position(1, 0), CaretBias.Right))
-            assertEquals(3, rope.resolveInsertEntityIndex(Position(1, 0), CaretBias.Left))
+            // Inserting at index 2 / Position(1, 0) (start of block 1, after BlockBreak) -> returns 2!
+            assertEquals(2, rope.resolveInsertEntityIndex(2, CaretBias.Right))
+            assertEquals(2, rope.resolveInsertEntityIndex(2, CaretBias.Left))
+            assertEquals(2, rope.resolveInsertEntityIndex(Position(1, 0), CaretBias.Right))
+            assertEquals(2, rope.resolveInsertEntityIndex(Position(1, 0), CaretBias.Left))
 
-            // Span start and end anchors at index 2 / Position(1, 0) also step past BlockMarker -> entityIndex 3!
+            // Span start and end anchors at index 2 / Position(1, 0) -> entityIndex 2!
             for (expand in ExpandBehavior.entries) {
-                assertEquals(3, rope.resolveSpanStartEntityIndex(2, expand))
-                assertEquals(3, rope.resolveSpanStartEntityIndex(Position(1, 0), expand))
-                assertEquals(3, rope.resolveSpanEndEntityIndex(2, expand))
-                assertEquals(3, rope.resolveSpanEndEntityIndex(Position(1, 0), expand))
+                assertEquals(2, rope.resolveSpanStartEntityIndex(2, expand))
+                assertEquals(2, rope.resolveSpanStartEntityIndex(Position(1, 0), expand))
+                assertEquals(2, rope.resolveSpanEndEntityIndex(2, expand))
+                assertEquals(2, rope.resolveSpanEndEntityIndex(Position(1, 0), expand))
             }
-            assertEquals(3 to 4, rope.resolveSpanEntityRange(2..2, ExpandBehavior.Both))
+            assertEquals(2 to 3, rope.resolveSpanEntityRange(2..2, ExpandBehavior.Both))
 
-            // Verify that inserting a character at the resolved entityIndex 3 preserves BlockMarker adjacency to '\n'!
+            // Verify inserting a character at index 2
             val newCharId = FugueId(10L, peer, 10L)
             val updatedRope = rope.insertEntity(
                 entityIndex = rope.resolveInsertEntityIndex(Position(1, 0)),
@@ -523,7 +492,7 @@ val RichTextRopeTest by testSuite {
             updatedRope.checkInvariants()
             assertEquals("A\nXB", updatedRope.text())
             assertEquals(2, updatedRope.blockCount)
-            assertEquals(BlockId(nlOp.id), updatedRope.blockByIndex(1).id)
+            assertEquals(BlockId(breakOp.id), updatedRope.blockByIndex(1).id)
             assertEquals("XB", updatedRope.text(updatedRope.blockByIndex(1).charRange))
         }
 
@@ -637,19 +606,18 @@ val RichTextRopeTest by testSuite {
             }
         }
 
-        test("resolves Peritext boundary when newline + BlockMarker is immediately followed by a StartAnchor.") {
-            // Sequence: [0: 'A', 1: '\n', 2: BlockMarker, 3: Start(span, Both), 4: 'B', 5: End(span, Both)]
+        test("resolves Peritext boundary when BlockBreak is immediately followed by a StartAnchor.") {
+            // Sequence: [0: 'A', 1: BlockBreak, 2: Start(span, Both), 3: Start(spanNone, None), 4: 'B', 5: End(spanNone, None), 6: End(span, Both)]
             val spanBoth = SpanId("span-both")
             val spanNone = SpanId("span-none")
             var seq = Fugue.empty<RichTextItem>()
             seq = seq.insertAt(peer, 0, RichTextItem.Text('A')).first
-            seq = seq.insertAt(peer, 1, RichTextItem.Text('\n')).first
-            seq = seq.insertAt(peer, 2, RichTextItem.BlockMarker).first
-            seq = seq.insertAt(peer, 3, RichTextItem.Anchor(spanBoth, AnchorType.Start, ExpandBehavior.Both)).first
-            seq = seq.insertAt(peer, 4, RichTextItem.Anchor(spanNone, AnchorType.Start, ExpandBehavior.None)).first
-            seq = seq.insertAt(peer, 5, RichTextItem.Text('B')).first
-            seq = seq.insertAt(peer, 6, RichTextItem.Anchor(spanNone, AnchorType.End, ExpandBehavior.None)).first
-            seq = seq.insertAt(peer, 7, RichTextItem.Anchor(spanBoth, AnchorType.End, ExpandBehavior.Both)).first
+            seq = seq.insertAt(peer, 1, RichTextItem.BlockBreak).first
+            seq = seq.insertAt(peer, 2, RichTextItem.Anchor(spanBoth, AnchorType.Start, ExpandBehavior.Both)).first
+            seq = seq.insertAt(peer, 3, RichTextItem.Anchor(spanNone, AnchorType.Start, ExpandBehavior.None)).first
+            seq = seq.insertAt(peer, 4, RichTextItem.Text('B')).first
+            seq = seq.insertAt(peer, 5, RichTextItem.Anchor(spanNone, AnchorType.End, ExpandBehavior.None)).first
+            seq = seq.insertAt(peer, 6, RichTextItem.Anchor(spanBoth, AnchorType.End, ExpandBehavior.Both)).first
 
             val rope = BTreeRichTextRope.fromBaseAndDeletions(
                 baseSequence = seq,
@@ -663,9 +631,9 @@ val RichTextRopeTest by testSuite {
             rope.checkInvariants()
 
             // Typing at Position(1, 0) (char index 2, start of second block):
-            // Must step past BlockMarker (2) AND Start(spanBoth, Both) (3), but stop before Start(spanNone, None) (4) -> entityIndex 4!
+            // Must step past BlockBreak (1) AND Start(spanBoth, Both) (2), but stop before Start(spanNone, None) (3) -> entityIndex 3!
             val targetIdx = rope.resolveInsertEntityIndex(Position(1, 0), CaretBias.Right)
-            assertEquals(4, targetIdx)
+            assertEquals(3, targetIdx)
 
             val afterInsert = rope.insertEntity(targetIdx, FugueId(30L, peer, 30L), RichTextItem.Text('X'))
             afterInsert.checkInvariants()
@@ -702,9 +670,8 @@ val RichTextRopeTest by testSuite {
             }
             fun appendBlockSplit() {
                 val eIdx = rope.resolveInsertEntityIndex(rope.length)
-                val nlId = nextId()
-                rope = rope.insertEntity(eIdx, nlId, RichTextItem.Text('\n'))
-                rope = rope.insertEntity(eIdx + 1, nextId(), RichTextItem.BlockMarker)
+                val breakId = nextId()
+                rope = rope.insertEntity(eIdx, breakId, RichTextItem.BlockBreak)
             }
             fun addSpan(spanId: SpanId, startChar: Int, endChar: Int, style: String, expand: ExpandBehavior = ExpandBehavior.Both) {
                 val endEIdx = rope.resolveSpanEndEntityIndex(endChar, expand)
@@ -801,27 +768,17 @@ val RichTextRopeTest by testSuite {
                         } else {
                             rope.resolveInsertEntityIndex(charIdx, bias)
                         }
-                        // Verify never wedged between a non-deleted '\n' and its non-deleted BlockMarker!
-                        if (entityIdx < rope.entityCount) {
-                            val nextEntity = rope.tree[entityIdx]
-                            assertFalse(
-                                nextEntity.isActiveBlockMarker,
-                                "Peritext resolver returned entityIndex $entityIdx before an active BlockMarker at step $step",
-                            )
-                        }
                         val ch = if (rng.nextInt(8) == 0) '\n' else ('a' + rng.nextInt(26))
                         rope = rope.insertEntity(entityIdx, nextId(), RichTextItem.Text(ch))
                     }
-                    // 15%: split block ('\n' + BlockMarker)
+                    // 15%: split block (BlockBreak)
                     choice < 50 -> {
                         val charIdx = if (rope.length == 0) 0 else rng.nextInt(rope.length + 1)
                         val entityIdx = rope.resolveInsertEntityIndex(charIdx)
-                        val nlId = nextId()
-                        val markerId = nextId()
-                        rope = rope.insertEntity(entityIdx, nlId, RichTextItem.Text('\n'))
-                        rope = rope.insertEntity(entityIdx + 1, markerId, RichTextItem.BlockMarker)
+                        val breakId = nextId()
+                        rope = rope.insertEntity(entityIdx, breakId, RichTextItem.BlockBreak)
                         rope = rope.withBlockAttributes(
-                            BlockId(nlId),
+                            BlockId(breakId),
                             TestBlockAttr(kind = "b-$step", level = rng.nextInt(1, 4)),
                         )
                     }
@@ -834,9 +791,6 @@ val RichTextRopeTest by testSuite {
                         spanIds.add(spanId)
 
                         val endEIdx = rope.resolveSpanEndEntityIndex(b, expand)
-                        if (endEIdx < rope.entityCount) {
-                            assertFalse(rope.tree[endEIdx].isActiveBlockMarker)
-                        }
                         rope = rope.insertEntity(
                             endEIdx,
                             nextId(),
@@ -844,9 +798,6 @@ val RichTextRopeTest by testSuite {
                         )
 
                         val startEIdx = rope.resolveSpanStartEntityIndex(a, expand)
-                        if (startEIdx < rope.entityCount) {
-                            assertFalse(rope.tree[startEIdx].isActiveBlockMarker)
-                        }
                         rope = rope.insertEntity(
                             startEIdx,
                             nextId(),
@@ -854,7 +805,7 @@ val RichTextRopeTest by testSuite {
                         )
                         rope = rope.withSpanAttributes(spanId, TestSpanAttr("style-$step"))
                     }
-                    // 20%: toggle deletion of a random entity (Text, BlockMarker, or Anchor)
+                    // 20%: toggle deletion of a random entity (Text, BlockBreak, or Anchor)
                     choice < 85 -> {
                         val targetEntityIdx = rng.nextInt(rope.entityCount)
                         val entity = rope.tree[targetEntityIdx]
@@ -941,20 +892,18 @@ val RichTextRopeTest by testSuite {
             fun nextId(): FugueId = FugueId(nextLamport, rId, nextLamport++)
 
             rope = rope.insertEntity(0, nextId(), RichTextItem.Text('A'))
-            val nl1 = nextId()
-            rope = rope.insertEntity(1, nl1, RichTextItem.Text('\n'))
-            val marker1 = nextId()
-            rope = rope.insertEntity(2, marker1, RichTextItem.BlockMarker)
-            rope = rope.insertEntity(3, nextId(), RichTextItem.Text('B'))
+            val brk1 = nextId()
+            rope = rope.insertEntity(1, brk1, RichTextItem.BlockBreak)
+            rope = rope.insertEntity(2, nextId(), RichTextItem.Text('B'))
 
             assertEquals(2, rope.blockCount)
             val blocks1 = rope.blocks
             val blocks2 = rope.blocks
             assertSame(blocks1, blocks2)
-            assertEquals(setOf(BlockId.HEAD, BlockId(nl1)), rope.blockIds)
+            assertEquals(setOf(BlockId.HEAD, BlockId(brk1)), rope.blockIds)
 
             // Mutating rope yields a new snapshot with distinct cached blocks
-            val newRope = rope.insertEntity(4, nextId(), RichTextItem.Text('C'))
+            val newRope = rope.insertEntity(3, nextId(), RichTextItem.Text('C'))
             assertFalse(rope === newRope)
             val blocks3 = newRope.blocks
             assertSame(blocks3, newRope.blocks)

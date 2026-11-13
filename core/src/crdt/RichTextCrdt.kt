@@ -79,15 +79,17 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     private fun nextLamport(): Long = maxLamport() + 1L
 
     /**
-     * Return visible text content as a [String] (derived from non-deleted [RichTextItem.Text]
-     * items).
+     * Return visible text content as a [String] (derived from non-deleted [RichTextItem.Text] and
+     * [RichTextItem.BlockBreak] items).
      */
     public fun text(): String {
         if (baseSequence.size == 0) return ""
         val sb = StringBuilder()
         for (item in fugue.toList()) {
-            if (item is RichTextItem.Text) {
-                sb.append(item.char)
+            when (item) {
+                is RichTextItem.Text -> sb.append(item.char)
+                is RichTextItem.BlockBreak -> sb.append('\n')
+                is RichTextItem.Anchor -> Unit
             }
         }
         return sb.toString()
@@ -101,7 +103,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
             for (op in baseSequence.operations()) {
                 if (
                     op is FugueOp.Insert<RichTextItem> &&
-                        op.value is RichTextItem.Text &&
+                        (op.value is RichTextItem.Text || op.value is RichTextItem.BlockBreak) &&
                         !deletions.isDeleted(op.id)
                 ) {
                     count++
@@ -221,42 +223,35 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
     }
 
     /**
-     * Insert a block-splitting `\n` character followed immediately by a [RichTextItem.BlockMarker]
-     * (`leftOrigin = newlineId`) at `baseSequence` [entityIndex], and record [newBlockAttributes]
-     * under `BlockId(newlineId)` in [blockAttributes].
+     * Insert a block-splitting [RichTextItem.BlockBreak] entity at `baseSequence` [entityIndex],
+     * and record [newBlockAttributes] under `BlockId(id)` in [blockAttributes].
      *
-     * @return [EditResult] whose value is `Triple(BlockId(newlineId), newlineId, markerId)`
+     * @return [EditResult] whose value is `BlockId(id)`
      */
     public fun insertBlockBreak(
         replicaId: ReplicaId,
         entityIndex: Int,
         newBlockAttributes: Block,
-    ): EditResult<RichTextCrdt<Block, Span>, Triple<BlockId, FugueId, FugueId>> {
+    ): EditResult<RichTextCrdt<Block, Span>, BlockId> {
         require(entityIndex in 0..baseSequence.size) {
             "Entity index $entityIndex out of bounds for baseSequence size ${baseSequence.size}"
         }
-        val (fugueAfterNl, nlOp) =
+        val (newFugue, insertOp) =
             fugue.insertAt(
                 replicaId = replicaId,
                 entityIndex = entityIndex,
-                value = RichTextItem.Text('\n'),
+                value = RichTextItem.BlockBreak,
             )
-        val (fugueAfterMarker, markerOp) =
-            fugueAfterNl.insertAt(
-                replicaId = replicaId,
-                entityIndex = entityIndex + 1,
-                value = RichTextItem.BlockMarker,
-            )
-        val blockId = BlockId(nlOp.id)
+        val blockId = BlockId(insertOp.id)
         val (newBlockAttrs, deltaBlockAttrs) = blockAttributes.put(blockId, newBlockAttributes)
 
         val newState =
             RichTextCrdt(
-                fugue = fugueAfterMarker,
+                fugue = newFugue,
                 blockAttributes = newBlockAttrs,
                 spanAttributes = spanAttributes,
             )
-        val deltaBase = Fugue.empty<RichTextItem>().apply(nlOp).apply(markerOp)
+        val deltaBase = Fugue.empty<RichTextItem>().apply(insertOp)
         val delta =
             RichTextCrdt<Block, Span>(
                 baseSequence = deltaBase,
@@ -264,27 +259,21 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 spanAttributes = AttributeMap.empty(),
                 deletions = ReversibleDeletions.empty(),
             )
-        return EditResult(newState, Patch(delta), Triple(blockId, nlOp.id, markerOp.id))
+        return EditResult(newState, Patch(delta), blockId)
     }
 
-    /**
-     * Delete both the `\n` entity (`blockId.id`) and its accompanying [RichTextItem.BlockMarker]
-     * entity ([markerId]) for a non-HEAD block.
-     */
+    /** Delete the [RichTextItem.BlockBreak] entity (`blockId.id`) for a non-HEAD block. */
     public fun deleteBlockBreak(
         replicaId: ReplicaId,
         blockId: BlockId,
-        markerId: FugueId,
     ): EditResult<RichTextCrdt<Block, Span>, Boolean> {
         if (blockId == BlockId.HEAD) {
             return EditResult(this, Patch(empty()), false)
         }
         val (f1, p1) = fugue.delete(replicaId, nextLamport(), blockId.id)
-        val nextLamp2 = f1.maxLamport() + 1L
-        val (f2, p2) = f1.delete(replicaId, nextLamp2, markerId)
         val newState =
             RichTextCrdt(
-                fugue = f2,
+                fugue = f1,
                 blockAttributes = blockAttributes,
                 spanAttributes = spanAttributes,
             )
@@ -293,27 +282,21 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 baseSequence = Fugue.empty(),
                 blockAttributes = AttributeMap.empty(),
                 spanAttributes = AttributeMap.empty(),
-                deletions = p1.delta.piece(p2.delta),
+                deletions = p1.delta,
             )
         return EditResult(newState, Patch(delta), true)
     }
 
-    /**
-     * Undelete both the `\n` entity (`blockId.id`) and its accompanying [RichTextItem.BlockMarker]
-     * entity ([markerId]).
-     */
+    /** Undelete the [RichTextItem.BlockBreak] entity (`blockId.id`). */
     public fun undeleteBlockBreak(
         replicaId: ReplicaId,
         blockId: BlockId,
-        markerId: FugueId,
         attributes: Block? = null,
     ): EditResult<RichTextCrdt<Block, Span>, Boolean> {
         if (blockId == BlockId.HEAD) {
             return EditResult(this, Patch(empty()), false)
         }
         val (f1, p1) = fugue.undelete(replicaId, nextLamport(), blockId.id)
-        val nextLamp2 = f1.maxLamport() + 1L
-        val (f2, p2) = f1.undelete(replicaId, nextLamp2, markerId)
 
         var newBlockAttrs = blockAttributes
         var deltaBlockAttrs = AttributeMap.empty<BlockId, Block>()
@@ -325,7 +308,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
 
         val newState =
             RichTextCrdt(
-                fugue = f2,
+                fugue = f1,
                 blockAttributes = newBlockAttrs,
                 spanAttributes = spanAttributes,
             )
@@ -334,7 +317,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 baseSequence = Fugue.empty(),
                 blockAttributes = deltaBlockAttrs,
                 spanAttributes = AttributeMap.empty(),
-                deletions = p1.delta.piece(p2.delta),
+                deletions = p1.delta,
             )
         return EditResult(newState, Patch(delta), true)
     }

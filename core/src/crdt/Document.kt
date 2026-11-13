@@ -272,7 +272,7 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
 /** Shared transactional editing receiver implementation for [Text] and [RichText]. */
 internal abstract class BaseEditorTransaction<
     S : DocumentCrdt<S>,
-    B : BTreeBaseTextRope<*, *, *>,
+    B : BTreeBaseTextRope<*, *, *, *>,
     U : UndoOperation<K>,
     K,
 >(

@@ -856,7 +856,7 @@ public class MdEditorController(
 
     /**
      * `Shift+Enter`: inserts a bare `\n` soft line break inside the current block without inserting
-     * a `BlockMarker`.
+     * a `BlockBreak`.
      */
     public fun insertSoftLineBreak() {
         if (_mode.value != EditorMode.Edit) return
