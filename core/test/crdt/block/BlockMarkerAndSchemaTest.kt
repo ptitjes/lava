@@ -48,12 +48,12 @@ private sealed interface LegacyRichTextItem {
 val BlockMarkerAndSchemaTest by testSuite {
     val cbor = Cbor { ignoreUnknownKeys = true }
 
-    testSuite("RichTextItem.BlockMarker and CBOR serialization") {
-        test("encodes and decodes RichTextItem variants including BlockMarker with compact CBOR.") {
+    testSuite("RichTextItem.BlockBreak and CBOR serialization") {
+        test("encodes and decodes RichTextItem variants including BlockBreak with compact CBOR.") {
             val items: List<RichTextItem> = listOf(
                 RichTextItem.Text('A'),
                 RichTextItem.Text('\n'),
-                RichTextItem.BlockMarker,
+                RichTextItem.BlockBreak,
                 RichTextItem.Anchor(SpanId("span-1"), AnchorType.Start, ExpandBehavior.Both),
                 RichTextItem.Text('B'),
                 RichTextItem.Anchor(SpanId("span-1"), AnchorType.End, ExpandBehavior.Both),
@@ -66,38 +66,35 @@ val BlockMarkerAndSchemaTest by testSuite {
                 assertEquals(item, decoded)
             }
 
-            // Compact CBOR verification: BlockMarker uses compact @SerialName("b") and an empty object payload
-            val markerBytes = cbor.encodeToByteArray(RichTextItem.serializer(), RichTextItem.BlockMarker)
-            assertTrue(markerBytes.size <= 8, "Expected compact BlockMarker CBOR <= 8 bytes, got ${markerBytes.size}")
+            // Compact CBOR verification: BlockBreak uses compact @SerialName("b") and an empty object payload
+            val breakBytes = cbor.encodeToByteArray(RichTextItem.serializer(), RichTextItem.BlockBreak)
+            assertTrue(breakBytes.size <= 8, "Expected compact BlockBreak CBOR <= 8 bytes, got ${breakBytes.size}")
 
-            // Verify discrete FugueOp encoding/decoding for BlockMarker
+            // Verify discrete FugueOp encoding/decoding for BlockBreak
             var seq = Fugue.empty<RichTextItem>()
-            val (seq1, newlineOp) = seq.insertAt(ReplicaId("peer-a"), 0, RichTextItem.Text('\n'))
+            val (seq1, breakOp) = seq.insertAt(ReplicaId("peer-a"), 0, RichTextItem.BlockBreak)
             seq = seq1
-            val (seq2, markerOp) = seq.insertAt(ReplicaId("peer-a"), 1, RichTextItem.BlockMarker)
-            seq = seq2
 
-            assertEquals(newlineOp.id, markerOp.parent)
-            val encodedMarkerOp = RichText.encodeOp(markerOp)
-            val decodedMarkerOp = RichText.decodeOp(encodedMarkerOp)
-            assertEquals(markerOp, decodedMarkerOp)
+            val encodedBreakOp = RichText.encodeOp(breakOp)
+            val decodedBreakOp = RichText.decodeOp(encodedBreakOp)
+            assertEquals(breakOp, decodedBreakOp)
 
-            // Verify full RichTextCrdt state containing Text, Anchor, and BlockMarker round-trips through CBOR
+            // Verify full RichTextCrdt state containing Text, Anchor, and BlockBreak round-trips through CBOR
             val crdt = RichTextCrdt<NoBlock, StylePayload>(
                 baseSequence = seq,
-                attributes = AttributeMap.of(SpanId("span-1"), StylePayload("bold")),
+                spanAttributes = AttributeMap.of(SpanId("span-1"), StylePayload("bold")),
             )
-            // BlockMarker has zero character weight: text() only includes RichTextItem.Text('\n')
+            // BlockBreak visible character is '\n'
             assertEquals("\n", crdt.text())
             assertEquals(1, crdt.length)
 
-            val stateBytes = cbor.encodeToByteArray(RichTextCrdt.serializer(StylePayload.serializer()), crdt)
-            val decodedCrdt = cbor.decodeFromByteArray(RichTextCrdt.serializer(StylePayload.serializer()), stateBytes)
+            val stateBytes = cbor.encodeToByteArray(RichTextCrdt.serializer(NoBlock.serializer(), StylePayload.serializer()), crdt)
+            val decodedCrdt = cbor.decodeFromByteArray(RichTextCrdt.serializer(NoBlock.serializer(), StylePayload.serializer()), stateBytes)
             assertEquals(crdt, decodedCrdt)
-            assertEquals(listOf(RichTextItem.Text('\n'), RichTextItem.BlockMarker), decodedCrdt.baseSequence.toList())
+            assertEquals(listOf(RichTextItem.BlockBreak), decodedCrdt.baseSequence.toList())
         }
 
-        test("maintains backward compatibility when decoding legacy CBOR sequences without BlockMarker.") {
+        test("maintains backward compatibility when decoding legacy CBOR sequences without BlockBreak.") {
             val legacySeqSerializer: KSerializer<Fugue<LegacyRichTextItem>> =
                 Fugue.wireSerializer(LegacyRichTextItem.serializer())
             val currentSeqSerializer: KSerializer<Fugue<RichTextItem>> =
@@ -130,22 +127,21 @@ val BlockMarkerAndSchemaTest by testSuite {
                 upgradedSeq.toList(),
             )
 
-            // Also verify inserting characters after '\n + BlockMarker' in RichText steps past the active BlockMarker
+            // Also verify inserting characters after BlockBreak in RichText
             var seqWithBlock = Fugue.empty<RichTextItem>()
-            seqWithBlock = seqWithBlock.insertAt(ReplicaId("peer-a"), 0, RichTextItem.Text('\n')).first
-            seqWithBlock = seqWithBlock.insertAt(ReplicaId("peer-a"), 1, RichTextItem.BlockMarker).first
+            seqWithBlock = seqWithBlock.insertAt(ReplicaId("peer-a"), 0, RichTextItem.BlockBreak).first
             val rt = RichText(
                 replicaId = "peer-a",
                 initialFugue = seqWithBlock,
-                initialAttributes = AttributeMap.empty<SpanId, QuiltedPayload>(),
+                defaultBlockAttributes = NoBlock,
+                initialSpanAttributes = AttributeMap.empty<SpanId, QuiltedPayload>(),
             )
             rt.edit {
                 insert(1, "X")
             }
             assertEquals(
                 listOf(
-                    RichTextItem.Text('\n'),
-                    RichTextItem.BlockMarker,
+                    RichTextItem.BlockBreak,
                     RichTextItem.Text('X'),
                 ),
                 rt.baseSequence.toList(),

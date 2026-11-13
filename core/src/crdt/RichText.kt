@@ -31,7 +31,6 @@ internal enum class RichTextEditType {
 internal data class RichTextUndoEntry<Block : Quilted<Block>, Span : Quilted<Span>>(
     val editType: RichTextEditType,
     val fugueId: FugueId? = null,
-    val markerId: FugueId? = null,
     val startAnchorId: FugueId? = null,
     val endAnchorId: FugueId? = null,
     val char: Char? = null,
@@ -323,40 +322,39 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 val entity = workingRope.tree[entityIdx]
                 if (entity.deleted) continue
                 val item = entity.item
-                if (item !is RichTextItem.Text) continue
-                val ch = item.char
                 val charIdx = currentVisibleCharIdx++
-
-                val activeMarkerId =
-                    if (ch == '\n') findActiveBlockMarkerIdForNewline(entity.id) else null
-                if (activeMarkerId != null) {
-                    val blockId = BlockId(entity.id)
-                    val prevAttrs = workingState.blockAttributes[blockId]
-                    idsToDelete.add(entity.id)
-                    idsToDelete.add(activeMarkerId)
-                    undoEntries.add(
-                        RichTextUndoEntry(
-                            editType = RichTextEditType.JOIN_BLOCK,
-                            fugueId = entity.id,
-                            markerId = activeMarkerId,
-                            char = '\n',
-                            blockId = blockId,
-                            previousBlockAttributes = prevAttrs,
-                            index = charIdx,
-                            timestamp = ts,
-                        ),
-                    )
-                } else {
-                    idsToDelete.add(entity.id)
-                    undoEntries.add(
-                        RichTextUndoEntry(
-                            editType = RichTextEditType.DELETE_TEXT,
-                            fugueId = entity.id,
-                            char = ch,
-                            index = charIdx,
-                            timestamp = ts,
-                        ),
-                    )
+                when (item) {
+                    is RichTextItem.BlockBreak -> {
+                        val blockId = BlockId(entity.id)
+                        val prevAttrs = workingState.blockAttributes[blockId]
+                        idsToDelete.add(entity.id)
+                        undoEntries.add(
+                            RichTextUndoEntry(
+                                editType = RichTextEditType.JOIN_BLOCK,
+                                fugueId = entity.id,
+                                char = '\n',
+                                blockId = blockId,
+                                previousBlockAttributes = prevAttrs,
+                                index = charIdx,
+                                timestamp = ts,
+                            ),
+                        )
+                    }
+                    is RichTextItem.Text -> {
+                        idsToDelete.add(entity.id)
+                        undoEntries.add(
+                            RichTextUndoEntry(
+                                editType = RichTextEditType.DELETE_TEXT,
+                                fugueId = entity.id,
+                                char = item.char,
+                                index = charIdx,
+                                timestamp = ts,
+                            ),
+                        )
+                    }
+                    is RichTextItem.Anchor -> {
+                        currentVisibleCharIdx--
+                    }
                 }
             }
 
@@ -404,15 +402,14 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val ts = clock()
 
             val res = workingState.insertBlockBreak(replicaId, entityIdx, newBlockAttributes)
-            val (newBlockId, nlId, markerId) = res.value
+            val newBlockId = res.value
             workingState = res.state
             workingRope =
                 workingRope
-                    .insertEntity(entityIdx, nlId, RichTextItem.Text('\n'), deleted = false)
                     .insertEntity(
-                        entityIdx + 1,
-                        markerId,
-                        RichTextItem.BlockMarker,
+                        entityIdx,
+                        newBlockId.id,
+                        RichTextItem.BlockBreak,
                         deleted = false,
                     )
                     .withBlockAttributes(
@@ -426,8 +423,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             recordedEntries.add(
                 RichTextUndoEntry(
                     editType = RichTextEditType.SPLIT_BLOCK,
-                    fugueId = nlId,
-                    markerId = markerId,
+                    fugueId = newBlockId.id,
                     char = '\n',
                     blockId = newBlockId,
                     newBlockAttributes =
@@ -546,31 +542,20 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             forceAtomicGroup = true
             if (blockId == BlockId.HEAD) return false
             val blockRange = workingRope.blockById(blockId) ?: return false
-            val markerEntityIdx = workingRope.findBlockMarkerEntityIndex(blockId) ?: return false
-            val markerEntity = workingRope.tree[markerEntityIdx]
-            if (
-                !markerEntity.isActiveBlockMarker || markerEntity.precedingNewlineId != blockId.id
-            ) {
-                return false
-            }
 
             val prevAttrs = workingState.blockAttributes[blockId] ?: blockRange.attributes
             val newlineCharIdx = (blockRange.charRange.first - 1).coerceAtLeast(0)
-            val res = workingState.deleteBlockBreak(replicaId, blockId, markerEntity.id)
+            val res = workingState.deleteBlockBreak(replicaId, blockId)
             if (!res.value) return false
 
             workingState = res.state
-            workingRope =
-                workingRope
-                    .setEntityDeleted(blockId.id, true)
-                    .setEntityDeleted(markerEntity.id, true)
+            workingRope = workingRope.setEntityDeleted(blockId.id, true)
             accumulatedDeltaDeletions = accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
 
             recordedEntries.add(
                 RichTextUndoEntry(
                     editType = RichTextEditType.JOIN_BLOCK,
                     fugueId = blockId.id,
-                    markerId = markerEntity.id,
                     char = '\n',
                     blockId = blockId,
                     previousBlockAttributes = prevAttrs,
@@ -843,10 +828,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val ts = clock()
 
             val items = ArrayList<RichTextItem>()
-            // Track positions in `items` for `\n` block breaks so we can resolve their FugueIds
+            // Track positions in `items` for `BlockBreak` so we can resolve their FugueIds
             data class PendingBlockSplit(
-                val newlineItemOffset: Int,
-                val markerItemOffset: Int,
+                val breakItemOffset: Int,
                 val attributes: Block,
                 val charIndex: Int,
             )
@@ -865,14 +849,11 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             var cursor = index
             for ((blockIdx, pBlock) in blocks.withIndex()) {
                 if (blockIdx > 0 || splitBeforeFirstBlock) {
-                    val nlOffset = items.size
-                    items.add(RichTextItem.Text('\n'))
-                    val markerOffset = items.size
-                    items.add(RichTextItem.BlockMarker)
+                    val breakOffset = items.size
+                    items.add(RichTextItem.BlockBreak)
                     pendingSplits.add(
                         PendingBlockSplit(
-                            newlineItemOffset = nlOffset,
-                            markerItemOffset = markerOffset,
+                            breakItemOffset = breakOffset,
                             attributes = pBlock.block,
                             charIndex = cursor,
                         ),
@@ -946,11 +927,11 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             var deltaSpanAttrs = AttributeMap.empty<SpanId, Span>()
 
             val blockAttrMap = LinkedHashMap<BlockId, Block>(pendingSplits.size)
-            val splitByNewlineOffset = HashMap<Int, PendingBlockSplit>(pendingSplits.size)
+            val splitByBreakOffset = HashMap<Int, PendingBlockSplit>(pendingSplits.size)
             for (split in pendingSplits) {
-                val nlId = insertedIds[split.newlineItemOffset]
-                blockAttrMap[BlockId(nlId)] = split.attributes
-                splitByNewlineOffset[split.newlineItemOffset] = split
+                val breakId = insertedIds[split.breakItemOffset]
+                blockAttrMap[BlockId(breakId)] = split.attributes
+                splitByBreakOffset[split.breakItemOffset] = split
             }
             if (blockAttrMap.isNotEmpty()) {
                 val (updatedBlocks, deltaBlocks) = newState.blockAttributes.putAll(blockAttrMap)
@@ -991,15 +972,13 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 val item = items[i]
                 batchEntities.add(Triple(id, item, false))
 
-                val split = splitByNewlineOffset[i]
+                val split = splitByBreakOffset[i]
                 if (split != null) {
                     val bId = BlockId(id)
-                    val markerId = insertedIds[split.markerItemOffset]
                     recordedEntries.add(
                         RichTextUndoEntry(
                             editType = RichTextEditType.SPLIT_BLOCK,
                             fugueId = id,
-                            markerId = markerId,
                             char = '\n',
                             blockId = bId,
                             newBlockAttributes =
@@ -1052,20 +1031,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             return cursor
         }
 
-        private fun findActiveBlockMarkerIdForNewline(newlineId: FugueId): FugueId? {
-            val blockId = BlockId(newlineId)
-            val markerIdx = workingRope.findBlockMarkerEntityIndex(blockId) ?: return null
-            if (markerIdx !in 0 until workingRope.tree.size) return null
-            val markerEntity = workingRope.tree[markerIdx]
-            return if (
-                markerEntity.isActiveBlockMarker && markerEntity.precedingNewlineId == newlineId
-            ) {
-                markerEntity.id
-            } else {
-                null
-            }
-        }
-
         override fun shouldForceAtomicGroupForEntries(): Boolean = recordedEntries.any {
             it.editType != RichTextEditType.INSERT_TEXT &&
                 it.editType != RichTextEditType.DELETE_TEXT
@@ -1115,16 +1080,10 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         entry.blockId?.let { b ->
                             if (!idAction.containsKey(b.id)) idAction[b.id] = true
                         }
-                        entry.markerId?.let { m ->
-                            if (!idAction.containsKey(m)) idAction[m] = true
-                        }
                     }
                     RichTextEditType.JOIN_BLOCK -> {
                         entry.blockId?.let { b ->
                             if (!idAction.containsKey(b.id)) idAction[b.id] = false
-                        }
-                        entry.markerId?.let { m ->
-                            if (!idAction.containsKey(m)) idAction[m] = false
                         }
                     }
                     RichTextEditType.FORMAT_SPAN -> {
@@ -1346,11 +1305,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     }
                     RichTextEditType.SPLIT_BLOCK -> {
                         entry.blockId?.let { b -> idAction[b.id] = true }
-                        entry.markerId?.let { m -> idAction[m] = true }
                     }
                     RichTextEditType.JOIN_BLOCK -> {
                         entry.blockId?.let { b -> idAction[b.id] = false }
-                        entry.markerId?.let { m -> idAction[m] = false }
                     }
                     RichTextEditType.FORMAT_SPAN -> {
                         entry.startAnchorId?.let { id -> idAction[id] = true }

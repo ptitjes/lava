@@ -33,8 +33,8 @@ public sealed interface RichTextItem {
     ) : RichTextItem
 
     /**
-     * Zero-length marker placed immediately after a block-splitting `\n` character (`leftOrigin =
-     * newlineId`) to distinguish block boundaries from intra-block line breaks.
+     * Entity representing a block-splitting line break (`\n`) that opens a new block. Replaces the
+     * former pair of `\n` Text entity + zero-length BlockMarker entity.
      */
-    @Serializable @SerialName("b") public data object BlockMarker : RichTextItem
+    @Serializable @SerialName("b") public data object BlockBreak : RichTextItem
 }

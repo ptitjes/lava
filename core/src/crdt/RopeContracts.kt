@@ -310,8 +310,8 @@ public interface RichTextEditor<Block, Span> : TextEditor, RichTextRope<Block, S
      *
      * When [splitBeforeFirstBlock] is `false`, the first block's text and inline spans are inserted
      * directly into the existing block at [index] without a leading block break; all subsequent
-     * blocks (or all blocks when [splitBeforeFirstBlock] is `true`) are preceded by a `\n` +
-     * `BlockMarker` split carrying that block's attributes.
+     * blocks (or all blocks when [splitBeforeFirstBlock] is `true`) are preceded by a `BlockBreak`
+     * split carrying that block's attributes.
      *
      * @return the updated visible character cursor after all inserted blocks
      */

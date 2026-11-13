@@ -16,38 +16,37 @@ import io.github.ptitjes.lava.core.crdt.span.RichTextItem
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
-import us.tractat.kuilt.crdt.FugueOp
 import us.tractat.kuilt.crdt.Quilted
 
 /**
  * Individual entity stored in a [BTreeRichTextRope], representing one element of
  * `UndoableFugue<RichTextItem>.baseSequence` (including zero-weight tombstones,
- * [RichTextItem.BlockMarker]s, and [RichTextItem.Anchor]s).
+ * [RichTextItem.BlockBreak]s, and [RichTextItem.Anchor]s).
  */
 internal data class RichTextEntity(
     override val id: FugueId,
     val item: RichTextItem,
     override val deleted: Boolean,
-    val precedingNewlineId: FugueId? = null,
     override val tag: Double = 0.0,
-) : BaseTextEntity {
+) : BaseTextEntity<RichTextEntity> {
     override val visibleChar: Char?
-        get() = if (!deleted && item is RichTextItem.Text) item.char else null
-
-    /**
-     * `true` iff this entity is a non-deleted [RichTextItem.BlockMarker] immediately following a
-     * non-deleted `\n` character.
-     */
-    val isActiveBlockMarker: Boolean
-        get() = !deleted && item is RichTextItem.BlockMarker && precedingNewlineId != null
+        get() =
+            if (deleted) {
+                null
+            } else {
+                when (item) {
+                    is RichTextItem.Text -> item.char
+                    is RichTextItem.BlockBreak -> '\n'
+                    is RichTextItem.Anchor -> null
+                }
+            }
 
     override val openedBlockId: BlockId?
-        get() =
-            if (!deleted && item is RichTextItem.BlockMarker && precedingNewlineId != null) {
-                BlockId(precedingNewlineId)
-            } else {
-                null
-            }
+        get() = if (!deleted && item is RichTextItem.BlockBreak) BlockId(id) else null
+
+    override fun withTag(tag: Double): RichTextEntity = copy(tag = tag)
+
+    override fun withDeleted(deleted: Boolean): RichTextEntity = copy(deleted = deleted)
 }
 
 /** Monoid summary for [BTreeRichTextRope] subtrees. */
@@ -144,20 +143,15 @@ internal object RichTextEntityMeasurer : Measurer<RichTextEntity, RichTextMetric
                     maxTag = element.tag,
                 )
             }
-            is RichTextItem.BlockMarker ->
+            is RichTextItem.BlockBreak ->
                 RichTextMetric(
                     entityCount = 1,
-                    charCount = 0,
-                    newlineCount = 0,
-                    blockCount = if (element.precedingNewlineId != null) 1 else 0,
+                    charCount = 1,
+                    newlineCount = 1,
+                    blockCount = 1,
                     startSpanIds = emptySet(),
                     endSpanIds = emptySet(),
-                    openedBlockIds =
-                        if (element.precedingNewlineId != null) {
-                            setOf(BlockId(element.precedingNewlineId))
-                        } else {
-                            emptySet()
-                        },
+                    openedBlockIds = setOf(BlockId(element.id)),
                     maxTag = element.tag,
                 )
             is RichTextItem.Anchor ->
@@ -191,26 +185,41 @@ internal object RichTextEntityMeasurer : Measurer<RichTextEntity, RichTextMetric
 
 /**
  * Immutable [RichTextRope]`<Block, Span>` backed by a persistent [MetricBTree] over [RichTextItem]
- * entities (`Text`, `BlockMarker`, and `Anchor`, including zero-weight tombstones).
+ * entities (`Text`, `BlockBreak`, and `Anchor`, including zero-weight tombstones).
  */
 internal class BTreeRichTextRope<out Block, out Span>
 internal constructor(
     tree: MetricBTree<RichTextEntity, RichTextMetric>,
-    val blockAttributes: Map<BlockId, Block>,
+    val blockAttributes: Map<BlockId, Block> = emptyMap(),
     val defaultBlockAttributes: Block,
-    val spanAttributes: Map<SpanId, Span>,
+    val spanAttributes: Map<SpanId, Span> = emptyMap(),
     idToTag: Map<FugueId, Double> = emptyMap(),
     compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) :
-    BTreeBaseTextRope<RichTextEntity, RichTextMetric, RichBlockRange<Block>>(
-        tree,
-        idToTag,
-        compactPositions,
-    ),
+    BTreeBaseTextRope<
+        RichTextEntity,
+        RichTextMetric,
+        RichBlockRange<Block>,
+        BTreeRichTextRope<@UnsafeVariance Block, @UnsafeVariance Span>,
+    >(tree, idToTag, compactPositions),
     RichTextRope<Block, Span> {
 
     private fun blockAttrFor(blockId: BlockId): Block =
         blockAttributes[blockId] ?: defaultBlockAttributes
+
+    internal override fun createRope(
+        tree: MetricBTree<RichTextEntity, RichTextMetric>,
+        idToTag: Map<FugueId, Double>,
+        compactPositions: Map<FugueId, FugueId>,
+    ): BTreeRichTextRope<Block, Span> =
+        BTreeRichTextRope(
+            tree = tree,
+            blockAttributes = blockAttributes,
+            defaultBlockAttributes = defaultBlockAttributes,
+            spanAttributes = spanAttributes,
+            idToTag = idToTag,
+            compactPositions = compactPositions,
+        )
 
     override fun createBlockRange(
         id: BlockId,
@@ -226,17 +235,6 @@ internal constructor(
             attributes = blockAttrFor(id),
         )
 
-    fun findBlockMarkerEntityIndex(blockId: BlockId): Int? =
-        findBlockSplitterEntityIndex(blockId).takeIf { it >= 0 }
-
-    override fun prefixMetricAfterBlockNewline(
-        splitterEntityIndex: Int,
-        prefixBeforeSplitter: RichTextMetric,
-    ): RichTextMetric = prefixBeforeSplitter
-
-    override fun stepPastAdjacentBlockSplitter(entityIndex: Int): Int =
-        stepPastActiveBlockMarker(entityIndex)
-
     // -------------------------------------------------------------------------
     // Peritext Entity-Index Resolution (O(log N))
     // -------------------------------------------------------------------------
@@ -248,10 +246,7 @@ internal constructor(
      * Rules (`ADR 0019`):
      * 1. Starts immediately after the `(index - 1)`-th visible character (or `0` when `index ==
      *    0`).
-     * 2. Steps past any active [RichTextItem.BlockMarker] (and any intervening tombstones)
-     *    associated with `\n` at `(index - 1)` so newly inserted text is never trapped between `\n`
-     *    and its [RichTextItem.BlockMarker].
-     * 3. Steps past any span anchors at the boundary according to [bias] and each anchor's
+     * 2. Steps past any span anchors at the boundary according to [bias] and each anchor's
      *    [ExpandBehavior]:
      *     - [CaretBias.Right] (default forward typing): steps past [AnchorType.Start] anchors with
      *       `ExpandBehavior.Before` or `ExpandBehavior.Both` (and any tombstones before them),
@@ -271,11 +266,7 @@ internal constructor(
         }
         var cur = rawEntityIndexAfterPrecedingChar(index)
 
-        // Step past an active BlockMarker (and any tombstones preceding that active BlockMarker)
-        cur = stepPastActiveBlockMarker(cur)
-
-        // Now walk the zero-char-weight run of anchors and tombstones between (index - 1) and
-        // index.
+        // Walk the zero-char-weight run of anchors and tombstones between (index - 1) and index.
         var scanIdx = cur
         while (scanIdx < tree.size) {
             val entity = tree[scanIdx]
@@ -284,15 +275,8 @@ internal constructor(
                 continue
             }
             when (val item = entity.item) {
-                is RichTextItem.Text -> break
-                is RichTextItem.BlockMarker -> {
-                    if (entity.isActiveBlockMarker) {
-                        scanIdx++
-                        cur = scanIdx
-                    } else {
-                        break
-                    }
-                }
+                is RichTextItem.Text,
+                is RichTextItem.BlockBreak -> break
                 is RichTextItem.Anchor -> {
                     val shouldStepPast =
                         when (item.type) {
@@ -329,9 +313,6 @@ internal constructor(
      * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new [AnchorType.Start]
      * anchor at visible character [startIndex] (in `0..length`) should be inserted in $O(\log N)$
      * time.
-     *
-     * Always steps past an active [RichTextItem.BlockMarker] after `\n` so span start anchors never
-     * wedge between `\n` and its [RichTextItem.BlockMarker].
      */
     @Suppress("UnusedParameter")
     public fun resolveSpanStartEntityIndex(
@@ -343,8 +324,7 @@ internal constructor(
                 "Start index $startIndex out of bounds for length $length",
             )
         }
-        val raw = rawEntityIndexAfterPrecedingChar(startIndex)
-        return stepPastActiveBlockMarker(raw)
+        return rawEntityIndexAfterPrecedingChar(startIndex)
     }
 
     /**
@@ -359,9 +339,6 @@ internal constructor(
      * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new [AnchorType.End]
      * anchor at exclusive visible character [endIndex] (in `0..length`) should be inserted in
      * $O(\log N)$ time.
-     *
-     * Always steps past an active [RichTextItem.BlockMarker] after `\n` so span end anchors never
-     * wedge between `\n` and its [RichTextItem.BlockMarker].
      */
     @Suppress("UnusedParameter")
     public fun resolveSpanEndEntityIndex(
@@ -371,8 +348,7 @@ internal constructor(
         if (endIndex < 0 || endIndex > length) {
             throw IndexOutOfBoundsException("End index $endIndex out of bounds for length $length")
         }
-        val raw = rawEntityIndexAfterPrecedingChar(endIndex)
-        return stepPastActiveBlockMarker(raw)
+        return rawEntityIndexAfterPrecedingChar(endIndex)
     }
 
     /** Overload of [resolveSpanEndEntityIndex] accepting a 0-based [position] `(line, column)`. */
@@ -391,27 +367,6 @@ internal constructor(
         val startEntityIdx = resolveSpanStartEntityIndex(startChar, expand)
         val endEntityIdx = resolveSpanEndEntityIndex(endExclusiveChar, expand)
         return startEntityIdx to endEntityIdx
-    }
-
-    /**
-     * Advance [entityIndex] past an active [RichTextItem.BlockMarker] (and any intervening
-     * tombstones) if present.
-     */
-    private fun stepPastActiveBlockMarker(entityIndex: Int): Int {
-        if (entityIndex >= tree.size) return entityIndex
-        var idx = entityIndex
-        while (idx < tree.size) {
-            val entity = tree[idx]
-            if (entity.deleted) {
-                idx++
-                continue
-            }
-            if (entity.isActiveBlockMarker) {
-                return idx + 1
-            }
-            break
-        }
-        return entityIndex
     }
 
     // -------------------------------------------------------------------------
@@ -572,7 +527,7 @@ internal constructor(
                         ) {
                             latest = Triple(prefixEntities + i, item, runningChars)
                         }
-                        if (item is RichTextItem.Text) {
+                        if (item is RichTextItem.Text || item is RichTextItem.BlockBreak) {
                             runningChars += 1
                         }
                     }
@@ -642,175 +597,29 @@ internal constructor(
     // Incremental O(log N) Rope Updates (Entities, Deletions, Block/Span Attrs)
     // -------------------------------------------------------------------------
 
-    /**
-     * Insert a single `(id, item, deleted)` entity at [entityIndex] in $O(\log N)$ time,
-     * maintaining active [RichTextItem.BlockMarker] adjacency invariants automatically.
-     */
+    /** Insert a single `(id, item, deleted)` entity at [entityIndex] in $O(\log N)$ time. */
     fun insertEntity(
         entityIndex: Int,
         id: FugueId,
         item: RichTextItem,
         deleted: Boolean = false,
-    ): BTreeRichTextRope<Block, Span> {
-        val tag = computeInsertTag(entityIndex)
-        val rawEntity =
-            RichTextEntity(
-                id = id,
-                item = item,
-                deleted = deleted,
-                precedingNewlineId = null,
-                tag = tag,
-            )
-        var newTree = tree.insert(entityIndex, rawEntity)
-        val newIdToTag = idToTag + (id to tag)
-        newTree = reconcileBlockMarkersAround(newTree, entityIndex)
-
-        return BTreeRichTextRope(
-            tree = newTree,
-            blockAttributes = blockAttributes,
-            defaultBlockAttributes = defaultBlockAttributes,
-            spanAttributes = spanAttributes,
-            idToTag = newIdToTag,
-            compactPositions = compactPositions,
-        )
-    }
+    ): BTreeRichTextRope<Block, Span> =
+        insertEntity(entityIndex, RichTextEntity(id = id, item = item, deleted = deleted))
 
     /** Insert a batch of `(id, item, deleted)` entities starting at [entityIndex]. */
-    public fun insertEntities(
+    fun insertEntities(
         entityIndex: Int,
         entities: List<Triple<FugueId, RichTextItem, Boolean>>,
-    ): BTreeRichTextRope<Block, Span> {
-        if (entities.isEmpty()) return this
-        if (entities.size == 1) {
-            val (id, item, deleted) = entities[0]
-            return insertEntity(entityIndex, id, item, deleted)
-        }
-        val tags = computeBatchInsertTags(entityIndex, entities.size)
-        val rawEntities = ArrayList<RichTextEntity>(entities.size)
-        val newIdToTag = HashMap<FugueId, Double>(idToTag.size + entities.size)
-        newIdToTag.putAll(idToTag)
-        for (i in entities.indices) {
-            val (id, item, deleted) = entities[i]
-            val tag = tags[i]
-            rawEntities.add(
-                RichTextEntity(
-                    id = id,
-                    item = item,
-                    deleted = deleted,
-                    precedingNewlineId = null,
-                    tag = tag,
-                ),
-            )
-            newIdToTag[id] = tag
-        }
-        var newTree = tree.insertAll(entityIndex, rawEntities)
-        val k = entities.size
-
-        for (offset in entities.indices) {
-            val item = entities[offset].second
-            if (
-                item is RichTextItem.BlockMarker ||
-                    (offset + 1 < entities.size &&
-                        entities[offset + 1].second is RichTextItem.BlockMarker)
-            ) {
-                newTree = reconcileBlockMarkersAround(newTree, entityIndex + offset)
-            }
-        }
-        newTree = reconcileBlockMarkersAround(newTree, entityIndex)
-        newTree = reconcileBlockMarkersAround(newTree, entityIndex + k - 1)
-
-        return BTreeRichTextRope(
-            tree = newTree,
-            blockAttributes = blockAttributes,
-            defaultBlockAttributes = defaultBlockAttributes,
-            spanAttributes = spanAttributes,
-            idToTag = newIdToTag,
-            compactPositions = compactPositions,
+    ): BTreeRichTextRope<Block, Span> =
+        insertEntities(
+            entityIndex,
+            entities.map { (id, item, deleted) ->
+                RichTextEntity(id = id, item = item, deleted = deleted)
+            },
         )
-    }
-
-    /**
-     * Update the deletion status of the entity at [entityIndex] in $O(\log N)$ time, maintaining
-     * active [RichTextItem.BlockMarker] adjacency invariants automatically.
-     */
-    public fun setEntityDeletedAt(
-        entityIndex: Int,
-        deleted: Boolean,
-    ): BTreeRichTextRope<Block, Span> {
-        val existing = tree[entityIndex]
-        if (existing.deleted == deleted) return this
-        val updatedEntity =
-            existing.copy(
-                deleted = deleted,
-                precedingNewlineId = if (deleted) null else existing.precedingNewlineId,
-            )
-        var newTree = tree.set(entityIndex, updatedEntity)
-        newTree = reconcileBlockMarkersAround(newTree, entityIndex)
-
-        return BTreeRichTextRope(
-            tree = newTree,
-            blockAttributes = blockAttributes,
-            defaultBlockAttributes = defaultBlockAttributes,
-            spanAttributes = spanAttributes,
-            idToTag = idToTag,
-            compactPositions = compactPositions,
-        )
-    }
-
-    /** Update the deletion status of the entity with [id] in $O(\log N)$ time. */
-    public fun setEntityDeleted(id: FugueId, deleted: Boolean): BTreeRichTextRope<Block, Span> {
-        val entityIndex = entityIndexOf(id)
-        if (entityIndex < 0) return this
-        return setEntityDeletedAt(entityIndex, deleted)
-    }
-
-    /** Update the deletion status of a collection of entities in $O(K \log N)$ time. */
-    public fun setEntitiesDeleted(
-        deletions: Map<FugueId, Boolean>,
-    ): BTreeRichTextRope<Block, Span> {
-        if (deletions.isEmpty()) return this
-        var currentTree = tree
-        val reconcileIndices = ArrayList<Int>()
-        var modified = false
-
-        for ((id, deleted) in deletions) {
-            val entityIndex = entityIndexOf(id)
-            if (entityIndex < 0 || entityIndex >= currentTree.size) continue
-            val existing = currentTree[entityIndex]
-            if (existing.deleted == deleted) continue
-            val updatedEntity =
-                existing.copy(
-                    deleted = deleted,
-                    precedingNewlineId = if (deleted) null else existing.precedingNewlineId,
-                )
-            currentTree = currentTree.set(entityIndex, updatedEntity)
-            modified = true
-            if (
-                existing.item is RichTextItem.BlockMarker ||
-                    existing.item == RichTextItem.Text('\n')
-            ) {
-                reconcileIndices.add(entityIndex)
-            }
-        }
-
-        if (!modified) return this
-
-        for (idx in reconcileIndices) {
-            currentTree = reconcileBlockMarkersAround(currentTree, idx)
-        }
-
-        return BTreeRichTextRope(
-            tree = currentTree,
-            blockAttributes = blockAttributes,
-            defaultBlockAttributes = defaultBlockAttributes,
-            spanAttributes = spanAttributes,
-            idToTag = idToTag,
-            compactPositions = compactPositions,
-        )
-    }
 
     /** Return a copy of this rope with updated [blockAttributes] for [blockId] in $O(1)$ time. */
-    public fun withBlockAttributes(
+    fun withBlockAttributes(
         blockId: BlockId,
         attributes: @UnsafeVariance Block,
     ): BTreeRichTextRope<Block, Span> =
@@ -824,7 +633,7 @@ internal constructor(
         )
 
     /** Return a copy of this rope replacing the full [newBlockAttributes] map in $O(1)$ time. */
-    public fun withBlockAttributesMap(
+    fun withBlockAttributesMap(
         newBlockAttributes: Map<BlockId, @UnsafeVariance Block>,
     ): BTreeRichTextRope<Block, Span> =
         BTreeRichTextRope(
@@ -837,7 +646,7 @@ internal constructor(
         )
 
     /** Return a copy of this rope with updated [spanAttributes] for [spanId] in $O(1)$ time. */
-    public fun withSpanAttributes(
+    fun withSpanAttributes(
         spanId: SpanId,
         attributes: @UnsafeVariance Span,
     ): BTreeRichTextRope<Block, Span> =
@@ -851,7 +660,7 @@ internal constructor(
         )
 
     /** Return a copy of this rope replacing the full [newSpanAttributes] map in $O(1)$ time. */
-    public fun withSpanAttributesMap(
+    fun withSpanAttributesMap(
         newSpanAttributes: Map<SpanId, @UnsafeVariance Span>,
     ): BTreeRichTextRope<Block, Span> =
         BTreeRichTextRope(
@@ -863,84 +672,9 @@ internal constructor(
             compactPositions = compactPositions,
         )
 
-    private fun reconcileBlockMarkersAround(
-        currentTree: MetricBTree<RichTextEntity, RichTextMetric>,
-        changedEntityIndex: Int,
-    ): MetricBTree<RichTextEntity, RichTextMetric> {
-        var updatedTree = currentTree
-        // 1. Check the entity at changedEntityIndex itself
-        updatedTree = reconcileSingleEntityMarker(updatedTree, changedEntityIndex)
-        // 2. Find the first non-deleted entity strictly after changedEntityIndex and reconcile it
-        val nextNonDeletedIdx = findNextNonDeletedEntityIndex(updatedTree, changedEntityIndex + 1)
-        if (nextNonDeletedIdx >= 0) {
-            updatedTree = reconcileSingleEntityMarker(updatedTree, nextNonDeletedIdx)
-        }
-        return updatedTree
-    }
-
-    private fun reconcileSingleEntityMarker(
-        currentTree: MetricBTree<RichTextEntity, RichTextMetric>,
-        entityIndex: Int,
-    ): MetricBTree<RichTextEntity, RichTextMetric> {
-        if (entityIndex !in 0 until currentTree.size) return currentTree
-        val entity = currentTree[entityIndex]
-        if (entity.item !is RichTextItem.BlockMarker) return currentTree
-
-        val oldNewlineId = entity.precedingNewlineId
-        if (entity.deleted) {
-            return if (oldNewlineId != null) {
-                currentTree.set(entityIndex, entity.copy(precedingNewlineId = null))
-            } else {
-                currentTree
-            }
-        }
-
-        val prevNonDeletedIdx = findPrevNonDeletedEntityIndex(currentTree, entityIndex - 1)
-        val expectedNewlineId =
-            if (prevNonDeletedIdx >= 0) {
-                val prevEntity = currentTree[prevNonDeletedIdx]
-                if (prevEntity.item == RichTextItem.Text('\n')) prevEntity.id else null
-            } else {
-                null
-            }
-
-        return if (oldNewlineId != expectedNewlineId) {
-            currentTree.set(entityIndex, entity.copy(precedingNewlineId = expectedNewlineId))
-        } else {
-            currentTree
-        }
-    }
-
-    private fun findPrevNonDeletedEntityIndex(
-        currentTree: MetricBTree<RichTextEntity, RichTextMetric>,
-        fromIndexInclusive: Int,
-    ): Int {
-        var idx = fromIndexInclusive
-        while (idx >= 0) {
-            val e = currentTree[idx]
-            if (!e.deleted) return idx
-            idx--
-        }
-        return -1
-    }
-
-    private fun findNextNonDeletedEntityIndex(
-        currentTree: MetricBTree<RichTextEntity, RichTextMetric>,
-        fromIndexInclusive: Int,
-    ): Int {
-        var idx = fromIndexInclusive
-        val size = currentTree.size
-        while (idx < size) {
-            val e = currentTree[idx]
-            if (!e.deleted) return idx
-            idx++
-        }
-        return -1
-    }
-
-    public companion object {
+    companion object {
         /** Create an empty [BTreeRichTextRope] with [defaultBlockAttributes]. */
-        public fun <Block, Span> empty(
+        fun <Block, Span> empty(
             defaultBlockAttributes: Block,
             blockAttributes: Map<BlockId, Block> = emptyMap(),
             spanAttributes: Map<SpanId, Span> = emptyMap(),
@@ -958,7 +692,7 @@ internal constructor(
          * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from a [RichTextCrdt]`<Block,
          * Span>` and [defaultBlockAttributes].
          */
-        public fun <Block : Quilted<Block>, Span : Quilted<Span>> fromCrdt(
+        fun <Block : Quilted<Block>, Span : Quilted<Span>> fromCrdt(
             crdt: RichTextCrdt<Block, Span>,
             defaultBlockAttributes: Block,
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
@@ -975,7 +709,7 @@ internal constructor(
          * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from a [RichTextCrdt]`<NoBlock,
          * Span>` with `NoBlock` block attributes.
          */
-        public fun <Span : Quilted<Span>> fromCrdt(
+        fun <Span : Quilted<Span>> fromCrdt(
             crdt: RichTextCrdt<NoBlock, Span>,
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
         ): BTreeRichTextRope<NoBlock, Span> =
@@ -989,7 +723,7 @@ internal constructor(
          * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from an
          * [UndoableFugue]`<RichTextItem>` and attribute maps.
          */
-        public fun <Block, Span> fromFugue(
+        fun <Block, Span> fromFugue(
             fugue: UndoableFugue<RichTextItem>,
             defaultBlockAttributes: Block,
             blockAttributes: Map<BlockId, Block> = emptyMap(),
@@ -1009,7 +743,7 @@ internal constructor(
          * Reconstruct a [BTreeRichTextRope] in $O(N)$ bottom-up from [baseSequence], [deletions],
          * [blockAttributes], and [spanAttributes].
          */
-        public fun <Block, Span> fromBaseAndDeletions(
+        fun <Block, Span> fromBaseAndDeletions(
             baseSequence: Fugue<RichTextItem>,
             deletions: ReversibleDeletions<FugueId>,
             defaultBlockAttributes: Block,
@@ -1017,78 +751,23 @@ internal constructor(
             spanAttributes: Map<SpanId, Span> = emptyMap(),
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
         ): BTreeRichTextRope<Block, Span> {
-            val size = baseSequence.size
-            val compactPos = extractCompactPositions(baseSequence)
-            if (size == 0) {
-                return BTreeRichTextRope(
-                    tree =
-                        MetricBTree.empty(RichTextMetricMonoid, RichTextEntityMeasurer, minDegree),
-                    blockAttributes = blockAttributes,
-                    defaultBlockAttributes = defaultBlockAttributes,
-                    spanAttributes = spanAttributes,
-                    idToTag = emptyMap(),
-                    compactPositions = compactPos,
-                )
-            }
-            val orderedIds = extractOrderedBaseIds(baseSequence)
-            val insertsById = HashMap<FugueId, RichTextItem>(size)
-            for (op in baseSequence.operations()) {
-                if (op is FugueOp.Insert<RichTextItem>) {
-                    insertsById[op.id] = op.value
-                }
-            }
-
-            val entities = ArrayList<RichTextEntity>(orderedIds.size)
-            val idToTag = HashMap<FugueId, Double>(orderedIds.size)
-            var lastNonDeletedEntity: RichTextEntity? = null
-
-            for (i in orderedIds.indices) {
-                val id = orderedIds[i]
-                val item = insertsById[id] ?: continue
-                val isDel = deletions.isDeleted(id)
-                val tag = (i + 1).toDouble()
-                idToTag[id] = tag
-
-                val precedingNewlineId =
-                    if (
-                        !isDel &&
-                            item is RichTextItem.BlockMarker &&
-                            lastNonDeletedEntity != null &&
-                            lastNonDeletedEntity.item == RichTextItem.Text('\n')
-                    ) {
-                        lastNonDeletedEntity.id
-                    } else {
-                        null
-                    }
-
-                val entity =
-                    RichTextEntity(
-                        id = id,
-                        item = item,
-                        deleted = isDel,
-                        precedingNewlineId = precedingNewlineId,
-                        tag = tag,
-                    )
-                entities.add(entity)
-                if (!isDel) {
-                    lastNonDeletedEntity = entity
-                }
-            }
-
-            val btree =
-                MetricBTree.fromList(
-                    elements = entities,
+            val (tree, idToTag, compactPositions) =
+                buildTreeFromBaseAndDeletions(
+                    baseSequence = baseSequence,
+                    deletions = deletions,
                     monoid = RichTextMetricMonoid,
                     measurer = RichTextEntityMeasurer,
                     minDegree = minDegree,
-                )
+                ) { id, item, deleted, tag ->
+                    RichTextEntity(id = id, item = item, deleted = deleted, tag = tag)
+                }
             return BTreeRichTextRope(
-                tree = btree,
+                tree = tree,
                 blockAttributes = blockAttributes,
                 defaultBlockAttributes = defaultBlockAttributes,
                 spanAttributes = spanAttributes,
                 idToTag = idToTag,
-                compactPositions = compactPos,
+                compactPositions = compactPositions,
             )
         }
     }
