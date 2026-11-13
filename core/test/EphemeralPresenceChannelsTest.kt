@@ -244,7 +244,7 @@ val EphemeralPresenceChannelsTest by testSuite {
                 insert(0, "H")
             }
             doc.edit { insert(1, "i") }
-            assertEquals("Hi", doc.text())
+            assertEquals("Hi", doc.currentRope.text())
 
             handle.release()
             documentStore.close()

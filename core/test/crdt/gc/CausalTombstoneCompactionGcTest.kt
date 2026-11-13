@@ -63,17 +63,17 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     seqA.edit { insert(length, ch.toString()) }
                 }
 
-                until(15.seconds) { seqB.text() == "Hello World!" }
-                assertEquals("Hello World!", seqB.text())
+                until(15.seconds) { seqB.currentRope.text() == "Hello World!" }
+                assertEquals("Hello World!", seqB.currentRope.text())
 
                 // Peer A deletes characters " World!" -> leaves "Hello"
                 for (i in 0 until 7) {
                     seqA.edit { delete(5..5) }
                 }
-                assertEquals("Hello", seqA.text())
+                assertEquals("Hello", seqA.currentRope.text())
 
-                until(15.seconds) { seqB.text() == "Hello" }
-                assertEquals("Hello", seqB.text())
+                until(15.seconds) { seqB.currentRope.text() == "Hello" }
+                assertEquals("Hello", seqB.currentRope.text())
 
                 // Advance causal cut across both peers by exchanging state acknowledgements
                 repA.broadcastFullState()
@@ -83,8 +83,8 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     seqA.currentState.baseSequence.size == 5 && seqB.currentState.baseSequence.size == 5
                 }
 
-                assertEquals("Hello", seqA.text())
-                assertEquals("Hello", seqB.text())
+                assertEquals("Hello", seqA.currentRope.text())
+                assertEquals("Hello", seqB.currentRope.text())
 
                 repA.close()
                 repB.close()
@@ -128,20 +128,20 @@ val CausalTombstoneCompactionGcTest by testSuite {
                     )
                 }
 
-                until(15.seconds) { rtB.text() == "Hello Beautiful World!" && rtB.spanById(SpanId("span-beautiful")) != null }
-                assertEquals("Hello Beautiful World!", rtB.text())
-                assertNotNull(rtB.spanById(SpanId("span-beautiful"))?.payload)
+                until(15.seconds) { rtB.currentRope.text() == "Hello Beautiful World!" && rtB.currentRope.spanById(SpanId("span-beautiful")) != null }
+                assertEquals("Hello Beautiful World!", rtB.currentRope.text())
+                assertNotNull(rtB.currentRope.spanById(SpanId("span-beautiful"))?.payload)
 
                 // Peer A deletes " Beautiful" (characters and the span anchors)
                 for (i in 0 until 10) {
                     rtA.edit { delete(5..5) }
                 }
                 rtA.edit { removeSpan(SpanId("span-beautiful")) }
-                assertEquals("Hello World!", rtA.text())
-                assertNull(rtA.spanById(SpanId("span-beautiful")))
+                assertEquals("Hello World!", rtA.currentRope.text())
+                assertNull(rtA.currentRope.spanById(SpanId("span-beautiful")))
 
-                until(15.seconds) { rtB.text() == "Hello World!" && rtB.spanById(SpanId("span-beautiful")) == null }
-                assertEquals("Hello World!", rtB.text())
+                until(15.seconds) { rtB.currentRope.text() == "Hello World!" && rtB.currentRope.spanById(SpanId("span-beautiful")) == null }
+                assertEquals("Hello World!", rtB.currentRope.text())
 
                 // Advance causal cut across both peers by exchanging state acknowledgements
                 repA.broadcastFullState()
@@ -149,16 +149,16 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 until(15.seconds) {
                     // Both replicas should have compacted tombstones and purged the deleted span attribute
-                    rtA.baseSequence.size == 12 &&
-                    rtB.baseSequence.size == 12 &&
-                    rtA.spanAttributes.isEmpty() &&
-                    rtB.spanAttributes.isEmpty()
+                    rtA.currentState.baseSequence.size == 12 &&
+                    rtB.currentState.baseSequence.size == 12 &&
+                    rtA.currentState.spanAttributes.isEmpty() &&
+                    rtB.currentState.spanAttributes.isEmpty()
                 }
 
-                assertEquals("Hello World!", rtA.text())
-                assertEquals("Hello World!", rtB.text())
-                assertTrue(rtA.spanAttributes.isEmpty())
-                assertTrue(rtB.spanAttributes.isEmpty())
+                assertEquals("Hello World!", rtA.currentRope.text())
+                assertEquals("Hello World!", rtB.currentRope.text())
+                assertTrue(rtA.currentState.spanAttributes.isEmpty())
+                assertTrue(rtB.currentState.spanAttributes.isEmpty())
 
                 repA.close()
                 repB.close()
@@ -297,9 +297,9 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 seqB.piece(seqC.currentState)
                 seqC.piece(seqA.currentState)
 
-                assertEquals(seqA.text(), seqB.text())
-                assertEquals(seqB.text(), seqC.text())
-                assertTrue(seqA.text().contains("ase- text for collaborative editing."))
+                assertEquals(seqA.currentRope.text(), seqB.currentRope.text())
+                assertEquals(seqB.currentRope.text(), seqC.currentRope.text())
+                assertTrue(seqA.currentRope.text().contains("ase- text for collaborative editing."))
             } finally {
                 testJob.cancel()
             }
@@ -318,7 +318,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
             for (i in 0 until 90) {
                 seq.edit { delete(0..0) }
             }
-            assertEquals(10, seq.length)
+            assertEquals(10, seq.currentRope.length)
 
             // Compact tombstones
             val cut = CutFrontier(
@@ -334,8 +334,8 @@ val CausalTombstoneCompactionGcTest by testSuite {
             // Load back from DurableStore
             val loaded = loadTextDocument(store, "doc-compact-1", "peer-b")
             assertNotNull(loaded)
-            assertEquals("XXXXXXXXXX", loaded.text())
-            assertEquals(10, loaded.length)
+            assertEquals("XXXXXXXXXX", loaded.currentRope.text())
+            assertEquals(10, loaded.currentRope.length)
 
             // Save tree with multiple superseded moves
             val tree = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
@@ -400,7 +400,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 for (ch in "Initial Text") {
                     seqA.edit { insert(length, ch.toString()) }
                 }
-                until(15.seconds) { seqB.text() == "Initial Text" }
+                until(15.seconds) { seqB.currentRope.text() == "Initial Text" }
 
                 // Disconnect Peer B
                 repB.close()
@@ -421,7 +421,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                 // Peer A's cut advances and allows compaction without Peer B
                 until(15.seconds) {
-                    seqA.text().isNotEmpty()
+                    seqA.currentRope.text().isNotEmpty()
                 }
 
                 repA.close()
@@ -465,7 +465,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
 
                         // Text insertions and deletions
                         seq.edit { insert(length, ('a' + (round + i) % 26).toString()) }
-                        if (seq.length > 5) {
+                        if (seq.currentRope.length > 5) {
                             seq.edit { delete(0..0) }
                         }
 
@@ -524,9 +524,9 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 }
 
                 // Verify 100% convergence across all peers
-                val expectedText = seqs[0].text()
+                val expectedText = seqs[0].currentRope.text()
                 for (seq in seqs) {
-                    assertEquals(expectedText, seq.text())
+                    assertEquals(expectedText, seq.currentRope.text())
                 }
 
                 val expectedNodes = trees[0].allNodes()

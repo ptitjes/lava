@@ -1,7 +1,6 @@
 package io.github.ptitjes.lava.core.crdt.rope
 
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.BlockRange
 import io.github.ptitjes.lava.core.crdt.TextRope
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
 import io.github.ptitjes.lava.core.crdt.fugue.UndoableFugue
@@ -109,7 +108,7 @@ internal constructor(
     idToTag: Map<FugueId, Double> = emptyMap(),
     compactPositions: Map<FugueId, FugueId> = emptyMap(),
 ) :
-    BTreeBaseTextRope<TextEntity, TextMetric, BlockRange, BTreeTextRope>(
+    BTreeBaseTextRope<TextEntity, TextMetric, Unit, BTreeTextRope>(
         tree,
         idToTag,
         compactPositions,
@@ -122,18 +121,7 @@ internal constructor(
         compactPositions: Map<FugueId, FugueId>,
     ): BTreeTextRope = BTreeTextRope(tree, idToTag, compactPositions)
 
-    override fun createBlockRange(
-        id: BlockId,
-        blockIndex: Int,
-        charRange: IntRange,
-        lineRange: IntRange,
-    ): BlockRange =
-        BlockRange(
-            id = id,
-            blockIndex = blockIndex,
-            charRange = charRange,
-            lineRange = lineRange,
-        )
+    override fun blockAttributesFor(blockId: BlockId): Unit = Unit
 
     /**
      * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new character at

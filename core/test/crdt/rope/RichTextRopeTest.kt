@@ -8,7 +8,9 @@ import io.github.ptitjes.lava.core.crdt.Position
 import io.github.ptitjes.lava.core.crdt.RichBlockRange
 import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichTextRope
+import io.github.ptitjes.lava.core.crdt.blockAt
 import io.github.ptitjes.lava.core.crdt.fugue.ReversibleDeletions
+import io.github.ptitjes.lava.core.crdt.spansAt
 import io.github.ptitjes.lava.core.crdt.span.AnchorType
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
@@ -465,27 +467,25 @@ val RichTextRopeTest by testSuite {
             // Inserting at index 1 (end of block 0, before BlockBreak) resolves to entityIndex 1 (immediately after 'A')
             assertEquals(1, rope.resolveInsertEntityIndex(1, CaretBias.Right))
             assertEquals(1, rope.resolveInsertEntityIndex(1, CaretBias.Left))
-            assertEquals(1, rope.resolveInsertEntityIndex(Position(0, 1), CaretBias.Right))
+            assertEquals(1, rope.resolveInsertEntityIndex(rope.positionToIndex(Position(0, 1)), CaretBias.Right))
 
             // Inserting at index 2 / Position(1, 0) (start of block 1, after BlockBreak) -> returns 2!
             assertEquals(2, rope.resolveInsertEntityIndex(2, CaretBias.Right))
             assertEquals(2, rope.resolveInsertEntityIndex(2, CaretBias.Left))
-            assertEquals(2, rope.resolveInsertEntityIndex(Position(1, 0), CaretBias.Right))
-            assertEquals(2, rope.resolveInsertEntityIndex(Position(1, 0), CaretBias.Left))
+            assertEquals(2, rope.resolveInsertEntityIndex(rope.positionToIndex(Position(1, 0)), CaretBias.Right))
+            assertEquals(2, rope.resolveInsertEntityIndex(rope.positionToIndex(Position(1, 0)), CaretBias.Left))
 
             // Span start and end anchors at index 2 / Position(1, 0) -> entityIndex 2!
-            for (expand in ExpandBehavior.entries) {
-                assertEquals(2, rope.resolveSpanStartEntityIndex(2, expand))
-                assertEquals(2, rope.resolveSpanStartEntityIndex(Position(1, 0), expand))
-                assertEquals(2, rope.resolveSpanEndEntityIndex(2, expand))
-                assertEquals(2, rope.resolveSpanEndEntityIndex(Position(1, 0), expand))
-            }
-            assertEquals(2 to 3, rope.resolveSpanEntityRange(2..2, ExpandBehavior.Both))
+            assertEquals(2, rope.resolveSpanStartEntityIndex(2))
+            assertEquals(2, rope.resolveSpanStartEntityIndex(rope.positionToIndex(Position(1, 0))))
+            assertEquals(2, rope.resolveSpanEndEntityIndex(2))
+            assertEquals(2, rope.resolveSpanEndEntityIndex(rope.positionToIndex(Position(1, 0))))
+            assertEquals(2 to 3, rope.resolveSpanEntityRange(2..2))
 
             // Verify inserting a character at index 2
             val newCharId = FugueId(10L, peer, 10L)
             val updatedRope = rope.insertEntity(
-                entityIndex = rope.resolveInsertEntityIndex(Position(1, 0)),
+                entityIndex = rope.resolveInsertEntityIndex(rope.positionToIndex(Position(1, 0))),
                 id = newCharId,
                 item = RichTextItem.Text('X'),
             )
@@ -632,7 +632,7 @@ val RichTextRopeTest by testSuite {
 
             // Typing at Position(1, 0) (char index 2, start of second block):
             // Must step past BlockBreak (1) AND Start(spanBoth, Both) (2), but stop before Start(spanNone, None) (3) -> entityIndex 3!
-            val targetIdx = rope.resolveInsertEntityIndex(Position(1, 0), CaretBias.Right)
+            val targetIdx = rope.resolveInsertEntityIndex(rope.positionToIndex(Position(1, 0)), CaretBias.Right)
             assertEquals(3, targetIdx)
 
             val afterInsert = rope.insertEntity(targetIdx, FugueId(30L, peer, 30L), RichTextItem.Text('X'))
@@ -674,9 +674,9 @@ val RichTextRopeTest by testSuite {
                 rope = rope.insertEntity(eIdx, breakId, RichTextItem.BlockBreak)
             }
             fun addSpan(spanId: SpanId, startChar: Int, endChar: Int, style: String, expand: ExpandBehavior = ExpandBehavior.Both) {
-                val endEIdx = rope.resolveSpanEndEntityIndex(endChar, expand)
+                val endEIdx = rope.resolveSpanEndEntityIndex(endChar)
                 rope = rope.insertEntity(endEIdx, nextId(), RichTextItem.Anchor(spanId, AnchorType.End, expand))
-                val startEIdx = rope.resolveSpanStartEntityIndex(startChar, expand)
+                val startEIdx = rope.resolveSpanStartEntityIndex(startChar)
                 rope = rope.insertEntity(startEIdx, nextId(), RichTextItem.Anchor(spanId, AnchorType.Start, expand))
                 rope = rope.withSpanAttributes(spanId, TestSpanAttr(style))
             }
@@ -764,7 +764,7 @@ val RichTextRopeTest by testSuite {
                         val usePos = rng.nextBoolean()
                         val entityIdx = if (usePos) {
                             val pos = rope.indexToPosition(charIdx)
-                            rope.resolveInsertEntityIndex(pos, bias)
+                            rope.resolveInsertEntityIndex(rope.positionToIndex(pos), bias)
                         } else {
                             rope.resolveInsertEntityIndex(charIdx, bias)
                         }
@@ -790,14 +790,14 @@ val RichTextRopeTest by testSuite {
                         val spanId = SpanId("sp-$step")
                         spanIds.add(spanId)
 
-                        val endEIdx = rope.resolveSpanEndEntityIndex(b, expand)
+                        val endEIdx = rope.resolveSpanEndEntityIndex(b)
                         rope = rope.insertEntity(
                             endEIdx,
                             nextId(),
                             RichTextItem.Anchor(spanId, AnchorType.End, expand),
                         )
 
-                        val startEIdx = rope.resolveSpanStartEntityIndex(a, expand)
+                        val startEIdx = rope.resolveSpanStartEntityIndex(a)
                         rope = rope.insertEntity(
                             startEIdx,
                             nextId(),

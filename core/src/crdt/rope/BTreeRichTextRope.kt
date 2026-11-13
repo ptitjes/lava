@@ -3,8 +3,6 @@ package io.github.ptitjes.lava.core.crdt.rope
 import io.github.ptitjes.lava.core.crdt.BlockId
 import io.github.ptitjes.lava.core.crdt.CaretBias
 import io.github.ptitjes.lava.core.crdt.NoBlock
-import io.github.ptitjes.lava.core.crdt.Position
-import io.github.ptitjes.lava.core.crdt.RichBlockRange
 import io.github.ptitjes.lava.core.crdt.RichSpanRange
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.RichTextRope
@@ -199,12 +197,12 @@ internal constructor(
     BTreeBaseTextRope<
         RichTextEntity,
         RichTextMetric,
-        RichBlockRange<Block>,
+        Block,
         BTreeRichTextRope<@UnsafeVariance Block, @UnsafeVariance Span>,
     >(tree, idToTag, compactPositions),
     RichTextRope<Block, Span> {
 
-    private fun blockAttrFor(blockId: BlockId): Block =
+    override fun blockAttributesFor(blockId: BlockId): Block =
         blockAttributes[blockId] ?: defaultBlockAttributes
 
     internal override fun createRope(
@@ -219,20 +217,6 @@ internal constructor(
             spanAttributes = spanAttributes,
             idToTag = idToTag,
             compactPositions = compactPositions,
-        )
-
-    override fun createBlockRange(
-        id: BlockId,
-        blockIndex: Int,
-        charRange: IntRange,
-        lineRange: IntRange,
-    ): RichBlockRange<Block> =
-        RichBlockRange(
-            id = id,
-            blockIndex = blockIndex,
-            charRange = charRange,
-            lineRange = lineRange,
-            attributes = blockAttrFor(id),
         )
 
     // -------------------------------------------------------------------------
@@ -257,7 +241,7 @@ internal constructor(
      *       tombstones before them), staying to the left of [AnchorType.Start] anchors and
      *       expanding [AnchorType.End] anchors.
      */
-    public fun resolveInsertEntityIndex(
+    fun resolveInsertEntityIndex(
         index: Int,
         bias: CaretBias = CaretBias.Right,
     ): Int {
@@ -303,22 +287,12 @@ internal constructor(
         return cur
     }
 
-    /** Overload of [resolveInsertEntityIndex] accepting a 0-based [position] `(line, column)`. */
-    public fun resolveInsertEntityIndex(
-        position: Position,
-        bias: CaretBias = CaretBias.Right,
-    ): Int = resolveInsertEntityIndex(positionToIndex(position), bias)
-
     /**
      * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new [AnchorType.Start]
      * anchor at visible character [startIndex] (in `0..length`) should be inserted in $O(\log N)$
      * time.
      */
-    @Suppress("UnusedParameter")
-    public fun resolveSpanStartEntityIndex(
-        startIndex: Int,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-    ): Int {
+    fun resolveSpanStartEntityIndex(startIndex: Int): Int {
         if (startIndex !in 0..length) {
             throw IndexOutOfBoundsException(
                 "Start index $startIndex out of bounds for length $length",
@@ -328,44 +302,23 @@ internal constructor(
     }
 
     /**
-     * Overload of [resolveSpanStartEntityIndex] accepting a 0-based [position] `(line, column)`.
-     */
-    public fun resolveSpanStartEntityIndex(
-        position: Position,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-    ): Int = resolveSpanStartEntityIndex(positionToIndex(position), expand)
-
-    /**
      * Resolve the `baseSequence` `entityIndex` (in `0..entityCount`) where a new [AnchorType.End]
      * anchor at exclusive visible character [endIndex] (in `0..length`) should be inserted in
      * $O(\log N)$ time.
      */
-    @Suppress("UnusedParameter")
-    public fun resolveSpanEndEntityIndex(
-        endIndex: Int,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-    ): Int {
+    fun resolveSpanEndEntityIndex(endIndex: Int): Int {
         if (endIndex !in 0..length) {
             throw IndexOutOfBoundsException("End index $endIndex out of bounds for length $length")
         }
         return rawEntityIndexAfterPrecedingChar(endIndex)
     }
 
-    /** Overload of [resolveSpanEndEntityIndex] accepting a 0-based [position] `(line, column)`. */
-    public fun resolveSpanEndEntityIndex(
-        position: Position,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-    ): Int = resolveSpanEndEntityIndex(positionToIndex(position), expand)
-
     /** Resolve the `(startEntityIndex, endEntityIndex)` pair for formatting a span over [range]. */
-    public fun resolveSpanEntityRange(
-        range: IntRange,
-        expand: ExpandBehavior = ExpandBehavior.Both,
-    ): Pair<Int, Int> {
+    fun resolveSpanEntityRange(range: IntRange): Pair<Int, Int> {
         val startChar = range.first
         val endExclusiveChar = if (range.isEmpty()) range.first else range.last + 1
-        val startEntityIdx = resolveSpanStartEntityIndex(startChar, expand)
-        val endEntityIdx = resolveSpanEndEntityIndex(endExclusiveChar, expand)
+        val startEntityIdx = resolveSpanStartEntityIndex(startChar)
+        val endEntityIdx = resolveSpanEndEntityIndex(endExclusiveChar)
         return startEntityIdx to endEntityIdx
     }
 
@@ -412,11 +365,6 @@ internal constructor(
                 index in span.start until span.end
             }
         }
-    }
-
-    override fun spansAt(position: Position): List<RichSpanRange<Span>> {
-        val index = positionToIndex(position)
-        return spansAt(index)
     }
 
     override fun spansIn(range: IntRange): List<RichSpanRange<Span>> {

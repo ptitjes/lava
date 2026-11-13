@@ -62,118 +62,60 @@ public enum class CaretBias {
 }
 
 /**
- * A resolved block range within a [TextRope].
+ * A resolved block range within a [BlockRope], carrying block-level [attributes] (`Unit` for
+ * [TextRope]).
  *
  * @property id stable [BlockId] of the block (`BlockId.HEAD` for the first block, or
  *   `BlockId(newlineId)`)
  * @property blockIndex 0-based index of the block in the document
  * @property charRange visible character offsets covered by this block (excluding the leading `\n`)
  * @property lineRange 0-based line numbers covered by this block
+ * @property attributes block-level attributes (`Unit` for plain-text ropes)
  */
-public interface BlockRange {
-    public val id: BlockId
-    public val blockIndex: Int
-    public val charRange: IntRange
-    public val lineRange: IntRange
+public data class BlockRange<out Block>(
+    public val id: BlockId,
+    public val blockIndex: Int,
+    public val charRange: IntRange,
+    public val lineRange: IntRange,
+    public val attributes: Block,
+) {
+    public companion object {
+        public operator fun invoke(
+            id: BlockId,
+            blockIndex: Int,
+            charRange: IntRange,
+            lineRange: IntRange,
+        ): BlockRange<Unit> =
+            BlockRange(
+                id = id,
+                blockIndex = blockIndex,
+                charRange = charRange,
+                lineRange = lineRange,
+                attributes = Unit,
+            )
+    }
 }
 
-internal data class BlockRangeImpl(
-    override val id: BlockId,
-    override val blockIndex: Int,
-    override val charRange: IntRange,
-    override val lineRange: IntRange,
-) : BlockRange {
-    override fun toString(): String =
-        "BlockRange(id=$id, blockIndex=$blockIndex, charRange=$charRange, lineRange=$lineRange)"
-}
-
-internal fun BlockRange(
-    id: BlockId,
-    blockIndex: Int,
-    charRange: IntRange,
-    lineRange: IntRange,
-): BlockRange =
-    BlockRangeImpl(
-        id = id,
-        blockIndex = blockIndex,
-        charRange = charRange,
-        lineRange = lineRange,
-    )
-
-/** A resolved block range within a [RichTextRope], carrying block-level [attributes]. */
-public interface RichBlockRange<out Block> : BlockRange {
-    public val attributes: Block
-}
-
-internal data class RichBlockRangeImpl<out Block>(
-    override val id: BlockId,
-    override val blockIndex: Int,
-    override val charRange: IntRange,
-    override val lineRange: IntRange,
-    override val attributes: Block,
-) : RichBlockRange<Block> {
-    override fun toString(): String =
-        "RichBlockRange(id=$id, blockIndex=$blockIndex, charRange=$charRange, " +
-            "lineRange=$lineRange, attributes=$attributes)"
-}
-
-internal fun <Block> RichBlockRange(
-    id: BlockId,
-    blockIndex: Int,
-    charRange: IntRange,
-    lineRange: IntRange,
-    attributes: Block,
-): RichBlockRange<Block> =
-    RichBlockRangeImpl(
-        id = id,
-        blockIndex = blockIndex,
-        charRange = charRange,
-        lineRange = lineRange,
-        attributes = attributes,
-    )
+public typealias RichBlockRange<Block> = BlockRange<Block>
 
 /**
  * A resolved character-offset span within a [RichTextRope] with start and end bounds and attribute
  * [payload].
  */
-public interface RichSpanRange<out Span> {
-    public val spanId: SpanId
-    public val start: Int
-    public val end: Int
-    public val payload: Span
-    public val expand: ExpandBehavior
-}
-
-internal data class RichSpanRangeImpl<out Span>(
-    override val spanId: SpanId,
-    override val start: Int,
-    override val end: Int,
-    override val payload: Span,
-    override val expand: ExpandBehavior = ExpandBehavior.Both,
-) : RichSpanRange<Span> {
-    override fun toString(): String =
-        "RichSpanRange(spanId=$spanId, start=$start, end=$end, payload=$payload, expand=$expand)"
-}
-
-internal fun <Span> RichSpanRange(
-    spanId: SpanId,
-    start: Int,
-    end: Int,
-    payload: Span,
-    expand: ExpandBehavior = ExpandBehavior.Both,
-): RichSpanRange<Span> =
-    RichSpanRangeImpl(
-        spanId = spanId,
-        start = start,
-        end = end,
-        payload = payload,
-        expand = expand,
-    )
+public data class RichSpanRange<out Span>(
+    public val spanId: SpanId,
+    public val start: Int,
+    public val end: Int,
+    public val payload: Span,
+    public val expand: ExpandBehavior = ExpandBehavior.Both,
+)
 
 /**
- * Read-only augmented B-tree rope over a plain-text document where every line is a [BlockRange].
+ * Read-only augmented B-tree rope over a document partitioned into [BlockRange] blocks.
+ *
+ * Does not require [Block] to implement `Quilted`.
  */
-public interface TextRope : CharSequence {
+public interface BlockRope<out Block> : CharSequence {
     override val length: Int
     public val lineCount: Int
     public val blockCount: Int
@@ -187,65 +129,84 @@ public interface TextRope : CharSequence {
 
     public fun lineRange(line: Int): IntRange
 
-    val blocks: List<BlockRange>
+    public val blocks: List<BlockRange<Block>>
 
     public val blockIds: Set<BlockId>
         get() = blocks.map { it.id }.toSet()
 
-    fun blockById(blockId: BlockId): BlockRange?
+    public fun blockById(blockId: BlockId): BlockRange<Block>?
 
-    fun blockByIndex(blockIndex: Int): BlockRange
+    public fun blockByIndex(blockIndex: Int): BlockRange<Block>
 
-    fun blockAt(index: Int): BlockRange
-
-    fun blockAt(position: Position): BlockRange
+    public fun blockAt(index: Int): BlockRange<Block>
 
     public fun caretAnchorAt(index: Int, bias: CaretBias = CaretBias.Right): CaretAnchor
 
     public fun resolveCaretAnchor(anchor: CaretAnchor): Int = resolveCaretAnchorOrNull(anchor) ?: 0
 
-    public fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? = null
+    public fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int?
 }
 
 /**
- * Read-only augmented B-tree rope over a rich-text document with [RichBlockRange] and
- * [RichSpanRange] queries.
+ * Read-only augmented B-tree rope over a plain-text document where every line is a
+ * `BlockRange<Unit>`.
+ */
+public typealias TextRope = BlockRope<Unit>
+
+/** Resolve the [BlockRange] containing 0-based [position] `(line, column)`. */
+public fun <Block> BlockRope<Block>.blockAt(position: Position): BlockRange<Block> =
+    blockAt(positionToIndex(position))
+
+/**
+ * Read-only augmented B-tree rope over a rich-text document with [BlockRange] and [RichSpanRange]
+ * queries.
  *
  * Does not require [Block] or [Span] to implement `Quilted`.
  */
-public interface RichTextRope<out Block, out Span> : TextRope {
-    override val blocks: List<RichBlockRange<Block>>
-
-    override fun blockById(blockId: BlockId): RichBlockRange<Block>?
-
-    override fun blockByIndex(blockIndex: Int): RichBlockRange<Block>
-
-    override fun blockAt(index: Int): RichBlockRange<Block>
-
-    override fun blockAt(position: Position): RichBlockRange<Block>
-
+public interface RichTextRope<out Block, out Span> : BlockRope<Block> {
     public val spans: List<RichSpanRange<Span>>
 
     public fun spanById(spanId: SpanId): RichSpanRange<Span>?
 
     public fun spansAt(index: Int): List<RichSpanRange<Span>>
 
-    public fun spansAt(position: Position): List<RichSpanRange<Span>>
-
     public fun spansIn(range: IntRange): List<RichSpanRange<Span>>
 }
 
-/** Scoped transactional editing receiver for plain-text documents (`Text.edit { ... }`). */
-public interface TextEditor : TextRope {
-    public fun insert(index: Int, text: CharSequence)
+/** Return all active spans covering 0-based [position] `(line, column)`. */
+public fun <Span> RichTextRope<*, Span>.spansAt(position: Position): List<RichSpanRange<Span>> =
+    spansAt(positionToIndex(position))
 
-    public fun insert(position: Position, text: CharSequence)
+/**
+ * Scoped transactional editing receiver for block-partitioned documents (`Document.edit { ... }`).
+ */
+public interface BlockEditor<out Block> : BlockRope<Block> {
+    public fun insert(index: Int, text: CharSequence)
 
     public fun delete(range: IntRange)
 
-    public fun delete(position: Position, count: Int = 1)
+    public fun replace(range: IntRange, text: CharSequence) {
+        delete(range)
+        insert(range.first, text)
+    }
+}
 
-    public fun replace(range: IntRange, text: CharSequence)
+/** Scoped transactional editing receiver for plain-text documents (`Text.edit { ... }`). */
+public typealias TextEditor = BlockEditor<Unit>
+
+/** Insert [text] at 0-based [position] `(line, column)`. */
+public fun BlockEditor<*>.insert(position: Position, text: CharSequence) {
+    insert(positionToIndex(position), text)
+}
+
+/** Delete [count] visible characters starting at 0-based [position] `(line, column)`. */
+public fun BlockEditor<*>.delete(position: Position, count: Int = 1) {
+    require(count >= 0) { "Delete count must be non-negative, got $count" }
+    val start = positionToIndex(position)
+    require(start + count <= length) {
+        "Delete count $count at $position (index $start) exceeds length $length"
+    }
+    delete(start..<(start + count))
 }
 
 /** Generic parsed inline span relative to a single block's plain text. */
@@ -269,25 +230,21 @@ public data class ParsedRichBlock<out B, out S>(
  *
  * Does not require [Block] or [Span] to implement `Quilted`.
  */
-public interface RichTextEditor<Block, Span> : TextEditor, RichTextRope<Block, Span> {
+public interface RichTextEditor<Block, Span> : BlockEditor<Block>, RichTextRope<Block, Span> {
     public override fun insert(index: Int, text: CharSequence) =
         insert(index, text, CaretBias.Right)
-
-    public override fun insert(position: Position, text: CharSequence) =
-        insert(position, text, CaretBias.Right)
 
     public override fun replace(range: IntRange, text: CharSequence) =
         replace(range, text, CaretBias.Right)
 
     public fun insert(index: Int, text: CharSequence, bias: CaretBias = CaretBias.Right)
 
-    public fun insert(position: Position, text: CharSequence, bias: CaretBias = CaretBias.Right)
-
-    public fun replace(range: IntRange, text: CharSequence, bias: CaretBias = CaretBias.Right)
+    public fun replace(range: IntRange, text: CharSequence, bias: CaretBias = CaretBias.Right) {
+        delete(range)
+        insert(range.first, text, bias)
+    }
 
     public fun splitBlock(index: Int, newBlockAttributes: Block): BlockId
-
-    public fun splitBlock(position: Position, newBlockAttributes: Block): BlockId
 
     public fun joinBlock(blockId: BlockId): Boolean
 
@@ -348,3 +305,18 @@ public interface RichTextEditor<Block, Span> : TextEditor, RichTextRope<Block, S
         return cursor
     }
 }
+
+/** Insert [text] at 0-based [position] `(line, column)` with [bias]. */
+public fun RichTextEditor<*, *>.insert(
+    position: Position,
+    text: CharSequence,
+    bias: CaretBias = CaretBias.Right,
+) {
+    insert(positionToIndex(position), text, bias)
+}
+
+/** Split the block at 0-based [position] `(line, column)` with [newBlockAttributes]. */
+public fun <Block> RichTextEditor<Block, *>.splitBlock(
+    position: Position,
+    newBlockAttributes: Block,
+): BlockId = splitBlock(positionToIndex(position), newBlockAttributes)

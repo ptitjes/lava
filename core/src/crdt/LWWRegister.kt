@@ -7,6 +7,24 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
 /**
+ * Contract for CRDT block or span attributes carrying internal [LWWRegister] Lamport clocks.
+ *
+ * Allows [RichText] to stamp modified or restored attributes with a monotonic Lamport timestamp and
+ * local [ReplicaId] during [RichTextEditor.updateBlock], [RichTextEditor.updateSpan], and local
+ * [RichText.undo]/[RichText.redo] without coupling [RichText] to concrete schema types.
+ */
+public interface StampedAttribute<Self> {
+    public val lamport: Long
+
+    /**
+     * Return a copy of this attribute where any register modified relative to [previous] (or all
+     * registers when [previous] is `null`, e.g., during undo/redo restoration) is stamped with
+     * [lamport] and [replicaId].
+     */
+    public fun stamp(previous: Self?, lamport: Long, replicaId: ReplicaId): Self
+}
+
+/**
  * A Last-Write-Wins (LWW) register wrapper implementing [Quilted] for scalar values.
  *
  * Merges concurrent updates by comparing Lamport timestamps with [ReplicaId] tie-breaking.
@@ -17,6 +35,22 @@ public data class LWWRegister<V>(
     public val lamport: Long = 0L,
     public val replicaId: ReplicaId = ReplicaId(""),
 ) : Quilted<LWWRegister<V>> {
+
+    /**
+     * Stamp this register with [targetLamport] and [targetReplicaId] if [previous] is `null`, the
+     * [value] changed, or this register carries a newer Lamport clock than [previous]; otherwise
+     * retain [previous].
+     */
+    public fun stampAgainst(
+        previous: LWWRegister<V>?,
+        targetLamport: Long,
+        targetReplicaId: ReplicaId,
+    ): LWWRegister<V> =
+        if (previous == null || value != previous.value || lamport > previous.lamport) {
+            LWWRegister(value, targetLamport, targetReplicaId)
+        } else {
+            previous
+        }
 
     override fun piece(other: LWWRegister<V>): LWWRegister<V> {
         return when {

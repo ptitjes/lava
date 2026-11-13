@@ -5,7 +5,7 @@ import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
-import io.github.ptitjes.lava.core.format.markdown.tocWith
+import io.github.ptitjes.lava.core.format.markdown.toc
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import kotlinx.serialization.Serializable
 
@@ -104,6 +104,24 @@ public fun MdldRichTextRope.resolveEntity(iriOrFragment: String): MdldEntityLoca
             }
         }
     }
+    // Also check if any semantic span has a matching label slug
+    for (span in spans) {
+        val sem = span.payload as? MdldSpan.Semantic ?: continue
+        if (sem.payload.label.isNotEmpty()) {
+            val labelSlug =
+                sem.payload.label.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+            val queryClean = cleanQuery.removePrefix("#")
+            if (labelSlug.isNotEmpty() && labelSlug == queryClean) {
+                val block = blockAt(span.start.coerceIn(0, length))
+                return MdldEntityLocation(
+                    iri = sem.payload.iri.ifEmpty { sem.payload.label },
+                    blockId = block.id,
+                    spanId = span.spanId,
+                    charRange = span.start..<span.end,
+                )
+            }
+        }
+    }
     return null
 }
 
@@ -133,7 +151,7 @@ public class SemanticLinkRouter(
         // 2. Check in-document heading `#slug`
         if (trimmed.startsWith("#")) {
             val slug = trimmed.removePrefix("#")
-            val tocEntry = rope.tocWith { it.markdown }.firstOrNull { it.slug == slug }
+            val tocEntry = rope.toc().firstOrNull { it.slug == slug }
             if (tocEntry != null) {
                 return SemanticNavigationTarget.InDocumentHeading(
                     blockId = tocEntry.blockId,

@@ -2,11 +2,10 @@ package io.github.ptitjes.lava.core.editor
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
-import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.crdt.markdown.mdRichText
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
@@ -30,11 +29,11 @@ val MdEditorControllerTest by testSuite {
             // 1. Heading at end -> Enter splits into Paragraph
             ctrl.typeText("Heading Title")
             ctrl.toggleHeading(1)
-            assertEquals(BlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
             ctrl.insertNewline()
             assertEquals(2, ctrl.rope.value.blockCount)
-            assertEquals(BlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
-            assertEquals(BlockKind.Paragraph, ctrl.rope.value.blockByIndex(1).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(1).attributes.kind)
 
             // 2. Backspace at column 0 of Paragraph joins into preceding Heading
             ctrl.deleteBackward()
@@ -43,11 +42,11 @@ val MdEditorControllerTest by testSuite {
             // 3. Backspace at column 0 of non-Paragraph resets kind to Paragraph
             ctrl.setCollapsedCaret(0)
             ctrl.deleteBackward()
-            assertEquals(BlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
             assertEquals("Heading Title", ctrl.rope.value.text())
 
             // 4. ListItem: Mod+Enter creates a continuation Paragraph sharing the same WrapperId!
-            ctrl.toggleListItem(BlockListKind.Bullet)
+            ctrl.toggleListItem(MdListKind.Bullet)
             val w1 = ctrl.rope.value.blockByIndex(0).attributes.wrappers.single().id
             ctrl.setCollapsedCaret(ctrl.rope.value.length)
             ctrl.insertContinuationBlock() // Mod+Enter
@@ -82,7 +81,7 @@ val MdEditorControllerTest by testSuite {
             val doc = mdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
-            ctrl.setBlockKind(BlockKind.CodeBlock("kotlin"))
+            ctrl.setBlockKind(MdBlockKind.CodeBlock("kotlin"))
             ctrl.handleTab(isShift = false)
             assertEquals("    ", ctrl.rope.value.text())
             ctrl.typeText("val x = 1")
@@ -94,7 +93,7 @@ val MdEditorControllerTest by testSuite {
             ctrl.insertNewline()
             assertEquals(2, ctrl.rope.value.blockCount)
             assertEquals("    val x = 1", ctrl.rope.value.text(ctrl.rope.value.blockByIndex(0).charRange))
-            assertEquals(BlockKind.Paragraph, ctrl.rope.value.blockByIndex(1).attributes.kind)
+            assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(1).attributes.kind)
 
             ctrl.close()
         }
@@ -108,16 +107,16 @@ val MdEditorControllerTest by testSuite {
             // Type "##" then " " -> two-step auto-transform to Heading(2) with empty text
             ctrl.typeText("##")
             assertEquals("##", ctrl.rope.value.text())
-            assertEquals(BlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
 
             ctrl.typeText(" ")
             assertEquals("", ctrl.rope.value.text())
-            assertEquals(BlockKind.Heading(2), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(2), ctrl.rope.value.blockByIndex(0).attributes.kind)
 
             // Immediate Backspace reverts ONLY the auto-transform via native document.undo(), restoring "## "!
             ctrl.deleteBackward()
             assertEquals("## ", ctrl.rope.value.text())
-            assertEquals(BlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
 
             // Clear and test task list prefix "- [x] "
             ctrl.selectAll()
@@ -125,8 +124,8 @@ val MdEditorControllerTest by testSuite {
             ctrl.typeText("- [x]")
             ctrl.typeText(" ")
             assertEquals("", ctrl.rope.value.text())
-            val taskWrapper = ctrl.rope.value.blockByIndex(0).attributes.wrappers.single() as BlockWrapper.ListItem
-            assertEquals(BlockListKind.Task, taskWrapper.kind)
+            val taskWrapper = ctrl.rope.value.blockByIndex(0).attributes.wrappers.single() as MdBlockWrapper.ListItem
+            assertEquals(MdListKind.Task, taskWrapper.kind)
             assertEquals(true, taskWrapper.checked)
 
             // Immediate Backspace restores "- [x] "
@@ -140,8 +139,8 @@ val MdEditorControllerTest by testSuite {
             ctrl.typeText("> [!TIP]")
             ctrl.typeText(" ")
             assertEquals("", ctrl.rope.value.text())
-            val calloutWrapper = ctrl.rope.value.blockByIndex(0).attributes.wrappers.single() as BlockWrapper.Callout
-            assertEquals(BlockCalloutKind.Tip, calloutWrapper.kind)
+            val calloutWrapper = ctrl.rope.value.blockByIndex(0).attributes.wrappers.single() as MdBlockWrapper.Callout
+            assertEquals(MdCalloutKind.Tip, calloutWrapper.kind)
 
             ctrl.close()
         }
@@ -202,7 +201,7 @@ val MdEditorControllerTest by testSuite {
             ctrl.executeSelectedSlashCommand()
             assertEquals(ActiveEditorOverlay.None, ctrl.activeOverlay.value)
             assertEquals("", ctrl.rope.value.text())
-            assertEquals(BlockKind.Heading(2), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(2), ctrl.rope.value.blockByIndex(0).attributes.kind)
 
             ctrl.close()
         }
@@ -279,7 +278,7 @@ val MdEditorControllerTest by testSuite {
             val job = ctrl.pasteMarkdown("# Section 1\n\nParagraph with **bold** text.")
             job.join()
             assertEquals(2, ctrl.rope.value.blockCount)
-            assertEquals(BlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
             assertEquals(1, ctrl.rope.value.spans.size)
 
             ctrl.selectAll()
@@ -320,7 +319,7 @@ val MdEditorControllerTest by testSuite {
             job.join()
 
             assertTrue(ctrl.rope.value.blockCount >= 5)
-            assertEquals(BlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
             assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Bold })
             assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.Italic })
             assertTrue(ctrl.rope.value.spans.any { it.payload.style == MdSpanStyle.InlineCode })
@@ -386,7 +385,7 @@ val MdEditorControllerTest by testSuite {
             val job = ctrl.pasteMarkdown(sb.toString())
             job.join()
 
-            assertEquals(BlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.Heading(1), ctrl.rope.value.blockByIndex(0).attributes.kind)
             assertTrue(ctrl.rope.value.text().contains("Initial Immediate Heading"))
             assertEquals(401, ctrl.rope.value.blockCount)
             assertEquals(200, ctrl.rope.value.spans.size)
@@ -444,12 +443,12 @@ val MdEditorControllerTest by testSuite {
             val doc = mdRichText("peer-a")
             val ctrl = MdEditorController(document = doc)
 
-            ctrl.setBlockKind(BlockKind.CodeBlock("kotlin"))
+            ctrl.setBlockKind(MdBlockKind.CodeBlock("kotlin"))
             val job = ctrl.pasteMarkdown("# Not A Heading\n**Not bold**")
             job.join()
 
             assertEquals(1, ctrl.rope.value.blockCount)
-            assertEquals(BlockKind.CodeBlock("kotlin"), ctrl.rope.value.blockByIndex(0).attributes.kind)
+            assertEquals(MdBlockKind.CodeBlock("kotlin"), ctrl.rope.value.blockByIndex(0).attributes.kind)
             assertEquals("# Not A Heading\n**Not bold**", ctrl.rope.value.text())
             assertTrue(ctrl.rope.value.spans.isEmpty())
 

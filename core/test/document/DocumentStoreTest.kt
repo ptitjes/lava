@@ -304,6 +304,7 @@ val DocumentStoreTest by testSuite {
             }
 
             val lease = docStore.acquireLease("md-doc", DocTypeIds.MARKDOWN_LD)
+            @Suppress("UNCHECKED_CAST")
             val mdldDoc = lease.document as MdldRichText
 
             mdldDoc.edit {
@@ -334,6 +335,7 @@ val DocumentStoreTest by testSuite {
             }
 
             val lease = docStore.acquireLease("quad-doc", DocTypeIds.MARKDOWN_LD)
+            @Suppress("UNCHECKED_CAST")
             val mdldDoc = lease.document as MdldRichText
 
             // Insert text with MD-LD entity annotation

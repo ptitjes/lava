@@ -1,13 +1,14 @@
 package io.github.ptitjes.lava.core.editor.style
 
-import io.github.ptitjes.lava.core.crdt.RichBlockRange
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
-import io.github.ptitjes.lava.core.crdt.block.WrapperProjection
+import io.github.ptitjes.lava.core.crdt.BlockRange
+import io.github.ptitjes.lava.core.crdt.markdown.BlockWrapperProjection
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
+import io.github.ptitjes.lava.core.crdt.markdown.WrapperProjection
 import io.github.ptitjes.lava.core.crdt.mdld.MdldBlock
 import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
 import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
@@ -17,14 +18,14 @@ import io.github.ptitjes.lava.core.editor.syntax.CodeSyntaxHighlighter
  * Stage 2 [BlockStyleProvider] for [MdRichTextRope] (`RichTextRope<MdBlock, MdSpan>`).
  *
  * Maps `MdSpan` formatting marks (`Bold`, `Italic`, `Underline`, `Strikethrough`, `InlineCode`,
- * `Link`) to [InlineStyleRun]s, runs [CodeSyntaxHighlighter] on `BlockKind.CodeBlock(language)`,
+ * `Link`) to [InlineStyleRun]s, runs [CodeSyntaxHighlighter] on `MdBlockKind.CodeBlock(language)`,
  * and computes [WrapperProjection] and ordered list item numbers.
  */
-public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlockRange<MdBlock>> {
+public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, BlockRange<MdBlock>> {
 
     override fun provideStyledRuns(
         rope: MdRichTextRope,
-        block: RichBlockRange<MdBlock>,
+        block: BlockRange<MdBlock>,
     ): BlockStyledRuns {
         val allBlocks = rope.blocks
         val projections = WrapperProjection.project(allBlocks.map { it.attributes })
@@ -37,7 +38,7 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlo
 
         val kind = block.attributes.kind
         val syntaxTokens =
-            if (kind is BlockKind.CodeBlock && blockLen > 0) {
+            if (kind is MdBlockKind.CodeBlock && blockLen > 0) {
                 CodeSyntaxHighlighter.tokenize(blockText, kind.language)
             } else {
                 emptyList()
@@ -125,13 +126,13 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlo
         }
 
     internal fun computeOrderedItemNumber(
-        projections: List<io.github.ptitjes.lava.core.crdt.block.BlockWrapperProjection>,
+        projections: List<BlockWrapperProjection>,
         targetBlockIndex: Int,
     ): Int? {
         val targetProj = projections.getOrNull(targetBlockIndex) ?: return null
         val lastStep = targetProj.steps.lastOrNull() ?: return null
-        val listWrapper = lastStep.wrapper as? BlockWrapper.ListItem ?: return null
-        if (listWrapper.kind != BlockListKind.Ordered || !lastStep.opensNewContainer) return null
+        val listWrapper = lastStep.wrapper as? MdBlockWrapper.ListItem ?: return null
+        if (listWrapper.kind != MdListKind.Ordered || !lastStep.opensNewContainer) return null
 
         val targetDepth = lastStep.depth
         val targetParentIds = targetProj.wrappers.subList(0, targetDepth).map { it.id }
@@ -149,8 +150,8 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlo
                 continue
             }
             val step = p.steps[targetDepth]
-            val w = step.wrapper as? BlockWrapper.ListItem
-            if (w == null || w.kind != BlockListKind.Ordered) {
+            val w = step.wrapper as? MdBlockWrapper.ListItem
+            if (w == null || w.kind != MdListKind.Ordered) {
                 count = 0
                 continue
             }
@@ -169,14 +170,14 @@ public object MarkdownStyleProvider : BlockStyleProvider<MdRichTextRope, RichBlo
  * `MdldSpan.Semantic` spans, block-level `MDLDPayload` badges, and `[prefix] <IRI>` declaration
  * metadata.
  */
-public object MdldStyleProvider : BlockStyleProvider<MdldRichTextRope, RichBlockRange<MdldBlock>> {
+public object MdldStyleProvider : BlockStyleProvider<MdldRichTextRope, BlockRange<MdldBlock>> {
 
     override fun provideStyledRuns(
         rope: MdldRichTextRope,
-        block: RichBlockRange<MdldBlock>,
+        block: BlockRange<MdldBlock>,
     ): BlockStyledRuns {
         val allBlocks = rope.blocks
-        val projections = WrapperProjection.project(allBlocks.map { it.attributes.markdown })
+        val projections = WrapperProjection.project(allBlocks.map { it.attributes })
         val proj = projections.getOrNull(block.blockIndex)
         val orderedNumber =
             MarkdownStyleProvider.computeOrderedItemNumber(projections, block.blockIndex)
@@ -187,7 +188,7 @@ public object MdldStyleProvider : BlockStyleProvider<MdldRichTextRope, RichBlock
 
         val kind = block.attributes.kind
         val syntaxTokens =
-            if (kind is BlockKind.CodeBlock && blockLen > 0) {
+            if (kind is MdBlockKind.CodeBlock && blockLen > 0) {
                 CodeSyntaxHighlighter.tokenize(blockText, kind.language)
             } else {
                 emptyList()

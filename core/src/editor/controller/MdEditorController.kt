@@ -1,21 +1,20 @@
 package io.github.ptitjes.lava.core.editor.controller
 
 import io.github.ptitjes.lava.core.crdt.BlockId
+import io.github.ptitjes.lava.core.crdt.BlockRange
 import io.github.ptitjes.lava.core.crdt.CaretBias
-import io.github.ptitjes.lava.core.crdt.RichBlockRange
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
-import io.github.ptitjes.lava.core.crdt.block.WrapperId
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichText
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextCrdt
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextEditor
 import io.github.ptitjes.lava.core.crdt.markdown.MdRichTextRope
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpan
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
+import io.github.ptitjes.lava.core.crdt.markdown.WrapperId
 import io.github.ptitjes.lava.core.crdt.markdown.clearFormatting
 import io.github.ptitjes.lava.core.crdt.markdown.indentBlock
 import io.github.ptitjes.lava.core.crdt.markdown.outdentBlock
@@ -69,7 +68,7 @@ public object EditorSlashCommandCatalog {
                 "H1",
                 "Headings",
                 listOf("h1", "heading1", "title"),
-                EditorSlashAction.SetKind(BlockKind.Heading(1)),
+                EditorSlashAction.SetKind(MdBlockKind.Heading(1)),
             ),
             EditorSlashCommandItem(
                 "h2",
@@ -78,7 +77,7 @@ public object EditorSlashCommandCatalog {
                 "H2",
                 "Headings",
                 listOf("h2", "heading2", "subtitle"),
-                EditorSlashAction.SetKind(BlockKind.Heading(2)),
+                EditorSlashAction.SetKind(MdBlockKind.Heading(2)),
             ),
             EditorSlashCommandItem(
                 "h3",
@@ -87,7 +86,7 @@ public object EditorSlashCommandCatalog {
                 "H3",
                 "Headings",
                 listOf("h3", "heading3"),
-                EditorSlashAction.SetKind(BlockKind.Heading(3)),
+                EditorSlashAction.SetKind(MdBlockKind.Heading(3)),
             ),
             EditorSlashCommandItem(
                 "h4",
@@ -96,7 +95,7 @@ public object EditorSlashCommandCatalog {
                 "H4",
                 "Headings",
                 listOf("h4", "heading4"),
-                EditorSlashAction.SetKind(BlockKind.Heading(4)),
+                EditorSlashAction.SetKind(MdBlockKind.Heading(4)),
             ),
             EditorSlashCommandItem(
                 "h5",
@@ -105,7 +104,7 @@ public object EditorSlashCommandCatalog {
                 "H5",
                 "Headings",
                 listOf("h5", "heading5"),
-                EditorSlashAction.SetKind(BlockKind.Heading(5)),
+                EditorSlashAction.SetKind(MdBlockKind.Heading(5)),
             ),
             EditorSlashCommandItem(
                 "h6",
@@ -114,7 +113,7 @@ public object EditorSlashCommandCatalog {
                 "H6",
                 "Headings",
                 listOf("h6", "heading6"),
-                EditorSlashAction.SetKind(BlockKind.Heading(6)),
+                EditorSlashAction.SetKind(MdBlockKind.Heading(6)),
             ),
             EditorSlashCommandItem(
                 "paragraph",
@@ -123,7 +122,7 @@ public object EditorSlashCommandCatalog {
                 "¶",
                 "Basic Blocks",
                 listOf("p", "text", "paragraph"),
-                EditorSlashAction.SetKind(BlockKind.Paragraph),
+                EditorSlashAction.SetKind(MdBlockKind.Paragraph),
             ),
             EditorSlashCommandItem(
                 "bullet",
@@ -132,7 +131,7 @@ public object EditorSlashCommandCatalog {
                 "•",
                 "Lists",
                 listOf("ul", "bullet", "list"),
-                EditorSlashAction.ToggleList(BlockListKind.Bullet),
+                EditorSlashAction.ToggleList(MdListKind.Bullet),
             ),
             EditorSlashCommandItem(
                 "ordered",
@@ -141,7 +140,7 @@ public object EditorSlashCommandCatalog {
                 "1.",
                 "Lists",
                 listOf("ol", "ordered", "numbered"),
-                EditorSlashAction.ToggleList(BlockListKind.Ordered),
+                EditorSlashAction.ToggleList(MdListKind.Ordered),
             ),
             EditorSlashCommandItem(
                 "task",
@@ -150,7 +149,7 @@ public object EditorSlashCommandCatalog {
                 "☑",
                 "Lists",
                 listOf("todo", "task", "checkbox"),
-                EditorSlashAction.ToggleList(BlockListKind.Task),
+                EditorSlashAction.ToggleList(MdListKind.Task),
             ),
             EditorSlashCommandItem(
                 "quote",
@@ -168,7 +167,7 @@ public object EditorSlashCommandCatalog {
                 "ℹ",
                 "Callouts",
                 listOf("note", "callout"),
-                EditorSlashAction.WrapCallout(BlockCalloutKind.Note),
+                EditorSlashAction.WrapCallout(MdCalloutKind.Note),
             ),
             EditorSlashCommandItem(
                 "callout-tip",
@@ -177,7 +176,7 @@ public object EditorSlashCommandCatalog {
                 "💡",
                 "Callouts",
                 listOf("tip", "callout"),
-                EditorSlashAction.WrapCallout(BlockCalloutKind.Tip),
+                EditorSlashAction.WrapCallout(MdCalloutKind.Tip),
             ),
             EditorSlashCommandItem(
                 "callout-info",
@@ -186,7 +185,7 @@ public object EditorSlashCommandCatalog {
                 "ℹ",
                 "Callouts",
                 listOf("info", "callout"),
-                EditorSlashAction.WrapCallout(BlockCalloutKind.Info),
+                EditorSlashAction.WrapCallout(MdCalloutKind.Info),
             ),
             EditorSlashCommandItem(
                 "callout-warning",
@@ -195,7 +194,7 @@ public object EditorSlashCommandCatalog {
                 "⚠",
                 "Callouts",
                 listOf("warning", "warn", "callout"),
-                EditorSlashAction.WrapCallout(BlockCalloutKind.Warning),
+                EditorSlashAction.WrapCallout(MdCalloutKind.Warning),
             ),
             EditorSlashCommandItem(
                 "callout-danger",
@@ -204,7 +203,7 @@ public object EditorSlashCommandCatalog {
                 "⛔",
                 "Callouts",
                 listOf("danger", "error", "callout"),
-                EditorSlashAction.WrapCallout(BlockCalloutKind.Danger),
+                EditorSlashAction.WrapCallout(MdCalloutKind.Danger),
             ),
             EditorSlashCommandItem(
                 "code",
@@ -213,7 +212,7 @@ public object EditorSlashCommandCatalog {
                 "</>",
                 "Advanced",
                 listOf("code", "fence"),
-                EditorSlashAction.SetKind(BlockKind.CodeBlock("")),
+                EditorSlashAction.SetKind(MdBlockKind.CodeBlock("")),
             ),
             EditorSlashCommandItem(
                 "divider",
@@ -259,14 +258,14 @@ public typealias RichTextEditorController = MdEditorController
  */
 public class MdEditorController(
     document: MdRichText,
-    override val styleProvider: BlockStyleProvider<MdRichTextRope, RichBlockRange<MdBlock>> =
+    override val styleProvider: BlockStyleProvider<MdRichTextRope, BlockRange<MdBlock>> =
         MarkdownStyleProvider,
     initialMode: EditorMode = EditorMode.Edit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     inlineActionBarDebounceMs: Long = 150L,
 ) :
-    BaseEditorController<MdRichTextCrdt, MdRichTextRope, MdRichTextEditor, RichBlockRange<MdBlock>>(
+    BaseEditorController<MdRichTextCrdt, MdRichTextRope, MdRichTextEditor, BlockRange<MdBlock>>(
         document = document,
         styleProvider = styleProvider,
         initialMode = initialMode,
@@ -378,7 +377,7 @@ public class MdEditorController(
         }
 
         // 2. Skip Markdown auto-transforms inside CodeBlock
-        if (currentBlock.attributes.kind is BlockKind.CodeBlock) {
+        if (currentBlock.attributes.kind is MdBlockKind.CodeBlock) {
             return
         }
 
@@ -401,7 +400,7 @@ public class MdEditorController(
      * reverts via `document.undo()`.
      */
     private fun tryApplyBlockPrefixAutoTransform(
-        block: RichBlockRange<MdBlock>,
+        block: BlockRange<MdBlock>,
         caretAfter: Int,
     ): Boolean {
         val currentRope = document.currentRope
@@ -425,7 +424,7 @@ public class MdEditorController(
             performLocalEdit {
                 document.edit(coalesce = false) {
                     delete(blockStart..<caretAfter)
-                    updateBlock(block.id, block.attributes.withKind(BlockKind.Heading(level)))
+                    updateBlock(block.id, block.attributes.withKind(MdBlockKind.Heading(level)))
                 }
                 setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
@@ -439,7 +438,7 @@ public class MdEditorController(
             performLocalEdit {
                 document.edit(coalesce = false) {
                     delete(blockStart..<caretAfter)
-                    toggleListItem(block.id, BlockListKind.Task, checked = checked)
+                    toggleListItem(block.id, MdListKind.Task, checked = checked)
                 }
                 setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
@@ -452,7 +451,7 @@ public class MdEditorController(
             performLocalEdit {
                 document.edit(coalesce = false) {
                     delete(blockStart..<caretAfter)
-                    toggleListItem(block.id, BlockListKind.Bullet)
+                    toggleListItem(block.id, MdListKind.Bullet)
                 }
                 setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
@@ -466,7 +465,7 @@ public class MdEditorController(
             performLocalEdit {
                 document.edit(coalesce = false) {
                     delete(blockStart..<caretAfter)
-                    toggleListItem(block.id, BlockListKind.Ordered, ordinal = ord)
+                    toggleListItem(block.id, MdListKind.Ordered, ordinal = ord)
                 }
                 setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
@@ -478,11 +477,11 @@ public class MdEditorController(
         if (calloutMatch != null) {
             val flavor =
                 when (calloutMatch.groupValues[1].uppercase()) {
-                    "TIP" -> BlockCalloutKind.Tip
-                    "INFO" -> BlockCalloutKind.Info
-                    "WARNING" -> BlockCalloutKind.Warning
-                    "DANGER" -> BlockCalloutKind.Danger
-                    else -> BlockCalloutKind.Note
+                    "TIP" -> MdCalloutKind.Tip
+                    "INFO" -> MdCalloutKind.Info
+                    "WARNING" -> MdCalloutKind.Warning
+                    "DANGER" -> MdCalloutKind.Danger
+                    else -> MdCalloutKind.Note
                 }
             performLocalEdit {
                 document.edit(coalesce = false) {
@@ -513,7 +512,7 @@ public class MdEditorController(
             performLocalEdit {
                 document.edit(coalesce = false) {
                     delete(blockStart..<caretAfter)
-                    updateBlock(block.id, block.attributes.withKind(BlockKind.CodeBlock(lang)))
+                    updateBlock(block.id, block.attributes.withKind(MdBlockKind.CodeBlock(lang)))
                 }
                 setCollapsedCaret(blockStart, CaretBias.Right, preferredX = null)
             }
@@ -530,10 +529,10 @@ public class MdEditorController(
             performLocalEdit {
                 document.edit(coalesce = false) {
                     delete(blockStart..<caretAfter)
-                    updateBlock(block.id, block.attributes.withKind(BlockKind.HorizontalRule))
+                    updateBlock(block.id, block.attributes.withKind(MdBlockKind.HorizontalRule))
                     splitBlock(
                         blockStart,
-                        BlockAttributes.paragraph(wrappers = block.attributes.wrappers),
+                        MdBlock.paragraph(wrappers = block.attributes.wrappers),
                     )
                 }
                 setCollapsedCaret(newCaret, CaretBias.Right, preferredX = null)
@@ -550,7 +549,7 @@ public class MdEditorController(
      * `_italic_`, `~~strike~~`, `` `code` ``, `[label](url)`).
      */
     private fun tryApplyInlineDelimiterAutoTransform(
-        block: RichBlockRange<MdBlock>,
+        block: BlockRange<MdBlock>,
         caretAfter: Int,
         typedChar: Char,
     ): Boolean {
@@ -725,7 +724,7 @@ public class MdEditorController(
         val wrappers = attrs.wrappers
 
         // 1. Inside CodeBlock
-        if (kind is BlockKind.CodeBlock) {
+        if (kind is MdBlockKind.CodeBlock) {
             val blockEndExclusive =
                 if (block.charRange.isEmpty()) block.charRange.first else block.charRange.last + 1
             val blockText = currentRope.text(block.charRange)
@@ -734,7 +733,7 @@ public class MdEditorController(
                 performLocalEdit {
                     document.edit(coalesce = false) {
                         delete((targetStart - 1)..<targetStart)
-                        splitBlock(targetStart - 1, BlockAttributes.paragraph(wrappers = wrappers))
+                        splitBlock(targetStart - 1, MdBlock.paragraph(wrappers = wrappers))
                     }
                     setCollapsedCaret(targetStart, CaretBias.Right, preferredX = null)
                 }
@@ -753,10 +752,10 @@ public class MdEditorController(
 
         // 2. Empty wrapped or styled block -> unwrap one level or reset kind to Paragraph
         if (sel.isCollapsed && block.charRange.isEmpty()) {
-            if (kind !is BlockKind.Paragraph) {
+            if (kind !is MdBlockKind.Paragraph) {
                 performLocalEdit {
                     document.edit(coalesce = false) {
-                        updateBlock(block.id, attrs.withKind(BlockKind.Paragraph))
+                        updateBlock(block.id, attrs.withKind(MdBlockKind.Paragraph))
                     }
                 }
                 return
@@ -776,18 +775,19 @@ public class MdEditorController(
             if (block.charRange.isEmpty()) block.charRange.first else block.charRange.last + 1
         val nextKind =
             when {
-                kind is BlockKind.Heading && targetStart >= blockEndExclusive -> BlockKind.Paragraph
-                kind is BlockKind.HorizontalRule -> BlockKind.Paragraph
+                kind is MdBlockKind.Heading && targetStart >= blockEndExclusive ->
+                    MdBlockKind.Paragraph
+                kind is MdBlockKind.HorizontalRule -> MdBlockKind.Paragraph
                 else -> kind
             }
         val nextWrappers =
-            if (wrappers.lastOrNull() is BlockWrapper.ListItem) {
-                val lastList = wrappers.last() as BlockWrapper.ListItem
+            if (wrappers.lastOrNull() is MdBlockWrapper.ListItem) {
+                val lastList = wrappers.last() as MdBlockWrapper.ListItem
                 val siblingList =
-                    BlockWrapper.ListItem(
+                    MdBlockWrapper.ListItem(
                         id = WrapperId.random(),
                         kind = lastList.kind,
-                        checked = if (lastList.kind == BlockListKind.Task) false else null,
+                        checked = if (lastList.kind == MdListKind.Task) false else null,
                         ordinal = null,
                     )
                 wrappers.dropLast(1) + siblingList
@@ -802,7 +802,7 @@ public class MdEditorController(
                 }
                 splitBlock(
                     index = targetStart,
-                    newBlockAttributes = BlockAttributes(kind = nextKind, wrappers = nextWrappers),
+                    newBlockAttributes = MdBlock(kind = nextKind, wrappers = nextWrappers),
                 )
             }
             setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
@@ -827,12 +827,12 @@ public class MdEditorController(
         val block = currentRope.blockAt(targetStart.coerceIn(0, currentRope.length))
         val wrappers = block.attributes.wrappers
 
-        if (block.attributes.kind is BlockKind.CodeBlock) {
+        if (block.attributes.kind is MdBlockKind.CodeBlock) {
             val blockEndExclusive =
                 if (block.charRange.isEmpty()) block.charRange.first else block.charRange.last + 1
             performLocalEdit {
                 document.edit(coalesce = false) {
-                    splitBlock(blockEndExclusive, BlockAttributes.paragraph(wrappers = wrappers))
+                    splitBlock(blockEndExclusive, MdBlock.paragraph(wrappers = wrappers))
                 }
                 setCollapsedCaret(blockEndExclusive + 1, CaretBias.Right, preferredX = null)
             }
@@ -846,8 +846,7 @@ public class MdEditorController(
                 }
                 splitBlock(
                     index = targetStart,
-                    newBlockAttributes =
-                        BlockAttributes(kind = BlockKind.Paragraph, wrappers = wrappers),
+                    newBlockAttributes = MdBlock(kind = MdBlockKind.Paragraph, wrappers = wrappers),
                 )
             }
             setCollapsedCaret(targetStart + 1, CaretBias.Right, preferredX = null)
@@ -929,10 +928,10 @@ public class MdEditorController(
 
         if (offsetInBlock == 0) {
             val attrs = block.attributes
-            if (attrs.kind !is BlockKind.Paragraph) {
+            if (attrs.kind !is MdBlockKind.Paragraph) {
                 performLocalEdit {
                     document.edit(coalesce = false) {
-                        updateBlock(block.id, attrs.withKind(BlockKind.Paragraph))
+                        updateBlock(block.id, attrs.withKind(MdBlockKind.Paragraph))
                     }
                 }
                 return
@@ -974,7 +973,7 @@ public class MdEditorController(
         val focusIdx = _selection.value.focus.index.coerceIn(0, currentRope.length)
         val block = currentRope.blockAt(focusIdx)
 
-        if (block.attributes.kind is BlockKind.CodeBlock) {
+        if (block.attributes.kind is MdBlockKind.CodeBlock) {
             if (!isShift) {
                 typeText("    ")
             } else {
@@ -994,7 +993,7 @@ public class MdEditorController(
             return true
         }
 
-        if (block.attributes.wrappers.lastOrNull() is BlockWrapper.ListItem) {
+        if (block.attributes.wrappers.lastOrNull() is MdBlockWrapper.ListItem) {
             performLocalEdit {
                 document.edit(coalesce = false) {
                     if (isShift) outdentBlock(block.id) else indentBlock(block.id)
@@ -1031,7 +1030,7 @@ public class MdEditorController(
         }
     }
 
-    public fun setBlockKind(kind: BlockKind, blockId: BlockId? = null) {
+    public fun setBlockKind(kind: MdBlockKind, blockId: BlockId? = null) {
         if (_mode.value != EditorMode.Edit) return
         val currentRope = document.currentRope
         val targetId =
@@ -1048,7 +1047,7 @@ public class MdEditorController(
 
     public fun setCodeBlockLanguage(blockId: BlockId, language: String) {
         if (_mode.value != EditorMode.Edit) return
-        setBlockKind(BlockKind.CodeBlock(language.trim()), blockId)
+        setBlockKind(MdBlockKind.CodeBlock(language.trim()), blockId)
         if (_activeOverlay.value is ActiveEditorOverlay.CodeLanguagePicker) {
             dismissOverlay()
         }
@@ -1085,7 +1084,7 @@ public class MdEditorController(
     }
 
     public fun wrapInCallout(
-        kind: BlockCalloutKind,
+        kind: MdCalloutKind,
         blockId: BlockId? = null,
         toggleIfSame: Boolean = false,
     ) {
@@ -1103,7 +1102,7 @@ public class MdEditorController(
         }
     }
 
-    public fun toggleListItem(kind: BlockListKind, blockId: BlockId? = null) {
+    public fun toggleListItem(kind: MdListKind, blockId: BlockId? = null) {
         if (_mode.value != EditorMode.Edit) return
         val currentRope = document.currentRope
         val targetId =
@@ -1220,7 +1219,7 @@ public class MdEditorController(
         wasCollapsed: Boolean,
         caretBefore: Int,
         caretAfter: Int,
-        currentBlock: RichBlockRange<MdBlock>,
+        currentBlock: BlockRange<MdBlock>,
     ): Boolean {
         val currentOverlay = _activeOverlay.value
         if (currentOverlay is ActiveEditorOverlay.SlashCommandMenu) {
@@ -1244,7 +1243,9 @@ public class MdEditorController(
         }
 
         if (
-            wasCollapsed && typedText == "/" && currentBlock.attributes.kind !is BlockKind.CodeBlock
+            wasCollapsed &&
+                typedText == "/" &&
+                currentBlock.attributes.kind !is MdBlockKind.CodeBlock
         ) {
             val blockStart = currentBlock.charRange.first
             val atStartOrAfterSpace =
@@ -1319,10 +1320,10 @@ public class MdEditorController(
                     EditorSlashAction.InsertHorizontalRule -> {
                         val b = blockById(state.blockId)
                         if (b != null) {
-                            updateBlock(b.id, b.attributes.withKind(BlockKind.HorizontalRule))
+                            updateBlock(b.id, b.attributes.withKind(MdBlockKind.HorizontalRule))
                             splitBlock(
                                 deleteStart,
-                                BlockAttributes.paragraph(wrappers = b.attributes.wrappers),
+                                MdBlock.paragraph(wrappers = b.attributes.wrappers),
                             )
                         }
                     }
@@ -1369,7 +1370,7 @@ public class MdEditorController(
             document.currentRope.blockAt(
                 currentSel.minIndex.coerceIn(0, document.currentRope.length),
             )
-        if (currentBlock.attributes.kind is BlockKind.CodeBlock) {
+        if (currentBlock.attributes.kind is MdBlockKind.CodeBlock) {
             pastePlainText(markdownText)
             return CompletableDeferred(Unit)
         }

@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.core.sync
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.github.ptitjes.lava.core.crdt.Document
+import io.github.ptitjes.lava.core.crdt.DocumentCrdt
 import io.github.ptitjes.lava.core.crdt.RichTextCrdt
 import io.github.ptitjes.lava.core.crdt.Text
 import io.github.ptitjes.lava.core.crdt.TextCrdt
@@ -32,10 +34,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.EphemeralMap
 import us.tractat.kuilt.crdt.EphemeralMapTracker
+import us.tractat.kuilt.crdt.Patch
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
@@ -95,83 +99,72 @@ public class DocumentReplicationService(
             )
         when (docLease.docTypeId) {
             DocTypeIds.MARKDOWN_LD -> {
-                val doc = docLease.document as MdldRichText
-                val q =
-                    Quilter(
-                        seam = seam,
-                        initial = doc.currentState,
-                        valueSerializer =
-                            RichTextCrdt.serializer(MdldBlock.serializer(), MdldSpan.serializer()),
-                        scope = scope,
-                        config = qConfig,
-                    )
-                quilter = q
-
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    q.state.collect { remoteState ->
-                        if (doc.currentState != remoteState) {
-                            doc.piece(remoteState)
-                        }
-                    }
-                }
-
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    doc.patches.collect { patch ->
-                        q.apply(patch)
-                    }
-                }
+                setupDocQuilter(
+                    doc = docLease.document as MdldRichText,
+                    emptyState = RichTextCrdt.empty(),
+                    serializer =
+                        RichTextCrdt.serializer(MdldBlock.serializer(), MdldSpan.serializer()),
+                    seam = seam,
+                    qConfig = qConfig,
+                )
             }
             DocTypeIds.MARKDOWN -> {
-                val doc = docLease.document as MdRichText
-                val q =
-                    Quilter(
-                        seam = seam,
-                        initial = doc.currentState,
-                        valueSerializer =
-                            RichTextCrdt.serializer(MdBlock.serializer(), MdSpan.serializer()),
-                        scope = scope,
-                        config = qConfig,
-                    )
-                quilter = q
-
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    q.state.collect { remoteState ->
-                        if (doc.currentState != remoteState) {
-                            doc.piece(remoteState)
-                        }
-                    }
-                }
-
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    doc.patches.collect { patch ->
-                        q.apply(patch)
-                    }
-                }
+                setupDocQuilter(
+                    doc = docLease.document as MdRichText,
+                    emptyState = RichTextCrdt.empty(),
+                    serializer = RichTextCrdt.serializer(MdBlock.serializer(), MdSpan.serializer()),
+                    seam = seam,
+                    qConfig = qConfig,
+                )
             }
             else -> {
-                val doc = docLease.document as Text
-                val q =
-                    Quilter(
-                        seam = seam,
-                        initial = doc.currentState,
-                        valueSerializer = TextCrdt.serializer(),
-                        scope = scope,
-                        config = qConfig,
-                    )
-                quilter = q
+                setupDocQuilter(
+                    doc = docLease.document as Text,
+                    emptyState = TextCrdt.empty(),
+                    serializer = TextCrdt.serializer(),
+                    seam = seam,
+                    qConfig = qConfig,
+                )
+            }
+        }
+    }
 
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    q.state.collect { remoteState ->
-                        if (doc.currentState != remoteState) {
-                            doc.piece(remoteState)
-                        }
-                    }
+    private fun <S : DocumentCrdt<S>> setupDocQuilter(
+        doc: Document<S, *, *>,
+        emptyState: S,
+        serializer: KSerializer<S>,
+        seam: Seam,
+        qConfig: QuilterConfig,
+    ) {
+        val q =
+            Quilter(
+                seam = seam,
+                initial = emptyState,
+                valueSerializer = serializer,
+                scope = scope,
+                config = qConfig,
+            )
+        quilter = q
+
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            q.state.collect { remoteState ->
+                if (doc.currentState != remoteState) {
+                    doc.piece(remoteState)
                 }
+            }
+        }
 
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    doc.patches.collect { patch ->
-                        q.apply(patch)
-                    }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            doc.patches.collect { patch ->
+                q.apply(patch)
+            }
+        }
+
+        val current = doc.currentState
+        if (current != emptyState) {
+            scope.launch {
+                runSuspendCatching {
+                    q.apply(Patch(current))
                 }
             }
         }

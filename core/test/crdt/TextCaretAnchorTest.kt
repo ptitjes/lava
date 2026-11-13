@@ -1,7 +1,7 @@
 package io.github.ptitjes.lava.core.crdt
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.block.BlockAttributes
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
 import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
@@ -61,19 +61,19 @@ val TextCaretAnchorTest by testSuite {
     testSuite("TextRope caretAnchorAt and resolveCaretAnchor") {
         test("round-trips every index and CaretBias across empty and multi-line Text documents.") {
             val doc = Text(replicaId = "peer-a")
-            assertEquals(CaretAnchor(FugueId.HEAD, CaretBias.Right), doc.caretAnchorAt(0, CaretBias.Right))
-            assertEquals(0, doc.resolveCaretAnchor(doc.caretAnchorAt(0, CaretBias.Right)))
-            assertEquals(0, doc.resolveCaretAnchor(doc.caretAnchorAt(0, CaretBias.Left)))
+            assertEquals(CaretAnchor(FugueId.HEAD, CaretBias.Right), doc.currentRope.caretAnchorAt(0, CaretBias.Right))
+            assertEquals(0, doc.currentRope.resolveCaretAnchor(doc.currentRope.caretAnchorAt(0, CaretBias.Right)))
+            assertEquals(0, doc.currentRope.resolveCaretAnchor(doc.currentRope.caretAnchorAt(0, CaretBias.Left)))
 
             doc.edit(coalesce = false) {
                 insert(0, "Hello\nWorld\nKotlin")
             }
 
-            for (idx in 0..doc.length) {
-                val rightAnchor = doc.caretAnchorAt(idx, CaretBias.Right)
-                val leftAnchor = doc.caretAnchorAt(idx, CaretBias.Left)
-                assertEquals(idx, doc.resolveCaretAnchor(rightAnchor), "Right anchor mismatch at index $idx")
-                assertEquals(idx, doc.resolveCaretAnchor(leftAnchor), "Left anchor mismatch at index $idx")
+            for (idx in 0..doc.currentRope.length) {
+                val rightAnchor = doc.currentRope.caretAnchorAt(idx, CaretBias.Right)
+                val leftAnchor = doc.currentRope.caretAnchorAt(idx, CaretBias.Left)
+                assertEquals(idx, doc.currentRope.resolveCaretAnchor(rightAnchor), "Right anchor mismatch at index $idx")
+                assertEquals(idx, doc.currentRope.resolveCaretAnchor(leftAnchor), "Left anchor mismatch at index $idx")
             }
         }
 
@@ -87,10 +87,10 @@ val TextCaretAnchorTest by testSuite {
             peerB.piece(peerA.currentState)
 
             // Peer B places caret before "Beta" (index 6) and selects "Beta" (6..<10)
-            val betaStartAnchor = peerB.caretAnchorAt(6, CaretBias.Right)
-            val betaEndAnchor = peerB.caretAnchorAt(10, CaretBias.Right)
-            assertEquals(6, peerB.resolveCaretAnchor(betaStartAnchor))
-            assertEquals(10, peerB.resolveCaretAnchor(betaEndAnchor))
+            val betaStartAnchor = peerB.currentRope.caretAnchorAt(6, CaretBias.Right)
+            val betaEndAnchor = peerB.currentRope.caretAnchorAt(10, CaretBias.Right)
+            assertEquals(6, peerB.currentRope.resolveCaretAnchor(betaStartAnchor))
+            assertEquals(10, peerB.currentRope.resolveCaretAnchor(betaEndAnchor))
 
             // Peer A inserts "000 " at the beginning and deletes "Alpha"
             peerA.edit(coalesce = false) {
@@ -98,26 +98,26 @@ val TextCaretAnchorTest by testSuite {
                 delete(4..<9) // deletes "Alpha"
             }
             // Peer A text is now "000  Beta Gamma" ("Beta" is at 5..<9)
-            assertEquals("000  Beta Gamma", peerA.text())
+            assertEquals("000  Beta Gamma", peerA.currentRope.text())
 
             // Merge Peer A into Peer B
             peerB.piece(peerA.currentState)
-            assertEquals("000  Beta Gamma", peerB.text())
+            assertEquals("000  Beta Gamma", peerB.currentRope.text())
 
             // Resolve Peer B's saved CaretAnchors against the merged rope
-            val resolvedStart = peerB.resolveCaretAnchor(betaStartAnchor)
-            val resolvedEnd = peerB.resolveCaretAnchor(betaEndAnchor)
+            val resolvedStart = peerB.currentRope.resolveCaretAnchor(betaStartAnchor)
+            val resolvedEnd = peerB.currentRope.resolveCaretAnchor(betaEndAnchor)
             assertEquals(5, resolvedStart)
             assertEquals(9, resolvedEnd)
-            assertEquals("Beta", peerB.text(resolvedStart..<resolvedEnd))
+            assertEquals("Beta", peerB.currentRope.text(resolvedStart..<resolvedEnd))
 
             // Undo on Peer A and re-merge into Peer B -> selection shifts back to 6..<10 ("Beta")
             peerA.undo()
             peerB.piece(peerA.currentState)
-            assertEquals("Alpha Beta Gamma", peerB.text())
-            assertEquals(6, peerB.resolveCaretAnchor(betaStartAnchor))
-            assertEquals(10, peerB.resolveCaretAnchor(betaEndAnchor))
-            assertEquals("Beta", peerB.text(peerB.resolveCaretAnchor(betaStartAnchor)..<peerB.resolveCaretAnchor(betaEndAnchor)))
+            assertEquals("Alpha Beta Gamma", peerB.currentRope.text())
+            assertEquals(6, peerB.currentRope.resolveCaretAnchor(betaStartAnchor))
+            assertEquals(10, peerB.currentRope.resolveCaretAnchor(betaEndAnchor))
+            assertEquals("Beta", peerB.currentRope.text(peerB.currentRope.resolveCaretAnchor(betaStartAnchor)..<peerB.currentRope.resolveCaretAnchor(betaEndAnchor)))
         }
 
         test("resolves CaretAnchor deterministically when anchored character is deleted and subsequently compacted.") {
@@ -127,47 +127,47 @@ val TextCaretAnchorTest by testSuite {
             }
 
             // Anchor right after 'F' (index 6) and right after 'D' (index 4)
-            val anchorAfterF = peerA.caretAnchorAt(6, CaretBias.Right)
-            val anchorAfterD = peerA.caretAnchorAt(4, CaretBias.Right)
-            assertEquals(6, peerA.resolveCaretAnchor(anchorAfterF))
-            assertEquals(4, peerA.resolveCaretAnchor(anchorAfterD))
+            val anchorAfterF = peerA.currentRope.caretAnchorAt(6, CaretBias.Right)
+            val anchorAfterD = peerA.currentRope.caretAnchorAt(4, CaretBias.Right)
+            assertEquals(6, peerA.currentRope.resolveCaretAnchor(anchorAfterF))
+            assertEquals(4, peerA.currentRope.resolveCaretAnchor(anchorAfterD))
 
             // Delete trailing "EFG" (indices 4..6, a leaf chain in Fugue) -> remaining text is "ABCD"
             peerA.edit(coalesce = false) {
                 delete(4..6)
             }
-            assertEquals("ABCD", peerA.text())
-            assertEquals(4, peerA.resolveCaretAnchor(anchorAfterF))
-            assertEquals(4, peerA.resolveCaretAnchor(anchorAfterD))
+            assertEquals("ABCD", peerA.currentRope.text())
+            assertEquals(4, peerA.currentRope.resolveCaretAnchor(anchorAfterF))
+            assertEquals(4, peerA.currentRope.resolveCaretAnchor(anchorAfterD))
 
             // Now causally compact the deleted leaf tombstones ("EFG")
             val vv = VersionVector(mapOf(ReplicaId("peer-a") to 200L))
             val compacted = peerA.compact(vv, vv, vv)
             assertTrue(compacted)
             assertEquals(4, peerA.currentState.baseSequence.size)
-            assertEquals("ABCD", peerA.text())
+            assertEquals("ABCD", peerA.currentRope.text())
 
             // Even after 'F' is evicted from baseSequence by compaction, resolveCaretAnchor resolves via compactPositions to 'D' -> index 4!
-            assertEquals(4, peerA.resolveCaretAnchor(anchorAfterF))
-            assertEquals(4, peerA.resolveCaretAnchor(anchorAfterD))
+            assertEquals(4, peerA.currentRope.resolveCaretAnchor(anchorAfterF))
+            assertEquals(4, peerA.currentRope.resolveCaretAnchor(anchorAfterD))
         }
 
         test("works identically on RichTextRope across block splits and inline span anchors.") {
-            val rich = RichText<BlockAttributes, MDLDPayload>(
+            val rich = RichText<MdBlock, MDLDPayload>(
                 replicaId = "peer-a",
-                defaultBlockAttributes = BlockAttributes.DEFAULT,
+                defaultBlockAttributes = MdBlock.DEFAULT,
             )
             rich.edit(coalesce = false) {
                 insert(0, "Hello World")
-                splitBlock(5, BlockAttributes.heading(2))
+                splitBlock(5, MdBlock.heading(2))
                 addSpan(6..<11, MDLDPayload(iri = "ex:world"), ExpandBehavior.None, SpanId("sp-1"))
             }
 
-            for (idx in 0..rich.length) {
-                val anchorRight = rich.caretAnchorAt(idx, CaretBias.Right)
-                val anchorLeft = rich.caretAnchorAt(idx, CaretBias.Left)
-                assertEquals(idx, rich.resolveCaretAnchor(anchorRight))
-                assertEquals(idx, rich.resolveCaretAnchor(anchorLeft))
+            for (idx in 0..rich.currentRope.length) {
+                val anchorRight = rich.currentRope.caretAnchorAt(idx, CaretBias.Right)
+                val anchorLeft = rich.currentRope.caretAnchorAt(idx, CaretBias.Left)
+                assertEquals(idx, rich.currentRope.resolveCaretAnchor(anchorRight))
+                assertEquals(idx, rich.currentRope.resolveCaretAnchor(anchorLeft))
             }
         }
 
@@ -182,12 +182,12 @@ val TextCaretAnchorTest by testSuite {
             peerB.piece(peerA.currentState)
 
             // Pick a target character on Peer B ('a' at index 10)
-            val anchorBeforeA = peerB.caretAnchorAt(10, CaretBias.Left) // anchored to 'a' with Left bias
-            val anchorAfterA = peerB.caretAnchorAt(11, CaretBias.Right) // anchored to 'a' with Right bias
+            val anchorBeforeA = peerB.currentRope.caretAnchorAt(10, CaretBias.Left) // anchored to 'a' with Left bias
+            val anchorAfterA = peerB.currentRope.caretAnchorAt(11, CaretBias.Right) // anchored to 'a' with Right bias
 
             for (step in 0 until 50) {
                 // Peer A performs random insertions/deletions that never delete 'a'
-                val textA = peerA.text()
+                val textA = peerA.currentRope.text()
                 val idxOfA = textA.indexOf('a')
                 assertTrue(idxOfA >= 0)
 
@@ -203,9 +203,9 @@ val TextCaretAnchorTest by testSuite {
                 }
 
                 peerB.piece(peerA.currentState)
-                val currentIdxOfA = peerB.text().indexOf('a')
-                assertEquals(currentIdxOfA, peerB.resolveCaretAnchor(anchorBeforeA))
-                assertEquals(currentIdxOfA + 1, peerB.resolveCaretAnchor(anchorAfterA))
+                val currentIdxOfA = peerB.currentRope.text().indexOf('a')
+                assertEquals(currentIdxOfA, peerB.currentRope.resolveCaretAnchor(anchorBeforeA))
+                assertEquals(currentIdxOfA + 1, peerB.currentRope.resolveCaretAnchor(anchorAfterA))
             }
         }
 
@@ -216,9 +216,9 @@ val TextCaretAnchorTest by testSuite {
             peerB.piece(peerA.currentState)
 
             // Peer B broadcasts cursor at index 6 ('W') and selection 6..11 ("World") with CaretAnchors
-            val cursorAnchor = peerB.caretAnchorAt(6, CaretBias.Right)
-            val selStartAnchor = peerB.caretAnchorAt(6, CaretBias.Right)
-            val selEndAnchor = peerB.caretAnchorAt(11, CaretBias.Right)
+            val cursorAnchor = peerB.currentRope.caretAnchorAt(6, CaretBias.Right)
+            val selStartAnchor = peerB.currentRope.caretAnchorAt(6, CaretBias.Right)
+            val selEndAnchor = peerB.currentRope.caretAnchorAt(11, CaretBias.Right)
 
             val cursorPos = CursorPosition(index = 6, anchor = cursorAnchor)
             val selRange = SelectionRange(start = 6, end = 11, startAnchor = selStartAnchor, endAnchor = selEndAnchor)
@@ -235,7 +235,7 @@ val TextCaretAnchorTest by testSuite {
 
             // Peer A types "Dear " at index 0 -> "Dear Hello World" ("World" is now at 11..16)
             peerA.edit(coalesce = false) { insert(0, "Dear ") }
-            assertEquals("Dear Hello World", peerA.text())
+            assertEquals("Dear Hello World", peerA.currentRope.text())
 
             assertEquals(11, cursorPos.resolveIndex(peerA.currentRope))
             assertEquals(11, selRange.resolveStart(peerA.currentRope))

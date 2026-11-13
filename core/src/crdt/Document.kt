@@ -34,24 +34,24 @@ public interface DocumentCrdt<S : DocumentCrdt<S>> : Quilted<S> {
 
 /**
  * Base reactive document abstraction managing an underlying [DocumentCrdt] state [S], an immutable
- * [TextRope] snapshot [R], and a transactional editing receiver [E].
+ * [BlockRope] snapshot [R], and a transactional editing receiver [E].
  *
  * Provides reactive observable flows:
  * - [state]: continuously updates with the latest document CRDT state [S]
- * - [rope]: continuously updates with the latest immutable [TextRope] snapshot [R]
+ * - [rope]: continuously updates with the latest immutable [BlockRope] snapshot [R]
  * - [patches]: emits minimal delta [Patch] for local mutations and undo/redo
  * - [mutations]: emits the new state [S] whenever modified by local edits or remote merges
  *
  * Exposes transactional editing via [edit] and single-peer undo/redo operations, while
  * encapsulating internal CRDT identifiers.
  */
-public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
+public abstract class Document<S : DocumentCrdt<S>, out R : BlockRope<*>, E>(
     public val replicaId: ReplicaId,
     initialState: S,
     initialRope: R,
     initialLamportClock: Long = 0L,
     protected val clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
-) : TextRope, AutoCloseable, CharSequence {
+) : AutoCloseable {
 
     private val _stateFlow: MutableStateFlow<S> = MutableStateFlow(initialState)
     public open val state: StateFlow<S> = _stateFlow.asStateFlow()
@@ -86,62 +86,11 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
 
     internal abstract val undoManager: UndoManager<*, *>
 
-    private var activeTransaction: BaseEditorTransaction<S, *, *, *>? = null
-
-    public open fun text(): String = currentRope.text()
-
-    override fun text(range: IntRange): String = currentRope.text(range)
-
-    override val length: Int
-        get() = currentRope.length
-
-    override val lineCount: Int
-        get() = currentRope.lineCount
-
-    override val blockCount: Int
-        get() = currentRope.blockCount
-
-    public fun isEmpty(): Boolean = currentRope.length == 0
-
-    public fun isNotEmpty(): Boolean = currentRope.length > 0
-
-    override operator fun get(index: Int): Char = currentRope[index]
-
-    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
-        currentRope.subSequence(startIndex, endIndex)
-
-    override fun indexToPosition(index: Int): Position = currentRope.indexToPosition(index)
-
-    override fun positionToIndex(position: Position): Int = currentRope.positionToIndex(position)
-
-    override fun lineRange(line: Int): IntRange = currentRope.lineRange(line)
-
-    override val blocks: List<BlockRange>
-        get() = currentRope.blocks
-
-    override val blockIds: Set<BlockId>
-        get() = currentRope.blockIds
-
-    override fun blockByIndex(blockIndex: Int): BlockRange = currentRope.blockByIndex(blockIndex)
-
-    override fun blockAt(index: Int): BlockRange = currentRope.blockAt(index)
-
-    override fun blockAt(position: Position): BlockRange = currentRope.blockAt(position)
-
-    override fun blockById(blockId: BlockId): BlockRange? = currentRope.blockById(blockId)
-
-    override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
-        currentRope.caretAnchorAt(index, bias)
-
-    override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
-        currentRope.resolveCaretAnchor(anchor)
-
-    override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? =
-        currentRope.resolveCaretAnchorOrNull(anchor)
+    private var activeTransaction: BaseEditorTransaction<S, *, *, *, *>? = null
 
     internal abstract fun createTransaction(
         forceAtomicGroup: Boolean,
-    ): BaseEditorTransaction<S, *, *, *>
+    ): BaseEditorTransaction<S, *, *, *, *>
 
     @Suppress("UNCHECKED_CAST")
     public open fun <T> edit(coalesce: Boolean = true, block: E.() -> T): T {
@@ -179,16 +128,6 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     public open fun flushActiveGroup() {
         undoManager.flushActiveGroup()
     }
-
-    public open fun beginAtomicGroup() {
-        undoManager.beginAtomicGroup()
-    }
-
-    public open fun endAtomicGroup() {
-        undoManager.endAtomicGroup()
-    }
-
-    public open fun <T> transact(block: () -> T): T = undoManager.transact(block)
 
     override fun close() {
         flushActiveGroup()
@@ -264,7 +203,7 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
     }
 
     @Suppress("UNCHECKED_CAST")
-    internal fun commitTransactionRope(newState: S, newRope: TextRope, patch: Patch<S>) {
+    internal fun commitTransactionRope(newState: S, newRope: BlockRope<*>, patch: Patch<S>) {
         updateLocalState(newState, newRope as R, patch)
     }
 }
@@ -272,7 +211,8 @@ public abstract class Document<S : DocumentCrdt<S>, out R : TextRope, E>(
 /** Shared transactional editing receiver implementation for [Text] and [RichText]. */
 internal abstract class BaseEditorTransaction<
     S : DocumentCrdt<S>,
-    B : BTreeBaseTextRope<*, *, *, *>,
+    Block,
+    B : BTreeBaseTextRope<*, *, Block, *>,
     U : UndoOperation<K>,
     K,
 >(
@@ -281,7 +221,7 @@ internal abstract class BaseEditorTransaction<
     var workingState: S,
     var workingRope: B,
     var forceAtomicGroup: Boolean,
-) : TextRope, CharSequence {
+) : BlockRope<Block>, CharSequence {
     val recordedEntries: ArrayList<U> = ArrayList()
     var editorMethodCallCount: Int = 0
 
@@ -302,19 +242,18 @@ internal abstract class BaseEditorTransaction<
 
     override fun lineRange(line: Int): IntRange = workingRope.lineRange(line)
 
-    override val blocks: List<BlockRange>
+    override val blocks: List<BlockRange<Block>>
         get() = workingRope.blocks
 
     override val blockIds: Set<BlockId>
         get() = workingRope.blockIds
 
-    override fun blockByIndex(blockIndex: Int): BlockRange = workingRope.blockByIndex(blockIndex)
+    override fun blockByIndex(blockIndex: Int): BlockRange<Block> =
+        workingRope.blockByIndex(blockIndex)
 
-    override fun blockAt(index: Int): BlockRange = workingRope.blockAt(index)
+    override fun blockAt(index: Int): BlockRange<Block> = workingRope.blockAt(index)
 
-    override fun blockAt(position: Position): BlockRange = workingRope.blockAt(position)
-
-    override fun blockById(blockId: BlockId): BlockRange? = workingRope.blockById(blockId)
+    override fun blockById(blockId: BlockId): BlockRange<Block>? = workingRope.blockById(blockId)
 
     override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
         workingRope.caretAnchorAt(index, bias)
@@ -329,40 +268,6 @@ internal abstract class BaseEditorTransaction<
 
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
         workingRope.subSequence(startIndex, endIndex)
-
-    protected fun deleteAtPosition(
-        position: Position,
-        count: Int,
-        deleteRange: (IntRange) -> Unit,
-    ) {
-        require(count >= 0) { "Delete count must be non-negative, got $count" }
-        val start = workingRope.positionToIndex(position)
-        if (count == 0) {
-            editorMethodCallCount++
-            return
-        }
-        require(start + count <= length) {
-            "Delete count $count at $position (index $start) exceeds length $length"
-        }
-        deleteRange(start..<(start + count))
-    }
-
-    protected fun replaceRange(
-        range: IntRange,
-        text: CharSequence,
-        deleteRange: (IntRange) -> Unit,
-        insertAt: (Int, CharSequence) -> Unit,
-    ) {
-        forceAtomicGroup = true
-        if (!range.isEmpty()) {
-            deleteRange(range)
-        } else {
-            require(range.first in 0..length) { "Range $range out of bounds for length $length" }
-        }
-        if (text.isNotEmpty()) {
-            insertAt(range.first, text)
-        }
-    }
 
     protected abstract fun buildPatch(): Patch<S>
 

@@ -1,9 +1,9 @@
 package io.github.ptitjes.lava.core.editor.model
 
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.style.IntRangeAsPairSerializer
 import io.github.ptitjes.lava.core.editor.style.SemanticRole
@@ -35,14 +35,13 @@ public data class BlockImeOverlay(
 /** Action executed when a slash command item is chosen in Stage 2 or Stage 3. */
 @Serializable
 public sealed interface EditorSlashAction {
-    @Serializable public data class SetKind(public val kind: BlockKind) : EditorSlashAction
+    @Serializable public data class SetKind(public val kind: MdBlockKind) : EditorSlashAction
 
-    @Serializable public data class ToggleList(public val kind: BlockListKind) : EditorSlashAction
+    @Serializable public data class ToggleList(public val kind: MdListKind) : EditorSlashAction
 
     @Serializable public data object ToggleQuote : EditorSlashAction
 
-    @Serializable
-    public data class WrapCallout(public val kind: BlockCalloutKind) : EditorSlashAction
+    @Serializable public data class WrapCallout(public val kind: MdCalloutKind) : EditorSlashAction
 
     @Serializable public data object InsertHorizontalRule : EditorSlashAction
 
