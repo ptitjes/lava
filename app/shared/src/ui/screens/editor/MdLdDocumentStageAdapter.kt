@@ -26,7 +26,7 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeMarkdownLdDocumentIcon
 @ContributesIntoMap(AppScope::class, binding = binding<DocumentStageAdapter>())
 @DocTypeKey(DocTypeIds.MARKDOWN_LD)
 @Inject
-public class MdldDocumentStageAdapter : DocumentStageAdapter {
+public class MdLdDocumentStageAdapter : DocumentStageAdapter {
     override val docTypeId: String = DocTypeIds.MARKDOWN_LD
     override val defaultFileExtension: String = "mdld"
     override val displayName: String = "New Markdown-LD document"

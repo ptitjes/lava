@@ -10,7 +10,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 public object DefaultDocumentStageAdapters {
     public val TEXT: TextDocumentStageAdapter = TextDocumentStageAdapter()
     public val MARKDOWN: MarkdownDocumentStageAdapter = MarkdownDocumentStageAdapter()
-    public val MARKDOWN_LD: MdldDocumentStageAdapter = MdldDocumentStageAdapter()
+    public val MARKDOWN_LD: MdLdDocumentStageAdapter = MdLdDocumentStageAdapter()
 
     public val ALL: List<DocumentStageAdapter> = listOf(TEXT, MARKDOWN, MARKDOWN_LD)
     public val ALL_SET: Set<DocumentStageAdapter> = setOf(TEXT, MARKDOWN, MARKDOWN_LD)
