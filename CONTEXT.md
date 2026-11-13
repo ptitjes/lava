@@ -41,12 +41,12 @@ The scoped, transactional editing receiver exposed by `Document.edit { ... }` (`
 _Avoid_: TextBuffer, TextMutator, raw CRDT mutator
 
 **BlockId**:
-The stable identifier of a document block: in plain `Text`, the `FugueId` of the block's leading `\n` delimiter (or `FugueId.HEAD` for the first block); in `RichText`, `BlockId(newlineId)` (or `BlockId.HEAD` for the first block) keying the block's attributes in `BlockAttributeMap`.
+The stable identifier of a document block: in plain `Text`, the `FugueId` of the block's leading `\n` delimiter (or `FugueId.HEAD` for the first block); in `RichText`, the `FugueId` of the block's leading `BlockBreak` delimiter (or `BlockId.HEAD` for the first block) keying the block's attributes in `AttributeMap<BlockId, Block>`.
 _Avoid_: Line number, paragraph index, block UUID
 
-**BlockMarker**:
-A zero-length `RichTextItem.BlockMarker` entity in `RichTextCrdt<Block, Span>` placed immediately after block-splitting `\n` characters to mark a block boundary while allowing bare `\n` characters inside multi-line blocks such as code blocks.
-_Avoid_: Block tag, paragraph container, trailing newline format
+**BlockBreak**:
+A single `RichTextItem.BlockBreak` entity in `RichTextCrdt<Block, Span>` representing a block-splitting `\n` character (with visible character `'\n'` and `openedBlockId = BlockId(id)`), distinguishing block boundaries from intra-block `RichTextItem.Text('\n')` line breaks without requiring a separate zero-length marker entity.
+_Avoid_: BlockMarker, block tag, paragraph container, trailing newline format
 
 **WrapperId**:
 An equivalence-class identifier carried by each `BlockWrapper` entry (`Blockquote`, `Callout`, `ListItem`) in a block's ancestor wrapper stack, where contiguous blocks sharing the same `WrapperId` at depth $d$ belong to the same container instance without foreign-key pointer dependencies.
