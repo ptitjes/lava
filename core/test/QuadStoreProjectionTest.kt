@@ -5,15 +5,16 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.RichText
-import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
+import io.github.ptitjes.lava.core.crdt.mdld.mdldRichText
+import io.github.ptitjes.lava.core.crdt.mdld.setSemanticSpan
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
 import io.github.ptitjes.lava.core.format.mdld.FragmentType
-import io.github.ptitjes.lava.core.format.mdld.MDLDParser
+import io.github.ptitjes.lava.core.format.mdld.MDLDClassSpec
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
-import io.github.ptitjes.lava.core.format.mdld.MDLDSerializer
 import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.projection.QuadStoreProjection
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlinx.coroutines.Dispatchers
@@ -516,76 +517,74 @@ val FragmentResolverTest by testSuite {
 
     testSuite("Fragment resolution priority") {
         test("resolves entity IRI with highest priority.") {
-            val richText = RichText<MDLDPayload>(replicaId = "test-peer")
+            val richText = mdldRichText(replicaId = "test-peer")
             // Insert "Hi" then "world" then anchor around "world"
             richText.edit {
                 insert(0, "Hiworld")
-                addSpan(
+                setSemanticSpan(
                     range = 2..<7,
-                    attributes = MDLDPayload(iri = "http://example.org/World"),
-                    expand = ExpandBehavior.None,
+                    payload = MDLDPayload(iri = "http://example.org/World"),
                     spanId = SpanId("span-1"),
                 )
             }
 
             // Resolve by full IRI
-            val resolution = FragmentResolver.resolve(richText, "http://example.org/World")
+            val resolution = FragmentResolver.resolve(richText.currentRope, "http://example.org/World")
             assertNotNull(resolution)
             assertEquals(FragmentType.ENTITY_IRI, resolution.type)
             assertEquals("span-1", resolution.spanId)
 
             // Resolve by last path segment
-            val resolution2 = FragmentResolver.resolve(richText, "World")
+            val resolution2 = FragmentResolver.resolve(richText.currentRope, "World")
             assertNotNull(resolution2)
             assertEquals(FragmentType.ENTITY_IRI, resolution2.type)
         }
 
         test("resolves heading slug when no entity IRI matches.") {
-            val richText = RichText<MDLDPayload>(replicaId = "test-peer")
+            val richText = mdldRichText(replicaId = "test-peer")
             // Insert "# Introduction\nSome text"
             richText.edit {
                 insert(0, "# Introduction\nSome")
             }
 
-            val resolution = FragmentResolver.resolve(richText, "introduction")
+            val resolution = FragmentResolver.resolve(richText.currentRope, "introduction")
             assertNotNull(resolution)
             assertEquals(FragmentType.HEADING_SLUG, resolution.type)
             assertEquals("Introduction", resolution.label)
         }
 
         test("resolves span ID as fallback when no IRI or heading matches.") {
-            val richText = RichText<MDLDPayload>(replicaId = "test-peer")
+            val richText = mdldRichText(replicaId = "test-peer")
             richText.edit {
                 insert(0, "Anchor")
-                addSpan(
+                setSemanticSpan(
                     range = 3..<6,
-                    attributes = MDLDPayload(label = "Test"),
-                    expand = ExpandBehavior.None,
+                    payload = MDLDPayload(label = "Test"),
                     spanId = SpanId("custom-span-id"),
                 )
             }
 
             // Resolve by span ID
-            val resolution = FragmentResolver.resolve(richText, "custom-span-id")
+            val resolution = FragmentResolver.resolve(richText.currentRope, "custom-span-id")
             assertNotNull(resolution)
             assertEquals(FragmentType.SPAN_ID, resolution.type)
             assertEquals("custom-span-id", resolution.spanId)
         }
 
         test("returns null for non-existent fragment.") {
-            val richText = RichText<MDLDPayload>(replicaId = "test-peer")
+            val richText = mdldRichText(replicaId = "test-peer")
             richText.edit {
                 insert(0, "Hi")
             }
 
-            val resolution = FragmentResolver.resolve(richText, "nonexistent")
+            val resolution = FragmentResolver.resolve(richText.currentRope, "nonexistent")
             assertNull(resolution)
         }
     }
 
     testSuite("Heading slug generation") {
         test("slugifies heading text with special characters.") {
-            val richText = RichText<MDLDPayload>(replicaId = "test-peer")
+            val richText = mdldRichText(replicaId = "test-peer")
             // Insert "## Getting Started!\nContent"
             val heading = "## Getting Started!"
             val content = "Content"
@@ -593,7 +592,7 @@ val FragmentResolverTest by testSuite {
                 insert(0, "$heading\n$content")
             }
 
-            val resolution = FragmentResolver.resolve(richText, "getting-started")
+            val resolution = FragmentResolver.resolve(richText.currentRope, "getting-started")
             assertNotNull(resolution)
             assertEquals(FragmentType.HEADING_SLUG, resolution.type)
             assertEquals("Getting Started!", resolution.label)
@@ -602,18 +601,17 @@ val FragmentResolverTest by testSuite {
 
     testSuite("Entity IRI resolution variants") {
         test("resolves by label slug.") {
-            val richText = RichText<MDLDPayload>(replicaId = "test-peer")
+            val richText = mdldRichText(replicaId = "test-peer")
             richText.edit {
-                insert(0, "Test")
-                addSpan(
-                    range = 1..<4,
-                    attributes = MDLDPayload(iri = "http://example.org/Concept", label = "My Concept"),
-                    expand = ExpandBehavior.None,
+                insert(0, "My Concept")
+                setSemanticSpan(
+                    range = 0..<10,
+                    payload = MDLDPayload(iri = "http://example.org/Concept", label = "My Concept"),
                     spanId = SpanId("span-label"),
                 )
             }
 
-            val resolution = FragmentResolver.resolve(richText, "my-concept")
+            val resolution = FragmentResolver.resolve(richText.currentRope, "my-concept")
             assertNotNull(resolution)
             assertEquals(FragmentType.ENTITY_IRI, resolution.type)
             assertEquals("My Concept", resolution.label)
@@ -625,24 +623,18 @@ val QuadStoreEndToEndTest by testSuite {
 
     testSuite("End-to-end quad store integration") {
         test("MD-LD annotations produce quads via parser and serializer.") {
-            val parser = MDLDParser()
-            val serializer = MDLDSerializer()
-
             // Parse MD-LD text with class annotation (which produces rdf:type quads)
-            val richText = parser.parse("peer-test", "{.schema:Person}")
-            val quads = serializer.extractQuads(richText, "doc-1")
+            val richText = MDLDCodec.parse("peer-test", "{.schema:Person}")
+            val quads = QuadExtractor.extractQuads(richText.currentRope, "doc-1")
 
             // Verify quads are extracted
             assertTrue(quads.isNotEmpty(), "Expected quads to be extracted from MD-LD annotations, got ${quads.size}")
         }
 
         test("empty entity span emits zero quads.") {
-            val parser = MDLDParser()
-            val serializer = MDLDSerializer()
-
             // Empty document produces zero quads
-            val emptyRichText = parser.parse("peer-test", "")
-            val emptyQuads = serializer.extractQuads(emptyRichText, "doc-1")
+            val emptyRichText = MDLDCodec.parse("peer-test", "")
+            val emptyQuads = QuadExtractor.extractQuads(emptyRichText.currentRope, "doc-1")
             assertEquals(0, emptyQuads.size, "Empty document should produce zero quads")
         }
 
@@ -725,40 +717,38 @@ val QuadStoreEndToEndTest by testSuite {
         }
 
         test("undoing an entity span removes anchors and retracts quads via serializer.") {
-            val serializer = MDLDSerializer()
-            val rt = RichText<MDLDPayload>(replicaId = "peer-test")
+            val rt = mdldRichText(replicaId = "peer-test")
             rt.edit {
                 insert(0, "Hello World!")
             }
             rt.flushActiveGroup()
 
             rt.edit(coalesce = false) {
-                addSpan(
+                setSemanticSpan(
                     range = 6..<11,
-                    attributes = MDLDPayload(
+                    payload = MDLDPayload(
                         iri = "http://example.org/World",
-                        classes = setOf("schema:Place"),
+                        typeSpecs = setOf(MDLDClassSpec("schema:Place")),
                         label = "World",
                     ),
-                    expand = ExpandBehavior.None,
                     spanId = SpanId("entity-world"),
                 )
             }
 
-            val quadsWithEntity = serializer.extractQuads(rt, "doc-1")
+            val quadsWithEntity = QuadExtractor.extractQuads(rt.currentRope, "doc-1")
             assertTrue(quadsWithEntity.isNotEmpty())
-            assertEquals("Hello World!", rt.text())
+            assertEquals("Hello World!", rt.currentRope.text())
 
             // Undo the entity span
             assertTrue(rt.undo())
-            assertEquals("Hello World!", rt.text())
-            val quadsAfterUndo = serializer.extractQuads(rt, "doc-1")
+            assertEquals("Hello World!", rt.currentRope.text())
+            val quadsAfterUndo = QuadExtractor.extractQuads(rt.currentRope, "doc-1")
             assertEquals(0, quadsAfterUndo.size)
 
             // Redo restores entity span
             assertTrue(rt.redo())
-            assertEquals("Hello World!", rt.text())
-            val quadsAfterRedo = serializer.extractQuads(rt, "doc-1")
+            assertEquals("Hello World!", rt.currentRope.text())
+            val quadsAfterRedo = QuadExtractor.extractQuads(rt.currentRope, "doc-1")
             assertEquals(quadsWithEntity.size, quadsAfterRedo.size)
         }
     }

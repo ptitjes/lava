@@ -898,7 +898,7 @@ public class ProjectionPipeline(
                         }
                         loadedDoc != null -> {
                             Triple(
-                                loadedDoc.text(),
+                                loadedDoc.currentRope.text(),
                                 emptyList(),
                                 ExtractedPrimaryMetadata(null, null, null, null),
                             )
@@ -1066,7 +1066,7 @@ public class ProjectionPipeline(
                             @Suppress("UNCHECKED_CAST")
                             MDLDCodec.serialize((doc as MdldRichText).currentRope)
                         }
-                        else -> doc.text()
+                        else -> doc.currentRope.text()
                     }
                 projectDocument(
                     docId = docId,
