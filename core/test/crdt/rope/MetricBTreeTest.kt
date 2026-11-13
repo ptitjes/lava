@@ -49,7 +49,7 @@ private data class TestEntity(
     val id: Int,
     val ch: Char?,
     val deleted: Boolean = false,
-    val isBlockMarker: Boolean = false,
+    val isBlockBreak: Boolean = false,
     val weight: Long = 1L,
 )
 
@@ -62,11 +62,11 @@ private val TestMeasurer: Measurer<TestEntity, TestMetric> = Measurer { item ->
             blockCount = 0,
             weightSum = 0L,
         )
-    } else if (item.isBlockMarker) {
+    } else if (item.isBlockBreak) {
         TestMetric(
             entityCount = 1,
-            charCount = 0,
-            newlineCount = 0,
+            charCount = 1,
+            newlineCount = 1,
             blockCount = 1,
             weightSum = item.weight,
         )
@@ -126,7 +126,7 @@ val MetricBTreeTest by testSuite {
                             id = i,
                             ch = if (i % 7 == 0) '\n' else ('a' + (i % 26)),
                             deleted = (i % 5 == 0),
-                            isBlockMarker = (i % 11 == 0),
+                            isBlockBreak = (i % 11 == 0),
                             weight = (i + 1).toLong(),
                         )
                     }
@@ -222,24 +222,23 @@ val MetricBTreeTest by testSuite {
                 TestEntity(0, 'H', deleted = false),
                 TestEntity(1, 'x', deleted = true), // tombstone
                 TestEntity(2, 'i', deleted = false),
-                TestEntity(3, '\n', deleted = false),
-                TestEntity(4, null, deleted = false, isBlockMarker = true), // zero-char block marker
-                TestEntity(5, 'y', deleted = true), // tombstone
-                TestEntity(6, 'B', deleted = false),
-                TestEntity(7, 'y', deleted = false),
-                TestEntity(8, 'e', deleted = false),
+                TestEntity(3, '\n', deleted = false, isBlockBreak = true), // BlockBreak entity
+                TestEntity(4, 'y', deleted = true), // tombstone
+                TestEntity(5, 'B', deleted = false),
+                TestEntity(6, 'y', deleted = false),
+                TestEntity(7, 'e', deleted = false),
             )
             val tree = MetricBTree.fromList(items, TestMonoid, TestMeasurer, minDegree = 2)
             tree.checkInvariants()
 
             // Total visible chars: 'H', 'i', '\n', 'B', 'y', 'e' -> 6
-            assertEquals(9, tree.summary.entityCount)
+            assertEquals(8, tree.summary.entityCount)
             assertEquals(6, tree.summary.charCount)
             assertEquals(1, tree.summary.newlineCount)
             assertEquals(1, tree.summary.blockCount)
 
             // Find visible char at charIndex 0..5: predicate is charCount > targetCharIndex
-            val expectedEntityIndicesForChar = listOf(0, 2, 3, 6, 7, 8)
+            val expectedEntityIndicesForChar = listOf(0, 2, 3, 5, 6, 7)
             for ((charIdx, expectedEntityIdx) in expectedEntityIndicesForChar.withIndex()) {
                 val lookup = tree.findByMetric { it.charCount > charIdx }
                 assertEquals(expectedEntityIdx, lookup.index)
@@ -274,11 +273,11 @@ val MetricBTreeTest by testSuite {
                 TestEntity(
                     id = i,
                     ch = 'a',
-                    isBlockMarker = (i == 15 || i == 72),
+                    isBlockBreak = (i == 15 || i == 72),
                 )
             }
             val tree = MetricBTree.fromList(items, TestMonoid, TestMeasurer, minDegree = 2)
-            val foundBlockMarkers = mutableListOf<Int>()
+            val foundBlockBreaks = mutableListOf<Int>()
             var visitedNodes = 0
 
             tree.queryRange(
@@ -289,13 +288,13 @@ val MetricBTreeTest by testSuite {
                     summary.blockCount > 0
                 },
                 visitor = { index, element, _ ->
-                    if (element.isBlockMarker) {
-                        foundBlockMarkers.add(index)
+                    if (element.isBlockBreak) {
+                        foundBlockBreaks.add(index)
                     }
                 },
             )
 
-            assertEquals(listOf(15, 72), foundBlockMarkers)
+            assertEquals(listOf(15, 72), foundBlockBreaks)
             assertTrue(visitedNodes < items.size)
         }
     }
@@ -318,7 +317,7 @@ val MetricBTreeTest by testSuite {
                             id = nextId++,
                             ch = if (rng.nextInt(8) == 0) '\n' else ('a' + rng.nextInt(26)),
                             deleted = rng.nextInt(5) == 0,
-                            isBlockMarker = rng.nextInt(10) == 0,
+                            isBlockBreak = rng.nextInt(10) == 0,
                             weight = rng.nextLong(0L, 10L),
                         )
                         tree = tree.insert(idx, entity)
@@ -350,7 +349,7 @@ val MetricBTreeTest by testSuite {
                                 id = nextId++,
                                 ch = if (rng.nextInt(6) == 0) '\n' else ('a' + rng.nextInt(26)),
                                 deleted = rng.nextInt(4) == 0,
-                                isBlockMarker = rng.nextInt(12) == 0,
+                                isBlockBreak = rng.nextInt(12) == 0,
                                 weight = rng.nextLong(0L, 10L),
                             )
                         }
