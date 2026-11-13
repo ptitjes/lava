@@ -220,7 +220,7 @@ public fun TextEditorView(
             ) {
                 items(
                     items = rope.blocks,
-                    key = { block: BlockRange -> block.id.toString() },
+                    key = { block: BlockRange<Unit> -> block.id.toString() },
                 ) { block ->
                     val blockText = rope.text(block.charRange)
                     val styledRuns =

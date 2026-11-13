@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.ui.theme.LavaTheme
 
@@ -30,23 +30,23 @@ val EditorIconsTest by testSuite {
                             QuoteIcon(modifier = Modifier.testTag("icon_quote"))
                             CalloutIcon(modifier = Modifier.testTag("icon_callout"))
                             CalloutIcon(
-                                kind = BlockCalloutKind.Note,
+                                kind = MdCalloutKind.Note,
                                 modifier = Modifier.testTag("icon_callout_note"),
                             )
                             CalloutIcon(
-                                kind = BlockCalloutKind.Tip,
+                                kind = MdCalloutKind.Tip,
                                 modifier = Modifier.testTag("icon_callout_tip"),
                             )
                             CalloutIcon(
-                                kind = BlockCalloutKind.Info,
+                                kind = MdCalloutKind.Info,
                                 modifier = Modifier.testTag("icon_callout_info"),
                             )
                             CalloutIcon(
-                                kind = BlockCalloutKind.Warning,
+                                kind = MdCalloutKind.Warning,
                                 modifier = Modifier.testTag("icon_callout_warning"),
                             )
                             CalloutIcon(
-                                kind = BlockCalloutKind.Danger,
+                                kind = MdCalloutKind.Danger,
                                 modifier = Modifier.testTag("icon_callout_danger"),
                             )
                             CodeBlockIcon(modifier = Modifier.testTag("icon_code_block"))

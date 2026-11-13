@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.TextRope
+import io.github.ptitjes.lava.core.crdt.BlockRope
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.controller.VisualNavigationDelegate
 import io.github.ptitjes.lava.core.editor.model.BlockImeOverlay
@@ -83,7 +83,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
 
     private val blocks = mutableStateMapOf<BlockId, VisibleBlockLayout>()
     public var viewportCoordinates: LayoutCoordinates? by mutableStateOf(null)
-    public var activeRope: TextRope? by mutableStateOf(null)
+    public var activeRope: BlockRope<*>? by mutableStateOf(null)
     public var layoutRevision: Int by mutableIntStateOf(0)
         private set
 
@@ -126,7 +126,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
      * Compute the cursor [Rect] in window coordinates for visible character [index], or `null` if
      * the containing block is not currently visible in the viewport.
      */
-    public fun cursorRectInWindow(rope: TextRope, index: Int): Rect? {
+    public fun cursorRectInWindow(rope: BlockRope<*>, index: Int): Rect? {
         val clamped = index.coerceIn(0, rope.length)
         val block = rope.blockAt(clamped)
         val layout = get(block.id) ?: return null
@@ -145,7 +145,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
     }
 
     /** Compute the cursor [Offset] in editor-viewport-local coordinates (for `PresenceOverlay`). */
-    public fun cursorOffsetInViewport(rope: TextRope, index: Int): Offset? {
+    public fun cursorOffsetInViewport(rope: BlockRope<*>, index: Int): Offset? {
         val vpCoords = viewportCoordinates?.takeIf { it.isAttached } ?: return null
         val clamped = index.coerceIn(0, rope.length)
         val block = rope.blockAt(clamped)
@@ -160,7 +160,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
     }
 
     /** Compute the cursor [Rect] in editor-viewport-local coordinates. */
-    public fun cursorRectInViewport(rope: TextRope, index: Int): Rect? {
+    public fun cursorRectInViewport(rope: BlockRope<*>, index: Int): Rect? {
         val vpCoords = viewportCoordinates?.takeIf { it.isAttached } ?: return null
         val clamped = index.coerceIn(0, rope.length)
         val block = rope.blockAt(clamped)
@@ -189,7 +189,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
      * - `0f` if the caret line is already fully within the visible viewport bounds.
      */
     public fun computeCaretScrollDelta(
-        rope: TextRope,
+        rope: BlockRope<*>,
         index: Int,
         verticalMarginPx: Float = 0f,
     ): Float? {
@@ -222,7 +222,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
      */
     public suspend fun scrollViewportToFollowCaret(
         listState: LazyListState,
-        rope: TextRope,
+        rope: BlockRope<*>,
         caretIndex: Int,
     ) {
         val targetBlock = rope.blockAt(caretIndex.coerceIn(0, rope.length))
@@ -273,7 +273,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
      * `PresenceOverlay`).
      */
     public fun selectionRectsInViewport(
-        rope: TextRope,
+        rope: BlockRope<*>,
         start: Int,
         end: Int,
     ): List<Pair<Offset, Size>> {
@@ -331,7 +331,7 @@ public class VisibleBlockLayoutRegistry : VisualNavigationDelegate {
      * `EditorInlineActionBar`.
      */
     public fun selectionAnchorBoundsInWindow(
-        rope: TextRope,
+        rope: BlockRope<*>,
         range: IntRange,
     ): SelectionOverlayBounds? {
         if (range.isEmpty()) {

@@ -44,12 +44,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.tooling.preview.AndroidUiModes.UI_MODE_NIGHT_YES
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.ptitjes.lava.core.crdt.BlockId
-import io.github.ptitjes.lava.core.crdt.RichBlockRange
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
+import io.github.ptitjes.lava.core.crdt.BlockRange
 import io.github.ptitjes.lava.core.crdt.markdown.MdBlock
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdCalloutKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdListKind
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.ActiveEditorOverlay
@@ -263,14 +263,14 @@ public fun MdEditorView(
                         )
                     }
 
-                    val isCodeBlock = activeBlock.attributes.kind is BlockKind.CodeBlock
+                    val isCodeBlock = activeBlock.attributes.kind is MdBlockKind.CodeBlock
                     if (!isCodeBlock) {
                         EditorToolbarDivider()
                         for (lvl in 1..3) {
                             EditorToolbarButton(
                                 icon = { HeadingIcon(level = lvl) },
                                 tooltip = "Heading $lvl (Ctrl+Alt+$lvl / Cmd+Alt+$lvl)",
-                                isActive = activeBlock.attributes.kind == BlockKind.Heading(lvl),
+                                isActive = activeBlock.attributes.kind == MdBlockKind.Heading(lvl),
                                 testTag = "toolbar_h$lvl",
                                 onClick = {
                                     controller.toggleHeading(lvl)
@@ -283,11 +283,11 @@ public fun MdEditorView(
                             tooltip = "Bulleted List",
                             isActive =
                                 activeBlock.attributes.wrappers.any {
-                                    it is BlockWrapper.ListItem && it.kind == BlockListKind.Bullet
+                                    it is MdBlockWrapper.ListItem && it.kind == MdListKind.Bullet
                                 },
                             testTag = "toolbar_bullet_list",
                             onClick = {
-                                controller.toggleListItem(BlockListKind.Bullet)
+                                controller.toggleListItem(MdListKind.Bullet)
                                 onRequestFocus()
                             },
                         )
@@ -296,11 +296,11 @@ public fun MdEditorView(
                             tooltip = "Numbered List",
                             isActive =
                                 activeBlock.attributes.wrappers.any {
-                                    it is BlockWrapper.ListItem && it.kind == BlockListKind.Ordered
+                                    it is MdBlockWrapper.ListItem && it.kind == MdListKind.Ordered
                                 },
                             testTag = "toolbar_ordered_list",
                             onClick = {
-                                controller.toggleListItem(BlockListKind.Ordered)
+                                controller.toggleListItem(MdListKind.Ordered)
                                 onRequestFocus()
                             },
                         )
@@ -309,11 +309,11 @@ public fun MdEditorView(
                             tooltip = "Task List",
                             isActive =
                                 activeBlock.attributes.wrappers.any {
-                                    it is BlockWrapper.ListItem && it.kind == BlockListKind.Task
+                                    it is MdBlockWrapper.ListItem && it.kind == MdListKind.Task
                                 },
                             testTag = "toolbar_task_list",
                             onClick = {
-                                controller.toggleListItem(BlockListKind.Task)
+                                controller.toggleListItem(MdListKind.Task)
                                 onRequestFocus()
                             },
                         )
@@ -322,7 +322,7 @@ public fun MdEditorView(
                             tooltip = "Blockquote",
                             isActive =
                                 activeBlock.attributes.wrappers.any {
-                                    it is BlockWrapper.Blockquote
+                                    it is MdBlockWrapper.Blockquote
                                 },
                             testTag = "toolbar_quote",
                             onClick = {
@@ -335,11 +335,11 @@ public fun MdEditorView(
                             tooltip = "Callout Note",
                             isActive =
                                 activeBlock.attributes.wrappers.any {
-                                    it is BlockWrapper.Callout
+                                    it is MdBlockWrapper.Callout
                                 },
                             testTag = "toolbar_callout",
                             onClick = {
-                                controller.wrapInCallout(BlockCalloutKind.Note, toggleIfSame = true)
+                                controller.wrapInCallout(MdCalloutKind.Note, toggleIfSame = true)
                                 onRequestFocus()
                             },
                         )
@@ -355,9 +355,9 @@ public fun MdEditorView(
                         testTag = "toolbar_code_block",
                         onClick = {
                             if (isCodeBlock) {
-                                controller.setBlockKind(BlockKind.Paragraph)
+                                controller.setBlockKind(MdBlockKind.Paragraph)
                             } else {
-                                controller.setBlockKind(BlockKind.CodeBlock(""))
+                                controller.setBlockKind(MdBlockKind.CodeBlock(""))
                             }
                             onRequestFocus()
                         },
@@ -420,7 +420,7 @@ public fun MdEditorView(
             ) {
                 items(
                     items = rope.blocks,
-                    key = { block: RichBlockRange<MdBlock> -> block.id.toString() },
+                    key = { block: BlockRange<MdBlock> -> block.id.toString() },
                 ) { block ->
                     val blockText = rope.text(block.charRange)
                     val styledRuns =
@@ -453,7 +453,9 @@ public fun MdEditorView(
                         onToggleTaskChecked = { controller.toggleTaskChecked(it) },
                         onOpenCodeLanguagePicker = { bId ->
                             val lang =
-                                (block.attributes.kind as? BlockKind.CodeBlock)?.language.orEmpty()
+                                (block.attributes.kind as? MdBlockKind.CodeBlock)
+                                    ?.language
+                                    .orEmpty()
                             controller.openOverlay(
                                 ActiveEditorOverlay.CodeLanguagePicker(
                                     blockId = bId,

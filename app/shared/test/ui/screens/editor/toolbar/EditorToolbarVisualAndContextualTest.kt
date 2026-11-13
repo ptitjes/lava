@@ -16,9 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.block.BlockCalloutKind
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockListKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.controller.MdldEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
@@ -244,7 +242,7 @@ val EditorToolbarVisualAndContextualTest by testSuite {
                 onNodeWithTag("toolbar_code_block").performClick()
                 waitForIdle()
 
-                assertEquals(BlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
+                assertEquals(MdBlockKind.Paragraph, ctrl.rope.value.blockByIndex(0).attributes.kind)
                 onNodeWithTag("toolbar_h1").assertIsDisplayed()
                 onNodeWithTag("toolbar_bullet_list").assertIsDisplayed()
             }

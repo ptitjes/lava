@@ -9,8 +9,8 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.crdt.block.BlockKind
-import io.github.ptitjes.lava.core.crdt.block.BlockWrapper
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockKind
+import io.github.ptitjes.lava.core.crdt.markdown.MdBlockWrapper
 import io.github.ptitjes.lava.core.crdt.markdown.MdSpanStyle
 import io.github.ptitjes.lava.core.editor.controller.MdEditorController
 import io.github.ptitjes.lava.core.editor.model.EditorMode
@@ -65,17 +65,17 @@ val MdEditorUiTest by testSuite {
                 val taskBlock = ctrl.rope.value.blockByIndex(1)
                 onNodeWithTag("task_checkbox_${taskBlock.id.id}").performClick()
                 waitForIdle()
-                val checkedInEdit = (ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as BlockWrapper.ListItem).checked
+                val checkedInEdit = (ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as MdBlockWrapper.ListItem).checked
                 assertEquals(true, checkedInEdit)
 
                 // CodeBlock language badge opens CodeLanguagePickerPopover in Edit mode
-                val codeBlock = ctrl.rope.value.blocks.first { it.attributes.kind is BlockKind.CodeBlock }
+                val codeBlock = ctrl.rope.value.blocks.first { it.attributes.kind is MdBlockKind.CodeBlock }
                 onNodeWithTag("code_language_badge_${codeBlock.id.id}").performClick()
                 waitForIdle()
                 onNodeWithTag("code_language_picker_popover").assertExists()
                 onNodeWithTag("code_lang_option_python").performScrollTo().performClick()
                 waitForIdle()
-                assertEquals(BlockKind.CodeBlock("python"), ctrl.rope.value.blockById(codeBlock.id)?.attributes?.kind)
+                assertEquals(MdBlockKind.CodeBlock("python"), ctrl.rope.value.blockById(codeBlock.id)?.attributes?.kind)
 
                 // Formatting toolbar Bold button formats selected range
                 ctrl.setSelection(0, 12, triggerInlineBarSettle = false)
@@ -92,7 +92,7 @@ val MdEditorUiTest by testSuite {
 
                 onNodeWithTag("task_checkbox_${taskBlock.id.id}").performClick()
                 waitForIdle()
-                val checkedAfterViewClick = (ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as BlockWrapper.ListItem).checked
+                val checkedAfterViewClick = (ctrl.rope.value.blockByIndex(1).attributes.wrappers.single() as MdBlockWrapper.ListItem).checked
                 assertEquals(true, checkedAfterViewClick)
             }
 
