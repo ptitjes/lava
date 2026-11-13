@@ -133,7 +133,7 @@ internal abstract class BTreeBaseTextRope<
     }
 
     override fun get(index: Int): Char {
-        if (index < 0 || index >= length) {
+        if (index !in 0..<length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         val lookup = tree.findByMetric { it.charCount > index }
@@ -191,7 +191,7 @@ internal abstract class BTreeBaseTextRope<
      * N)$ time.
      */
     fun entityAtCharIndex(index: Int): E {
-        if (index < 0 || index >= length) {
+        if (index !in 0..<length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         val lookup = tree.findByMetric { it.charCount > index }
@@ -210,7 +210,7 @@ internal abstract class BTreeBaseTextRope<
      * length`) in $O(\log N)$ time.
      */
     fun charIndexToEntityIndex(index: Int): Int {
-        if (index < 0 || index >= length) {
+        if (index !in 0..<length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         return tree.findByMetric { it.charCount > index }.index
@@ -221,7 +221,7 @@ internal abstract class BTreeBaseTextRope<
      * characters preceding it in $O(\log N)$ time.
      */
     fun entityIndexToCharIndex(entityIndex: Int): Int {
-        if (entityIndex < 0 || entityIndex > entityCount) {
+        if (entityIndex !in 0..entityCount) {
             throw IndexOutOfBoundsException(
                 "Entity index $entityIndex out of bounds for entityCount $entityCount",
             )
@@ -252,7 +252,7 @@ internal abstract class BTreeBaseTextRope<
      *   character, so the caret remains positioned immediately before that character.
      */
     override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor {
-        if (index < 0 || index > length) {
+        if (index !in 0..length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         if (length == 0) {
@@ -356,7 +356,7 @@ internal abstract class BTreeBaseTextRope<
     }
 
     override fun indexToPosition(index: Int): Position {
-        if (index < 0 || index > length) {
+        if (index !in 0..length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         if (index == 0) return Position.ZERO
@@ -374,12 +374,12 @@ internal abstract class BTreeBaseTextRope<
 
     override fun positionToIndex(position: Position): Int {
         val line = position.line
-        if (line < 0 || line >= lineCount) {
+        if (line !in 0..<lineCount) {
             throw IndexOutOfBoundsException("Line $line out of bounds for lineCount $lineCount")
         }
         val range = lineRange(line)
         val lineLength = if (range.isEmpty()) 0 else (range.last - range.first + 1)
-        if (position.column < 0 || position.column > lineLength) {
+        if (position.column !in 0..lineLength) {
             throw IndexOutOfBoundsException(
                 "Column ${position.column} out of bounds for line $line of length $lineLength",
             )
@@ -388,7 +388,7 @@ internal abstract class BTreeBaseTextRope<
     }
 
     override fun lineRange(line: Int): IntRange {
-        if (line < 0 || line >= lineCount) {
+        if (line !in 0..<lineCount) {
             throw IndexOutOfBoundsException("Line $line out of bounds for lineCount $lineCount")
         }
         val startCharIdx =
@@ -463,7 +463,7 @@ internal abstract class BTreeBaseTextRope<
     }
 
     override fun blockByIndex(blockIndex: Int): R {
-        if (blockIndex < 0 || blockIndex >= blockCount) {
+        if (blockIndex !in 0..<blockCount) {
             throw IndexOutOfBoundsException(
                 "Block index $blockIndex out of bounds for blockCount $blockCount",
             )
@@ -499,7 +499,7 @@ internal abstract class BTreeBaseTextRope<
     }
 
     override fun blockAt(index: Int): R {
-        if (index < 0 || index > length) {
+        if (index !in 0..length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         if (index == 0) return blockByIndex(0)
@@ -886,7 +886,7 @@ internal abstract class BTreeBaseTextRope<
             val traverseStack = ArrayDeque<Pair<FugueTreeNode, Boolean>>()
             traverseStack.addLast(headNode to false)
             while (traverseStack.isNotEmpty()) {
-                val (node, emitOnly) = traverseStack.removeLast()
+                val [node, emitOnly] = traverseStack.removeLast()
                 if (emitOnly) {
                     if (node.id != FugueId.HEAD && node.id !in tombstones) {
                         result.add(node.id)

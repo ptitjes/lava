@@ -78,7 +78,7 @@ private constructor(
 
     /** Retrieve the element at 0-based [index] in $O(\log N)$ time. */
     public operator fun get(index: Int): E {
-        if (index < 0 || index >= size) {
+        if (index !in 0..<size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
         }
         return getInNode(root, index)
@@ -86,7 +86,7 @@ private constructor(
 
     /** Retrieve the element at 0-based [index] or `null` if out of bounds. */
     public fun getOrNull(index: Int): E? {
-        if (index < 0 || index >= size) return null
+        if (index !in 0..<size) return null
         return getInNode(root, index)
     }
 
@@ -112,7 +112,7 @@ private constructor(
      * Replace the element at 0-based [index] with [element] in $O(\log N)$ time via path copying.
      */
     public fun set(index: Int, element: E): MetricBTree<E, M> {
-        if (index < 0 || index >= size) {
+        if (index !in 0..<size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
         }
         val newMetric = measurer.measure(element)
@@ -125,7 +125,7 @@ private constructor(
      * copying.
      */
     public fun update(index: Int, transform: (E) -> E): MetricBTree<E, M> {
-        if (index < 0 || index >= size) {
+        if (index !in 0..<size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
         }
         val updated = transform(get(index))
@@ -177,7 +177,7 @@ private constructor(
 
     /** Insert a single [element] at 0-based [index] (in `0..size`) in $O(\log N)$ time. */
     public fun insert(index: Int, element: E): MetricBTree<E, M> {
-        if (index < 0 || index > size) {
+        if (index !in 0..size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
         }
         val metric = measurer.measure(element)
@@ -198,7 +198,7 @@ private constructor(
      * split/join or bulk construction.
      */
     public fun insertAll(index: Int, elements: Collection<E>): MetricBTree<E, M> {
-        if (index < 0 || index > size) {
+        if (index !in 0..size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
         }
         if (elements.isEmpty()) return this
@@ -213,7 +213,7 @@ private constructor(
             }
             return cur
         }
-        val (leftTree, rightTree) = splitAt(index)
+        val [leftTree, rightTree] = splitAt(index)
         val midTree = fromList(elements.toList(), monoid, measurer, minDegree)
         return leftTree.concat(midTree).concat(rightTree)
     }
@@ -298,7 +298,7 @@ private constructor(
      * Remove the element at 0-based [index] in $O(\log N)$ time, rebalancing nodes along the path.
      */
     public fun removeAt(index: Int): MetricBTree<E, M> {
-        if (index < 0 || index >= size) {
+        if (index !in 0..<size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
         }
         val updated = removeInNode(root, index)
@@ -324,8 +324,8 @@ private constructor(
             }
             return cur
         }
-        val (left, rest) = splitAt(start)
-        val (_, right) = rest.splitAt(count)
+        val [left, rest] = splitAt(start)
+        val [_, right] = rest.splitAt(count)
         return left.concat(right)
     }
 
@@ -387,7 +387,7 @@ private constructor(
         // Try borrowing from left sibling
         if (idx > 0 && childCapacity(children[idx - 1]) > minDegree) {
             val left = children[idx - 1]
-            val (newLeft, newRight) = borrowFromLeft(left, child)
+            val [newLeft, newRight] = borrowFromLeft(left, child)
             children[idx - 1] = newLeft
             children[idx] = newRight
             return
@@ -396,7 +396,7 @@ private constructor(
         // Try borrowing from right sibling
         if (idx + 1 < children.size && childCapacity(children[idx + 1]) > minDegree) {
             val right = children[idx + 1]
-            val (newLeft, newRight) = borrowFromRight(child, right)
+            val [newLeft, newRight] = borrowFromRight(child, right)
             children[idx] = newLeft
             children[idx + 1] = newRight
             return
@@ -655,12 +655,12 @@ private constructor(
      * size`) in $O(\log N)$ time.
      */
     public fun splitAt(index: Int): Pair<MetricBTree<E, M>, MetricBTree<E, M>> {
-        if (index < 0 || index > size) {
+        if (index !in 0..size) {
             throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
         }
         if (index == 0) return empty(monoid, measurer, minDegree) to this
         if (index == size) return this to empty(monoid, measurer, minDegree)
-        val (leftNode, rightNode) = splitNodeAt(root, index)
+        val [leftNode, rightNode] = splitNodeAt(root, index)
         return MetricBTree(monoid, measurer, minDegree, shrinkRoot(leftNode)) to
             MetricBTree(monoid, measurer, minDegree, shrinkRoot(rightNode))
     }
@@ -712,7 +712,7 @@ private constructor(
                             else joinNodes(shrinkRoot(leftAcc), targetChild)
                     }
                     else -> {
-                        val (splitL, splitR) = splitNodeAt(targetChild, rem)
+                        val [splitL, splitR] = splitNodeAt(targetChild, rem)
                         val normL = shrinkRoot(splitL)
                         val normR = shrinkRoot(splitR)
                         if (normL.size > 0) {
@@ -825,7 +825,7 @@ private constructor(
      * N)$ time.
      */
     public fun prefixSummary(endExclusive: Int): M {
-        if (endExclusive < 0 || endExclusive > size) {
+        if (endExclusive !in 0..size) {
             throw IndexOutOfBoundsException(
                 "endExclusive $endExclusive out of bounds for size $size",
             )

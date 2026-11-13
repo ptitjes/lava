@@ -319,7 +319,7 @@ internal constructor(
         startIndex: Int,
         expand: ExpandBehavior = ExpandBehavior.Both,
     ): Int {
-        if (startIndex < 0 || startIndex > length) {
+        if (startIndex !in 0..length) {
             throw IndexOutOfBoundsException(
                 "Start index $startIndex out of bounds for length $length",
             )
@@ -345,7 +345,7 @@ internal constructor(
         endIndex: Int,
         expand: ExpandBehavior = ExpandBehavior.Both,
     ): Int {
-        if (endIndex < 0 || endIndex > length) {
+        if (endIndex !in 0..length) {
             throw IndexOutOfBoundsException("End index $endIndex out of bounds for length $length")
         }
         return rawEntityIndexAfterPrecedingChar(endIndex)
@@ -568,8 +568,8 @@ internal constructor(
         val payload = spanAttributes[spanId] ?: return null
         val startAnchor = findSpanAnchor(spanId, AnchorType.Start) ?: return null
         val endAnchor = findSpanAnchor(spanId, AnchorType.End) ?: return null
-        val (startEntityIdx, startAnchorItem, startChar) = startAnchor
-        val (endEntityIdx, _, endChar) = endAnchor
+        val [startEntityIdx, startAnchorItem, startChar] = startAnchor
+        val [endEntityIdx, _, endChar] = endAnchor
         if (startEntityIdx > endEntityIdx || startChar > endChar) return null
 
         return startEntityIdx to
@@ -613,7 +613,7 @@ internal constructor(
     ): BTreeRichTextRope<Block, Span> =
         insertEntities(
             entityIndex,
-            entities.map { (id, item, deleted) ->
+            entities.map { [id, item, deleted] ->
                 RichTextEntity(id = id, item = item, deleted = deleted)
             },
         )
@@ -751,7 +751,7 @@ internal constructor(
             spanAttributes: Map<SpanId, Span> = emptyMap(),
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
         ): BTreeRichTextRope<Block, Span> {
-            val (tree, idToTag, compactPositions) =
+            val [tree, idToTag, compactPositions] =
                 buildTreeFromBaseAndDeletions(
                     baseSequence = baseSequence,
                     deletions = deletions,
