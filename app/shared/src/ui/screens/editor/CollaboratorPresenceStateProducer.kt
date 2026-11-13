@@ -22,8 +22,8 @@ import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
-import kotlinx.coroutines.launch
 import kotlin.time.Clock
+import kotlinx.coroutines.launch
 
 @Inject
 public class CollaboratorPresenceStateProducer(

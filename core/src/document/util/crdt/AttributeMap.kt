@@ -1,10 +1,10 @@
 package io.github.ptitjes.lava.core.document.util.crdt
 
+import kotlin.collections.iterator
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.VersionVector
-import kotlin.collections.iterator
 
 /**
  * A generic lattice-merging map of CRDT attributes keyed by [K].

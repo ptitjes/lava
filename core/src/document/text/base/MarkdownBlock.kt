@@ -8,7 +8,10 @@ import io.github.ptitjes.lava.core.document.text.md.WrapperId
 import io.github.ptitjes.lava.core.document.util.crdt.StampedAttribute
 import us.tractat.kuilt.crdt.ReplicaId
 
-/** Common contract for Markdown-capable block attribute types ([io.github.ptitjes.lava.core.document.text.md.MdBlock] and `MdLdBlock`). */
+/**
+ * Common contract for Markdown-capable block attribute types
+ * ([io.github.ptitjes.lava.core.document.text.md.MdBlock] and `MdLdBlock`).
+ */
 public interface MarkdownBlock<out Self> : StampedAttribute<@UnsafeVariance Self> {
     public val markdown: MdBlock
 

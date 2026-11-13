@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.document.text.TextCrdt
 import io.github.ptitjes.lava.core.document.text.base.NoBlock
 import io.github.ptitjes.lava.core.document.util.crdt.ReversibleDeletions
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -26,7 +27,6 @@ import us.tractat.kuilt.quilter.Quilter
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.Room
 import us.tractat.kuilt.session.RoomReplicator
-import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Replicates a [Document] managing [S] over a [Room] using the dedicated Content Channel

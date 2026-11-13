@@ -7,7 +7,8 @@ import io.github.ptitjes.lava.core.document.text.base.Position
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 
 /**
- * Read-only augmented B-tree rope over a document partitioned into [io.github.ptitjes.lava.core.document.text.base.BlockRange] blocks.
+ * Read-only augmented B-tree rope over a document partitioned into
+ * [io.github.ptitjes.lava.core.document.text.base.BlockRange] blocks.
  *
  * Does not require [Block] to implement `Quilted`.
  */

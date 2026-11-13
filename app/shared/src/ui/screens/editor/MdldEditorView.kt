@@ -290,7 +290,9 @@ public fun MdLdEditorView(
                             fontFamily = FontFamily.Monospace,
                             testTag = "toolbar_semantic_subject",
                             onClick = {
-                                controller.annotateSelectionWithSemanticRole(MdLdSemanticRole.Subject)
+                                controller.annotateSelectionWithSemanticRole(
+                                    MdLdSemanticRole.Subject,
+                                )
                                 onRequestFocus()
                             },
                         )
@@ -300,7 +302,9 @@ public fun MdLdEditorView(
                             fontFamily = FontFamily.Monospace,
                             testTag = "toolbar_semantic_predicate",
                             onClick = {
-                                controller.annotateSelectionWithSemanticRole(MdLdSemanticRole.Predicate)
+                                controller.annotateSelectionWithSemanticRole(
+                                    MdLdSemanticRole.Predicate,
+                                )
                                 onRequestFocus()
                             },
                         )

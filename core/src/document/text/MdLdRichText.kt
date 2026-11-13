@@ -2,8 +2,8 @@ package io.github.ptitjes.lava.core.document.text
 
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
-import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.time.Clock
+import us.tractat.kuilt.crdt.ReplicaId
 
 public typealias MdLdRichTextCrdt = RichTextCrdt<MdLdBlock, MdLdSpan>
 

@@ -5,9 +5,12 @@ import us.tractat.kuilt.crdt.ReplicaId
 /**
  * Contract for CRDT block or span attributes carrying internal [LWWRegister] Lamport clocks.
  *
- * Allows [io.github.ptitjes.lava.core.document.text.RichText] to stamp modified or restored attributes with a monotonic Lamport timestamp and
- * local [ReplicaId] during [io.github.ptitjes.lava.core.document.text.RichTextEditor.updateBlock], [io.github.ptitjes.lava.core.document.text.RichTextEditor.updateSpan], and local
- * [io.github.ptitjes.lava.core.document.text.RichText.undo]/[io.github.ptitjes.lava.core.document.text.RichText.redo] without coupling [io.github.ptitjes.lava.core.document.text.RichText] to concrete schema types.
+ * Allows [io.github.ptitjes.lava.core.document.text.RichText] to stamp modified or restored
+ * attributes with a monotonic Lamport timestamp and local [ReplicaId] during
+ * [io.github.ptitjes.lava.core.document.text.RichTextEditor.updateBlock],
+ * [io.github.ptitjes.lava.core.document.text.RichTextEditor.updateSpan], and local
+ * [io.github.ptitjes.lava.core.document.text.RichText.undo]/[io.github.ptitjes.lava.core.document.text.RichText.redo]
+ * without coupling [io.github.ptitjes.lava.core.document.text.RichText] to concrete schema types.
  */
 public interface StampedAttribute<Self> {
     public val lamport: Long

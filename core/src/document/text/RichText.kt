@@ -32,7 +32,8 @@ import us.tractat.kuilt.crdt.ReplicaId
  * lambdas.
  *
  * Extends [Document] and encapsulates all [FugueId] references so only visible character
- * coordinates (`0..length`), [io.github.ptitjes.lava.core.document.text.base.Position] `(line, column)`, [io.github.ptitjes.lava.core.document.text.base.BlockId], and [SpanId] are exposed on
+ * coordinates (`0..length`), [io.github.ptitjes.lava.core.document.text.base.Position] `(line,
+ * column)`, [io.github.ptitjes.lava.core.document.text.base.BlockId], and [SpanId] are exposed on
  * public signatures.
  */
 public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
@@ -41,13 +42,14 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     public val defaultBlockAttributes: Block,
     initialLamportClock: Long = 0L,
     clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
-) : Document<RichTextCrdt<Block, Span>, RichTextRope<Block, Span>, RichTextEditor<Block, Span>>(
-    replicaId = replicaId,
-    initialState = initialState,
-    initialRope = BTreeRichTextRope.fromCrdt(initialState, defaultBlockAttributes),
-    initialLamportClock = initialLamportClock,
-    clock = clock,
-) {
+) :
+    Document<RichTextCrdt<Block, Span>, RichTextRope<Block, Span>, RichTextEditor<Block, Span>>(
+        replicaId = replicaId,
+        initialState = initialState,
+        initialRope = BTreeRichTextRope.fromCrdt(initialState, defaultBlockAttributes),
+        initialLamportClock = initialLamportClock,
+        clock = clock,
+    ) {
 
     public constructor(
         replicaId: String,
@@ -83,15 +85,16 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         initialState: RichTextCrdt<Block, Span>,
         initialRope: BTreeRichTextRope<Block, Span>,
         forceAtomicGroup: Boolean,
-    ) : EditorTransaction<
+    ) :
+        EditorTransaction<
             RichTextCrdt<Block, Span>,
             RichTextRope<Block, Span>,
             RichTextUndoEntry<Block, Span>,
             RichTextEditor<Block, Span>,
-            >(
-        undoManager = undoManager,
-        forceAtomicGroup = forceAtomicGroup,
-    ) {
+        >(
+            undoManager = undoManager,
+            forceAtomicGroup = forceAtomicGroup,
+        ) {
         var workingState: RichTextCrdt<Block, Span> = initialState
         var workingRope: BTreeRichTextRope<Block, Span> = initialRope
 
@@ -106,20 +109,21 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             this@RichText.updateLocalState(
                 newState = workingState,
                 newRope = workingRope,
-                patch = Patch(
-                    RichTextCrdt(
-                        baseSequence = accumulatedDeltaBase,
-                        blockAttributes = accumulatedDeltaBlockAttrs,
-                        spanAttributes = accumulatedDeltaSpanAttrs,
-                        deletions = accumulatedDeltaDeletions,
+                patch =
+                    Patch(
+                        RichTextCrdt(
+                            baseSequence = accumulatedDeltaBase,
+                            blockAttributes = accumulatedDeltaBlockAttrs,
+                            spanAttributes = accumulatedDeltaSpanAttrs,
+                            deletions = accumulatedDeltaDeletions,
+                        ),
                     ),
-                )
             )
         }
 
         override fun shouldForceAtomicGroupForEntries(): Boolean = recordedEntries.any {
             it.editType != RichTextEditType.INSERT_TEXT &&
-                    it.editType != RichTextEditType.DELETE_TEXT
+                it.editType != RichTextEditType.DELETE_TEXT
         }
 
         private inner class RichTextEditorImpl :
@@ -693,13 +697,23 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     for (pos in 0..plainLen) {
                         endsAt[pos]?.forEach { span ->
                             val offset = items.size
-                            items.add(RichTextItem.SpanAnchor(span.spanId, SpanAnchorType.End, span.expand))
+                            items.add(
+                                RichTextItem.SpanAnchor(
+                                    span.spanId,
+                                    SpanAnchorType.End,
+                                    span.expand,
+                                ),
+                            )
                             endAnchorOffsetBySpanId[span.spanId] = offset
                         }
                         startsAt[pos]?.forEach { span ->
                             val offset = items.size
                             items.add(
-                                RichTextItem.SpanAnchor(span.spanId, SpanAnchorType.Start, span.expand),
+                                RichTextItem.SpanAnchor(
+                                    span.spanId,
+                                    SpanAnchorType.Start,
+                                    span.expand,
+                                ),
                             )
                             startAnchorOffsetBySpanId[span.spanId] = offset
                             pendingSpans.add(
@@ -801,7 +815,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                                 ),
                             )
                         }
-                    } else if (item is RichTextItem.SpanAnchor && item.type == SpanAnchorType.Start) {
+                    } else if (
+                        item is RichTextItem.SpanAnchor && item.type == SpanAnchorType.Start
+                    ) {
                         val ps = spanByStartAnchorId[item.spanId]
                         if (ps != null) {
                             val startId =

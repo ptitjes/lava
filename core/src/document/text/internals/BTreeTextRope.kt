@@ -9,8 +9,9 @@ import us.tractat.kuilt.crdt.Fugue
 import us.tractat.kuilt.crdt.FugueId
 
 /**
- * Immutable [TextRope] backed by a persistent [io.github.ptitjes.lava.core.document.util.rope.MetricBTree] over [UndoableFugue] character entities
- * (including zero-weight tombstones).
+ * Immutable [TextRope] backed by a persistent
+ * [io.github.ptitjes.lava.core.document.util.rope.MetricBTree] over [UndoableFugue] character
+ * entities (including zero-weight tombstones).
  */
 internal class BTreeTextRope
 internal constructor(

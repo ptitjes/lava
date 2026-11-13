@@ -569,7 +569,9 @@ public class CompositeMdLdCompletionProvider(
                             ),
                         )
                     }
-                    !term.isDatatype && term.role == MdLdSemanticRole.Predicate && wantPredicates -> {
+                    !term.isDatatype &&
+                        term.role == MdLdSemanticRole.Predicate &&
+                        wantPredicates -> {
                         addCandidate(
                             MdLdCompletionCandidate(
                                 iriOrCurie = compacted,
