@@ -1,12 +1,13 @@
-package io.github.ptitjes.lava.core.document
+package io.github.ptitjes.lava.core.document.text
 
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.document.text.TextCrdt
+import io.github.ptitjes.lava.core.document.DocTypeKey
+import io.github.ptitjes.lava.core.document.DocumentProjectionData
+import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.DurableStore
