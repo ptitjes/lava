@@ -8,7 +8,7 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolver
-import io.github.ptitjes.lava.core.format.mdld.MDLDParser
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.repository.BacklinkGroupState
@@ -185,7 +185,6 @@ public class LavaSearchQueryService(
 ) : SearchQueryService {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val parser = MDLDParser()
 
     override fun close() {
         scope.cancel()
@@ -467,8 +466,8 @@ public class LavaSearchQueryService(
                 runCatching { projectionPipeline.documentStore.readDocumentText(docId) }.getOrNull()
                     ?: return@withContext null
             if (rawText.isBlank()) return@withContext null
-            val richText = parser.parse(peerId, rawText)
-            FragmentResolver.resolve(richText, fragment)
+            val richText = MDLDCodec.parse(peerId, rawText)
+            FragmentResolver.resolve(richText.currentRope, fragment)
         }
 
     override suspend fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? =

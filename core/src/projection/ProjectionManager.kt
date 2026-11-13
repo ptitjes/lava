@@ -1,9 +1,13 @@
 package io.github.ptitjes.lava.core.projection
 
 import app.cash.sqldelight.db.SqlDriver
-import io.github.ptitjes.lava.core.format.mdld.MDLDParser
-import io.github.ptitjes.lava.core.format.mdld.MDLDSerializer
+import io.github.ptitjes.lava.core.crdt.mdld.MdldRichTextRope
+import io.github.ptitjes.lava.core.crdt.mdld.MdldSpan
+import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.format.mdld.MDLDPayload
+import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.loadMdldDocument
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
@@ -13,6 +17,7 @@ import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.crdt.ReplicaId
 
 /** Metadata about a document collected from tree projections. */
 public data class ProjectedDocMeta(
@@ -38,8 +43,38 @@ public class ProjectionManager(
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val parser = MDLDParser()
-    private val serializer = MDLDSerializer()
+
+    private fun extractPrimaryMetadata(
+        rope: MdldRichTextRope,
+    ): Array<String?> {
+        var primarySubject: String? = null
+        var primaryType: String? = null
+        var primaryLabel: String? = null
+        var primaryComment: String? = null
+
+        fun inspect(payload: MDLDPayload) {
+            if (primarySubject == null && payload.iri.isNotBlank()) {
+                primarySubject = payload.iri
+            }
+            if (primaryType == null && payload.classes.isNotEmpty()) {
+                primaryType = payload.classes.first()
+            }
+            if (primaryLabel == null && payload.label.isNotBlank()) {
+                primaryLabel = payload.label
+            }
+            if (primaryComment == null && payload.comment.isNotBlank()) {
+                primaryComment = payload.comment
+            }
+        }
+
+        for (block in rope.blocks) {
+            block.attributes.ld?.let(::inspect)
+        }
+        for (span in rope.spans) {
+            (span.payload as? MdldSpan.Semantic)?.payload?.let(::inspect)
+        }
+        return arrayOf(primarySubject, primaryType, primaryLabel, primaryComment)
+    }
 
     /**
      * Drop or clear existing SQLite tables and replay all authoritative CRDT states through their
@@ -93,38 +128,25 @@ public class ProjectionManager(
         val quadDocuments = mutableListOf<DocumentQuads>()
 
         for (docId in allDocIds) {
-            val doc = loadTextDocument(store, docId, peerId) ?: continue
-            val text = doc.text()
+            val mdldDoc =
+                loadMdldDocument(store, docId, ReplicaId(peerId))
+                    ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
+                        MDLDCodec.parse(
+                            replicaId = ReplicaId(peerId),
+                            mdldText = textDoc.currentRope.text(),
+                        )
+                    }
+                    ?: continue
+            val rope = mdldDoc.currentRope
+            val text = MDLDCodec.serialize(rope)
             val meta = docMetaMap[docId]
             val rootId = meta?.rootId ?: ""
             val title = meta?.title ?: docId
             val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
 
-            // Parse MD-LD rich text for semantic quads and metadata
-            val richText = parser.parse(peerId, text)
-            val quads = serializer.extractQuads(richText, docId)
-
-            // Extract primary semantic fields if present
-            var primarySubject: String? = null
-            var primaryType: String? = null
-            var primaryLabel: String? = null
-            var primaryComment: String? = null
-
-            for (span in richText.currentRope.spans) {
-                val payload = span.payload
-                if (primarySubject == null && payload.iri.isNotBlank()) {
-                    primarySubject = payload.iri
-                }
-                if (primaryType == null && payload.classes.isNotEmpty()) {
-                    primaryType = payload.classes.first()
-                }
-                if (primaryLabel == null && payload.label.isNotBlank()) {
-                    primaryLabel = payload.label
-                }
-                if (primaryComment == null && payload.comment.isNotBlank()) {
-                    primaryComment = payload.comment
-                }
-            }
+            val quads = QuadExtractor.extractQuads(rope, docId)
+            val (primarySubject, primaryType, primaryLabel, primaryComment) =
+                extractPrimaryMetadata(rope)
 
             // 1. Documents table upsert
             val treeProj =
@@ -142,7 +164,7 @@ public class ProjectionManager(
                 primaryType = primaryType,
                 primaryLabel = primaryLabel,
                 primaryComment = primaryComment,
-                versionLamport = doc.lamportClock,
+                versionLamport = mdldDoc.lamportClock,
                 updatedAt = 0L,
             )
 
@@ -165,7 +187,7 @@ public class ProjectionManager(
             val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
             treeProj.upsertWatermark(
                 entityId = docId,
-                lamportTimestamp = doc.lamportClock,
+                lamportTimestamp = mdldDoc.lamportClock,
                 stateHash = docStateHash,
             )
         }
@@ -218,7 +240,15 @@ public class ProjectionManager(
         val quadStore = QuadStoreProjection(driver = driver, sqliteDispatcher = sqliteDispatcher)
 
         for (docId in allDocIds) {
-            val doc = loadTextDocument(store, docId, peerId) ?: continue
+            val mdldDoc =
+                loadMdldDocument(store, docId, ReplicaId(peerId))
+                    ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
+                        MDLDCodec.parse(
+                            replicaId = ReplicaId(peerId),
+                            mdldText = textDoc.currentRope.text(),
+                        )
+                    }
+                    ?: continue
             val meta = docMetaMap[docId]
             val rootId = meta?.rootId ?: ""
             val title = meta?.title ?: docId
@@ -231,34 +261,15 @@ public class ProjectionManager(
                     userId = userId,
                     sqliteDispatcher = sqliteDispatcher,
                 )
-            if (treeProj.isAlreadyProjected(docId, doc.lamportClock)) {
+            if (treeProj.isAlreadyProjected(docId, mdldDoc.lamportClock)) {
                 continue
             }
 
-            val text = doc.text()
-            val richText = parser.parse(peerId, text)
-            val quads = serializer.extractQuads(richText, docId)
-
-            var primarySubject: String? = null
-            var primaryType: String? = null
-            var primaryLabel: String? = null
-            var primaryComment: String? = null
-
-            for (span in richText.currentRope.spans) {
-                val payload = span.payload
-                if (primarySubject == null && payload.iri.isNotBlank()) {
-                    primarySubject = payload.iri
-                }
-                if (primaryType == null && payload.classes.isNotEmpty()) {
-                    primaryType = payload.classes.first()
-                }
-                if (primaryLabel == null && payload.label.isNotBlank()) {
-                    primaryLabel = payload.label
-                }
-                if (primaryComment == null && payload.comment.isNotBlank()) {
-                    primaryComment = payload.comment
-                }
-            }
+            val rope = mdldDoc.currentRope
+            val text = MDLDCodec.serialize(rope)
+            val quads = QuadExtractor.extractQuads(rope, docId)
+            val (primarySubject, primaryType, primaryLabel, primaryComment) =
+                extractPrimaryMetadata(rope)
 
             treeProj.upsertDocument(
                 docId = docId,
@@ -268,7 +279,7 @@ public class ProjectionManager(
                 primaryType = primaryType,
                 primaryLabel = primaryLabel,
                 primaryComment = primaryComment,
-                versionLamport = doc.lamportClock,
+                versionLamport = mdldDoc.lamportClock,
                 updatedAt = 0L,
             )
 
@@ -287,7 +298,7 @@ public class ProjectionManager(
             val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
             treeProj.upsertWatermark(
                 entityId = docId,
-                lamportTimestamp = doc.lamportClock,
+                lamportTimestamp = mdldDoc.lamportClock,
                 stateHash = docStateHash,
             )
         }
