@@ -270,10 +270,10 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         if (blockId == BlockId.HEAD) {
             return EditResult(this, Patch(empty()), false)
         }
-        val (f1, p1) = fugue.delete(replicaId, nextLamport(), blockId.id)
+        val (newFugue, deletionsPatch) = fugue.delete(replicaId, nextLamport(), blockId.id)
         val newState =
             RichTextCrdt(
-                fugue = f1,
+                fugue = newFugue,
                 blockAttributes = blockAttributes,
                 spanAttributes = spanAttributes,
             )
@@ -282,7 +282,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 baseSequence = Fugue.empty(),
                 blockAttributes = AttributeMap.empty(),
                 spanAttributes = AttributeMap.empty(),
-                deletions = p1.delta,
+                deletions = deletionsPatch.delta,
             )
         return EditResult(newState, Patch(delta), true)
     }
@@ -296,7 +296,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
         if (blockId == BlockId.HEAD) {
             return EditResult(this, Patch(empty()), false)
         }
-        val (f1, p1) = fugue.undelete(replicaId, nextLamport(), blockId.id)
+        val (newFugue, deletionsPatch) = fugue.undelete(replicaId, nextLamport(), blockId.id)
 
         var newBlockAttrs = blockAttributes
         var deltaBlockAttrs = AttributeMap.empty<BlockId, Block>()
@@ -308,7 +308,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
 
         val newState =
             RichTextCrdt(
-                fugue = f1,
+                fugue = newFugue,
                 blockAttributes = newBlockAttrs,
                 spanAttributes = spanAttributes,
             )
@@ -317,7 +317,7 @@ public class RichTextCrdt<Block : Quilted<Block>, Span : Quilted<Span>>(
                 baseSequence = Fugue.empty(),
                 blockAttributes = deltaBlockAttrs,
                 spanAttributes = AttributeMap.empty(),
-                deletions = p1.delta,
+                deletions = deletionsPatch.delta,
             )
         return EditResult(newState, Patch(delta), true)
     }

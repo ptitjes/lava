@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.crdt.span
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** Discriminator between start and end anchors of a rich text span. */
@@ -36,5 +35,5 @@ public sealed interface RichTextItem {
      * Entity representing a block-splitting line break (`\n`) that opens a new block. Replaces the
      * former pair of `\n` Text entity + zero-length BlockMarker entity.
      */
-    @Serializable @SerialName("b") public data object BlockBreak : RichTextItem
+    @Serializable public data object BlockBreak : RichTextItem
 }

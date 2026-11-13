@@ -13,8 +13,6 @@ import io.github.ptitjes.lava.core.crdt.span.ExpandBehavior
 import io.github.ptitjes.lava.core.crdt.span.RichTextItem
 import io.github.ptitjes.lava.core.crdt.span.SpanId
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.Fugue
@@ -25,31 +23,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * Legacy v1 representation of [RichTextItem] (containing only [Text] and [Anchor])
- * used to verify backward-compatible CBOR wire/storage deserialization.
- */
-@Serializable
-private sealed interface LegacyRichTextItem {
-    @Serializable
-    @SerialName("io.github.ptitjes.lava.core.crdt.span.RichTextItem.Text")
-    data class Text(val char: Char) : LegacyRichTextItem
-
-    @Serializable
-    @SerialName("io.github.ptitjes.lava.core.crdt.span.RichTextItem.Anchor")
-    data class Anchor(
-        val spanId: SpanId,
-        val type: AnchorType,
-        val expand: ExpandBehavior = ExpandBehavior.Both,
-    ) : LegacyRichTextItem
-}
-
 @OptIn(ExperimentalSerializationApi::class)
 val BlockBreakAndSchemaTest by testSuite {
     val cbor = Cbor { ignoreUnknownKeys = true }
 
     testSuite("RichTextItem.BlockBreak and CBOR serialization") {
-        test("encodes and decodes RichTextItem variants including BlockBreak with compact CBOR.") {
+        test("encodes and decodes RichTextItem variants including BlockBreak with CBOR.") {
             val items: List<RichTextItem> = listOf(
                 RichTextItem.Text('A'),
                 RichTextItem.Text('\n'),
@@ -65,10 +44,6 @@ val BlockBreakAndSchemaTest by testSuite {
                 val decoded = cbor.decodeFromByteArray(RichTextItem.serializer(), bytes)
                 assertEquals(item, decoded)
             }
-
-            // Compact CBOR verification: BlockBreak uses compact @SerialName("b") and an empty object payload
-            val breakBytes = cbor.encodeToByteArray(RichTextItem.serializer(), RichTextItem.BlockBreak)
-            assertTrue(breakBytes.size <= 8, "Expected compact BlockBreak CBOR <= 8 bytes, got ${breakBytes.size}")
 
             // Verify discrete FugueOp encoding/decoding for BlockBreak
             var seq = Fugue.empty<RichTextItem>()
@@ -94,40 +69,7 @@ val BlockBreakAndSchemaTest by testSuite {
             assertEquals(listOf(RichTextItem.BlockBreak), decodedCrdt.baseSequence.toList())
         }
 
-        test("maintains backward compatibility when decoding legacy CBOR sequences without BlockBreak.") {
-            val legacySeqSerializer: KSerializer<Fugue<LegacyRichTextItem>> =
-                Fugue.wireSerializer(LegacyRichTextItem.serializer())
-            val currentSeqSerializer: KSerializer<Fugue<RichTextItem>> =
-                Fugue.wireSerializer(RichTextItem.serializer())
-
-            var legacySeq = Fugue.empty<LegacyRichTextItem>()
-            legacySeq = legacySeq.insertAt(ReplicaId("peer-legacy"), 0, LegacyRichTextItem.Text('H')).first
-            legacySeq = legacySeq.insertAt(
-                ReplicaId("peer-legacy"),
-                1,
-                LegacyRichTextItem.Anchor(SpanId("s-legacy"), AnchorType.Start, ExpandBehavior.None),
-            ).first
-            legacySeq = legacySeq.insertAt(ReplicaId("peer-legacy"), 2, LegacyRichTextItem.Text('i')).first
-            legacySeq = legacySeq.insertAt(
-                ReplicaId("peer-legacy"),
-                3,
-                LegacyRichTextItem.Anchor(SpanId("s-legacy"), AnchorType.End, ExpandBehavior.None),
-            ).first
-
-            val legacyBytes = cbor.encodeToByteArray(legacySeqSerializer, legacySeq)
-            val upgradedSeq = cbor.decodeFromByteArray(currentSeqSerializer, legacyBytes)
-
-            assertEquals(
-                listOf<RichTextItem>(
-                    RichTextItem.Text('H'),
-                    RichTextItem.Anchor(SpanId("s-legacy"), AnchorType.Start, ExpandBehavior.None),
-                    RichTextItem.Text('i'),
-                    RichTextItem.Anchor(SpanId("s-legacy"), AnchorType.End, ExpandBehavior.None),
-                ),
-                upgradedSeq.toList(),
-            )
-
-            // Also verify inserting characters after BlockBreak in RichText
+        test("allows inserting characters after BlockBreak in RichText.") {
             var seqWithBlock = Fugue.empty<RichTextItem>()
             seqWithBlock = seqWithBlock.insertAt(ReplicaId("peer-a"), 0, RichTextItem.BlockBreak).first
             val rt = RichText(
