@@ -140,7 +140,7 @@ internal constructor(
      * visible character [index] (in `0..length`) should be inserted in $O(\log N)$ time.
      */
     fun charIndexToInsertEntityIndex(index: Int): Int {
-        if (index < 0 || index > length) {
+        if (index !in 0..length) {
             throw IndexOutOfBoundsException("Index $index out of bounds for length $length")
         }
         return rawEntityIndexAfterPrecedingChar(index)
@@ -169,7 +169,7 @@ internal constructor(
             deletions: ReversibleDeletions<FugueId>,
             minDegree: Int = MetricBTree.DEFAULT_MIN_DEGREE,
         ): BTreeTextRope {
-            val (tree, idToTag, compactPositions) =
+            val [tree, idToTag, compactPositions] =
                 buildTreeFromBaseAndDeletions(
                     baseSequence = baseSequence,
                     deletions = deletions,

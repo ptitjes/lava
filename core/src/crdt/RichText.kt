@@ -170,8 +170,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
     internal fun allItems(): List<RichTextItem> = currentState.allItems()
 
-    internal fun visibleItems(): List<RichTextItem> = currentState.visibleItems()
-
     internal fun unicodeToEntityIndex(unicodeIndex: Int): Int =
         currentBTreeRope.resolveSpanStartEntityIndex(unicodeIndex)
 
@@ -193,11 +191,11 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         forceAtomicGroup: Boolean,
     ) :
         BaseEditorTransaction<
-            RichTextCrdt<Block, Span>,
-            BTreeRichTextRope<Block, Span>,
-            RichTextUndoEntry<Block, Span>,
-            RichTextEditType,
-        >(
+                RichTextCrdt<Block, Span>,
+                BTreeRichTextRope<Block, Span>,
+                RichTextUndoEntry<Block, Span>,
+                RichTextEditType,
+                >(
             document = this@RichText,
             undoManager = undoManager,
             workingState = initialState,
@@ -340,6 +338,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             ),
                         )
                     }
+
                     is RichTextItem.Text -> {
                         idsToDelete.add(entity.id)
                         undoEntries.add(
@@ -352,6 +351,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             ),
                         )
                     }
+
                     is RichTextItem.Anchor -> {
                         currentVisibleCharIdx--
                     }
@@ -592,8 +592,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val stampedKind =
                             if (
                                 attributes.kind != previousAttrs.kind ||
-                                    attributes.kindRegister.lamport >
-                                        previousAttrs.kindRegister.lamport
+                                attributes.kindRegister.lamport >
+                                previousAttrs.kindRegister.lamport
                             ) {
                                 LWWRegister(attributes.kind, targetLamport, replicaId)
                             } else {
@@ -602,8 +602,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val stampedWrappers =
                             if (
                                 attributes.wrappers != previousAttrs.wrappers ||
-                                    attributes.wrappersRegister.lamport >
-                                        previousAttrs.wrappersRegister.lamport
+                                attributes.wrappersRegister.lamport >
+                                previousAttrs.wrappersRegister.lamport
                             ) {
                                 LWWRegister(attributes.wrappers, targetLamport, replicaId)
                             } else {
@@ -613,8 +613,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             kindRegister = stampedKind,
                             wrappersRegister = stampedWrappers,
                         )
-                            as Block
+                                as Block
                     }
+
                     attributes is MdldBlock && previousAttrs is MdldBlock -> {
                         val targetLamport =
                             maxOf(
@@ -625,8 +626,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val stampedKind =
                             if (
                                 attributes.kind != previousAttrs.kind ||
-                                    attributes.markdown.kindRegister.lamport >
-                                        previousAttrs.markdown.kindRegister.lamport
+                                attributes.markdown.kindRegister.lamport >
+                                previousAttrs.markdown.kindRegister.lamport
                             ) {
                                 LWWRegister(attributes.kind, targetLamport, replicaId)
                             } else {
@@ -635,8 +636,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val stampedWrappers =
                             if (
                                 attributes.wrappers != previousAttrs.wrappers ||
-                                    attributes.markdown.wrappersRegister.lamport >
-                                        previousAttrs.markdown.wrappersRegister.lamport
+                                attributes.markdown.wrappersRegister.lamport >
+                                previousAttrs.markdown.wrappersRegister.lamport
                             ) {
                                 LWWRegister(attributes.wrappers, targetLamport, replicaId)
                             } else {
@@ -645,7 +646,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val stampedLd =
                             if (
                                 attributes.ld != previousAttrs.ld ||
-                                    attributes.ldRegister.lamport > previousAttrs.ldRegister.lamport
+                                attributes.ldRegister.lamport > previousAttrs.ldRegister.lamport
                             ) {
                                 LWWRegister(attributes.ld, targetLamport, replicaId)
                             } else {
@@ -654,8 +655,8 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         val stampedPrefix =
                             if (
                                 attributes.prefixDeclaration != previousAttrs.prefixDeclaration ||
-                                    attributes.prefixRegister.lamport >
-                                        previousAttrs.prefixRegister.lamport
+                                attributes.prefixRegister.lamport >
+                                previousAttrs.prefixRegister.lamport
                             ) {
                                 LWWRegister(attributes.prefixDeclaration, targetLamport, replicaId)
                             } else {
@@ -670,8 +671,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             ldRegister = stampedLd,
                             prefixRegister = stampedPrefix,
                         )
-                            as Block
+                                as Block
                     }
+
                     else -> attributes
                 }
 
@@ -710,7 +712,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 "Span range $range out of bounds for length $length"
             }
 
-            val (startEntityIdx, endEntityIdx) = workingRope.resolveSpanEntityRange(range, expand)
+            val [startEntityIdx, endEntityIdx] = workingRope.resolveSpanEntityRange(range, expand)
             val res =
                 workingState.insertAnchorPair(
                     replicaId = replicaId,
@@ -720,7 +722,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     payload = attributes,
                     expand = expand,
                 )
-            val (startAnchorId, endAnchorId) = res.value
+            val [startAnchorId, endAnchorId] = res.value
             workingState = res.state
             val mergedPayload = workingState.spanAttributes[spanId] ?: attributes
             // Note: insertAnchorPair inserts End at endEntityIdx first, then Start at
@@ -828,12 +830,14 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val ts = clock()
 
             val items = ArrayList<RichTextItem>()
+
             // Track positions in `items` for `BlockBreak` so we can resolve their FugueIds
             data class PendingBlockSplit(
                 val breakItemOffset: Int,
                 val attributes: Block,
                 val charIndex: Int,
             )
+
             data class PendingSpan(
                 val spanId: SpanId,
                 val attributes: Span,
@@ -847,7 +851,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val endAnchorOffsetBySpanId = HashMap<SpanId, Int>()
 
             var cursor = index
-            for ((blockIdx, pBlock) in blocks.withIndex()) {
+            for ([blockIdx, pBlock] in blocks.withIndex()) {
                 if (blockIdx > 0 || splitBeforeFirstBlock) {
                     val breakOffset = items.size
                     items.add(RichTextItem.BlockBreak)
@@ -934,7 +938,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 splitByBreakOffset[split.breakItemOffset] = split
             }
             if (blockAttrMap.isNotEmpty()) {
-                val (updatedBlocks, deltaBlocks) = newState.blockAttributes.putAll(blockAttrMap)
+                val [updatedBlocks, deltaBlocks] = newState.blockAttributes.putAll(blockAttrMap)
                 deltaBlockAttrs = deltaBlocks
                 newState =
                     RichTextCrdt(
@@ -951,7 +955,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                 spanByStartAnchorId[ps.spanId] = ps
             }
             if (spanAttrMap.isNotEmpty()) {
-                val (updatedSpans, deltaSpans) = newState.spanAttributes.putAll(spanAttrMap)
+                val [updatedSpans, deltaSpans] = newState.spanAttributes.putAll(spanAttrMap)
                 deltaSpanAttrs = deltaSpans
                 newState =
                     RichTextCrdt(
@@ -1033,7 +1037,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
 
         override fun shouldForceAtomicGroupForEntries(): Boolean = recordedEntries.any {
             it.editType != RichTextEditType.INSERT_TEXT &&
-                it.editType != RichTextEditType.DELETE_TEXT
+                    it.editType != RichTextEditType.DELETE_TEXT
         }
 
         override fun buildPatch(): Patch<RichTextCrdt<Block, Span>> =
@@ -1071,21 +1075,25 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             if (!idAction.containsKey(id)) idAction[id] = true
                         }
                     }
+
                     RichTextEditType.DELETE_TEXT -> {
                         entry.fugueId?.let { id ->
                             if (!idAction.containsKey(id)) idAction[id] = false
                         }
                     }
+
                     RichTextEditType.SPLIT_BLOCK -> {
                         entry.blockId?.let { b ->
                             if (!idAction.containsKey(b.id)) idAction[b.id] = true
                         }
                     }
+
                     RichTextEditType.JOIN_BLOCK -> {
                         entry.blockId?.let { b ->
                             if (!idAction.containsKey(b.id)) idAction[b.id] = false
                         }
                     }
+
                     RichTextEditType.FORMAT_SPAN -> {
                         entry.startAnchorId?.let { id ->
                             if (!idAction.containsKey(id)) idAction[id] = true
@@ -1101,6 +1109,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             }
                         }
                     }
+
                     RichTextEditType.UNFORMAT_SPAN -> {
                         entry.startAnchorId?.let { id ->
                             if (!idAction.containsKey(id)) idAction[id] = false
@@ -1116,6 +1125,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             }
                         }
                     }
+
                     else -> {}
                 }
             }
@@ -1137,7 +1147,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     RichTextEditType.JOIN_BLOCK -> {
                         val bId = entry.blockId ?: continue
                         if (entry.previousBlockAttributes != null) {
-                            val (newBlockAttrs, deltaBlock) =
+                            val [newBlockAttrs, deltaBlock] =
                                 workingState.blockAttributes.put(
                                     bId,
                                     entry.previousBlockAttributes,
@@ -1152,6 +1162,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         }
                         modified = true
                     }
+
                     RichTextEditType.UPDATE_BLOCK -> {
                         val bId = entry.blockId ?: continue
                         val prevAttr = entry.previousBlockAttributes
@@ -1172,8 +1183,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                                         lamport = nextLamp,
                                         replicaId = replicaId,
                                     )
-                                        as Block
+                                            as Block
                                 }
+
                                 is MdldBlock -> {
                                     val currentAttr =
                                         workingState.blockAttributes[bId] as? MdldBlock
@@ -1199,8 +1211,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                                                 replicaId,
                                             ),
                                     )
-                                        as Block
+                                            as Block
                                 }
+
                                 else -> prevAttr
                             }
                         val result = workingState.setBlock(bId, restoredAttr)
@@ -1209,11 +1222,12 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
                         modified = true
                     }
+
                     RichTextEditType.UNFORMAT_SPAN -> {
                         val sId = entry.spanId ?: continue
                         val prevSpan = entry.previousSpanAttributes
                         if (prevSpan != null) {
-                            val (newSpanAttrs, deltaSpan) =
+                            val [newSpanAttrs, deltaSpan] =
                                 workingState.spanAttributes.put(sId, prevSpan)
                             workingState =
                                 RichTextCrdt(
@@ -1225,6 +1239,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         }
                         modified = true
                     }
+
                     RichTextEditType.UPDATE_SPAN -> {
                         val sId = entry.spanId ?: continue
                         val prevSpan = entry.previousSpanAttributes
@@ -1234,6 +1249,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
                         modified = true
                     }
+
                     else -> {}
                 }
             }
@@ -1300,15 +1316,19 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     RichTextEditType.INSERT_TEXT -> {
                         entry.fugueId?.let { id -> idAction[id] = true }
                     }
+
                     RichTextEditType.DELETE_TEXT -> {
                         entry.fugueId?.let { id -> idAction[id] = false }
                     }
+
                     RichTextEditType.SPLIT_BLOCK -> {
                         entry.blockId?.let { b -> idAction[b.id] = true }
                     }
+
                     RichTextEditType.JOIN_BLOCK -> {
                         entry.blockId?.let { b -> idAction[b.id] = false }
                     }
+
                     RichTextEditType.FORMAT_SPAN -> {
                         entry.startAnchorId?.let { id -> idAction[id] = true }
                         entry.endAnchorId?.let { id -> idAction[id] = true }
@@ -1320,6 +1340,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             }
                         }
                     }
+
                     RichTextEditType.UNFORMAT_SPAN -> {
                         entry.startAnchorId?.let { id -> idAction[id] = false }
                         entry.endAnchorId?.let { id -> idAction[id] = false }
@@ -1331,6 +1352,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             }
                         }
                     }
+
                     else -> {}
                 }
             }
@@ -1351,7 +1373,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                     RichTextEditType.SPLIT_BLOCK -> {
                         val bId = entry.blockId ?: continue
                         if (entry.newBlockAttributes != null) {
-                            val (newBlockAttrs, deltaBlock) =
+                            val [newBlockAttrs, deltaBlock] =
                                 workingState.blockAttributes.put(
                                     bId,
                                     entry.newBlockAttributes,
@@ -1366,6 +1388,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         }
                         modified = true
                     }
+
                     RichTextEditType.UPDATE_BLOCK -> {
                         val bId = entry.blockId ?: continue
                         val newAttr = entry.newBlockAttributes
@@ -1386,8 +1409,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                                         lamport = nextLamp,
                                         replicaId = replicaId,
                                     )
-                                        as Block
+                                            as Block
                                 }
+
                                 is MdldBlock -> {
                                     val currentAttr =
                                         workingState.blockAttributes[bId] as? MdldBlock
@@ -1413,8 +1437,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                                                 replicaId,
                                             ),
                                     )
-                                        as Block
+                                            as Block
                                 }
+
                                 else -> newAttr
                             }
                         val result = workingState.setBlock(bId, restoredAttr)
@@ -1423,11 +1448,12 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             accumulatedBlockAttrs.piece(result.patch.delta.blockAttributes)
                         modified = true
                     }
+
                     RichTextEditType.FORMAT_SPAN -> {
                         val sId = entry.spanId ?: continue
                         val newSpan = entry.newSpanAttributes
                         if (newSpan != null) {
-                            val (newSpanAttrs, deltaSpan) =
+                            val [newSpanAttrs, deltaSpan] =
                                 workingState.spanAttributes.put(sId, newSpan)
                             workingState =
                                 RichTextCrdt(
@@ -1439,6 +1465,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                         }
                         modified = true
                     }
+
                     RichTextEditType.UPDATE_SPAN -> {
                         val sId = entry.spanId ?: continue
                         val newSpan = entry.newSpanAttributes
@@ -1448,6 +1475,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
                             accumulatedSpanAttrs.piece(result.patch.delta.spanAttributes)
                         modified = true
                     }
+
                     else -> {}
                 }
             }
@@ -1590,21 +1618,6 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
             val state = decode(bytes, blockSerializer, spanSerializer)
             return RichText(replicaId, state, defaultBlockAttributes)
         }
-
-        public fun <Block : Quilted<Block>, Span : Quilted<Span>> fromBytes(
-            replicaId: String,
-            bytes: ByteArray,
-            defaultBlockAttributes: Block,
-            blockSerializer: KSerializer<Block>,
-            spanSerializer: KSerializer<Span>,
-        ): RichText<Block, Span> =
-            fromBytes(
-                ReplicaId(replicaId),
-                bytes,
-                defaultBlockAttributes,
-                blockSerializer,
-                spanSerializer,
-            )
 
         public fun <Span : Quilted<Span>> fromBytes(
             replicaId: ReplicaId,
