@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.crdt
 
 import io.github.ptitjes.lava.core.crdt.rope.BTreeBaseTextRope
+import io.github.ptitjes.lava.core.crdt.span.SpanId
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -86,26 +87,25 @@ public abstract class Document<S : DocumentCrdt<S>, out R : BlockRope<*>, E>(
 
     internal abstract val undoManager: UndoManager<*, *>
 
-    private var activeTransaction: BaseEditorTransaction<S, *, *, *, *>? = null
+    private var activeTransaction: EditorTransaction<E>? = null
 
     internal abstract fun createTransaction(
         forceAtomicGroup: Boolean,
-    ): BaseEditorTransaction<S, *, *, *, *>
+    ): EditorTransaction<E>
 
-    @Suppress("UNCHECKED_CAST")
     public open fun <T> edit(coalesce: Boolean = true, block: E.() -> T): T {
         val existingTx = activeTransaction
         if (existingTx != null) {
             if (!coalesce) {
                 existingTx.forceAtomicGroup = true
             }
-            return (existingTx as E).block()
+            return existingTx.editor.block()
         }
 
         val tx = createTransaction(forceAtomicGroup = !coalesce)
         activeTransaction = tx
         return try {
-            val result = (tx as E).block()
+            val result = tx.editor.block()
             tx.commit()
             result
         } finally {
@@ -208,72 +208,100 @@ public abstract class Document<S : DocumentCrdt<S>, out R : BlockRope<*>, E>(
     }
 }
 
-/** Shared transactional editing receiver implementation for [Text] and [RichText]. */
+/** Transactional lifecycle coordinator for document edits. */
+internal interface EditorTransaction<out E> {
+    val editor: E
+    var forceAtomicGroup: Boolean
+
+    fun commit()
+}
+
+/** A [BlockRope] view that dynamically forwards queries to a delegate provider. */
+internal open class DynamicBlockRope<Block>(
+    private val ropeProvider: () -> BlockRope<Block>,
+) : BlockRope<Block> {
+    override val length: Int
+        get() = ropeProvider().length
+
+    override val lineCount: Int
+        get() = ropeProvider().lineCount
+
+    override val blockCount: Int
+        get() = ropeProvider().blockCount
+
+    override fun text(range: IntRange): String = ropeProvider().text(range)
+
+    override fun indexToPosition(index: Int): Position = ropeProvider().indexToPosition(index)
+
+    override fun positionToIndex(position: Position): Int = ropeProvider().positionToIndex(position)
+
+    override fun lineRange(line: Int): IntRange = ropeProvider().lineRange(line)
+
+    override val blocks: List<BlockRange<Block>>
+        get() = ropeProvider().blocks
+
+    override val blockIds: Set<BlockId>
+        get() = ropeProvider().blockIds
+
+    override fun blockByIndex(blockIndex: Int): BlockRange<Block> =
+        ropeProvider().blockByIndex(blockIndex)
+
+    override fun blockAt(index: Int): BlockRange<Block> = ropeProvider().blockAt(index)
+
+    override fun blockById(blockId: BlockId): BlockRange<Block>? = ropeProvider().blockById(blockId)
+
+    override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
+        ropeProvider().caretAnchorAt(index, bias)
+
+    override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
+        ropeProvider().resolveCaretAnchor(anchor)
+
+    override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? =
+        ropeProvider().resolveCaretAnchorOrNull(anchor)
+
+    override fun get(index: Int): Char = ropeProvider()[index]
+
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+        ropeProvider().subSequence(startIndex, endIndex)
+}
+
+/** A [RichTextRope] view that dynamically forwards queries to a delegate provider. */
+internal open class DynamicRichTextRope<Block, Span>(
+    private val ropeProvider: () -> RichTextRope<Block, Span>,
+) : DynamicBlockRope<Block>(ropeProvider), RichTextRope<Block, Span> {
+    override val spans: List<RichSpanRange<Span>>
+        get() = ropeProvider().spans
+
+    override fun spanById(spanId: SpanId): RichSpanRange<Span>? = ropeProvider().spanById(spanId)
+
+    override fun spansAt(index: Int): List<RichSpanRange<Span>> = ropeProvider().spansAt(index)
+
+    override fun spansIn(range: IntRange): List<RichSpanRange<Span>> = ropeProvider().spansIn(range)
+}
+
+/** Shared transactional editing coordinator for [Text] and [RichText]. */
 internal abstract class BaseEditorTransaction<
     S : DocumentCrdt<S>,
     Block,
     B : BTreeBaseTextRope<*, *, Block, *>,
     U : UndoOperation<K>,
     K,
+    E,
 >(
     private val document: Document<S, *, *>,
     private val undoManager: UndoManager<U, K>,
     var workingState: S,
     var workingRope: B,
-    var forceAtomicGroup: Boolean,
-) : BlockRope<Block>, CharSequence {
+    override var forceAtomicGroup: Boolean,
+) : EditorTransaction<E> {
     val recordedEntries: ArrayList<U> = ArrayList()
     var editorMethodCallCount: Int = 0
-
-    override val length: Int
-        get() = workingRope.length
-
-    override val lineCount: Int
-        get() = workingRope.lineCount
-
-    override val blockCount: Int
-        get() = workingRope.blockCount
-
-    override fun text(range: IntRange): String = workingRope.text(range)
-
-    override fun indexToPosition(index: Int): Position = workingRope.indexToPosition(index)
-
-    override fun positionToIndex(position: Position): Int = workingRope.positionToIndex(position)
-
-    override fun lineRange(line: Int): IntRange = workingRope.lineRange(line)
-
-    override val blocks: List<BlockRange<Block>>
-        get() = workingRope.blocks
-
-    override val blockIds: Set<BlockId>
-        get() = workingRope.blockIds
-
-    override fun blockByIndex(blockIndex: Int): BlockRange<Block> =
-        workingRope.blockByIndex(blockIndex)
-
-    override fun blockAt(index: Int): BlockRange<Block> = workingRope.blockAt(index)
-
-    override fun blockById(blockId: BlockId): BlockRange<Block>? = workingRope.blockById(blockId)
-
-    override fun caretAnchorAt(index: Int, bias: CaretBias): CaretAnchor =
-        workingRope.caretAnchorAt(index, bias)
-
-    override fun resolveCaretAnchor(anchor: CaretAnchor): Int =
-        workingRope.resolveCaretAnchor(anchor)
-
-    override fun resolveCaretAnchorOrNull(anchor: CaretAnchor): Int? =
-        workingRope.resolveCaretAnchorOrNull(anchor)
-
-    override fun get(index: Int): Char = workingRope[index]
-
-    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
-        workingRope.subSequence(startIndex, endIndex)
 
     protected abstract fun buildPatch(): Patch<S>
 
     protected open fun shouldForceAtomicGroupForEntries(): Boolean = false
 
-    fun commit() {
+    override fun commit() {
         if (recordedEntries.isEmpty()) return
         document.commitTransactionRope(workingState, workingRope, buildPatch())
         val shouldGroupAtomically =

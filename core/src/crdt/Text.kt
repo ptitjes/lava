@@ -67,7 +67,7 @@ public class Text(
 
     override fun createTransaction(
         forceAtomicGroup: Boolean,
-    ): BaseEditorTransaction<TextCrdt, *, *, *, *> =
+    ): EditorTransaction<TextEditor> =
         TextEditorTransaction(
             initialState = currentState,
             initialRope = currentBTreeRope,
@@ -79,115 +79,125 @@ public class Text(
         initialRope: BTreeTextRope,
         forceAtomicGroup: Boolean,
     ) :
-        BaseEditorTransaction<TextCrdt, Unit, BTreeTextRope, TextUndoEntry, TextEditType>(
+        BaseEditorTransaction<
+            TextCrdt,
+            Unit,
+            BTreeTextRope,
+            TextUndoEntry,
+            TextEditType,
+            TextEditor,
+        >(
             document = this@Text,
             undoManager = undoManager,
             workingState = initialState,
             workingRope = initialRope,
             forceAtomicGroup = forceAtomicGroup,
-        ),
-        TextEditor {
+        ) {
         var accumulatedDeltaBase: Fugue<Char> = Fugue.empty()
         var accumulatedDeltaDeletions: ReversibleDeletions<FugueId> = ReversibleDeletions.empty()
 
-        override fun insert(index: Int, text: CharSequence) {
-            require(index in 0..length) { "Index $index out of bounds for length $length" }
-            editorMethodCallCount++
-            if (text.isEmpty()) return
+        override val editor: TextEditor = TextEditorImpl()
 
-            val startEntityIdx = workingRope.charIndexToInsertEntityIndex(index)
-            val ts = clock()
-            if (text.length == 1) {
-                val ch = text[0]
-                val res = workingState.insertChar(replicaId, startEntityIdx, ch)
-                workingState = res.state
-                workingRope =
-                    workingRope.insertEntity(
-                        startEntityIdx,
-                        TextEntity(id = res.value, char = ch, deleted = false),
-                    )
-                accumulatedDeltaBase = accumulatedDeltaBase.piece(res.patch.delta.baseSequence)
-                recordedEntries.add(
-                    TextUndoEntry(
-                        editType = TextEditType.INSERT,
-                        fugueId = res.value,
-                        char = ch,
-                        index = index,
-                        timestamp = ts,
-                    ),
-                )
-            } else {
-                val res = workingState.insertText(replicaId, startEntityIdx, text)
-                workingState = res.state
-                val newEntities = ArrayList<TextEntity>(text.length)
-                for (i in text.indices) {
-                    val ch = text[i]
-                    val id = res.value[i]
-                    newEntities.add(TextEntity(id = id, char = ch, deleted = false))
+        private inner class TextEditorImpl : DynamicBlockRope<Unit>({ workingRope }), TextEditor {
+            override fun insert(index: Int, text: CharSequence) {
+                require(index in 0..length) { "Index $index out of bounds for length $length" }
+                editorMethodCallCount++
+                if (text.isEmpty()) return
+
+                val startEntityIdx = workingRope.charIndexToInsertEntityIndex(index)
+                val ts = clock()
+                if (text.length == 1) {
+                    val ch = text[0]
+                    val res = workingState.insertChar(replicaId, startEntityIdx, ch)
+                    workingState = res.state
+                    workingRope =
+                        workingRope.insertEntity(
+                            startEntityIdx,
+                            TextEntity(id = res.value, char = ch, deleted = false),
+                        )
+                    accumulatedDeltaBase = accumulatedDeltaBase.piece(res.patch.delta.baseSequence)
                     recordedEntries.add(
                         TextUndoEntry(
                             editType = TextEditType.INSERT,
-                            fugueId = id,
+                            fugueId = res.value,
                             char = ch,
-                            index = index + i,
+                            index = index,
+                            timestamp = ts,
+                        ),
+                    )
+                } else {
+                    val res = workingState.insertText(replicaId, startEntityIdx, text)
+                    workingState = res.state
+                    val newEntities = ArrayList<TextEntity>(text.length)
+                    for (i in text.indices) {
+                        val ch = text[i]
+                        val id = res.value[i]
+                        newEntities.add(TextEntity(id = id, char = ch, deleted = false))
+                        recordedEntries.add(
+                            TextUndoEntry(
+                                editType = TextEditType.INSERT,
+                                fugueId = id,
+                                char = ch,
+                                index = index + i,
+                                timestamp = ts,
+                            ),
+                        )
+                    }
+                    workingRope = workingRope.insertEntities(startEntityIdx, newEntities)
+                    accumulatedDeltaBase = accumulatedDeltaBase.piece(res.patch.delta.baseSequence)
+                }
+            }
+
+            override fun delete(range: IntRange) {
+                editorMethodCallCount++
+                if (range.isEmpty()) {
+                    require(range.first in 0..length) {
+                        "Range $range out of bounds for length $length"
+                    }
+                    return
+                }
+                val start = range.first
+                val endExclusive = range.last + 1
+                require(start >= 0 && endExclusive <= length && start <= endExclusive) {
+                    "Range $range out of bounds for length $length"
+                }
+                val count = endExclusive - start
+                val ts = clock()
+
+                val idsToDelete = ArrayList<FugueId>(count)
+                val undoEntries = ArrayList<TextUndoEntry>(count)
+
+                val startEntityIdx = workingRope.charIndexToEntityIndex(start)
+                val endEntityIdx = workingRope.charIndexToEntityIndex(endExclusive - 1)
+
+                var currentVisibleCharIdx = start
+                for (entityIdx in startEntityIdx..endEntityIdx) {
+                    val entity = workingRope.tree[entityIdx]
+                    if (entity.deleted) continue
+                    val charIdx = currentVisibleCharIdx++
+                    idsToDelete.add(entity.id)
+                    undoEntries.add(
+                        TextUndoEntry(
+                            editType = TextEditType.DELETE,
+                            fugueId = entity.id,
+                            char = entity.char,
+                            index = charIdx,
                             timestamp = ts,
                         ),
                     )
                 }
-                workingRope = workingRope.insertEntities(startEntityIdx, newEntities)
-                accumulatedDeltaBase = accumulatedDeltaBase.piece(res.patch.delta.baseSequence)
-            }
-        }
 
-        override fun delete(range: IntRange) {
-            editorMethodCallCount++
-            if (range.isEmpty()) {
-                require(range.first in 0..length) {
-                    "Range $range out of bounds for length $length"
-                }
-                return
-            }
-            val start = range.first
-            val endExclusive = range.last + 1
-            require(start >= 0 && endExclusive <= length && start <= endExclusive) {
-                "Range $range out of bounds for length $length"
-            }
-            val count = endExclusive - start
-            val ts = clock()
-
-            val idsToDelete = ArrayList<FugueId>(count)
-            val undoEntries = ArrayList<TextUndoEntry>(count)
-
-            val startEntityIdx = workingRope.charIndexToEntityIndex(start)
-            val endEntityIdx = workingRope.charIndexToEntityIndex(endExclusive - 1)
-
-            var currentVisibleCharIdx = start
-            for (entityIdx in startEntityIdx..endEntityIdx) {
-                val entity = workingRope.tree[entityIdx]
-                if (entity.deleted) continue
-                val charIdx = currentVisibleCharIdx++
-                idsToDelete.add(entity.id)
-                undoEntries.add(
-                    TextUndoEntry(
-                        editType = TextEditType.DELETE,
-                        fugueId = entity.id,
-                        char = entity.char,
-                        index = charIdx,
-                        timestamp = ts,
-                    ),
-                )
-            }
-
-            if (idsToDelete.isNotEmpty()) {
-                val res = workingState.deleteByIds(replicaId, idsToDelete)
-                workingState = res.state
-                accumulatedDeltaDeletions =
-                    accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
-                val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size)
-                for (id in idsToDelete) deletionsMap[id] = true
-                workingRope = workingRope.setEntitiesDeleted(deletionsMap)
-                for (i in undoEntries.indices.reversed()) {
-                    recordedEntries.add(undoEntries[i])
+                if (idsToDelete.isNotEmpty()) {
+                    val res = workingState.deleteByIds(replicaId, idsToDelete)
+                    workingState = res.state
+                    accumulatedDeltaDeletions =
+                        accumulatedDeltaDeletions.piece(res.patch.delta.deletions)
+                    val deletionsMap = HashMap<FugueId, Boolean>(idsToDelete.size)
+                    for (id in idsToDelete) deletionsMap[id] = true
+                    workingRope = workingRope.setEntitiesDeleted(deletionsMap)
+                    for (i in undoEntries.indices.reversed()) {
+                        recordedEntries.add(undoEntries[i])
+                    }
                 }
             }
         }
