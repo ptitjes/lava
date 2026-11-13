@@ -7,8 +7,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.document.DocTypeKey
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.editor.controller.TextEditorController
@@ -18,6 +21,8 @@ import io.github.ptitjes.lava.ui.screens.tree.TreeTextDocumentIcon
 import us.tractat.kuilt.crdt.ReplicaId
 
 @SingleIn(AppScope::class)
+@ContributesIntoMap(AppScope::class, binding = binding<DocumentStageAdapter>())
+@DocTypeKey(DocTypeIds.TEXT)
 @Inject
 public class TextDocumentStageAdapter : DocumentStageAdapter {
     override val docTypeId: String = DocTypeIds.TEXT
