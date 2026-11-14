@@ -2,6 +2,12 @@ package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.projection.TreeProjection
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.LavaTreeNode
 import kotlin.test.assertEquals
@@ -23,7 +29,7 @@ val TreeProjectionTest by testSuite {
             override fun notifyListeners(vararg queryKeys: String) {}
             override fun close() {}
         }
-        return TreeProjection(driver = noopDriver, rootId = rootId, userId = userId)
+        return TreeProjection(driver = noopDriver, rootId = rootId.toRootId(), userId = userId)
     }
 
     testSuite("Canonical URL resolution") {
@@ -44,10 +50,10 @@ val TreeProjectionTest by testSuite {
             val proj = makeProjection("ws-1", "user-1")
             val resolution = proj.resolveCanonicalUrlFromTree("doc-abc-123", root.tree)
             assertNotNull(resolution)
-            assertEquals("doc-abc-123", resolution.docId)
+            assertEquals(DocId("doc-abc-123"), resolution.docId)
             assertEquals(docRef.nodeId, resolution.nodeId)
             assertEquals("My Document", resolution.name)
-            assertEquals("lava:type:markdown-ld", resolution.docTypeId)
+            assertEquals(DocTypeIds.MarkdownLd, resolution.docTypeId)
         }
 
         test("returns null for non-existent docId.") {
@@ -90,7 +96,7 @@ val TreeProjectionTest by testSuite {
             // Verify resolution still works after move
             resolution = proj.resolveCanonicalUrlFromTree("doc-shared", root.tree)
             assertNotNull(resolution)
-            assertEquals("doc-shared", resolution.docId)
+            assertEquals(DocId("doc-shared"), resolution.docId)
         }
 
         test("resolves correctly after folder rename.") {
@@ -114,7 +120,7 @@ val TreeProjectionTest by testSuite {
             // Canonical URL should still resolve
             val resolution = proj.resolveCanonicalUrlFromTree("doc-1", root.tree)
             assertNotNull(resolution)
-            assertEquals("doc-1", resolution.docId)
+            assertEquals(DocId("doc-1"), resolution.docId)
         }
     }
 
@@ -139,7 +145,7 @@ val TreeProjectionTest by testSuite {
             assertNotNull(resolution)
             assertEquals(docRef.nodeId, resolution.nodeId)
             assertEquals("Paper", resolution.name)
-            assertEquals("doc-paper", resolution.targetDocId)
+            assertEquals(DocId("doc-paper"), resolution.targetDocId)
         }
 
         test("resolves path to folder.") {
@@ -269,7 +275,7 @@ val TreeProjectionTest by testSuite {
                     val docId = "doc-$i-$j"
                     val resolution = proj.resolveCanonicalUrlFromTree(docId, root.tree)
                     assertNotNull(resolution, "Failed to resolve $docId")
-                    assertEquals(docId, resolution.docId)
+                    assertEquals(DocId(docId), resolution.docId)
                 }
             }
         }

@@ -12,6 +12,8 @@ import io.github.ptitjes.lava.core.document.text.md.MdBlock
 import io.github.ptitjes.lava.core.document.text.md.MdSpan
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
@@ -32,7 +34,7 @@ import us.tractat.kuilt.session.Room
 @Inject
 public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
 
-    override val docTypeId: String = DocTypeIds.MARKDOWN
+    override val docTypeId: DocTypeId = DocTypeIds.Markdown
     override val defaultFileExtension: String = "md"
 
     override fun createDocument(replicaId: ReplicaId): MdRichText =
@@ -40,9 +42,9 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
 
     override suspend fun loadDocument(
         store: DurableStore,
-        docId: String,
+        docId: DocId,
         replicaId: ReplicaId,
-    ): MdRichText? = loadMdDocument(store, docId, replicaId)
+    ): MdRichText? = loadMdDocument(store, docId.value, replicaId)
 
     override fun mergeLoadedState(target: MdRichText, source: MdRichText) {
         target.piece(source.currentState)
@@ -50,9 +52,9 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
 
     override suspend fun saveDocument(
         store: DurableStore,
-        docId: String,
+        docId: DocId,
         document: MdRichText,
-    ): PersistedDocumentSnapshot = document.saveMd(store, docId)
+    ): PersistedDocumentSnapshot = document.saveMd(store, docId.value)
 
     override fun serializeToText(document: MdRichText): String =
         MarkdownCodec.serialize(document.currentView)
@@ -103,12 +105,12 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
 
     override suspend fun connectDocumentReplication(
         room: Room,
-        docId: String,
+        docId: DocId,
         document: MdRichText,
         scope: CoroutineScope,
     ): DocumentReplicator<*> =
         DocumentReplicator.forRichText(
-            docId = docId,
+            docId = docId.value,
             richText = document,
             room = room,
             blockSerializer = MdBlock.serializer(),
@@ -117,7 +119,7 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
         )
 
     override fun extractProjection(
-        docId: String,
+        docId: DocId,
         document: MdRichText,
         eventQuads: List<Quad>,
     ): DocumentProjectionData =
@@ -127,7 +129,7 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
         )
 
     override fun extractProjectionFromText(
-        docId: String,
+        docId: DocId,
         text: String,
         eventQuads: List<Quad>,
         peerId: String,

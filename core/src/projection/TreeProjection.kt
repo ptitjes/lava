@@ -1,10 +1,16 @@
 package io.github.ptitjes.lava.core.projection
 
 import app.cash.sqldelight.db.SqlDriver
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
+import kotlin.jvm.JvmName
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -18,7 +24,7 @@ import kotlinx.serialization.Serializable
  */
 public class TreeProjection(
     private val driver: SqlDriver,
-    private val rootId: String,
+    private val rootId: RootId,
     private val userId: String,
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) {
@@ -164,8 +170,8 @@ public class TreeProjection(
         parentNodeId: String?,
         name: String,
         type: String,
-        targetDocId: String?,
-        docTypeId: String?,
+        targetDocId: DocId?,
+        docTypeId: DocTypeId?,
         sortOrder: Double,
         updatedAt: Long,
     ): Unit =
@@ -182,7 +188,8 @@ public class TreeProjection(
             )
         }
 
-    internal fun upsertNodeOnDispatcher(
+    @JvmName("upsertNodeByString")
+    public suspend fun upsertNode(
         nodeId: String,
         parentNodeId: String?,
         name: String,
@@ -191,16 +198,37 @@ public class TreeProjection(
         docTypeId: String?,
         sortOrder: Double,
         updatedAt: Long,
+    ): Unit =
+        upsertNode(
+            nodeId,
+            parentNodeId,
+            name,
+            type,
+            targetDocId?.toDocId(),
+            docTypeId?.toDocTypeId(),
+            sortOrder,
+            updatedAt,
+        )
+
+    internal fun upsertNodeOnDispatcher(
+        nodeId: String,
+        parentNodeId: String?,
+        name: String,
+        type: String,
+        targetDocId: DocId?,
+        docTypeId: DocTypeId?,
+        sortOrder: Double,
+        updatedAt: Long,
     ) {
         val sql =
             buildUpsertSql(
                 nodeId = nodeId,
-                rootId = rootId,
+                rootId = rootId.value,
                 parentNodeId = parentNodeId,
                 name = name,
                 type = type,
-                targetDocId = targetDocId,
-                docTypeId = docTypeId,
+                targetDocId = targetDocId?.value,
+                docTypeId = docTypeId?.value,
                 sortOrder = sortOrder,
                 updatedAt = updatedAt,
             )
@@ -208,8 +236,8 @@ public class TreeProjection(
     }
 
     public suspend fun upsertDocument(
-        docId: String,
-        docTypeId: String,
+        docId: DocId,
+        docTypeId: DocTypeId,
         title: String,
         primarySubject: String? = null,
         primaryType: String? = null,
@@ -232,9 +260,33 @@ public class TreeProjection(
             )
         }
 
-    internal fun upsertDocumentOnDispatcher(
+    @JvmName("upsertDocumentByString")
+    public suspend fun upsertDocument(
         docId: String,
         docTypeId: String,
+        title: String,
+        primarySubject: String? = null,
+        primaryType: String? = null,
+        primaryLabel: String? = null,
+        primaryComment: String? = null,
+        versionLamport: Long = 0L,
+        updatedAt: Long,
+    ): Unit =
+        upsertDocument(
+            docId = docId.toDocId(),
+            docTypeId = docTypeId.toDocTypeId(),
+            title = title,
+            primarySubject = primarySubject,
+            primaryType = primaryType,
+            primaryLabel = primaryLabel,
+            primaryComment = primaryComment,
+            versionLamport = versionLamport,
+            updatedAt = updatedAt,
+        )
+
+    internal fun upsertDocumentOnDispatcher(
+        docId: DocId,
+        docTypeId: DocTypeId,
         title: String,
         primarySubject: String? = null,
         primaryType: String? = null,
@@ -250,7 +302,7 @@ public class TreeProjection(
         val sql =
             """
             INSERT INTO documents (doc_id, root_id, doc_type_id, title, primary_subject, primary_type, primary_label, primary_comment, version_lamport, updated_at)
-            VALUES ('${esc(docId)}', '${esc(rootId)}', '${esc(docTypeId)}', '${esc(title)}', $subjectVal, $typeVal, $labelVal, $commentVal, $versionLamport, $updatedAt)
+            VALUES ('${esc(docId.value)}', '${esc(rootId.value)}', '${esc(docTypeId.value)}', '${esc(title)}', $subjectVal, $typeVal, $labelVal, $commentVal, $versionLamport, $updatedAt)
             ON CONFLICT(doc_id) DO UPDATE SET
                 title = excluded.title,
                 primary_subject = excluded.primary_subject,
@@ -278,7 +330,7 @@ public class TreeProjection(
     internal fun rebuildFromTreeOnDispatcher(tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>) {
         driver.execute(
             identifier = null,
-            sql = "DELETE FROM tree_nodes WHERE root_id = '${esc(rootId)}'",
+            sql = "DELETE FROM tree_nodes WHERE root_id = '${esc(rootId.value)}'",
             parameters = 0,
         )
 
@@ -324,9 +376,9 @@ public class TreeProjection(
                     updatedAt = meta.updatedAt,
                 )
                 upsertWatermarkOnDispatcher(
-                    entityId = kind.docId,
+                    entityId = kind.docId.value,
                     lamportTimestamp = tree.lamportClock,
-                    stateHash = "doc:${kind.docId}:${meta.name}".hashCode().toString(),
+                    stateHash = "doc:${kind.docId.value}:${meta.name}".hashCode().toString(),
                 )
             }
 
@@ -340,7 +392,7 @@ public class TreeProjection(
 
     /** Resolve a Canonical URL (`lava:doc:<docId>`) by scanning the in-memory tree. */
     public fun resolveCanonicalUrlFromTree(
-        docId: String,
+        docId: DocId,
         tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
     ): CanonicalUrlResolution? {
         val allNodeIds = mutableSetOf<String>()
@@ -371,6 +423,12 @@ public class TreeProjection(
         }
         return null
     }
+
+    @JvmName("resolveCanonicalUrlFromTreeByString")
+    public fun resolveCanonicalUrlFromTree(
+        docId: String,
+        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
+    ): CanonicalUrlResolution? = resolveCanonicalUrlFromTree(docId.toDocId(), tree)
 
     /** Resolve a Path Alias by walking the in-memory tree. */
     public fun resolvePathAliasFromTree(
@@ -455,7 +513,7 @@ public class TreeProjection(
             if (parent == ReplicatedTree.ROOT_ID || parent == null) break
             current = parent
         }
-        return "lava:$userId/$rootId/${pathParts.joinToString("/")}"
+        return "lava:$userId/${rootId.value}/${pathParts.joinToString("/")}"
     }
 
     // -- Helpers --
@@ -498,20 +556,20 @@ public data class ProjectedTreeNode(
     public val parentNodeId: String?,
     public val name: String,
     public val type: String,
-    public val targetDocId: String?,
-    public val docTypeId: String?,
+    public val targetDocId: DocId?,
+    public val docTypeId: DocTypeId?,
     public val sortOrder: Double,
     public val updatedAt: Long,
 )
 
 @Serializable
 public data class CanonicalUrlResolution(
-    public val docId: String,
+    public val docId: DocId,
     public val nodeId: String,
     public val parentNodeId: String?,
     public val name: String,
     public val type: String,
-    public val docTypeId: String,
+    public val docTypeId: DocTypeId,
     public val pathAlias: String,
 )
 
@@ -521,6 +579,6 @@ public data class PathAliasResolution(
     public val parentNodeId: String?,
     public val name: String,
     public val type: String,
-    public val targetDocId: String?,
-    public val docTypeId: String?,
+    public val targetDocId: DocId?,
+    public val docTypeId: DocTypeId?,
 )

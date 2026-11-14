@@ -50,7 +50,7 @@ val RootAccessPolicyCircuitTest by testSuite {
                 val screen = RootAccessPolicyScreen(rootId)
 
                 // Bootstrap root in engine and access policy with local identity as owner
-                graph.treeStore.createRoot(rootId, rootId = rootId)
+                graph.treeStore.createRoot(rootId, rootId = io.github.ptitjes.lava.core.repository.RootId(rootId))
                 val localIdentity = identityStore.getOrCreateIdentity()
                 accessPolicyStore.grantAccess(rootId, localIdentity.userId, AccessRole.Owner)
 

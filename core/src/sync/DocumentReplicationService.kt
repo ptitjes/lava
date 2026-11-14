@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
@@ -66,7 +67,7 @@ public class DocumentReplicationService(
                 if (isStarted) return@withLock
                 isStarted = true
 
-                val acquiredLease = documentStore.acquireLease(docId)
+                val acquiredLease = documentStore.acquireLease(docId.toDocId())
                 lease = acquiredLease
 
                 val channelId = NetworkRoomManager.documentChannelId(docId)

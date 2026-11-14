@@ -4,6 +4,9 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.text.base.ExpandBehavior
 import io.github.ptitjes.lava.core.document.text.base.SpanId
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.save
@@ -218,7 +221,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 )
                 val docNode = treeA.addNode(
                     parent = folder1,
-                    kind = LavaNodeKind.DocRef("doc-1", "lava:type:markdown-ld"),
+                    kind = LavaNodeKind.DocRef(DocId("doc-1"), DocTypeIds.MarkdownLd),
                     metadata = LavaNodeMetadata(name = "Doc", sortOrder = 0.0),
                 )
                 repA.broadcastMutation()
@@ -343,7 +346,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
             )
             val folder1 = tree.addNode(parent = ReplicatedTree.ROOT_ID, kind = LavaNodeKind.Folder, metadata = LavaNodeMetadata("F1"))
             val folder2 = tree.addNode(parent = ReplicatedTree.ROOT_ID, kind = LavaNodeKind.Folder, metadata = LavaNodeMetadata("F2"))
-            val doc = tree.addNode(parent = folder1, kind = LavaNodeKind.DocRef("doc-1", "type"), metadata = LavaNodeMetadata("Doc"))
+            val doc = tree.addNode(parent = folder1, kind = LavaNodeKind.DocRef(DocId("doc-1"), DocTypeId("type")), metadata = LavaNodeMetadata("Doc"))
 
             for (i in 0 until 20) {
                 tree.move(doc, if (i % 2 == 0) folder2 else folder1)
@@ -470,7 +473,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                         // Tree additions and moves
                         val node = tree.addNode(
                             parent = rootFolder,
-                            kind = LavaNodeKind.DocRef("doc-$round-$i", "lava:type:markdown-ld"),
+                            kind = LavaNodeKind.DocRef(DocId("doc-$round-$i"), DocTypeIds.MarkdownLd),
                             metadata = LavaNodeMetadata("Doc $round-$i"),
                         )
                         tree.move(node, ReplicatedTree.ROOT_ID)

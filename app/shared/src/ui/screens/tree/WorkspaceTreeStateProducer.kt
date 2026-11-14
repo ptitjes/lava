@@ -8,6 +8,8 @@ import com.slack.circuit.runtime.CircuitUiState
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -34,7 +36,7 @@ public class WorkspaceTreeStateProducer(
 
         val observedRootIds =
             remember(roots, extraRootIds) {
-                (roots.map { it.rootId } + extraRootIds).filter { it.isNotBlank() }.distinct()
+                (roots.map { it.rootId.value } + extraRootIds).filter { it.isNotBlank() }.distinct()
             }
 
         val treeNodesFlow =
@@ -43,7 +45,7 @@ public class WorkspaceTreeStateProducer(
                     flowOf(emptyMap<String, List<TreeNodeItemState>>())
                 } else {
                     val flows = observedRootIds.map { rootId ->
-                        treeStore.observeTree(rootId)
+                        treeStore.observeTree(rootId.toRootId())
                     }
                     combine(flows) { arrays ->
                         observedRootIds
@@ -64,16 +66,16 @@ public class WorkspaceTreeStateProducer(
                 if (nodes != null) {
                     val docRef =
                         nodes.filterIsInstance<TreeNodeItemState.DocRef>().firstOrNull {
-                            it.docId == docId
+                            it.docId.value == docId
                         }
                     if (docRef != null && docRef.name.isNotBlank()) return@State docRef.name
                     val docAlias =
                         nodes.filterIsInstance<TreeNodeItemState.DocAlias>().firstOrNull {
-                            it.docId == docId
+                            it.docId.value == docId
                         }
                     if (docAlias != null && docAlias.name.isNotBlank()) return@State docAlias.name
                 }
-                val treeTitle = treeStore.peekDocumentTitle(rootId, docId)
+                val treeTitle = treeStore.peekDocumentTitle(rootId.toRootId(), docId.toDocId())
                 if (treeTitle.isNotBlank() && treeTitle != docId) treeTitle else fallback
             },
         )

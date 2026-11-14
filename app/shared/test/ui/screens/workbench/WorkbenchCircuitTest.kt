@@ -15,8 +15,12 @@ import io.github.ptitjes.lava.core.TestLavaWorkspace
 import io.github.ptitjes.lava.core.navigation.NavPosition
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
+import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.PresenceCaret
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.theme.LavaTheme
@@ -440,7 +444,7 @@ val WorkbenchCircuitTest by testSuite {
             ws.treeStore.refreshRoots()
             val roots = ws.treeStore.roots.value
             assertEquals(1, roots.size)
-            assertEquals("MainWorkspace", roots[0].rootId)
+            assertEquals(RootId("MainWorkspace"), roots[0].rootId)
 
             val treeNodes = ws.treeStore.observeTree("MainWorkspace").value
             assertTrue(treeNodes.none { it is TreeNodeItemState.DocRef })

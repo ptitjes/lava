@@ -16,6 +16,8 @@ import com.slack.circuit.test.presenterTestOf
 import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.workspace.DetachedWindow
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.core.workspace.InMemoryWorkspaceGeometryStorage
@@ -733,10 +735,10 @@ val EditorGridCircuitTest by testSuite {
             val graph = getPlatformAppGraph()
             try {
                 val treeStore = graph.treeStore
-                val root = treeStore.createRoot("Shared Vault", rootId = "root-sync")
-                val docRef1 = treeStore.createDocRef(rootId = root.rootId, docId = "doc-uuid-1", name = "Architecture.md")
-                val docRef2 = treeStore.createDocRef(rootId = root.rootId, docId = "doc-uuid-2", name = "Roadmap.md")
-                val docRef3 = treeStore.createDocRef(rootId = root.rootId, docId = "doc-uuid-3", name = "Changelog.md")
+                val root = treeStore.createRoot("Shared Vault", rootId = RootId("root-sync"))
+                val docRef1 = treeStore.createDocRef(rootId = root.rootId, docId = DocId("doc-uuid-1"), name = "Architecture.md")
+                val docRef2 = treeStore.createDocRef(rootId = root.rootId, docId = DocId("doc-uuid-2"), name = "Roadmap.md")
+                val docRef3 = treeStore.createDocRef(rootId = root.rootId, docId = DocId("doc-uuid-3"), name = "Changelog.md")
 
                 val savedGeometry = WorkspaceGeometry(
                     rootPane = PaneNode.Leaf(
@@ -744,8 +746,8 @@ val EditorGridCircuitTest by testSuite {
                         tabs = listOf(
                             EditorTab(
                                 id = "tab-saved-1",
-                                rootId = root.rootId,
-                                docId = docRef1.docId,
+                                rootId = root.rootId.value,
+                                docId = docRef1.docId.value,
                                 title = "Architecture.md",
                             )
                         ),
@@ -754,12 +756,12 @@ val EditorGridCircuitTest by testSuite {
                     activeLeafId = "leaf-restored",
                 )
                 val storage = InMemoryWorkspaceGeometryStorage(savedGeometry)
-                val navigator = FakeNavigator(EditorGridScreen(root.rootId, docRef1.docId))
+                val navigator = FakeNavigator(EditorGridScreen(root.rootId.value, docRef1.docId.value))
 
                 var currentScreen by mutableStateOf(
                     EditorGridScreen(
-                        initialRootId = root.rootId,
-                        initialDocId = docRef2.docId,
+                        initialRootId = root.rootId.value,
+                        initialDocId = docRef2.docId.value,
                     )
                 )
 
@@ -786,8 +788,8 @@ val EditorGridCircuitTest by testSuite {
 
                     // 2. Reacts to screen change (selecting doc-uuid-3 in Workbench/TreeNavigator)
                     currentScreen = EditorGridScreen(
-                        initialRootId = root.rootId,
-                        initialDocId = docRef3.docId,
+                        initialRootId = root.rootId.value,
+                        initialDocId = docRef3.docId.value,
                     )
                     while (state.activeTab?.docId != "doc-uuid-3" || state.activeTab.title != "Changelog.md") {
                         state = awaitItem()
@@ -798,8 +800,8 @@ val EditorGridCircuitTest by testSuite {
 
                     // 3. Selecting an already-open document via screen change focuses existing tab without duplicating
                     currentScreen = EditorGridScreen(
-                        initialRootId = root.rootId,
-                        initialDocId = docRef1.docId,
+                        initialRootId = root.rootId.value,
+                        initialDocId = docRef1.docId.value,
                     )
                     while (state.activeTab?.docId != "doc-uuid-1") {
                         state = awaitItem()
@@ -824,7 +826,7 @@ val EditorGridCircuitTest by testSuite {
                     }
                     val navSelect = navigator.awaitNextScreen()
                     assertIs<DocumentEditorScreen>(navSelect)
-                    assertEquals(root.rootId, navSelect.rootId)
+                    assertEquals(root.rootId.value, navSelect.rootId)
                     assertEquals("doc-uuid-2", navSelect.docId)
 
                     // 6. CloseTab emits Navigator.goTo(DocumentEditorScreen) for newly active tab
@@ -834,7 +836,7 @@ val EditorGridCircuitTest by testSuite {
                     }
                     val navClose = navigator.awaitNextScreen()
                     assertIs<DocumentEditorScreen>(navClose)
-                    assertEquals(root.rootId, navClose.rootId)
+                    assertEquals(root.rootId.value, navClose.rootId)
                     assertEquals(state.activeTab?.docId, navClose.docId)
 
                     // 7. Split pane, open a tab in secondLeaf, select tab1 in firstLeaf, and FocusPane on secondLeaf emits Navigator.goTo(DocumentEditorScreen)
@@ -847,13 +849,13 @@ val EditorGridCircuitTest by testSuite {
                     val secondLeaf = leaves[1]
                     state.eventSink(
                         OpenTab(
-                            rootId = root.rootId,
-                            docId = docRef2.docId,
+                            rootId = root.rootId.value,
+                            docId = docRef2.docId.value,
                             title = "Roadmap.md",
                             leafId = secondLeaf.id,
                         )
                     )
-                    while (state.activeLeafId != secondLeaf.id || state.activeTab?.docId != docRef2.docId) {
+                    while (state.activeLeafId != secondLeaf.id || state.activeTab?.docId != docRef2.docId.value) {
                         state = awaitItem()
                     }
 
@@ -872,7 +874,7 @@ val EditorGridCircuitTest by testSuite {
                     }
                     val navFocus = navigator.awaitNextScreen()
                     assertIs<DocumentEditorScreen>(navFocus)
-                    assertEquals(root.rootId, navFocus.rootId)
+                    assertEquals(root.rootId.value, navFocus.rootId)
                     assertEquals("doc-uuid-2", navFocus.docId)
 
                     // 8. Closing all tabs emits empty DocumentEditorScreen and leaves activeTab null without auto-reopening
@@ -910,13 +912,13 @@ val EditorGridCircuitTest by testSuite {
                     // 9. Reopening a document via screen selection opens it properly into the empty grid
                     currentScreen =
                         EditorGridScreen(
-                            initialRootId = root.rootId,
-                            initialDocId = docRef2.docId,
+                            initialRootId = root.rootId.value,
+                            initialDocId = docRef2.docId.value,
                         )
-                    while (state.activeTab?.docId != docRef2.docId) {
+                    while (state.activeTab?.docId != docRef2.docId.value) {
                         state = awaitItem()
                     }
-                    assertEquals(docRef2.docId, state.activeTab.docId)
+                    assertEquals(docRef2.docId.value, state.activeTab.docId)
                     assertEquals("Roadmap.md", state.activeTab.title)
                     assertEquals(1, state.rootPane.allTabs().size)
 
@@ -956,7 +958,7 @@ val EditorGridCircuitTest by testSuite {
                 // Session acquire & sync
                 val lease = holder.acquireSession("root-1", "DocInit.md")
                 assertNotNull(lease)
-                assertEquals("DocInit.md", lease.docId)
+                assertEquals(DocId("DocInit.md"), lease.docId)
 
                 // Open new tab
                 holder.openTab(

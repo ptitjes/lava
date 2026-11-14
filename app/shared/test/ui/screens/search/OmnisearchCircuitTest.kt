@@ -13,7 +13,11 @@ import io.github.ptitjes.lava.core.coalescing.debounceQuery
 import io.github.ptitjes.lava.core.format.mdld.FragmentResolution
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.projection.SearchQueryService
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen
 import io.github.ptitjes.lava.ui.screens.search.CommandPaletteCatalog
 import io.github.ptitjes.lava.ui.screens.search.CommandPaletteItem
@@ -131,23 +135,23 @@ private class TestSearchQueryService(
         predicate: String?,
         objectIri: String?,
         graph: String?,
-        docId: String?,
+        docId: DocId?,
     ): List<Quad> = emptyList()
 
-    override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? = null
-    override suspend fun resolveCanonicalUrl(docId: String): io.github.ptitjes.lava.core.projection.CanonicalUrlResolution? = null
+    override suspend fun resolveFragment(docId: DocId, fragment: String): FragmentResolution? = null
+    override suspend fun resolveCanonicalUrl(docId: DocId): io.github.ptitjes.lava.core.projection.CanonicalUrlResolution? = null
     override suspend fun resolvePathAlias(pathSegments: List<String>): io.github.ptitjes.lava.core.projection.PathAliasResolution? = null
     override suspend fun resolvePathAlias(url: String): io.github.ptitjes.lava.core.projection.PathAliasResolution? = null
 
-    override fun observeIncomingBacklinkGroups(docId: String, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkGroupState>> = flow { emit(emptyList()) }
-    override fun observeOutgoingReferences(docId: String, content: String): Flow<List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState>> = flow { emit(emptyList()) }
-    override fun observeSemanticAssertionGroups(docId: String, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState>> = flow { emit(emptyList()) }
-    override fun observeUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState>> = flow { emit(emptyList()) }
+    override fun observeIncomingBacklinkGroups(docId: DocId, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.BacklinkGroupState>> = flow { emit(emptyList()) }
+    override fun observeOutgoingReferences(docId: DocId, content: String): Flow<List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState>> = flow { emit(emptyList()) }
+    override fun observeSemanticAssertionGroups(docId: DocId, entityIris: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState>> = flow { emit(emptyList()) }
+    override fun observeUnlinkedMentions(activeDocId: DocId, activeDocTitle: String, aliases: List<String>): Flow<List<io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState>> = flow { emit(emptyList()) }
 
-    override suspend fun getIncomingBacklinkGroups(docId: String, entityIris: List<String>): List<io.github.ptitjes.lava.core.repository.BacklinkGroupState> = emptyList()
-    override suspend fun getOutgoingReferences(docId: String, content: String): List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState> = emptyList()
-    override suspend fun getSemanticAssertionGroups(docId: String, entityIris: List<String>): List<io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState> = emptyList()
-    override suspend fun getUnlinkedMentions(activeDocId: String, activeDocTitle: String, aliases: List<String>): List<io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState> = emptyList()
+    override suspend fun getIncomingBacklinkGroups(docId: DocId, entityIris: List<String>): List<io.github.ptitjes.lava.core.repository.BacklinkGroupState> = emptyList()
+    override suspend fun getOutgoingReferences(docId: DocId, content: String): List<io.github.ptitjes.lava.core.repository.OutgoingReferenceState> = emptyList()
+    override suspend fun getSemanticAssertionGroups(docId: DocId, entityIris: List<String>): List<io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState> = emptyList()
+    override suspend fun getUnlinkedMentions(activeDocId: DocId, activeDocTitle: String, aliases: List<String>): List<io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState> = emptyList()
 }
 
 val OmnisearchCircuitTest by testSuite {
@@ -156,15 +160,15 @@ val OmnisearchCircuitTest by testSuite {
 
         test("initial state and FTS5 search query streaming") {
             val doc1 = SearchResultItemState(
-                docId = "architecture.md",
-                rootId = "root-1",
+                docId = DocId("architecture.md"),
+                rootId = RootId("root-1"),
                 title = "System Architecture",
                 snippet = "Detailed overview of the [HIGHLIGHT]CRDT[/HIGHLIGHT] layer",
                 path = "docs/architecture.md",
             )
             val doc2 = SearchResultItemState(
-                docId = "roadmap.md",
-                rootId = "root-1",
+                docId = DocId("roadmap.md"),
+                rootId = RootId("root-1"),
                 title = "Product Roadmap",
                 snippet = "Upcoming milestones and releases",
                 path = "roadmap.md",
@@ -196,7 +200,7 @@ val OmnisearchCircuitTest by testSuite {
                 assertEquals("Architecture", queriedState.query)
                 val searchMode = assertIs<OmnisearchMode.DocumentSearch>(queriedState.mode)
                 assertEquals(1, searchMode.results.size)
-                assertEquals("architecture.md", searchMode.results.first().docId)
+                assertEquals(DocId("architecture.md"), searchMode.results.first().docId)
                 assertEquals(0, queriedState.selectedIndex)
 
                 // Clear query
@@ -215,8 +219,8 @@ val OmnisearchCircuitTest by testSuite {
 
         test("> command-mode switching and filtering") {
             val doc = SearchResultItemState(
-                docId = "doc-1.md",
-                rootId = "root-1",
+                docId = DocId("doc-1.md"),
+                rootId = RootId("root-1"),
                 title = "Document 1",
                 snippet = "Content snippet",
                 path = "doc-1.md",
@@ -266,16 +270,16 @@ val OmnisearchCircuitTest by testSuite {
 
                 val searchStateMode = assertIs<OmnisearchMode.DocumentSearch>(searchState.mode)
                 assertEquals(1, searchStateMode.results.size)
-                assertEquals("doc-1.md", searchStateMode.results.first().docId)
+                assertEquals(DocId("doc-1.md"), searchStateMode.results.first().docId)
 
                 cancelAndIgnoreRemainingEvents()
             }
         }
 
         test("keyboard selection movement and clamping") {
-            val doc1 = SearchResultItemState(docId = "1", rootId = "r", title = "Doc 1", snippet = "", path = "1")
-            val doc2 = SearchResultItemState(docId = "2", rootId = "r", title = "Doc 2", snippet = "", path = "2")
-            val doc3 = SearchResultItemState(docId = "3", rootId = "r", title = "Doc 3", snippet = "", path = "3")
+            val doc1 = SearchResultItemState(docId = DocId("1"), rootId = RootId("r"), title = "Doc 1", snippet = "", path = "1")
+            val doc2 = SearchResultItemState(docId = DocId("2"), rootId = RootId("r"), title = "Doc 2", snippet = "", path = "2")
+            val doc3 = SearchResultItemState(docId = DocId("3"), rootId = RootId("r"), title = "Doc 3", snippet = "", path = "3")
 
             val searchService = TestSearchQueryService(listOf(doc1, doc2, doc3))
             val screen = OmnisearchScreen(initialQuery = "Doc")
@@ -347,8 +351,8 @@ val OmnisearchCircuitTest by testSuite {
         }
 
         test("navigation to DocumentEditorScreen and command dismissal") {
-            val doc1 = SearchResultItemState(docId = "notes.md", rootId = "root-a", title = "Notes", snippet = "", path = "notes.md")
-            val doc2 = SearchResultItemState(docId = "todo.md", rootId = "root-a", title = "Todo", snippet = "", path = "todo.md")
+            val doc1 = SearchResultItemState(docId = DocId("notes.md"), rootId = RootId("root-a"), title = "Notes", snippet = "", path = "notes.md")
+            val doc2 = SearchResultItemState(docId = DocId("todo.md"), rootId = RootId("root-a"), title = "Todo", snippet = "", path = "todo.md")
 
             val searchService = TestSearchQueryService(listOf(doc1, doc2))
             val screen = OmnisearchScreen(initialQuery = "o")
@@ -412,7 +416,7 @@ val OmnisearchCircuitTest by testSuite {
         }
 
         test("rapid keystrokes reuse upstream flow subscription and debounce queries") {
-            val doc1 = SearchResultItemState(docId = "1", rootId = "r", title = "Arch", snippet = "", path = "1")
+            val doc1 = SearchResultItemState(docId = DocId("1"), rootId = RootId("r"), title = "Arch", snippet = "", path = "1")
             val searchService = TestSearchQueryService(listOf(doc1))
             val screen = OmnisearchScreen()
             val navigator = FakeNavigator(screen)
@@ -438,7 +442,7 @@ val OmnisearchCircuitTest by testSuite {
 
                 val results = assertIs<OmnisearchMode.DocumentSearch>(queriedState.mode).results
                 assertEquals(1, results.size)
-                assertEquals("1", results.first().docId)
+                assertEquals(DocId("1"), results.first().docId)
 
                 // Intermediate query "A" should have been debounced
                 assertFalse(searchService.observedQueries.contains("A"))
@@ -478,15 +482,15 @@ val OmnisearchCircuitTest by testSuite {
         test("renders search bar, FTS5 results, and dispatches item selection") {
             val events = TestEventSink<OmnisearchScreen.Event>()
             val doc1 = SearchResultItemState(
-                docId = "architecture.md",
-                rootId = "root-1",
+                docId = DocId("architecture.md"),
+                rootId = RootId("root-1"),
                 title = "Architecture Overview",
                 snippet = "CRDT and Local-First storage details",
                 path = "docs/architecture.md",
             )
             val doc2 = SearchResultItemState(
-                docId = "changelog.md",
-                rootId = "root-1",
+                docId = DocId("changelog.md"),
+                rootId = RootId("root-1"),
                 title = "Release Changelog",
                 snippet = "Version 1.0 notes",
                 path = "changelog.md",

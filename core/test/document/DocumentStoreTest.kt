@@ -5,9 +5,12 @@ import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.text.TextCrdt
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
@@ -29,11 +32,11 @@ val DocumentStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
 
-            val lease = docStore.acquireLease("doc-1", DocTypeIds.MARKDOWN_LD)
-            assertEquals("doc-1", lease.docId)
-            assertEquals(DocTypeIds.MARKDOWN_LD, lease.docTypeId)
+            val lease = docStore.acquireLease(DocId("doc-1"), DocTypeIds.MarkdownLd)
+            assertEquals(DocId("doc-1"), lease.docId)
+            assertEquals(DocTypeIds.MarkdownLd, lease.docTypeId)
             assertTrue(lease.document is io.github.ptitjes.lava.core.document.text.RichText<*, *>)
-            assertEquals(1, docStore.leaseCount("doc-1"))
+            assertEquals(1, docStore.leaseCount(DocId("doc-1")))
 
             // Verify meta.json was written
             val metaBytes = store.read(DurableStoreKeys.docMeta("doc-1"))
@@ -49,21 +52,21 @@ val DocumentStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
 
-            val lease1 = docStore.acquireLease("shared-doc", DocTypeIds.TEXT)
-            assertEquals(1, docStore.leaseCount("shared-doc"))
+            val lease1 = docStore.acquireLease(DocId("shared-doc"), DocTypeIds.Text)
+            assertEquals(1, docStore.leaseCount(DocId("shared-doc")))
 
-            val lease2 = docStore.acquireLease("shared-doc")
-            assertEquals(2, docStore.leaseCount("shared-doc"))
+            val lease2 = docStore.acquireLease(DocId("shared-doc"))
+            assertEquals(2, docStore.leaseCount(DocId("shared-doc")))
 
             // Must be exact same in-memory Document instance
             assertSame(lease1.document, lease2.document)
 
             lease1.release()
-            assertEquals(1, docStore.leaseCount("shared-doc"))
+            assertEquals(1, docStore.leaseCount(DocId("shared-doc")))
             assertFalse(lease2.isReleased)
 
             lease2.release()
-            assertEquals(0, docStore.leaseCount("shared-doc"))
+            assertEquals(0, docStore.leaseCount(DocId("shared-doc")))
 
             docStore.close()
             store.close()
@@ -73,23 +76,23 @@ val DocumentStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val docStore = LavaDocumentStore(store = store, peerId = "peer-test", evictionTimeoutMs = 150L)
 
-            val lease1 = docStore.acquireLease("grace-doc", DocTypeIds.TEXT)
+            val lease1 = docStore.acquireLease(DocId("grace-doc"), DocTypeIds.Text)
             val docInstance = lease1.document
             lease1.release()
-            assertEquals(0, docStore.leaseCount("grace-doc"))
+            assertEquals(0, docStore.leaseCount(DocId("grace-doc")))
 
             // Re-acquire before 150ms timeout expires
             delay(50.milliseconds)
-            val lease2 = docStore.acquireLease("grace-doc")
-            assertEquals(1, docStore.leaseCount("grace-doc"))
+            val lease2 = docStore.acquireLease(DocId("grace-doc"))
+            assertEquals(1, docStore.leaseCount(DocId("grace-doc")))
             assertSame(docInstance, lease2.document)
 
             // Now release and let timeout expire
             lease2.release()
-            until(2.seconds) { docStore.peekDocument("grace-doc") == null }
+            until(2.seconds) { docStore.peekDocument(DocId("grace-doc")) == null }
 
             // Should have been evicted from active cache
-            assertNull(docStore.peekDocument("grace-doc"))
+            assertNull(docStore.peekDocument(DocId("grace-doc")))
 
             docStore.close()
             store.close()
@@ -106,7 +109,7 @@ val DocumentStoreTest by testSuite {
                 docStore.documentEvents.collect { events.add(it) }
             }
 
-            val lease = docStore.acquireLease("edit-doc", DocTypeIds.TEXT)
+            val lease = docStore.acquireLease(DocId("edit-doc"), DocTypeIds.Text)
             val textDoc = lease.document as Text
 
             textDoc.edit {
@@ -116,7 +119,7 @@ val DocumentStoreTest by testSuite {
             until(5.seconds) { events.isNotEmpty() }
 
             val event = events.last() as DocumentChangeEvent.ContentChanged
-            assertEquals("edit-doc", event.docId)
+            assertEquals(DocId("edit-doc"), event.docId)
             assertEquals("Hello Local Edit", event.plainText)
             assertTrue(event.isLocal)
 
@@ -140,7 +143,7 @@ val DocumentStoreTest by testSuite {
                 docStore.documentEvents.collect { events.add(it) }
             }
 
-            val lease = docStore.acquireLease("remote-doc", DocTypeIds.TEXT)
+            val lease = docStore.acquireLease(DocId("remote-doc"), DocTypeIds.Text)
 
             // Create remote CRDT state
             val remoteText = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-remote"))
@@ -149,13 +152,13 @@ val DocumentStoreTest by testSuite {
             }
             val remoteBytes = TextCrdt.encode(remoteText.currentState)
 
-            val changed = docStore.mergeRemoteDocumentState("remote-doc", remoteBytes)
+            val changed = docStore.mergeRemoteDocumentState(DocId("remote-doc"), remoteBytes)
             assertTrue(changed)
 
             until(5.seconds) { events.isNotEmpty() }
 
             val event = events.last() as DocumentChangeEvent.ContentChanged
-            assertEquals("remote-doc", event.docId)
+            assertEquals(DocId("remote-doc"), event.docId)
             assertEquals("From Remote Peer", event.plainText)
             assertFalse(event.isLocal)
 
@@ -172,7 +175,7 @@ val DocumentStoreTest by testSuite {
             // Configure a long debounce window to verify in-memory update precedes disk write
             val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 300L)
 
-            val lease = docStore.acquireLease("async-type-doc", DocTypeIds.TEXT)
+            val lease = docStore.acquireLease(DocId("async-type-doc"), DocTypeIds.Text)
             val textDoc = lease.document as Text
 
             textDoc.edit {
@@ -208,7 +211,7 @@ val DocumentStoreTest by testSuite {
                 docStore.documentEvents.collect { events.add(it) }
             }
 
-            val lease = docStore.acquireLease("coalesce-doc", DocTypeIds.TEXT)
+            val lease = docStore.acquireLease(DocId("coalesce-doc"), DocTypeIds.Text)
             val textDoc = lease.document as Text
 
             // Simulate rapid typing burst (5 edits in quick succession)
@@ -243,7 +246,7 @@ val DocumentStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 5000L)
 
-            val lease = docStore.acquireLease("flush-close-doc", DocTypeIds.TEXT)
+            val lease = docStore.acquireLease(DocId("flush-close-doc"), DocTypeIds.Text)
             val textDoc = lease.document as Text
 
             textDoc.edit {
@@ -271,7 +274,7 @@ val DocumentStoreTest by testSuite {
                 debounceTimeoutMs = 5000L,
             )
 
-            val lease = docStore.acquireLease("evict-flush-doc", DocTypeIds.TEXT)
+            val lease = docStore.acquireLease(DocId("evict-flush-doc"), DocTypeIds.Text)
             val textDoc = lease.document as Text
 
             textDoc.edit {
@@ -280,7 +283,7 @@ val DocumentStoreTest by testSuite {
 
             // Release lease and let eviction timeout expire
             lease.release()
-            until(2.seconds) { docStore.peekDocument("evict-flush-doc") == null }
+            until(2.seconds) { docStore.peekDocument(DocId("evict-flush-doc")) == null }
 
             val persisted = store.read(DurableStoreKeys.docText("evict-flush-doc"))?.decodeToString()
             assertEquals("Flush On Eviction", persisted)
@@ -298,7 +301,7 @@ val DocumentStoreTest by testSuite {
                 docStore.documentEvents.collect { events.add(it) }
             }
 
-            val lease = docStore.acquireLease("md-doc", DocTypeIds.MARKDOWN_LD)
+            val lease = docStore.acquireLease(DocId("md-doc"), DocTypeIds.MarkdownLd)
             @Suppress("UNCHECKED_CAST")
             val mdldDoc = lease.document as MdLdRichText
 
@@ -329,7 +332,7 @@ val DocumentStoreTest by testSuite {
                 docStore.documentEvents.collect { events.add(it) }
             }
 
-            val lease = docStore.acquireLease("quad-doc", DocTypeIds.MARKDOWN_LD)
+            val lease = docStore.acquireLease(DocId("quad-doc"), DocTypeIds.MarkdownLd)
             @Suppress("UNCHECKED_CAST")
             val mdldDoc = lease.document as MdLdRichText
 
@@ -364,13 +367,13 @@ val DocumentStoreTest by testSuite {
 
         test("DocumentState constructs and retains text property") {
             val state = DocumentState(
-                docId = "state-doc",
-                rootId = "root",
+                docId = DocId("state-doc"),
+                rootId = io.github.ptitjes.lava.core.repository.RootId("root"),
                 title = "Title",
                 text = "Authoritative Text",
             )
 
-            assertEquals("state-doc", state.docId)
+            assertEquals(DocId("state-doc"), state.docId)
             assertEquals("Authoritative Text", state.text)
         }
 
@@ -380,7 +383,7 @@ val DocumentStoreTest by testSuite {
                 val store1 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir.absolutePath)
                 val docStore1 = LavaDocumentStore(store = store1, peerId = "peer-test")
 
-                val lease1 = docStore1.acquireLease("doc-md-paste", DocTypeIds.MARKDOWN)
+                val lease1 = docStore1.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
                 @Suppress("UNCHECKED_CAST")
                 val mdDoc1 = lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText
                 val controller = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDoc1)
@@ -395,7 +398,7 @@ val DocumentStoreTest by testSuite {
 
                 val store2 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir.absolutePath)
                 val docStore2 = LavaDocumentStore(store = store2, peerId = "peer-test")
-                val lease2 = docStore2.acquireLease("doc-md-paste", DocTypeIds.MARKDOWN)
+                val lease2 = docStore2.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
                 @Suppress("UNCHECKED_CAST")
                 val mdDoc2 = lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText
                 val serialized = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc2.currentView)
@@ -416,12 +419,12 @@ val DocumentStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
 
-            assertNull(docStore.getDocTypeIdOrNull("doc-meta-1"))
-            assertEquals(DocTypeIds.MARKDOWN_LD, docStore.getDocTypeId("doc-meta-1"))
+            assertNull(docStore.getDocTypeIdOrNull(DocId("doc-meta-1")))
+            assertEquals(DocTypeIds.MarkdownLd, docStore.getDocTypeId(DocId("doc-meta-1")))
 
-            docStore.setDocTypeId("doc-meta-1", DocTypeIds.MARKDOWN)
-            assertEquals(DocTypeIds.MARKDOWN, docStore.getDocTypeIdOrNull("doc-meta-1"))
-            assertEquals(DocTypeIds.MARKDOWN, docStore.getDocTypeId("doc-meta-1"))
+            docStore.setDocTypeId(DocId("doc-meta-1"), DocTypeIds.Markdown)
+            assertEquals(DocTypeIds.Markdown, docStore.getDocTypeIdOrNull(DocId("doc-meta-1")))
+            assertEquals(DocTypeIds.Markdown, docStore.getDocTypeId(DocId("doc-meta-1")))
 
             docStore.close()
             store.close()
@@ -437,11 +440,11 @@ val DocumentStoreTest by testSuite {
             }
             store.write(DurableStoreKeys.docContent("legacy-doc"), TextCrdt.encode(legacyDoc.currentState))
 
-            assertEquals(DocTypeIds.TEXT, docStore.getDocTypeIdOrNull("legacy-doc"))
-            assertEquals(DocTypeIds.TEXT, docStore.getDocTypeId("legacy-doc"))
+            assertEquals(DocTypeIds.Text, docStore.getDocTypeIdOrNull(DocId("legacy-doc")))
+            assertEquals(DocTypeIds.Text, docStore.getDocTypeId(DocId("legacy-doc")))
 
-            val lease = docStore.acquireLease("legacy-doc")
-            assertEquals(DocTypeIds.TEXT, lease.docTypeId)
+            val lease = docStore.acquireLease(DocId("legacy-doc"))
+            assertEquals(DocTypeIds.Text, lease.docTypeId)
             assertTrue(lease.document is Text)
             assertEquals("Legacy text content", (lease.document as Text).currentView.text())
 
@@ -456,7 +459,7 @@ val DocumentStoreTest by testSuite {
 
             // Case 1: docText key is available
             store.write(DurableStoreKeys.docText("offline-doc-1"), "Offline Cached Text".encodeToByteArray())
-            assertEquals("Offline Cached Text", docStore.readDocumentText("offline-doc-1"))
+            assertEquals("Offline Cached Text", docStore.readDocumentText(DocId("offline-doc-1")))
 
             // Case 2: docText key is absent but docContent is present
             val legacyDoc = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-legacy"))
@@ -464,7 +467,7 @@ val DocumentStoreTest by testSuite {
                 insert(0, "Decoded From Content")
             }
             store.write(DurableStoreKeys.docContent("offline-doc-2"), TextCrdt.encode(legacyDoc.currentState))
-            assertEquals("Decoded From Content", docStore.readDocumentText("offline-doc-2"))
+            assertEquals("Decoded From Content", docStore.readDocumentText(DocId("offline-doc-2")))
 
             docStore.close()
             store.close()

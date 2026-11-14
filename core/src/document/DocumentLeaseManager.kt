@@ -1,11 +1,16 @@
 package io.github.ptitjes.lava.core.document
 
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
+import kotlin.jvm.JvmName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -42,32 +47,40 @@ internal class DocumentLeaseManager(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutex = Mutex()
 
-    private val _activeLeases = MutableStateFlow<Set<String>>(emptySet())
-    val activeLeases: StateFlow<Set<String>> = _activeLeases.asStateFlow()
+    private val _activeLeases = MutableStateFlow<Set<DocId>>(emptySet())
+    val activeLeases: StateFlow<Set<DocId>> = _activeLeases.asStateFlow()
 
     private class ManagedDocument(
-        val docId: String,
-        var docTypeId: String,
+        val docId: DocId,
+        var docTypeId: DocTypeId,
         val document: Document<*, *, *>,
         val refCount: AtomicReference<Int> = AtomicReference(0),
         var evictionJob: Job? = null,
         var observationJob: Job? = null,
     )
 
-    private val managedDocuments = AtomicReference<Map<String, ManagedDocument>>(emptyMap())
+    private val managedDocuments = AtomicReference<Map<DocId, ManagedDocument>>(emptyMap())
     private val pendingEvictionFlushes = AtomicReference<Set<ManagedDocument>>(emptySet())
 
     private fun updateActiveLeases() {
         _activeLeases.value = managedDocuments.load().keys
     }
 
-    fun peekDocument(docId: String): Document<*, *, *>? = managedDocuments.load()[docId]?.document
+    fun peekDocument(docId: DocId): Document<*, *, *>? = managedDocuments.load()[docId]?.document
 
-    fun peekDocTypeId(docId: String): String? = managedDocuments.load()[docId]?.docTypeId
+    @JvmName("peekDocumentByString")
+    fun peekDocument(docId: String): Document<*, *, *>? = peekDocument(docId.toDocId())
 
-    fun leaseCount(docId: String): Int = managedDocuments.load()[docId]?.refCount?.load() ?: 0
+    fun peekDocTypeId(docId: DocId): DocTypeId? = managedDocuments.load()[docId]?.docTypeId
 
-    fun updateDocTypeId(docId: String, docTypeId: String) {
+    @JvmName("peekDocTypeIdByString")
+    fun peekDocTypeId(docId: String): String? = peekDocTypeId(docId.toDocId())?.value
+
+    fun leaseCount(docId: DocId): Int = managedDocuments.load()[docId]?.refCount?.load() ?: 0
+
+    @JvmName("leaseCountByString") fun leaseCount(docId: String): Int = leaseCount(docId.toDocId())
+
+    fun updateDocTypeId(docId: DocId, docTypeId: DocTypeId) {
         val entry = managedDocuments.load()[docId]
         if (entry != null) {
             entry.docTypeId = docTypeId
@@ -75,9 +88,13 @@ internal class DocumentLeaseManager(
         }
     }
 
+    @JvmName("updateDocTypeIdByString")
+    fun updateDocTypeId(docId: String, docTypeId: String) =
+        updateDocTypeId(docId.toDocId(), docTypeId.toDocTypeId())
+
     fun getOrCreateDocument(
-        docId: String,
-        docTypeId: String,
+        docId: DocId,
+        docTypeId: DocTypeId,
     ): Document<*, *, *> {
         val existing = managedDocuments.load()[docId]
         if (existing != null) {
@@ -123,18 +140,26 @@ internal class DocumentLeaseManager(
         return doc
     }
 
-    suspend fun acquireLease(docId: String, docTypeId: String? = null): DocumentLease =
+    @JvmName("getOrCreateDocumentByString")
+    fun getOrCreateDocument(docId: String, docTypeId: String): Document<*, *, *> =
+        getOrCreateDocument(docId.toDocId(), docTypeId.toDocTypeId())
+
+    suspend fun acquireLease(docId: DocId, docTypeId: DocTypeId? = null): DocumentLease =
         mutex.withLock {
             acquireLeaseInternal(docId, docTypeId)
         }
 
-    private suspend fun acquireLeaseInternal(docId: String, docTypeId: String?): DocumentLease {
+    @JvmName("acquireLeaseByString")
+    suspend fun acquireLease(docId: String, docTypeId: String? = null): DocumentLease =
+        acquireLease(docId.toDocId(), docTypeId?.toDocTypeId())
+
+    private suspend fun acquireLeaseInternal(docId: DocId, docTypeId: DocTypeId?): DocumentLease {
         val entry = managedDocuments.load()[docId]
         if (entry != null) {
             entry.refCount.update { it + 1 }
             entry.evictionJob?.cancel()
             entry.evictionJob = null
-            if (docTypeId != null && docTypeId.isNotBlank() && entry.docTypeId != docTypeId) {
+            if (docTypeId != null && docTypeId.value.isNotBlank() && entry.docTypeId != docTypeId) {
                 entry.docTypeId = docTypeId
                 persister.updateDocTypeId(docId, docTypeId)
                 metadataResolver.writeDocTypeId(docId, docTypeId)
@@ -147,13 +172,13 @@ internal class DocumentLeaseManager(
         val persistedType = metadataResolver.readPersistedDocTypeId(docId)
 
         val effectiveType =
-            docTypeId?.ifBlank { null }
+            docTypeId?.takeIf { it.value.isNotBlank() }
                 ?: persistedType
                 ?: metadataResolver.resolvePersistedDocTypeIdOrNull(docId)
-                ?: DocTypeIds.MARKDOWN_LD
+                ?: DocTypeIds.MarkdownLd
 
         // Persist metadata if explicitly supplied or already persisted and changed
-        if (docTypeId != null && docTypeId.isNotBlank() && persistedType != effectiveType) {
+        if (docTypeId != null && docTypeId.value.isNotBlank() && persistedType != effectiveType) {
             metadataResolver.writeDocTypeId(docId, effectiveType)
         }
 
@@ -248,10 +273,10 @@ internal class DocumentLeaseManager(
     ) : DocumentLease {
         private var released = false
 
-        override val docId: String
+        override val docId: DocId
             get() = managed.docId
 
-        override val docTypeId: String
+        override val docTypeId: DocTypeId
             get() = managed.docTypeId
 
         override val document: Document<*, *, *>

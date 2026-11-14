@@ -292,7 +292,7 @@ public fun OmnisearchUi(
                         ) {
                             itemsIndexed(
                                 mode.results,
-                                key = { _, item -> "${item.rootId}/${item.docId}" },
+                                key = { _, item -> "${item.rootId.value}/${item.docId.value}" },
                             ) { index, item ->
                                 val isSelected = index == state.selectedIndex
                                 SearchResultItemRow(
@@ -301,8 +301,8 @@ public fun OmnisearchUi(
                                     onClick = {
                                         state.eventSink(
                                             OmnisearchScreen.Event.SelectResult(
-                                                item.docId,
-                                                item.rootId,
+                                                item.docId.value,
+                                                item.rootId.value,
                                             ),
                                         )
                                     },

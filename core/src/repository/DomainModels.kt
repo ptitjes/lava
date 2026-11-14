@@ -21,89 +21,89 @@ public object DocTypeIds {
 
 @Serializable
 public data class DocumentState(
-    val docId: String,
-    val rootId: String,
+    val docId: DocId,
+    val rootId: RootId,
     val title: String,
     val text: String,
     val lamportClock: Long = 0L,
     val isLoaded: Boolean = true,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
-    val docTypeId: String = DocTypeIds.MARKDOWN_LD,
+    val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
 )
 
 public sealed class DocumentChangeEvent {
-    public abstract val docId: String
+    public abstract val docId: DocId
     public abstract val isLocal: Boolean
 
     public data class ContentChanged(
-        override val docId: String,
+        override val docId: DocId,
         val markdownText: String,
         val plainText: String = markdownText,
-        val rootId: String? = null,
-        val title: String = docId,
+        val rootId: RootId? = null,
+        val title: String = docId.value,
         val causalWatermark: Int = 1,
-        val docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
         val quads: List<Quad> = emptyList(),
         override val isLocal: Boolean = true,
     ) : DocumentChangeEvent()
 
     public data class TitleChanged(
-        override val docId: String,
+        override val docId: DocId,
         val newTitle: String,
-        val rootId: String? = null,
+        val rootId: RootId? = null,
         val markdownText: String = "",
         val causalWatermark: Int = 1,
-        val docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
         override val isLocal: Boolean = true,
     ) : DocumentChangeEvent()
 }
 
 public sealed class TreeChangeEvent {
-    public abstract val rootId: String
+    public abstract val rootId: RootId
 
     public data class RootOpened(
-        override val rootId: String,
+        override val rootId: RootId,
         val manifest: RootManifest,
         val nodes: List<TreeNodeItemState>,
     ) : TreeChangeEvent()
 
     public data class RootRenamed(
-        override val rootId: String,
+        override val rootId: RootId,
         val newName: String,
     ) : TreeChangeEvent()
 
     public data class NodeMutated(
-        override val rootId: String,
+        override val rootId: RootId,
         val nodeId: String,
-        val docId: String?,
+        val docId: DocId?,
         val title: String?,
         val causalWatermark: Int,
         val isLocal: Boolean = true,
     ) : TreeChangeEvent()
 
     public data class NodeDeleted(
-        override val rootId: String,
+        override val rootId: RootId,
         val nodeId: String,
         val parentId: String?,
-        val docId: String?,
+        val docId: DocId?,
     ) : TreeChangeEvent()
 
     public data class DocRefCreated(
-        override val rootId: String,
+        override val rootId: RootId,
         val nodeId: String,
-        val docId: String,
+        val docId: DocId,
         val title: String,
     ) : TreeChangeEvent()
 
     public data class PinChanged(
-        override val rootId: String,
+        override val rootId: RootId,
         val nodeId: String,
         val isPinned: Boolean,
     ) : TreeChangeEvent()
 
     public data class RootsChanged(
-        override val rootId: String = "",
+        override val rootId: RootId = RootId(""),
         val roots: List<RootItemState>,
     ) : TreeChangeEvent()
 }
@@ -137,14 +137,14 @@ public data class PresenceCaret(
 
 @Serializable
 public data class PresenceState(
-    val docId: String,
+    val docId: DocId,
     val localPeerId: String,
     val remoteCarets: List<PresenceCaret> = emptyList(),
 )
 
 @Serializable
 public data class RootItemState(
-    val rootId: String,
+    val rootId: RootId,
     val name: String,
     val createdAt: Long = 0L,
     val isShared: Boolean = false,
@@ -155,7 +155,7 @@ public data class RootItemState(
 @Serializable
 public sealed class TreeNodeItemState {
     public abstract val nodeId: String
-    public abstract val rootId: String
+    public abstract val rootId: RootId
     public abstract val parentId: String?
     public abstract val name: String
     public abstract val sortOrder: Double
@@ -164,7 +164,7 @@ public sealed class TreeNodeItemState {
     @Serializable
     public data class Folder(
         override val nodeId: String,
-        override val rootId: String,
+        override val rootId: RootId,
         override val parentId: String?,
         override val name: String,
         override val sortOrder: Double,
@@ -175,25 +175,25 @@ public sealed class TreeNodeItemState {
     @Serializable
     public data class DocRef(
         override val nodeId: String,
-        override val rootId: String,
+        override val rootId: RootId,
         override val parentId: String?,
         override val name: String,
         override val sortOrder: Double,
         override val isPinned: Boolean = false,
-        val docId: String,
-        val docTypeId: String,
+        val docId: DocId,
+        val docTypeId: DocTypeId,
     ) : TreeNodeItemState()
 
     @Serializable
     public data class DocAlias(
         override val nodeId: String,
-        override val rootId: String,
+        override val rootId: RootId,
         override val parentId: String?,
         override val name: String,
         override val sortOrder: Double,
         override val isPinned: Boolean = false,
-        val docId: String,
-        val docTypeId: String,
+        val docId: DocId,
+        val docTypeId: DocTypeId,
         val isBroken: Boolean = false,
         val targetPath: String? = null,
     ) : TreeNodeItemState()
@@ -275,7 +275,7 @@ public data class MemberPolicyState(
 
 @Serializable
 public data class RootAccessPolicyState(
-    val rootId: String,
+    val rootId: RootId,
     val epoch: Long = 0L,
     val members: List<MemberPolicyState> = emptyList(),
 )
@@ -290,23 +290,23 @@ public data class KeyRatchetState(
 
 @Serializable
 public data class SearchDocumentMetadata(
-    val docId: String,
-    val rootId: String,
+    val docId: DocId,
+    val rootId: RootId,
     val title: String,
     val path: String = "",
     val isPinned: Boolean = false,
     val lastModified: Long = 0L,
-    val docTypeId: String = "lava:type:markdown-ld",
+    val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
 )
 
 @Serializable
 public data class SearchResultItemState(
-    val docId: String,
-    val rootId: String,
+    val docId: DocId,
+    val rootId: RootId,
     val title: String,
     val snippet: String,
     val score: Double = 1.0,
-    val docTypeId: String = "lava:type:markdown-ld",
+    val docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
     val path: String = "",
     val isPinned: Boolean = false,
     val lastModified: Long = 0L,
@@ -321,7 +321,7 @@ public enum class OutgoingReferenceKind {
 
 @Serializable
 public data class BacklinkItemState(
-    val sourceDocId: String,
+    val sourceDocId: DocId,
     val sourceTitle: String,
     val predicate: String,
     val snippet: String,
@@ -332,7 +332,7 @@ public data class BacklinkItemState(
 
 @Serializable
 public data class BacklinkGroupState(
-    val sourceDocId: String,
+    val sourceDocId: DocId,
     val sourceTitle: String,
     val isExpanded: Boolean = true,
     val items: List<BacklinkItemState> = emptyList(),
@@ -367,7 +367,7 @@ public data class SemanticAssertionGroupState(
 
 @Serializable
 public data class UnlinkedMentionItemState(
-    val sourceDocId: String,
+    val sourceDocId: DocId,
     val sourceTitle: String,
     val snippet: String,
     val matchedText: String,
@@ -395,7 +395,7 @@ public data class EntityItemState(
     val label: String,
     val type: String? = null,
     val comment: String? = null,
-    val docId: String? = null,
+    val docId: DocId? = null,
 )
 
 public enum class NetworkTransportMode {

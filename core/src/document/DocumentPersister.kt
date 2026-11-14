@@ -1,6 +1,10 @@
 package io.github.ptitjes.lava.core.document
 
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
 import io.github.ptitjes.lava.core.util.runBlockingPlatform
@@ -8,6 +12,7 @@ import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
+import kotlin.jvm.JvmName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,9 +53,9 @@ internal class DocumentPersister(
     )
 
     private class DocumentPersistenceContext(
-        val docId: String,
+        val docId: DocId,
         val document: Document<*, *, *>,
-        var docTypeId: String,
+        var docTypeId: DocTypeId,
         val state: AtomicReference<PersistenceState> = AtomicReference(PersistenceState()),
         val flushMutex: Mutex = Mutex(),
         var debounceJob: Job? = null,
@@ -110,7 +115,7 @@ internal class DocumentPersister(
     }
 
     private val trackedDocuments =
-        AtomicReference<Map<String, DocumentPersistenceContext>>(emptyMap())
+        AtomicReference<Map<DocId, DocumentPersistenceContext>>(emptyMap())
 
     private val _documentEvents =
         MutableSharedFlow<DocumentChangeEvent>(
@@ -121,7 +126,7 @@ internal class DocumentPersister(
     val documentEvents: Flow<DocumentChangeEvent> = _documentEvents.asSharedFlow()
 
     /** Track a canonical in-memory document instance for persistence and event publishing. */
-    fun trackDocument(docId: String, document: Document<*, *, *>, docTypeId: String) {
+    fun trackDocument(docId: DocId, document: Document<*, *, *>, docTypeId: DocTypeId) {
         val existing = trackedDocuments.load()[docId]
         if (existing != null) {
             existing.docTypeId = docTypeId
@@ -137,18 +142,30 @@ internal class DocumentPersister(
         trackedDocuments.update { it + (docId to context) }
     }
 
+    @JvmName("trackDocumentByString")
+    fun trackDocument(docId: String, document: Document<*, *, *>, docTypeId: String) =
+        trackDocument(docId.toDocId(), document, docTypeId.toDocTypeId())
+
     /** Update the registered [docTypeId] for an active document. */
-    fun updateDocTypeId(docId: String, docTypeId: String) {
+    fun updateDocTypeId(docId: DocId, docTypeId: DocTypeId) {
         trackedDocuments.load()[docId]?.docTypeId = docTypeId
     }
 
+    @JvmName("updateDocTypeIdByString")
+    fun updateDocTypeId(docId: String, docTypeId: String) =
+        updateDocTypeId(docId.toDocId(), docTypeId.toDocTypeId())
+
     /** Update the recorded Lamport timestamp after loading persisted state from storage. */
-    fun updateLastPersistedLamportClock(docId: String, lamportClock: Long) {
+    fun updateLastPersistedLamportClock(docId: DocId, lamportClock: Long) {
         trackedDocuments.load()[docId]?.setInitialLamportClock(lamportClock)
     }
 
+    @JvmName("updateLastPersistedLamportClockByString")
+    fun updateLastPersistedLamportClock(docId: String, lamportClock: Long) =
+        updateLastPersistedLamportClock(docId.toDocId(), lamportClock)
+
     /** Serialize an open tracked document directly to text, or null if untracked. */
-    fun readDocumentText(docId: String): String? {
+    fun readDocumentText(docId: DocId): String? {
         val context = trackedDocuments.load()[docId] ?: return null
         val doc = context.document
         @Suppress("UNCHECKED_CAST")
@@ -157,8 +174,11 @@ internal class DocumentPersister(
         return handler.serializeToText(doc)
     }
 
+    @JvmName("readDocumentTextByString")
+    fun readDocumentText(docId: String): String? = readDocumentText(docId.toDocId())
+
     /** Schedule a debounced persistence task for [docId]. */
-    fun scheduleDebouncedPersistence(docId: String, isRemote: Boolean = false) {
+    fun scheduleDebouncedPersistence(docId: DocId, isRemote: Boolean = false) {
         val context = trackedDocuments.load()[docId] ?: return
         context.markPending(isRemote)
         if (debounceTimeoutMs <= 0L) {
@@ -175,8 +195,12 @@ internal class DocumentPersister(
             }
     }
 
+    @JvmName("scheduleDebouncedPersistenceByString")
+    fun scheduleDebouncedPersistence(docId: String, isRemote: Boolean = false) =
+        scheduleDebouncedPersistence(docId.toDocId(), isRemote)
+
     /** Immediately flush pending persistence for a specific [docId] or all tracked documents. */
-    suspend fun flush(docId: String? = null, force: Boolean = true, forceRemote: Boolean? = null) {
+    suspend fun flush(docId: DocId? = null, force: Boolean = true, forceRemote: Boolean? = null) {
         if (docId != null) {
             val context = trackedDocuments.load()[docId] ?: return
             flushContext(context, force = force, forceRemote = forceRemote)
@@ -187,29 +211,49 @@ internal class DocumentPersister(
         }
     }
 
+    @JvmName("flushByString")
+    suspend fun flush(docId: String?, force: Boolean = true, forceRemote: Boolean? = null) =
+        flush(docId?.toDocId(), force = force, forceRemote = forceRemote)
+
     /** Immediately flush pending persistence for [docId]. */
-    suspend fun flushDocument(docId: String, force: Boolean = true, forceRemote: Boolean? = null) {
+    suspend fun flushDocument(docId: DocId, force: Boolean = true, forceRemote: Boolean? = null) {
         flush(docId = docId, force = force, forceRemote = forceRemote)
     }
 
+    @JvmName("flushDocumentByString")
+    suspend fun flushDocument(docId: String, force: Boolean = true, forceRemote: Boolean? = null) =
+        flushDocument(docId.toDocId(), force = force, forceRemote = forceRemote)
+
     /** Check whether [docId] has un-persisted pending changes. */
-    fun hasPendingPersistence(docId: String): Boolean =
+    fun hasPendingPersistence(docId: DocId): Boolean =
         trackedDocuments.load()[docId]?.state?.load()?.hasPendingPersistence ?: false
 
+    @JvmName("hasPendingPersistenceByString")
+    fun hasPendingPersistence(docId: String): Boolean = hasPendingPersistence(docId.toDocId())
+
     /** Check whether [docId] has pending remote changes. */
-    fun hasPendingRemoteChange(docId: String): Boolean =
+    fun hasPendingRemoteChange(docId: DocId): Boolean =
         trackedDocuments.load()[docId]?.state?.load()?.hasPendingRemoteChange ?: false
 
+    @JvmName("hasPendingRemoteChangeByString")
+    fun hasPendingRemoteChange(docId: String): Boolean = hasPendingRemoteChange(docId.toDocId())
+
     /** Return the last persisted Lamport clock for [docId]. */
-    fun lastPersistedLamportClock(docId: String): Long =
+    fun lastPersistedLamportClock(docId: DocId): Long =
         trackedDocuments.load()[docId]?.state?.load()?.lastPersistedLamportClock ?: -1L
 
+    @JvmName("lastPersistedLamportClockByString")
+    fun lastPersistedLamportClock(docId: String): Long = lastPersistedLamportClock(docId.toDocId())
+
     /** Stop tracking [docId], cancelling any active debounce job. */
-    fun unregisterDocument(docId: String) {
+    fun unregisterDocument(docId: DocId) {
         val context = trackedDocuments.load()[docId]
         context?.debounceJob?.cancel()
         trackedDocuments.update { it - docId }
     }
+
+    @JvmName("unregisterDocumentByString")
+    fun unregisterDocument(docId: String) = unregisterDocument(docId.toDocId())
 
     private suspend fun flushContext(
         context: DocumentPersistenceContext,
@@ -230,7 +274,14 @@ internal class DocumentPersister(
 
             // Save to DurableStore with single serialization pass
             val saveResult = runSuspendCatching {
-                val snap = saveDocumentByType(doc, docTypeId, store, docId, typeRegistry)
+                val snap =
+                    saveDocumentByType(
+                        doc,
+                        docTypeId.value,
+                        store,
+                        docId.value,
+                        typeRegistry,
+                    )
                 metadataResolver.writeDocTypeIdAtomically(docId, docTypeId)
                 snap
             }
@@ -248,7 +299,7 @@ internal class DocumentPersister(
                     DocumentChangeEvent.ContentChanged(
                         docId = docId,
                         rootId = null,
-                        title = docId,
+                        title = docId.value,
                         markdownText = snapshot.formattedText,
                         plainText = snapshot.plainText,
                         causalWatermark = doc.lamportClock.toInt(),

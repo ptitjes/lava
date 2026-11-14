@@ -18,6 +18,8 @@ import io.github.ptitjes.lava.core.navigation.NavigationHistoryManager
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.projection.SearchQueryService
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
@@ -115,7 +117,7 @@ public class WorkbenchPresenter(
                     val root = navHistory.activeRootId
                     val doc = navHistory.activeDocId
                     if (root != null && doc != null) {
-                        documentStore.observeDocument(doc, root)
+                        documentStore.observeDocument(doc.toDocId(), root.toRootId())
                     } else {
                         flowOf(null)
                     }
@@ -295,7 +297,7 @@ public class WorkbenchPresenter(
                     }
                     is WorkbenchScreen.Event.OpenShareRoot -> {
                         scope.launch {
-                            treeStore.setRootShared(event.rootId, true)
+                            treeStore.setRootShared(event.rootId.toRootId(), true)
                         }
                         overlay = WorkbenchOverlay.ShareRoot(event.rootId)
                     }

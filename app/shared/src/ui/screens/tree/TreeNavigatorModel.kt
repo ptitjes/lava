@@ -98,12 +98,12 @@ public fun projectLinearizedTree(
     val existingDocIds = mutableSetOf<String>()
 
     for (root in roots) {
-        val nodes = nodesByRoot[root.rootId] ?: emptyList()
+        val nodes = nodesByRoot[root.rootId.value] ?: emptyList()
         val nodesById = nodes.associateBy { it.nodeId }
 
         for (node in nodes) {
             if (node is TreeNodeItemState.DocRef) {
-                existingDocIds.add(node.docId)
+                existingDocIds.add(node.docId.value)
                 val pathSegments = mutableListOf<String>()
                 pathSegments.add(node.name)
                 var currParentId = node.parentId
@@ -118,20 +118,20 @@ public fun projectLinearizedTree(
                 }
                 pathSegments.add(root.name)
                 pathSegments.reverse()
-                docPaths[node.docId] = "/" + pathSegments.joinToString("/")
+                docPaths[node.docId.value] = "/" + pathSegments.joinToString("/")
             }
         }
     }
 
     roots.forEachIndexed { rootIdx, root ->
         val isRootLast = (rootIdx == roots.size - 1)
-        val isRootExpanded = expandedNodeIds.contains(root.rootId)
+        val isRootExpanded = expandedNodeIds.contains(root.rootId.value)
         val isRootPinned = root.isPinned
 
         result.add(
             TreeItemRow.RootRow(
-                id = root.rootId,
-                rootId = root.rootId,
+                id = root.rootId.value,
+                rootId = root.rootId.value,
                 name = root.name,
                 isExpanded = isRootExpanded,
                 isShared = root.isShared,
@@ -145,7 +145,7 @@ public fun projectLinearizedTree(
         )
 
         if (isRootExpanded) {
-            val nodes = nodesByRoot[root.rootId] ?: emptyList()
+            val nodes = nodesByRoot[root.rootId.value] ?: emptyList()
             val childrenByParent = nodes.groupBy { it.parentId }
 
             fun traverseChildren(
@@ -178,7 +178,7 @@ public fun projectLinearizedTree(
                             result.add(
                                 TreeItemRow.FolderRow(
                                     id = child.nodeId,
-                                    rootId = child.rootId,
+                                    rootId = child.rootId.value,
                                     parentId = child.parentId,
                                     name = child.name,
                                     isExpanded = isFolderExpanded,
@@ -205,11 +205,11 @@ public fun projectLinearizedTree(
                             result.add(
                                 TreeItemRow.DocRefRow(
                                     id = child.nodeId,
-                                    rootId = child.rootId,
+                                    rootId = child.rootId.value,
                                     parentId = child.parentId,
                                     name = child.name,
-                                    docId = child.docId,
-                                    docTypeId = child.docTypeId,
+                                    docId = child.docId.value,
+                                    docTypeId = child.docTypeId.value,
                                     depth = currentDepth,
                                     isPinned = isExplicitlyPinned,
                                     isInheritedPin = isInheritedPin,
@@ -221,20 +221,20 @@ public fun projectLinearizedTree(
                         is TreeNodeItemState.DocAlias -> {
                             val isExplicitlyPinned = child.isPinned
                             val isInheritedPin = !isExplicitlyPinned && isAncestorPinned
-                            val targetPath = child.targetPath ?: docPaths[child.docId]
+                            val targetPath = child.targetPath ?: docPaths[child.docId.value]
                             val isBroken =
                                 child.isBroken ||
                                     (child.targetPath == null &&
-                                        !existingDocIds.contains(child.docId) &&
+                                        !existingDocIds.contains(child.docId.value) &&
                                         existingDocIds.isNotEmpty())
                             result.add(
                                 TreeItemRow.DocAliasRow(
                                     id = child.nodeId,
-                                    rootId = child.rootId,
+                                    rootId = child.rootId.value,
                                     parentId = child.parentId,
                                     name = child.name,
-                                    docId = child.docId,
-                                    docTypeId = child.docTypeId,
+                                    docId = child.docId.value,
+                                    docTypeId = child.docTypeId.value,
                                     isBroken = isBroken,
                                     targetPath = targetPath,
                                     depth = currentDepth,

@@ -21,6 +21,8 @@ import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.ClearJumpHighlight
 import io.github.ptitjes.lava.ui.screens.editor.DocumentEditorScreen.Event.FollowCollaborator
@@ -79,34 +81,34 @@ public class DocumentEditorPresenter(
         docState: DocumentState,
         treeNodes: List<TreeNodeItemState> = emptyList(),
     ): Pair<StageEditorController, DocumentStageAdapter> {
-        val hasLiveDoc = documentStore.peekDocument(docId) != null
+        val hasLiveDoc = documentStore.peekDocument(docId.toDocId()) != null
         val treeDocTypeId =
             treeNodes
                 .firstOrNull {
                     when (it) {
-                        is TreeNodeItemState.DocRef -> it.docId == docId
-                        is TreeNodeItemState.DocAlias -> it.docId == docId
+                        is TreeNodeItemState.DocRef -> it.docId.value == docId
+                        is TreeNodeItemState.DocAlias -> it.docId.value == docId
                         else -> false
                     }
                 }
                 ?.let {
                     when (it) {
-                        is TreeNodeItemState.DocRef -> it.docTypeId
-                        is TreeNodeItemState.DocAlias -> it.docTypeId
+                        is TreeNodeItemState.DocRef -> it.docTypeId.value
+                        is TreeNodeItemState.DocAlias -> it.docTypeId.value
                         else -> null
                     }
                 }
         val effectiveDocTypeId =
-            docState.docTypeId.takeIf { docState.isLoaded }
+            docState.docTypeId.value.takeIf { docState.isLoaded }
                 ?: treeDocTypeId
-                ?: documentStore.peekDocTypeId(docId)
+                ?: documentStore.peekDocTypeId(docId.toDocId())?.value
                 ?: DocTypeIds.MARKDOWN_LD
 
         val adapter = stageRegistry.adapterFor(effectiveDocTypeId)
 
         val stageController: StageEditorController =
             retain(docId, hasLiveDoc, effectiveDocTypeId) {
-                val liveDoc = documentStore.peekDocument(docId)
+                val liveDoc = documentStore.peekDocument(docId.toDocId())
                 adapter.createStageController(
                     docId = docId,
                     document = liveDoc,
@@ -129,12 +131,15 @@ public class DocumentEditorPresenter(
 
         val docState by
             remember(screen.docId, screen.rootId) {
-                    documentStore.observeDocument(screen.docId, screen.rootId)
+                    documentStore.observeDocument(
+                        screen.docId.toDocId(),
+                        if (screen.rootId.isEmpty()) null else screen.rootId.toRootId(),
+                    )
                 }
                 .collectAsRetainedState(
                     DocumentState(
-                        docId = screen.docId,
-                        rootId = screen.rootId,
+                        docId = screen.docId.toDocId(),
+                        rootId = screen.rootId.toRootId(),
                         title = screen.docId,
                         text = "",
                         isLoaded = false,
@@ -144,7 +149,7 @@ public class DocumentEditorPresenter(
         val treeNodes by
             remember(screen.rootId) {
                     if (screen.rootId.isNotBlank()) {
-                        treeStore.observeTree(screen.rootId)
+                        treeStore.observeTree(screen.rootId.toRootId())
                     } else {
                         kotlinx.coroutines.flow.MutableStateFlow(emptyList())
                     }
@@ -211,13 +216,13 @@ public class DocumentEditorPresenter(
             treeNodes
                 .find {
                     it.nodeId == screen.docId ||
-                        (it is TreeNodeItemState.DocRef && it.docId == screen.docId) ||
-                        (it is TreeNodeItemState.DocAlias && it.docId == screen.docId)
+                        (it is TreeNodeItemState.DocRef && it.docId.value == screen.docId) ||
+                        (it is TreeNodeItemState.DocAlias && it.docId.value == screen.docId)
                 }
                 ?.name
         val effectiveTitle =
             localTitleOverride ?: treeTitle?.ifBlank { docState.title } ?: docState.title
-        val hasLiveDoc = documentStore.peekDocument(screen.docId) != null
+        val hasLiveDoc = documentStore.peekDocument(screen.docId.toDocId()) != null
         val effectiveText = if (hasLiveDoc) rope.text() else docState.text
         val effectiveCanUndo =
             if (hasLiveDoc) baseController.canUndo.collectAsState().value else docState.canUndo
@@ -227,7 +232,7 @@ public class DocumentEditorPresenter(
         return DocumentEditorScreen.State(
             docId = screen.docId,
             rootId = screen.rootId,
-            docTypeId = docState.docTypeId,
+            docTypeId = docState.docTypeId.value,
             title = effectiveTitle,
             text = effectiveText,
             stageController = stageController,

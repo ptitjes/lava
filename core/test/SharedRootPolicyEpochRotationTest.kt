@@ -4,6 +4,10 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
@@ -50,7 +54,7 @@ val SharedRootPolicyEpochRotationTest by testSuite {
 
         try {
             // 1. Owner creates root and shares it
-            treeOwner.createRoot("Project Apollo", rootId = "root-apollo")
+            treeOwner.createRoot("Project Apollo", rootId = RootId("root-apollo"))
             val inviteUri = syncOwner.hostSharedRoot("root-apollo")
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
 
@@ -66,7 +70,7 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             accessOwner.grantAccess("root-apollo", identBob.userId, AccessRole.Editor)
 
             // Owner creates initial document
-            treeOwner.createDocRef("root-apollo", docId = "doc-mission-1", name = "MissionPlan.md")
+            treeOwner.createDocRef(RootId("root-apollo"), docId = DocId("doc-mission-1"), name = "MissionPlan.md")
 
             withClue("Alice sees MissionPlan.md") { until(10.seconds) { treeFlowAlice.value.any { it.name == "MissionPlan.md" } } }
             withClue("Bob sees MissionPlan.md") { until(10.seconds) { treeFlowBob.value.any { it.name == "MissionPlan.md" } } }
@@ -94,7 +98,7 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             }
 
             // 5. Owner creates new document in epoch 2; Alice receives it, while Bob is excluded
-            treeOwner.createDocRef("root-apollo", docId = "doc-mission-2", name = "SecretLaunchCodes.md")
+            treeOwner.createDocRef(RootId("root-apollo"), docId = DocId("doc-mission-2"), name = "SecretLaunchCodes.md")
 
             withClue("Alice receives SecretLaunchCodes.md in epoch 2") {
                 until(10.seconds) {

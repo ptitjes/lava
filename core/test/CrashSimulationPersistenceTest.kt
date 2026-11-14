@@ -10,7 +10,12 @@ import io.github.ptitjes.lava.core.access.LavaKeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.CrashSimulatedDurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -33,9 +38,9 @@ val CrashSimulationPersistenceTest by testSuite {
 
             // Step 1: Create workspace, root, and initial document
             var ws = TestLavaWorkspace(store = crashStore, peerId = "peer-a")
-            ws.treeStore.createRoot("Project Alpha", "root-alpha")
-            ws.treeStore.createDocRef("root-alpha", "doc-1", "Notes", DocTypeIds.TEXT)
-            ws.documentStore.insertText("doc-1", 0, "Initial stable content", "root-alpha")
+            ws.treeStore.createRoot("Project Alpha", RootId("root-alpha"))
+            ws.treeStore.createDocRef(RootId("root-alpha"), DocId("doc-1"), "Notes", DocTypeIds.Text)
+            ws.documentStore.insertText(DocId("doc-1"), 0, "Initial stable content", RootId("root-alpha"))
 
             // Verify initial save
             val loadedInitial = io.github.ptitjes.lava.core.storage.loadTextDocument(crashStore, "doc-1", "peer-a")
@@ -58,11 +63,11 @@ val CrashSimulationPersistenceTest by testSuite {
 
             ws = TestLavaWorkspace(store = crashStore, peerId = "peer-a")
             ws.treeStore.refreshRoots()
-            val recoveredRoot = ws.treeStore.roots.value.firstOrNull { it.rootId == "root-alpha" }
+            val recoveredRoot = ws.treeStore.roots.value.firstOrNull { it.rootId == RootId("root-alpha") }
             assertNotNull(recoveredRoot)
             assertEquals("Project Alpha", recoveredRoot.name)
 
-            val recoveredText = ws.documentStore.readDocumentText("doc-1")
+            val recoveredText = ws.documentStore.readDocumentText(DocId("doc-1"))
             assertEquals("Initial stable content", recoveredText)
             ws.close()
         }
@@ -72,10 +77,10 @@ val CrashSimulationPersistenceTest by testSuite {
             val crashStore = CrashSimulatedDurableStore(baseStore)
 
             var ws = TestLavaWorkspace(store = crashStore, peerId = "peer-a")
-            ws.treeStore.createRoot("Workspace", "root-ws")
-            val folder1 = ws.treeStore.createFolder("root-ws", "Folder 1")
-            ws.treeStore.createFolder("root-ws", "Folder 2")
-            ws.treeStore.createDocRef("root-ws", "doc-spec", "Spec", "markdown", folder1.nodeId)
+            ws.treeStore.createRoot("Workspace", RootId("root-ws"))
+            val folder1 = ws.treeStore.createFolder(RootId("root-ws"), "Folder 1")
+            ws.treeStore.createFolder(RootId("root-ws"), "Folder 2")
+            ws.treeStore.createDocRef(RootId("root-ws"), DocId("doc-spec"), "Spec", DocTypeIds.Markdown, folder1.nodeId)
 
             // Tree is saved atomically
             val root = requireNotNull(ws.treeStore.getInternalRootForTesting("root-ws"))
@@ -97,8 +102,8 @@ val CrashSimulationPersistenceTest by testSuite {
             crashStore.restart()
 
             ws = TestLavaWorkspace(store = crashStore, peerId = "peer-a")
-            ws.treeStore.getOrOpenRoot("root-ws")
-            val treeFlow = ws.treeStore.observeTree("root-ws")
+            ws.treeStore.getOrOpenRoot(RootId("root-ws"))
+            val treeFlow = ws.treeStore.observeTree(RootId("root-ws"))
             val recoveredChildren = treeFlow.value.filter { it.parentId == folder1.nodeId }
             assertEquals(1, recoveredChildren.size)
             assertEquals("Spec", recoveredChildren[0].name)
@@ -130,7 +135,7 @@ val CrashSimulationPersistenceTest by testSuite {
                 peerId = "peer-a",
             )
             val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
-            treeStore.createRoot("Secure Root", "root-secure")
+            treeStore.createRoot("Secure Root", RootId("root-secure"))
 
             val policy = RootAccessPolicy.create(
                 replicaId = "peer-a",
@@ -186,7 +191,7 @@ val CrashSimulationPersistenceTest by testSuite {
             val memberPubKey = memberKeyPair.publicKey.encodeToByteArray(XDH.PublicKey.Format.RAW)
 
             var ws = TestLavaWorkspace(store = store, peerId = "peer-a")
-            ws.treeStore.createRoot("Compaction Project", "root-compact")
+            ws.treeStore.createRoot("Compaction Project", RootId("root-compact"))
             val root = requireNotNull(ws.treeStore.getInternalRootForTesting("root-compact"))
             val accessPolicyStore = ws.accessPolicyStore
 
@@ -197,7 +202,7 @@ val CrashSimulationPersistenceTest by testSuite {
                 ownerId = ownerPubKey,
             )
             val contentKey = RootAccessPolicy.generateRootContentKey()
-            policy.addMember(
+            val keyBox = policy.addMember(
                 replicaId = "peer-a",
                 memberEncryptionPublicKey = memberPubKey,
                 role = AccessRole.Editor,
@@ -211,7 +216,7 @@ val CrashSimulationPersistenceTest by testSuite {
             accessPolicyStore.setAccessPolicy("root-compact", policy)
 
             // 2. Setup document with multiple edits and deletions
-            val lease = ws.documentStore.acquireLease("doc-c", DocTypeIds.TEXT)
+            val lease = ws.documentStore.acquireLease(DocId("doc-c"), DocTypeIds.Text)
             val doc = lease.document as Text
             for (ch in "Hello World") {
                 doc.edit { insert(length, ch.toString()) }
@@ -228,7 +233,7 @@ val CrashSimulationPersistenceTest by testSuite {
             // 3. Setup tree with superseded moves
             val f1 = root.createFolder("Folder 1")
             val f2 = root.createFolder("Folder 2")
-            val docRef = root.createDocRef("Doc C", "doc-c", "markdown", parentFolderId = f1.nodeId)
+            val docRef = root.createDocRef("Doc C", "doc-c", DocTypeIds.MARKDOWN, parentFolderId = f1.nodeId)
             for (i in 0 until 10) {
                 root.move(docRef.nodeId, if (i % 2 == 0) f2.nodeId else f1.nodeId)
             }
@@ -236,8 +241,8 @@ val CrashSimulationPersistenceTest by testSuite {
 
             // 4. Run causal compaction
             val cut = VersionVector(mapOf(ReplicaId("peer-a") to 100L))
-            val rootCompacted = ws.treeStore.compactRoot("root-compact", 100)
-            val docCompacted = ws.documentStore.compactDocument("doc-c", 100)
+            val rootCompacted = ws.treeStore.compactRoot(RootId("root-compact"), 100)
+            val docCompacted = ws.documentStore.compactDocument(DocId("doc-c"), 100)
             accessPolicyStore.compactPolicy("root-compact", 100L)
 
             assertTrue(rootCompacted)
@@ -254,17 +259,17 @@ val CrashSimulationPersistenceTest by testSuite {
 
             ws = TestLavaWorkspace(store = store, peerId = "peer-a")
             ws.treeStore.refreshRoots()
-            val reloadedRootManifest = ws.treeStore.roots.value.firstOrNull { it.rootId == "root-compact" }
+            val reloadedRootManifest = ws.treeStore.roots.value.firstOrNull { it.rootId == RootId("root-compact") }
             assertNotNull(reloadedRootManifest)
             assertEquals("Compaction Project", reloadedRootManifest.name)
 
-            ws.treeStore.getOrOpenRoot("root-compact")
-            val treeFlow = ws.treeStore.observeTree("root-compact")
+            ws.treeStore.getOrOpenRoot(RootId("root-compact"))
+            val treeFlow = ws.treeStore.observeTree(RootId("root-compact"))
             val childrenF2 = treeFlow.value.filter { it.parentId == f2.nodeId }
             assertEquals(1, childrenF2.size)
             assertEquals("Doc C", childrenF2[0].name)
 
-            val reloadedText = ws.documentStore.readDocumentText("doc-c")
+            val reloadedText = ws.documentStore.readDocumentText(DocId("doc-c"))
             assertEquals("Hello Universe!", reloadedText)
 
             val reloadedPolicy = ws.accessPolicyStore.getAccessPolicy("root-compact")
@@ -278,8 +283,8 @@ val CrashSimulationPersistenceTest by testSuite {
         test("all Lava persistence operations use canonical StoreKey paths") {
             val store = InMemoryDurableStore()
             val ws = TestLavaWorkspace(store = store, peerId = "peer-a")
-            ws.treeStore.createRoot("Layout Test", "root-layout")
-            ws.documentStore.insertText("doc-layout", 0, "Test Content", "root-layout")
+            ws.treeStore.createRoot("Layout Test", RootId("root-layout"))
+            ws.documentStore.insertText(DocId("doc-layout"), 0, "Test Content", RootId("root-layout"))
 
             val allKeys = store.list().map { it.path }
 

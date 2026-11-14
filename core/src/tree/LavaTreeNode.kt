@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.tree
 
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -8,14 +10,14 @@ public sealed interface LavaNodeKind {
 
     @Serializable
     public data class DocRef(
-        public val docId: String,
-        public val docTypeId: String,
+        public val docId: DocId,
+        public val docTypeId: DocTypeId,
     ) : LavaNodeKind
 
     @Serializable
     public data class DocAlias(
-        public val docId: String,
-        public val docTypeId: String,
+        public val docId: DocId,
+        public val docTypeId: DocTypeId,
     ) : LavaNodeKind
 }
 
@@ -42,8 +44,8 @@ public sealed interface LavaTreeNode {
     public data class DocRefNode(
         override val nodeId: String,
         override val name: String,
-        public val docId: String,
-        public val docTypeId: String,
+        public val docId: DocId,
+        public val docTypeId: DocTypeId,
         override val sortOrder: Double = 0.0,
         override val parentId: String? = null,
     ) : LavaTreeNode
@@ -51,8 +53,8 @@ public sealed interface LavaTreeNode {
     public data class DocAliasNode(
         override val nodeId: String,
         override val name: String,
-        public val docId: String,
-        public val docTypeId: String,
+        public val docId: DocId,
+        public val docTypeId: DocTypeId,
         override val sortOrder: Double = 0.0,
         override val parentId: String? = null,
     ) : LavaTreeNode

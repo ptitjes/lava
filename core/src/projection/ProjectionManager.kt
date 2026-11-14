@@ -6,6 +6,11 @@ import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.loadMdLdDocument
 import io.github.ptitjes.lava.core.storage.loadTextDocument
@@ -21,9 +26,9 @@ import us.tractat.kuilt.crdt.ReplicaId
 
 /** Metadata about a document collected from tree projections. */
 public data class ProjectedDocMeta(
-    public val rootId: String,
+    public val rootId: RootId,
     public val title: String,
-    public val docTypeId: String,
+    public val docTypeId: DocTypeId,
 )
 
 /**
@@ -96,14 +101,14 @@ public class ProjectionManager(
 
         // 3. Scan all roots and rebuild tree hierarchies
         val rootManifests = listRoots()
-        val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
+        val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
 
         for (manifest in rootManifests) {
             val rootId = manifest.rootId
             val tree =
                 ReplicatedTree.load(
                     store = store,
-                    keyPrefix = "roots/$rootId",
+                    keyPrefix = "roots/${rootId.value}",
                     replicaId = peerId,
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
@@ -129,8 +134,8 @@ public class ProjectionManager(
 
         for (docId in allDocIds) {
             val mdldDoc =
-                loadMdLdDocument(store, docId, ReplicaId(peerId))
-                    ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
+                loadMdLdDocument(store, docId.value, ReplicaId(peerId))
+                    ?: loadTextDocument(store, docId.value, peerId)?.let { textDoc ->
                         MDLDCodec.parse(
                             replicaId = ReplicaId(peerId),
                             mdldText = textDoc.currentView.text(),
@@ -140,11 +145,11 @@ public class ProjectionManager(
             val rope = mdldDoc.currentView
             val text = MDLDCodec.serialize(rope)
             val meta = docMetaMap[docId]
-            val rootId = meta?.rootId ?: ""
-            val title = meta?.title ?: docId
-            val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
+            val rootId = meta?.rootId ?: RootId("")
+            val title = meta?.title ?: docId.value
+            val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
 
-            val quads = QuadExtractor.extractQuads(rope, docId)
+            val quads = QuadExtractor.extractQuads(rope, docId.value)
             val (primarySubject, primaryType, primaryLabel, primaryComment) =
                 extractPrimaryMetadata(rope)
 
@@ -184,9 +189,9 @@ public class ProjectionManager(
             }
 
             // 4. Record watermark for document
-            val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
+            val docStateHash = "doc:${docId.value}:$title:${text.hashCode()}".hashCode().toString()
             treeProj.upsertWatermark(
-                entityId = docId,
+                entityId = docId.value,
                 lamportTimestamp = mdldDoc.lamportClock,
                 stateHash = docStateHash,
             )
@@ -211,14 +216,14 @@ public class ProjectionManager(
         TreeProjection.createTables(driver, sqliteDispatcher)
 
         val rootManifests = listRoots()
-        val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
+        val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
 
         for (manifest in rootManifests) {
             val rootId = manifest.rootId
             val tree =
                 ReplicatedTree.load(
                     store = store,
-                    keyPrefix = "roots/$rootId",
+                    keyPrefix = "roots/${rootId.value}",
                     replicaId = peerId,
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
@@ -241,8 +246,8 @@ public class ProjectionManager(
 
         for (docId in allDocIds) {
             val mdldDoc =
-                loadMdLdDocument(store, docId, ReplicaId(peerId))
-                    ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
+                loadMdLdDocument(store, docId.value, ReplicaId(peerId))
+                    ?: loadTextDocument(store, docId.value, peerId)?.let { textDoc ->
                         MDLDCodec.parse(
                             replicaId = ReplicaId(peerId),
                             mdldText = textDoc.currentView.text(),
@@ -250,9 +255,9 @@ public class ProjectionManager(
                     }
                     ?: continue
             val meta = docMetaMap[docId]
-            val rootId = meta?.rootId ?: ""
-            val title = meta?.title ?: docId
-            val docTypeId = meta?.docTypeId ?: "lava:type:markdown-ld"
+            val rootId = meta?.rootId ?: RootId("")
+            val title = meta?.title ?: docId.value
+            val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
 
             val treeProj =
                 TreeProjection(
@@ -261,13 +266,13 @@ public class ProjectionManager(
                     userId = userId,
                     sqliteDispatcher = sqliteDispatcher,
                 )
-            if (treeProj.isAlreadyProjected(docId, mdldDoc.lamportClock)) {
+            if (treeProj.isAlreadyProjected(docId.value, mdldDoc.lamportClock)) {
                 continue
             }
 
             val rope = mdldDoc.currentView
             val text = MDLDCodec.serialize(rope)
-            val quads = QuadExtractor.extractQuads(rope, docId)
+            val quads = QuadExtractor.extractQuads(rope, docId.value)
             val (primarySubject, primaryType, primaryLabel, primaryComment) =
                 extractPrimaryMetadata(rope)
 
@@ -295,9 +300,9 @@ public class ProjectionManager(
                 quads = quads,
             )
 
-            val docStateHash = "doc:$docId:$title:${text.hashCode()}".hashCode().toString()
+            val docStateHash = "doc:${docId.value}:$title:${text.hashCode()}".hashCode().toString()
             treeProj.upsertWatermark(
-                entityId = docId,
+                entityId = docId.value,
                 lamportTimestamp = mdldDoc.lamportClock,
                 stateHash = docStateHash,
             )
@@ -337,9 +342,9 @@ public class ProjectionManager(
     }
 
     private fun collectDocMetaFromTree(
-        rootId: String,
+        rootId: RootId,
         tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-        result: MutableMap<String, ProjectedDocMeta>,
+        result: MutableMap<DocId, ProjectedDocMeta>,
     ) {
         val allNodeIds = mutableSetOf<String>()
         fun collectChildren(parent: String) {
@@ -377,14 +382,14 @@ public class ProjectionManager(
         }
     }
 
-    private suspend fun scanAllDocIds(knownDocIds: Set<String>): Set<String> {
+    private suspend fun scanAllDocIds(knownDocIds: Set<DocId>): Set<DocId> {
         val result = knownDocIds.toMutableSet()
         val docKeys = store.list("docs/")
         for (key in docKeys) {
             // key path format: "docs/<docId>/..."
             val parts = key.path.split("/")
             if (parts.size >= 2 && parts[0] == "docs" && parts[1].isNotBlank()) {
-                result.add(parts[1])
+                result.add(parts[1].toDocId())
             }
         }
         return result

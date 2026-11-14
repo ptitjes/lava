@@ -8,6 +8,7 @@ import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.document.text.MdDocumentTypeHandler
 import io.github.ptitjes.lava.core.document.text.MdLdDocumentTypeHandler
 import io.github.ptitjes.lava.core.document.text.TextDocumentTypeHandler
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 
 @ContributesTo(AppScope::class)
@@ -22,6 +23,9 @@ public interface DocumentTypeGraphModule {
 public class DocumentTypeRegistry(
     private val typeHandlers: Map<String, DocumentTypeHandler<*>> = ALL_HANDLERS,
 ) {
+    public fun handlerFor(docTypeId: DocTypeId): DocumentTypeHandler<*> =
+        handlerFor(docTypeId.value)
+
     public fun handlerFor(docType: String): DocumentTypeHandler<*> =
         typeHandlers[docType]
             ?: typeHandlers[DocTypeIds.MARKDOWN_LD]

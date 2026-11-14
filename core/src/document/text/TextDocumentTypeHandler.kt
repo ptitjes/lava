@@ -9,6 +9,8 @@ import io.github.ptitjes.lava.core.document.DocTypeKey
 import io.github.ptitjes.lava.core.document.DocumentProjectionData
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.format.mdld.Quad
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
@@ -29,16 +31,16 @@ import us.tractat.kuilt.session.Room
 @Inject
 public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
 
-    override val docTypeId: String = DocTypeIds.TEXT
+    override val docTypeId: DocTypeId = DocTypeIds.Text
     override val defaultFileExtension: String = "txt"
 
     override fun createDocument(replicaId: ReplicaId): Text = Text(replicaId = replicaId)
 
     override suspend fun loadDocument(
         store: DurableStore,
-        docId: String,
+        docId: DocId,
         replicaId: ReplicaId,
-    ): Text? = loadTextDocument(store, docId, replicaId)
+    ): Text? = loadTextDocument(store, docId.value, replicaId)
 
     override fun mergeLoadedState(target: Text, source: Text) {
         target.piece(source.currentState)
@@ -46,9 +48,9 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
 
     override suspend fun saveDocument(
         store: DurableStore,
-        docId: String,
+        docId: DocId,
         document: Text,
-    ): PersistedDocumentSnapshot = document.save(store, docId)
+    ): PersistedDocumentSnapshot = document.save(store, docId.value)
 
     override fun serializeToText(document: Text): String = document.currentView.text()
 
@@ -95,19 +97,19 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
 
     override suspend fun connectDocumentReplication(
         room: Room,
-        docId: String,
+        docId: DocId,
         document: Text,
         scope: CoroutineScope,
     ): DocumentReplicator<*> =
         DocumentReplicator.forText(
-            docId = docId,
+            docId = docId.value,
             document = document,
             room = room,
             scope = scope,
         )
 
     override fun extractProjection(
-        docId: String,
+        docId: DocId,
         document: Text,
         eventQuads: List<Quad>,
     ): DocumentProjectionData =
@@ -117,7 +119,7 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         )
 
     override fun extractProjectionFromText(
-        docId: String,
+        docId: DocId,
         text: String,
         eventQuads: List<Quad>,
         peerId: String,

@@ -6,6 +6,7 @@ import com.slack.circuit.runtime.screen.Screen
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.ui.screens.keyring.ContactCardItemState
 import kotlinx.serialization.Serializable
 
@@ -82,7 +83,7 @@ public data class RootAccessPolicyScreen(
         val rootName: String = "",
         val inviteUri: String = "",
         val isInviteCopied: Boolean = false,
-        val policy: RootAccessPolicyState = RootAccessPolicyState(rootId = ""),
+        val policy: RootAccessPolicyState = RootAccessPolicyState(rootId = RootId("")),
         val members: List<MemberPolicyItemState> = emptyList(),
         val availableContacts: List<ContactCardItemState> = emptyList(),
         val isOwner: Boolean = true,

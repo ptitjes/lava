@@ -3,6 +3,12 @@ package io.github.ptitjes.lava.core
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.SqliteTreeExpansionStorage
@@ -55,7 +61,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 withClue("Step 1.3 Post-rebuild Search") { until(5.seconds) { ws.searchQueryService.search("eventual").size == 1 } }
                 val searchResults = ws.searchQueryService.search("eventual")
                 assertEquals(1, searchResults.size)
-                assertEquals("doc-crdt", searchResults[0].docId)
+                assertEquals(DocId("doc-crdt"), searchResults[0].docId)
 
                 withClue("Step 1.4 Post-rebuild Backlinks") { until(5.seconds) { ws.searchQueryService.getBacklinks("http://example.org/Concept").size == 1 } }
                 val quads = ws.searchQueryService.getBacklinks("http://example.org/Concept")
@@ -253,7 +259,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                     until(5.seconds) { ws.searchQueryService.search("decentralized").size == 1 }
                     val searchResults = ws.searchQueryService.search("decentralized")
                     assertEquals(1, searchResults.size, "FTS5 search index must be completely restored")
-                    assertEquals("doc-ideas", searchResults[0].docId)
+                    assertEquals(DocId("doc-ideas"), searchResults[0].docId)
                     assertTrue(searchResults[0].snippet.contains("decentralized"))
 
                     until(5.seconds) { ws.projectionPipeline.backlinks("http://schema.org/Topic").size == 1 }
@@ -265,11 +271,11 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                     val root = requireNotNull(ws.treeStore.getInternalRootForTesting("root-pers"))
                     val canonical = root.resolveCanonicalUrl("doc-ideas")
                     assertNotNull(canonical, "Canonical URL resolution must be completely restored")
-                    assertEquals("doc-ideas", canonical.docId)
+                    assertEquals(DocId("doc-ideas"), canonical.docId)
 
                     val pathAlias = root.resolvePathAlias("lava:user-alpha/root-pers/Notes/Ideas")
                     assertNotNull(pathAlias, "Path alias resolution must be completely restored")
-                    assertEquals("doc-ideas", pathAlias.targetDocId)
+                    assertEquals(DocId("doc-ideas"), pathAlias.targetDocId)
                 } finally {
                     ws.close()
                     driver.close()
@@ -309,7 +315,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 until(5.seconds) { ws.searchQueryService.search("replication").size == 1 }
                 val searchRes1 = ws.searchQueryService.search("replication")
                 assertEquals(1, searchRes1.size)
-                assertEquals("doc-crdt", searchRes1[0].docId)
+                assertEquals(DocId("doc-crdt"), searchRes1[0].docId)
 
                 // Close Session 1
                 ws.close()
@@ -329,7 +335,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 until(5.seconds) { ws.searchQueryService.search("replication").size == 1 }
                 val searchRes2 = ws.searchQueryService.search("replication")
                 assertEquals(1, searchRes2.size)
-                assertEquals("doc-crdt", searchRes2[0].docId)
+                assertEquals(DocId("doc-crdt"), searchRes2[0].docId)
 
                 ws.close()
                 driver.close()
@@ -349,7 +355,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 until(5.seconds) { ws.searchQueryService.search("replication").size == 1 }
                 val searchRes3 = ws.searchQueryService.search("replication")
                 assertEquals(1, searchRes3.size)
-                assertEquals("doc-crdt", searchRes3[0].docId)
+                assertEquals(DocId("doc-crdt"), searchRes3[0].docId)
 
                 ws.treeStore.getOrOpenRoot("root-research")
                 val treeFlow = ws.treeStore.observeTree("root-research")

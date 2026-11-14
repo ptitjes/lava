@@ -3,6 +3,8 @@ package io.github.ptitjes.lava.core.projection
 import app.cash.sqldelight.db.SqlDriver
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
@@ -87,7 +89,7 @@ public class QuadStoreProjection(
 
     // Pending quad updates waiting for debounce flush
     // Keyed by docId -> list of quads to upsert (empty list means delete all quads for docId)
-    private val pendingUpdates = AtomicReference<Map<String, List<Quad>>>(emptyMap())
+    private val pendingUpdates = AtomicReference<Map<DocId, List<Quad>>>(emptyMap())
     private val debounceJobRef = AtomicReference<Job?>(null)
 
     init {
@@ -108,7 +110,7 @@ public class QuadStoreProjection(
      * @param docId the immutable document identifier
      * @param quads the list of RDF quads extracted from the document's entity spans
      */
-    public fun queueQuads(docId: String, quads: List<Quad>) {
+    public fun queueQuads(docId: DocId, quads: List<Quad>) {
         pendingUpdates.update { current ->
             current + (docId to quads)
         }
@@ -120,6 +122,10 @@ public class QuadStoreProjection(
             flushPendingFromDebounce()
         }
         debounceJobRef.exchange(newJob)?.cancel()
+    }
+
+    public fun queueQuads(docId: String, quads: List<Quad>) {
+        queueQuads(docId.toDocId(), quads)
     }
 
     /**
@@ -152,18 +158,18 @@ public class QuadStoreProjection(
         flushUpdatesOnDispatcher(updates)
     }
 
-    private fun flushUpdatesOnDispatcher(updates: Map<String, List<Quad>>) {
+    private fun flushUpdatesOnDispatcher(updates: Map<DocId, List<Quad>>) {
         try {
             createTablesOnDispatcher(driver)
             for ((docId, quads) in updates) {
-                val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+                val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId.value)}'"
                 driver.execute(identifier = null, sql = deleteSql, parameters = 0)
 
                 for (quad in quads) {
                     val sql =
                         """
                         INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                        VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
+                        VALUES ('${esc(docId.value)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
                     """
                             .trimIndent()
                     driver.execute(identifier = null, sql = sql, parameters = 0)
@@ -174,23 +180,28 @@ public class QuadStoreProjection(
 
     /** Immediately upsert a batch of RDF quads for a document without debouncing. */
     public suspend fun upsertDocumentQuads(
-        docId: String,
+        docId: DocId,
         quads: List<Quad>,
     ): Unit =
         withContext(sqliteDispatcher) {
             upsertDocumentQuadsOnDispatcher(docId, quads)
         }
 
-    internal fun upsertDocumentQuadsOnDispatcher(docId: String, quads: List<Quad>) {
+    public suspend fun upsertDocumentQuads(
+        docId: String,
+        quads: List<Quad>,
+    ): Unit = upsertDocumentQuads(docId.toDocId(), quads)
+
+    internal fun upsertDocumentQuadsOnDispatcher(docId: DocId, quads: List<Quad>) {
         pendingUpdates.update { it - docId }
         createTablesOnDispatcher(driver)
-        val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+        val deleteSql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId.value)}'"
         driver.execute(identifier = null, sql = deleteSql, parameters = 0)
         for (quad in quads) {
             val sql =
                 """
                 INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                VALUES ('${esc(docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
+                VALUES ('${esc(docId.value)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
             """
                     .trimIndent()
             driver.execute(identifier = null, sql = sql, parameters = 0)
@@ -198,13 +209,16 @@ public class QuadStoreProjection(
     }
 
     /** Remove all quads for a specific document. */
-    public suspend fun removeDocumentQuads(docId: String): Unit =
+    public suspend fun removeDocumentQuads(docId: DocId): Unit =
         withContext(sqliteDispatcher) {
             pendingUpdates.update { it - docId }
             createTablesOnDispatcher(driver)
-            val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId)}'"
+            val sql = "DELETE FROM ld_quads WHERE doc_id = '${esc(docId.value)}'"
             driver.execute(identifier = null, sql = sql, parameters = 0)
         }
+
+    public suspend fun removeDocumentQuads(docId: String): Unit =
+        removeDocumentQuads(docId.toDocId())
 
     // -- Graph Query Methods --
 
@@ -353,24 +367,30 @@ public class QuadStoreProjection(
      * @param docId the document identifier
      * @return all quads for the specified document
      */
-    public suspend fun quadsForDocument(docId: String): List<Quad> {
+    public suspend fun quadsForDocument(docId: DocId): List<Quad> {
         flush()
         return withContext(sqliteDispatcher) {
             quadsForDocumentOnDispatcher(docId)
         }
     }
 
-    internal fun quadsForDocumentOnDispatcher(docId: String): List<Quad> {
+    public suspend fun quadsForDocument(docId: String): List<Quad> =
+        quadsForDocument(docId.toDocId())
+
+    internal fun quadsForDocumentOnDispatcher(docId: DocId): List<Quad> {
         return queryQuadsOnDispatcher(
             sql =
                 """
                 SELECT doc_id, subject, predicate, object, graph
                 FROM ld_quads
-                WHERE doc_id = '${esc(docId)}'
+                WHERE doc_id = '${esc(docId.value)}'
             """
                     .trimIndent(),
         )
     }
+
+    internal fun quadsForDocumentOnDispatcher(docId: String): List<Quad> =
+        quadsForDocumentOnDispatcher(docId.toDocId())
 
     /**
      * Rebuild the Quad Store from a set of authoritative document states. Clears the existing store
@@ -395,7 +415,7 @@ public class QuadStoreProjection(
                 val sql =
                     """
                     INSERT OR REPLACE INTO ld_quads (doc_id, subject, predicate, object, graph, lamport)
-                    VALUES ('${esc(doc.docId)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
+                    VALUES ('${esc(doc.docId.value)}', '${esc(quad.subject)}', '${esc(quad.predicate)}', '${esc(quad.obj)}', '${esc(quad.graph)}', 0)
                 """
                         .trimIndent()
                 driver.execute(identifier = null, sql = sql, parameters = 0)
@@ -446,6 +466,6 @@ public class QuadStoreProjection(
 /** Authoritative document quads for rebuilding the Quad Store. */
 @Serializable
 public data class DocumentQuads(
-    public val docId: String,
+    public val docId: DocId,
     public val quads: List<Quad>,
 )

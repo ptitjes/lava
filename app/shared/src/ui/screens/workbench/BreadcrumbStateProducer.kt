@@ -28,14 +28,14 @@ public class BreadcrumbStateProducer(
             val segments = mutableListOf<BreadcrumbSegment>()
             val currentRoot = activeRootId
             if (currentRoot != null) {
-                val rootItem = roots.firstOrNull { it.rootId == currentRoot }
+                val rootItem = roots.firstOrNull { it.rootId.value == currentRoot }
                 val rootTitle = rootItem?.name ?: currentRoot
                 val rootSiblings = roots.map { r ->
                     BreadcrumbSibling(
-                        id = r.rootId,
+                        id = r.rootId.value,
                         title = r.name,
-                        rootId = r.rootId,
-                        isSelected = r.rootId == currentRoot,
+                        rootId = r.rootId.value,
+                        isSelected = r.rootId.value == currentRoot,
                     )
                 }
                 segments.add(

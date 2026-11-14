@@ -1,6 +1,13 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toDocTypeId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.TreeReplicator
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
@@ -472,8 +479,8 @@ val P2PTreeReplicationTest by testSuite {
                 val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
                 val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
 
-                wsA.treeStore.createRoot("Team Workspace", rootId = "team-root")
-                wsB.treeStore.createRoot("Team Workspace", rootId = "team-root")
+                wsA.treeStore.createRoot("Team Workspace", rootId = RootId("team-root"))
+                wsB.treeStore.createRoot("Team Workspace", rootId = RootId("team-root"))
                 val rootA = requireNotNull(wsA.treeStore.getInternalRootForTesting("team-root"))
                 val rootB = requireNotNull(wsB.treeStore.getInternalRootForTesting("team-root"))
 
@@ -486,7 +493,7 @@ val P2PTreeReplicationTest by testSuite {
                 wireFakeRooms(roomA, roomB, replicatorA.channelId, scope)
 
                 // Root A creates a folder
-                val folderA = wsA.treeStore.createFolder("team-root", "Shared Docs", sortOrder = 0.0)
+                val folderA = wsA.treeStore.createFolder(RootId("team-root"), "Shared Docs", sortOrder = 0.0)
 
                 // Root B observes the replicated folder
                 until(15.seconds) { rootB.tree.contains(folderA.nodeId) }
@@ -494,7 +501,7 @@ val P2PTreeReplicationTest by testSuite {
                 assertTrue(childrenB.any { it.name == "Shared Docs" })
 
                 // Root B renames the folder
-                wsB.treeStore.renameNode("team-root", folderA.nodeId, "Archived Docs")
+                wsB.treeStore.renameNode(RootId("team-root"), folderA.nodeId, "Archived Docs")
 
                 // Root A observes the rename
                 until(15.seconds) { rootA.listChildren().any { it.name == "Archived Docs" } }
