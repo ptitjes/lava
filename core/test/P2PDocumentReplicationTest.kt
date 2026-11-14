@@ -77,8 +77,8 @@ val P2PDocumentReplicationTest by testSuite {
                 }
 
                 // Verify that Peer B converges to have "Hello"
-                until(15.seconds) { docB.currentRope.text() == "Hello" }
-                assertEquals("Hello", docB.currentRope.text())
+                until(15.seconds) { docB.currentView.text() == "Hello" }
+                assertEquals("Hello", docB.currentView.text())
 
                 // Verify that roomA broadcasted QuiltMessage.Delta frames
                 until(15.seconds) {
@@ -115,8 +115,8 @@ val P2PDocumentReplicationTest by testSuite {
                 // Peer A deletes character at index 1 ("Hllo")
                 docA.edit { delete(1..1) }
 
-                until(15.seconds) { docB.currentRope.text() == "Hllo" }
-                assertEquals("Hllo", docB.currentRope.text())
+                until(15.seconds) { docB.currentView.text() == "Hllo" }
+                assertEquals("Hllo", docB.currentView.text())
 
                 repA.close()
                 repB.close()
@@ -195,14 +195,14 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // Verify that seq 2 is causally buffered: Peer B does NOT yet have "AB"
                 delay(100)
-                assertTrue(docB.currentRope.text() != "AB", "Out-of-order delta must be causally buffered")
+                assertTrue(docB.currentView.text() != "AB", "Out-of-order delta must be causally buffered")
 
                 // Now deliver seq 1 to Peer B (fills gap)
                 roomB.channelOrNull(repB.channelId)?.deliver(PeerId("peer-a"), seq1Bytes)
 
                 // Peer B must now process buffered seq 2 and converge to "AB"
-                until(15.seconds) { docB.currentRope.text() == "AB" }
-                assertEquals("AB", docB.currentRope.text())
+                until(15.seconds) { docB.currentView.text() == "AB" }
+                assertEquals("AB", docB.currentView.text())
 
                 repA.close()
                 repB.close()
@@ -239,7 +239,7 @@ val P2PDocumentReplicationTest by testSuite {
                 for (ch in "Lava CRDT") {
                     docA.edit { insert(length, ch.toString()) }
                 }
-                until(15.seconds) { docB.currentRope.text() == "Lava CRDT" }
+                until(15.seconds) { docB.currentView.text() == "Lava CRDT" }
                 delay(50)
 
                 // Enable partition (drop frames)
@@ -255,8 +255,8 @@ val P2PDocumentReplicationTest by testSuite {
 
                 // During partition, neither peer sees the other's edit
                 delay(100)
-                assertEquals("Lava CRDT Engine", docA.currentRope.text())
-                assertEquals("Lava CRDT Protocol", docB.currentRope.text())
+                assertEquals("Lava CRDT Engine", docA.currentView.text())
+                assertEquals("Lava CRDT Protocol", docB.currentView.text())
 
                 // Heal the partition
                 partitionActive.store(false)
@@ -266,13 +266,13 @@ val P2PDocumentReplicationTest by testSuite {
                 repB.broadcastFullState()
 
                 until(5.seconds) {
-                    docA.currentRope.text() == docB.currentRope.text()
+                    docA.currentView.text() == docB.currentView.text()
                 }
 
-                assertEquals(docA.currentRope.text(), docB.currentRope.text())
-                assertTrue(docA.currentRope.text().contains("Lava CRDT"))
-                assertTrue(docA.currentRope.text().contains("Engine"))
-                assertTrue(docA.currentRope.text().contains("Protocol"))
+                assertEquals(docA.currentView.text(), docB.currentView.text())
+                assertTrue(docA.currentView.text().contains("Lava CRDT"))
+                assertTrue(docA.currentView.text().contains("Engine"))
+                assertTrue(docA.currentView.text().contains("Protocol"))
 
                 repA.close()
                 repB.close()
@@ -314,8 +314,8 @@ val P2PDocumentReplicationTest by testSuite {
                 }
 
                 // Peer B observes the replicated content
-                until(15.seconds) { docB.currentRope.text() == "Live collaboration" }
-                assertEquals("Live collaboration", docB.currentRope.text())
+                until(15.seconds) { docB.currentView.text() == "Live collaboration" }
+                assertEquals("Live collaboration", docB.currentView.text())
 
                 // Peer B appends text
                 for (ch in " works!") {
@@ -323,8 +323,8 @@ val P2PDocumentReplicationTest by testSuite {
                 }
 
                 // Peer A observes the remote edit
-                until(15.seconds) { docA.currentRope.text() == "Live collaboration works!" }
-                assertEquals("Live collaboration works!", docA.currentRope.text())
+                until(15.seconds) { docA.currentView.text() == "Live collaboration works!" }
+                assertEquals("Live collaboration works!", docA.currentView.text())
 
                 handleA.release()
                 handleB.release()
@@ -348,7 +348,7 @@ val P2PDocumentReplicationTest by testSuite {
             val deserialized = TextCrdt.decode(cborBytes)
 
             assertEquals(doc.currentState, deserialized)
-            assertEquals(doc.currentRope.text(), deserialized.text())
+            assertEquals(doc.currentView.text(), deserialized.text())
         }
     }
 }

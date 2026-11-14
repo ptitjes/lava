@@ -46,7 +46,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
     Document<RichTextCrdt<Block, Span>, RichTextRope<Block, Span>, RichTextEditor<Block, Span>>(
         replicaId = replicaId,
         initialState = initialState,
-        initialRope = BTreeRichTextRope.fromCrdt(initialState, defaultBlockAttributes),
+        initialView = BTreeRichTextRope.fromCrdt(initialState, defaultBlockAttributes),
         initialLamportClock = initialLamportClock,
         clock = clock,
     ) {
@@ -67,9 +67,9 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         UndoManager()
 
     private val currentBTreeRope: BTreeRichTextRope<Block, Span>
-        get() = currentRope as BTreeRichTextRope<Block, Span>
+        get() = currentView as BTreeRichTextRope<Block, Span>
 
-    override fun rebuildRope(newState: RichTextCrdt<Block, Span>): RichTextRope<Block, Span> =
+    override fun rebuildView(newState: RichTextCrdt<Block, Span>): RichTextRope<Block, Span> =
         BTreeRichTextRope.fromCrdt(newState, defaultBlockAttributes)
 
     override fun createTransaction(
@@ -108,7 +108,7 @@ public class RichText<Block : Quilted<Block>, Span : Quilted<Span>>(
         override fun applyTransaction() {
             this@RichText.updateLocalState(
                 newState = workingState,
-                newRope = workingRope,
+                newView = workingRope,
                 patch =
                     Patch(
                         RichTextCrdt(

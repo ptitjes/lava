@@ -62,16 +62,16 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             doc.edit(coalesce = false) {
                 toggleStyle(6..<15, MdSpanStyle.Bold)
             }
-            assertEquals(1, doc.currentRope.spans.size)
-            assertEquals(6, doc.currentRope.spans[0].start)
-            assertEquals(15, doc.currentRope.spans[0].end)
-            assertEquals(MdSpanStyle.Bold, doc.currentRope.spans[0].payload.style)
+            assertEquals(1, doc.currentView.spans.size)
+            assertEquals(6, doc.currentView.spans[0].start)
+            assertEquals(15, doc.currentView.spans[0].end)
+            assertEquals(MdSpanStyle.Bold, doc.currentView.spans[0].payload.style)
 
             // Toggle Bold on middle "ve " (9..<12) -> unformats middle, leaving prefix 6..<9 and suffix 12..<15
             doc.edit(coalesce = false) {
                 toggleStyle(9..<12, MdSpanStyle.Bold)
             }
-            val boldSpansAfterSplit = doc.currentRope.spans.filter { it.payload.style == MdSpanStyle.Bold }.sortedBy { it.start }
+            val boldSpansAfterSplit = doc.currentView.spans.filter { it.payload.style == MdSpanStyle.Bold }.sortedBy { it.start }
             assertEquals(2, boldSpansAfterSplit.size)
             assertEquals(6, boldSpansAfterSplit[0].start)
             assertEquals(9, boldSpansAfterSplit[0].end)
@@ -80,21 +80,21 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
 
             // Single undo restores the unified 6..<15 Bold span
             assertTrue(doc.undo())
-            assertEquals(1, doc.currentRope.spans.size)
-            assertEquals(6, doc.currentRope.spans[0].start)
-            assertEquals(15, doc.currentRope.spans[0].end)
+            assertEquals(1, doc.currentView.spans.size)
+            assertEquals(6, doc.currentView.spans[0].start)
+            assertEquals(15, doc.currentView.spans[0].end)
 
             // Redo re-applies the split
             assertTrue(doc.redo())
-            assertEquals(2, doc.currentRope.spans.size)
+            assertEquals(2, doc.currentView.spans.size)
 
             // Toggle Bold across 6..<15 (which is not completely covered) -> merges both spans into one unified span 6..<15
             doc.edit(coalesce = false) {
                 toggleStyle(6..<15, MdSpanStyle.Bold)
             }
-            assertEquals(1, doc.currentRope.spans.size)
-            assertEquals(6, doc.currentRope.spans[0].start)
-            assertEquals(15, doc.currentRope.spans[0].end)
+            assertEquals(1, doc.currentView.spans.size)
+            assertEquals(6, doc.currentView.spans[0].start)
+            assertEquals(15, doc.currentView.spans[0].end)
         }
 
         test("setLink, updateLink, removeLink, and clearFormatting work atomically.") {
@@ -107,7 +107,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             val linkSpanId = doc.edit(coalesce = false) {
                 setLink(6..<10, "https://lava.dev", "Lava")
             }
-            val linkSpan = doc.currentRope.spanById(linkSpanId)
+            val linkSpan = doc.currentView.spanById(linkSpanId)
             assertNotNull(linkSpan)
             assertEquals(6, linkSpan.start)
             assertEquals(10, linkSpan.end)
@@ -117,25 +117,25 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             doc.edit(coalesce = false) {
                 updateLink(linkSpanId, "https://lava.dev/v2", "Lava v2")
             }
-            assertEquals(MdSpanStyle.Link("https://lava.dev/v2", "Lava v2"), doc.currentRope.spanById(linkSpanId)?.payload?.style)
+            assertEquals(MdSpanStyle.Link("https://lava.dev/v2", "Lava v2"), doc.currentView.spanById(linkSpanId)?.payload?.style)
 
             // Clear formatting on "here" (6..<10) removes link and splits Bold around 6..<10
             doc.edit(coalesce = false) {
                 clearFormatting(6..<10)
             }
-            assertTrue(doc.currentRope.spansIn(6..<10).isEmpty())
-            assertEquals(2, doc.currentRope.spans.size)
+            assertTrue(doc.currentView.spansIn(6..<10).isEmpty())
+            assertEquals(2, doc.currentView.spans.size)
 
             // Undo restores both the Link and the full Bold span
             assertTrue(doc.undo())
-            assertNotNull(doc.currentRope.spanById(linkSpanId))
-            assertEquals(1, doc.currentRope.spans.count { it.payload.style == MdSpanStyle.Bold })
+            assertNotNull(doc.currentView.spanById(linkSpanId))
+            assertEquals(1, doc.currentView.spans.count { it.payload.style == MdSpanStyle.Bold })
 
             // removeLink by spanId
             doc.edit(coalesce = false) {
                 removeLink(linkSpanId)
             }
-            assertEquals(null, doc.currentRope.spanById(linkSpanId))
+            assertEquals(null, doc.currentView.spanById(linkSpanId))
         }
     }
 
@@ -145,17 +145,17 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             doc.edit(coalesce = false) {
                 insert(0, "Title")
             }
-            val headId = doc.currentRope.blocks.first().id
+            val headId = doc.currentView.blocks.first().id
             doc.edit(coalesce = false) {
                 toggleHeading(headId, 2)
             }
-            assertEquals(MdBlockKind.Heading(2), doc.currentRope.blockById(headId)?.attributes?.kind)
+            assertEquals(MdBlockKind.Heading(2), doc.currentView.blockById(headId)?.attributes?.kind)
 
             // Toggle same heading level resets to Paragraph
             doc.edit(coalesce = false) {
                 toggleHeading(headId, 2)
             }
-            assertEquals(MdBlockKind.Paragraph, doc.currentRope.blockById(headId)?.attributes?.kind)
+            assertEquals(MdBlockKind.Paragraph, doc.currentView.blockById(headId)?.attributes?.kind)
 
             // Create 3 paragraphs in a single multi-block ListItem sharing WrapperId w1
             var b1: BlockId = headId
@@ -169,7 +169,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
                 insert(length, "Continuation 2")
             }
 
-            val initialProj = WrapperProjection.project(doc.currentRope.blocks.map { it.attributes })
+            val initialProj = WrapperProjection.project(doc.currentView.blocks.map { it.attributes })
             assertTrue(initialProj[0].opensContainerAt(0))
             assertTrue(initialProj[1].continuesContainerAt(0))
             assertTrue(initialProj[2].continuesContainerAt(0))
@@ -178,7 +178,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             doc.edit(coalesce = false) {
                 toggleTaskChecked(headId)
             }
-            val listItem0 = doc.currentRope.blockById(headId)?.attributes?.wrappers?.firstOrNull() as? MdBlockWrapper.ListItem
+            val listItem0 = doc.currentView.blockById(headId)?.attributes?.wrappers?.firstOrNull() as? MdBlockWrapper.ListItem
             assertEquals(true, listItem0?.checked)
 
             // Outdent middle block b1 -> b1 unwraps, and trailing b2 is rebound to a fresh WrapperId!
@@ -186,14 +186,14 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             doc.edit(coalesce = false) {
                 outdentBlock(b1)
             }
-            assertTrue(doc.currentRope.blockById(b1)!!.attributes.wrappers.isEmpty())
-            val b2Wrapper = doc.currentRope.blockById(b2)!!.attributes.wrappers.single() as MdBlockWrapper.ListItem
+            assertTrue(doc.currentView.blockById(b1)!!.attributes.wrappers.isEmpty())
+            val b2Wrapper = doc.currentView.blockById(b2)!!.attributes.wrappers.single() as MdBlockWrapper.ListItem
             assertNotEquals(originalW1, b2Wrapper.id)
 
             // Undo restores b1's wrapper AND b2's original WrapperId in one step
             assertTrue(doc.undo())
-            assertEquals(originalW1, doc.currentRope.blockById(b1)!!.attributes.wrappers.single().id)
-            assertEquals(originalW1, doc.currentRope.blockById(b2)!!.attributes.wrappers.single().id)
+            assertEquals(originalW1, doc.currentView.blockById(b1)!!.attributes.wrappers.single().id)
+            assertEquals(originalW1, doc.currentView.blockById(b2)!!.attributes.wrappers.single().id)
         }
 
         test("3-peer concurrent formatting and block mutations converge deterministically.") {
@@ -207,7 +207,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             peerB.piece(peerA.currentState)
             peerC.piece(peerA.currentState)
 
-            val headId = peerA.currentRope.blocks.first().id
+            val headId = peerA.currentView.blocks.first().id
 
             // Peer A bolds "collaborative" (7..<20) and sets Heading 1
             peerA.edit(coalesce = false) {
@@ -235,15 +235,15 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             peerC.piece(peerA.currentState)
             peerC.piece(peerB.currentState)
 
-            assertEquals(peerA.currentRope.text(), peerB.currentRope.text())
-            assertEquals(peerB.currentRope.text(), peerC.currentRope.text())
-            assertEquals(peerA.currentRope.blocks, peerB.currentRope.blocks)
-            assertEquals(peerB.currentRope.blocks, peerC.currentRope.blocks)
-            assertEquals(peerA.currentRope.spans, peerB.currentRope.spans)
-            assertEquals(peerB.currentRope.spans, peerC.currentRope.spans)
+            assertEquals(peerA.currentView.text(), peerB.currentView.text())
+            assertEquals(peerB.currentView.text(), peerC.currentView.text())
+            assertEquals(peerA.currentView.blocks, peerB.currentView.blocks)
+            assertEquals(peerB.currentView.blocks, peerC.currentView.blocks)
+            assertEquals(peerA.currentView.spans, peerB.currentView.spans)
+            assertEquals(peerB.currentView.spans, peerC.currentView.spans)
             // BlockKind from Peer A and wrapper from Peer B/C both survive via independent LWWRegisters
-            assertEquals(MdBlockKind.Heading(1), peerA.currentRope.blockById(headId)?.attributes?.kind)
-            assertTrue(peerA.currentRope.blockById(headId)!!.attributes.wrappers.isNotEmpty())
+            assertEquals(MdBlockKind.Heading(1), peerA.currentView.blockById(headId)?.attributes?.kind)
+            assertTrue(peerA.currentView.blockById(headId)!!.attributes.wrappers.isNotEmpty())
         }
 
         test("Markdown block splits and paste operations preserve wrapper continuity across list items, blockquotes, and callouts.") {
@@ -259,9 +259,9 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             """.trimIndent()
 
             val parsed = MarkdownCodec.parse("peer-paste", markdown)
-            assertEquals(3, parsed.currentRope.blocks.size)
+            assertEquals(3, parsed.currentView.blocks.size)
 
-            val proj = WrapperProjection.project(parsed.currentRope.blocks.map { it.attributes })
+            val proj = WrapperProjection.project(parsed.currentView.blocks.map { it.attributes })
             // Block 0: opens callout(0), item1(1)
             assertTrue(proj[0].opensContainerAt(0))
             assertTrue(proj[0].opensContainerAt(1))
@@ -275,7 +275,7 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
             assertTrue(proj[2].opensContainerAt(1))
 
             // 2. Perform a split on Block 1 to insert a middle paragraph in Item 1
-            val b1 = parsed.currentRope.blocks[1]
+            val b1 = parsed.currentView.blocks[1]
             val wItemFresh = WrapperId("item-fresh")
             val newWrappers = listOf(
                 b1.attributes.wrappers[0],
@@ -285,12 +285,12 @@ val MdRichTextSchemaAndMutationsTest by testSuite {
                 splitBlock(b1.charRange.first + 3, MdBlock.paragraph(wrappers = newWrappers))
             }
 
-            assertEquals(4, parsed.currentRope.blocks.size)
+            assertEquals(4, parsed.currentView.blocks.size)
             // Block 0: item1
             // Block 1: item1
             // Block 2: itemFresh
             // Block 3: item2
-            val projAfterSplit = WrapperProjection.project(parsed.currentRope.blocks.map { it.attributes })
+            val projAfterSplit = WrapperProjection.project(parsed.currentView.blocks.map { it.attributes })
             assertTrue(projAfterSplit[0].opensContainerAt(1))
             assertTrue(projAfterSplit[1].continuesContainerAt(1))
             assertTrue(projAfterSplit[2].opensContainerAt(1))

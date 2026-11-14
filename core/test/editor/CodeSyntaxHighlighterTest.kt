@@ -122,7 +122,7 @@ val CodeSyntaxHighlighterTest by testSuite {
                 insert(0, "val answer = 42")
             }
             val provider = SyntaxHighlightingTextStyleProvider("kotlin")
-            val runs = provider.provideStyledRuns(doc.currentRope, doc.currentRope.blocks.first())
+            val runs = provider.provideStyledRuns(doc.currentView, doc.currentView.blocks.first())
             assertTrue(runs.syntaxTokens.any { it.category == SyntaxTokenCategory.Keyword })
             assertTrue(runs.syntaxTokens.any { it.category == SyntaxTokenCategory.NumberLiteral })
         }

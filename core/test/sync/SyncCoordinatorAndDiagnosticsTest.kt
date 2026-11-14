@@ -88,7 +88,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 // Peer B observes convergence
                 withClue("Peer B receives edit via reactive DocumentReplicationService") {
                     until(10.seconds) {
-                        (leaseB.document.currentRope as TextRope<*>).text() == "Collaborative Reactive Content"
+                        (leaseB.document.currentView as TextRope<*>).text() == "Collaborative Reactive Content"
                     }
                 }
 

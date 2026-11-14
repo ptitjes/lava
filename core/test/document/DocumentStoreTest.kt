@@ -1,16 +1,16 @@
 package io.github.ptitjes.lava.core.document
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.kotest.assertions.nondeterministic.until
+import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.text.TextCrdt
-import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.test.assertEquals
@@ -180,7 +180,7 @@ val DocumentStoreTest by testSuite {
             }
 
             // In-memory rope is immediately updated on the keystroke path
-            assertEquals("Immediate In-Memory Text", textDoc.currentRope.text())
+            assertEquals("Immediate In-Memory Text", textDoc.currentView.text())
 
             // At this exact moment, disk write has NOT occurred yet because of debounce
             val immediateDiskBytes = store.read(DurableStoreKeys.docText("async-type-doc"))
@@ -220,7 +220,7 @@ val DocumentStoreTest by testSuite {
             }
 
             // In-memory state is complete immediately
-            assertEquals("Char1 Char2 Char3 Char4 Char5 ", textDoc.currentRope.text())
+            assertEquals("Char1 Char2 Char3 Char4 Char5 ", textDoc.currentView.text())
 
             // Wait for trailing debounce edge
             until(2.seconds) { events.isNotEmpty() }
@@ -345,7 +345,7 @@ val DocumentStoreTest by testSuite {
 
             // Delete the entity span
             mdldDoc.edit<Unit> {
-                delete(0..<mdldDoc.currentRope.length)
+                delete(0..<mdldDoc.currentView.length)
                 insert(0, "Plain text only")
             }
 
@@ -385,7 +385,7 @@ val DocumentStoreTest by testSuite {
                 val mdDoc1 = lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText
                 val controller = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDoc1)
                 controller.pasteMarkdown("# Title\n\nSome **bold** markdown").join()
-                val textBeforeClose = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc1.currentRope)
+                val textBeforeClose = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc1.currentView)
                 assertTrue(textBeforeClose.contains("Title"), "Before close expected Title in: $textBeforeClose")
                 controller.close()
 
@@ -398,7 +398,7 @@ val DocumentStoreTest by testSuite {
                 val lease2 = docStore2.acquireLease("doc-md-paste", DocTypeIds.MARKDOWN)
                 @Suppress("UNCHECKED_CAST")
                 val mdDoc2 = lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText
-                val serialized = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc2.currentRope)
+                val serialized = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc2.currentView)
                 assertTrue(serialized.contains("Title"), "Expected Title in: $serialized")
                 assertTrue(serialized.contains("**bold**"), "Expected **bold** in: $serialized")
 

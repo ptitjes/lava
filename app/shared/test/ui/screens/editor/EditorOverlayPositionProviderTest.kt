@@ -175,7 +175,7 @@ val EditorOverlayPositionProviderTest by testSuite {
                     insert(0, "Hello world\n\nThird line")
                 }
             }
-            val rope = doc.rope.value
+            val rope = doc.view.value
             val block0 = rope.blockByIndex(0)
             val block1 = rope.blockByIndex(1)
             val block2 = rope.blockByIndex(2)

@@ -224,21 +224,21 @@ val TextCrdtTest by testSuite {
             val session = Text(ReplicaId("peer-a"))
             session.edit { insert(0, "Helo") }
             session.flushActiveGroup()
-            assertEquals("Helo", session.currentRope.text())
+            assertEquals("Helo", session.currentView.text())
 
             // Correct typo: insert 'l' at index 3
             session.edit { insert(3, "l") }
-            assertEquals("Hello", session.currentRope.text())
+            assertEquals("Hello", session.currentView.text())
 
             // Undo typing 'l'
             val undoRes = session.undo()
             assertTrue(undoRes)
-            assertEquals("Helo", session.currentRope.text())
+            assertEquals("Helo", session.currentView.text())
 
             // Redo typing 'l'
             val redoRes = session.redo()
             assertTrue(redoRes)
-            assertEquals("Hello", session.currentRope.text())
+            assertEquals("Hello", session.currentView.text())
         }
 
         test("Undoing deletion restores character.") {
@@ -247,10 +247,10 @@ val TextCrdtTest by testSuite {
             session.flushActiveGroup()
 
             session.edit { delete(5..5) } // remove space
-            assertEquals("HelloWorld", session.currentRope.text())
+            assertEquals("HelloWorld", session.currentView.text())
 
             session.undo()
-            assertEquals("Hello World", session.currentRope.text())
+            assertEquals("Hello World", session.currentView.text())
         }
 
         test("750ms Keystroke coalescing groups contiguous typing.") {
@@ -265,22 +265,22 @@ val TextCrdtTest by testSuite {
 
             // All 3 keystrokes coalesce into 1 undo group
             assertEquals(1, session.undoStackDepth())
-            assertEquals("abc", session.currentRope.text())
+            assertEquals("abc", session.currentView.text())
 
             session.undo()
-            assertEquals("", session.currentRope.text())
+            assertEquals("", session.currentView.text())
 
             session.redo()
-            assertEquals("abc", session.currentRope.text())
+            assertEquals("abc", session.currentView.text())
 
             // Now wait > 750ms
             fakeTime += 800L
             session.edit { insert(3, "d") }
             assertEquals(2, session.undoStackDepth())
-            assertEquals("abcd", session.currentRope.text())
+            assertEquals("abcd", session.currentView.text())
 
             session.undo()
-            assertEquals("abc", session.currentRope.text())
+            assertEquals("abc", session.currentView.text())
         }
 
         test("edit(coalesce = false) batches multiple operations into a single atomic undo group.") {
@@ -291,14 +291,14 @@ val TextCrdtTest by testSuite {
                 delete(0..<5)
             }
 
-            assertEquals(" Second", session.currentRope.text())
+            assertEquals(" Second", session.currentView.text())
             assertEquals(1, session.undoStackDepth())
 
             session.undo()
-            assertEquals("", session.currentRope.text())
+            assertEquals("", session.currentView.text())
 
             session.redo()
-            assertEquals(" Second", session.currentRope.text())
+            assertEquals(" Second", session.currentView.text())
         }
 
         test("Multi-peer concurrent editing and selective undo.") {
@@ -314,29 +314,29 @@ val TextCrdtTest by testSuite {
 
             // Peer B deletes "ll" at index 2..4
             docB.edit(coalesce = false) { delete(2..<4) }
-            assertEquals("heo", docB.currentRope.text())
+            assertEquals("heo", docB.currentView.text())
             docB.flushActiveGroup()
 
             // Concurrently, Peer A types " world" at index 5
             docA.edit { insert(5, " world") }
-            assertEquals("hello world", docA.currentRope.text())
+            assertEquals("hello world", docA.currentView.text())
             docA.flushActiveGroup()
 
             // Merge B into A and A into B
             docA.piece(docB.currentState)
             docB.piece(docA.currentState)
 
-            assertEquals("heo world", docA.currentRope.text())
-            assertEquals("heo world", docB.currentRope.text())
+            assertEquals("heo world", docA.currentView.text())
+            assertEquals("heo world", docB.currentView.text())
 
             // Peer B undos their deletion -> "hello world"
             val undoB = docB.undo()
             assertTrue(undoB)
-            assertEquals("hello world", docB.currentRope.text())
+            assertEquals("hello world", docB.currentView.text())
 
             // Sync docB into docA
             docA.piece(docB.currentState)
-            assertEquals("hello world", docA.currentRope.text())
+            assertEquals("hello world", docA.currentView.text())
         }
 
         test("Concurrent multi-peer deletions require both peers to undo before reviving.") {
@@ -431,18 +431,18 @@ val TextCrdtTest by testSuite {
 
             // Delete "Unstable"
             session.edit(coalesce = false) { delete(6..<14) }
-            assertEquals("Stable", session.currentRope.text())
+            assertEquals("Stable", session.currentView.text())
             session.flushActiveGroup()
 
             // Uncompacted deletion is undoable
             val undoRes = session.undo()
             assertTrue(undoRes)
-            assertEquals("StableUnstable", session.currentRope.text())
+            assertEquals("StableUnstable", session.currentView.text())
 
             // Redo deletion
             val redoRes = session.redo()
             assertTrue(redoRes)
-            assertEquals("Stable", session.currentRope.text())
+            assertEquals("Stable", session.currentView.text())
         }
 
         test("Compacted peer and uncompacted peer satisfy commutativity, associativity, and idempotence.") {

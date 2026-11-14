@@ -9,8 +9,8 @@ import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.LavaKeyManagementService
 import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.document.text.Text
-import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.CrashSimulatedDurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -40,7 +40,7 @@ val CrashSimulationPersistenceTest by testSuite {
             // Verify initial save
             val loadedInitial = io.github.ptitjes.lava.core.storage.loadTextDocument(crashStore, "doc-1", "peer-a")
             assertNotNull(loadedInitial)
-            assertEquals("Initial stable content", loadedInitial.currentRope.text())
+            assertEquals("Initial stable content", loadedInitial.currentView.text())
 
             // Step 2: Attempt to save updated content with a simulated crash during write
             crashStore.failNextWrite(atByteOffset = 5)
@@ -223,7 +223,7 @@ val CrashSimulationPersistenceTest by testSuite {
                 doc.edit { insert(length, ch.toString()) }
             }
             doc.save(store, "doc-c")
-            assertEquals("Hello Universe!", doc.currentRope.text())
+            assertEquals("Hello Universe!", doc.currentView.text())
 
             // 3. Setup tree with superseded moves
             val f1 = root.createFolder("Folder 1")

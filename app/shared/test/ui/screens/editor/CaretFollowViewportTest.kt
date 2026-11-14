@@ -209,7 +209,7 @@ val CaretFollowViewportTest by testSuite {
                 waitForIdle()
 
                 // Move caret to block 30 first
-                val block30 = doc.currentRope.blockByIndex(30)
+                val block30 = doc.currentView.blockByIndex(30)
                 controller.setCollapsedCaret(block30.charRange.first)
                 waitForIdle()
 

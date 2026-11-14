@@ -529,13 +529,13 @@ val FragmentResolverTest by testSuite {
             }
 
             // Resolve by full IRI
-            val resolution = FragmentResolver.resolve(richText.currentRope, "http://example.org/World")
+            val resolution = FragmentResolver.resolve(richText.currentView, "http://example.org/World")
             assertNotNull(resolution)
             assertEquals(FragmentType.ENTITY_IRI, resolution.type)
             assertEquals("span-1", resolution.spanId)
 
             // Resolve by last path segment
-            val resolution2 = FragmentResolver.resolve(richText.currentRope, "World")
+            val resolution2 = FragmentResolver.resolve(richText.currentView, "World")
             assertNotNull(resolution2)
             assertEquals(FragmentType.ENTITY_IRI, resolution2.type)
         }
@@ -547,7 +547,7 @@ val FragmentResolverTest by testSuite {
                 insert(0, "# Introduction\nSome")
             }
 
-            val resolution = FragmentResolver.resolve(richText.currentRope, "introduction")
+            val resolution = FragmentResolver.resolve(richText.currentView, "introduction")
             assertNotNull(resolution)
             assertEquals(FragmentType.HEADING_SLUG, resolution.type)
             assertEquals("Introduction", resolution.label)
@@ -565,7 +565,7 @@ val FragmentResolverTest by testSuite {
             }
 
             // Resolve by span ID
-            val resolution = FragmentResolver.resolve(richText.currentRope, "custom-span-id")
+            val resolution = FragmentResolver.resolve(richText.currentView, "custom-span-id")
             assertNotNull(resolution)
             assertEquals(FragmentType.SPAN_ID, resolution.type)
             assertEquals("custom-span-id", resolution.spanId)
@@ -577,7 +577,7 @@ val FragmentResolverTest by testSuite {
                 insert(0, "Hi")
             }
 
-            val resolution = FragmentResolver.resolve(richText.currentRope, "nonexistent")
+            val resolution = FragmentResolver.resolve(richText.currentView, "nonexistent")
             assertNull(resolution)
         }
     }
@@ -592,7 +592,7 @@ val FragmentResolverTest by testSuite {
                 insert(0, "$heading\n$content")
             }
 
-            val resolution = FragmentResolver.resolve(richText.currentRope, "getting-started")
+            val resolution = FragmentResolver.resolve(richText.currentView, "getting-started")
             assertNotNull(resolution)
             assertEquals(FragmentType.HEADING_SLUG, resolution.type)
             assertEquals("Getting Started!", resolution.label)
@@ -611,7 +611,7 @@ val FragmentResolverTest by testSuite {
                 )
             }
 
-            val resolution = FragmentResolver.resolve(richText.currentRope, "my-concept")
+            val resolution = FragmentResolver.resolve(richText.currentView, "my-concept")
             assertNotNull(resolution)
             assertEquals(FragmentType.ENTITY_IRI, resolution.type)
             assertEquals("My Concept", resolution.label)
@@ -625,7 +625,7 @@ val QuadStoreEndToEndTest by testSuite {
         test("MD-LD annotations produce quads via parser and serializer.") {
             // Parse MD-LD text with class annotation (which produces rdf:type quads)
             val richText = MDLDCodec.parse("peer-test", "{.schema:Person}")
-            val quads = QuadExtractor.extractQuads(richText.currentRope, "doc-1")
+            val quads = QuadExtractor.extractQuads(richText.currentView, "doc-1")
 
             // Verify quads are extracted
             assertTrue(quads.isNotEmpty(), "Expected quads to be extracted from MD-LD annotations, got ${quads.size}")
@@ -634,7 +634,7 @@ val QuadStoreEndToEndTest by testSuite {
         test("empty entity span emits zero quads.") {
             // Empty document produces zero quads
             val emptyRichText = MDLDCodec.parse("peer-test", "")
-            val emptyQuads = QuadExtractor.extractQuads(emptyRichText.currentRope, "doc-1")
+            val emptyQuads = QuadExtractor.extractQuads(emptyRichText.currentView, "doc-1")
             assertEquals(0, emptyQuads.size, "Empty document should produce zero quads")
         }
 
@@ -735,20 +735,20 @@ val QuadStoreEndToEndTest by testSuite {
                 )
             }
 
-            val quadsWithEntity = QuadExtractor.extractQuads(rt.currentRope, "doc-1")
+            val quadsWithEntity = QuadExtractor.extractQuads(rt.currentView, "doc-1")
             assertTrue(quadsWithEntity.isNotEmpty())
-            assertEquals("Hello World!", rt.currentRope.text())
+            assertEquals("Hello World!", rt.currentView.text())
 
             // Undo the entity span
             assertTrue(rt.undo())
-            assertEquals("Hello World!", rt.currentRope.text())
-            val quadsAfterUndo = QuadExtractor.extractQuads(rt.currentRope, "doc-1")
+            assertEquals("Hello World!", rt.currentView.text())
+            val quadsAfterUndo = QuadExtractor.extractQuads(rt.currentView, "doc-1")
             assertEquals(0, quadsAfterUndo.size)
 
             // Redo restores entity span
             assertTrue(rt.redo())
-            assertEquals("Hello World!", rt.currentRope.text())
-            val quadsAfterRedo = QuadExtractor.extractQuads(rt.currentRope, "doc-1")
+            assertEquals("Hello World!", rt.currentView.text())
+            val quadsAfterRedo = QuadExtractor.extractQuads(rt.currentView, "doc-1")
             assertEquals(quadsWithEntity.size, quadsAfterRedo.size)
         }
     }

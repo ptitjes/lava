@@ -80,8 +80,8 @@ val DocumentNavigationFocusTest by testSuite {
                     keyUp(Key.X)
                 }
                 waitForIdle()
-                assertEquals("x", doc1.rope.value.text().lowercase())
-                assertEquals("", doc2.rope.value.text())
+                assertEquals("x", doc1.view.value.text().lowercase())
+                assertEquals("", doc2.view.value.text())
 
                 // Click Tab 2 in the tab bar
                 onNodeWithText("Document 2").performClick()
@@ -93,8 +93,8 @@ val DocumentNavigationFocusTest by testSuite {
                     keyUp(Key.Y)
                 }
                 waitForIdle()
-                assertEquals("y", doc2.rope.value.text().lowercase())
-                assertEquals("x", doc1.rope.value.text().lowercase())
+                assertEquals("y", doc2.view.value.text().lowercase())
+                assertEquals("x", doc1.view.value.text().lowercase())
 
                 // Switch back to Tab 1 in the tab bar
                 onNodeWithText("Document 1").performClick()
@@ -106,8 +106,8 @@ val DocumentNavigationFocusTest by testSuite {
                     keyUp(Key.Z)
                 }
                 waitForIdle()
-                assertEquals("xz", doc1.rope.value.text().lowercase())
-                assertEquals("y", doc2.rope.value.text().lowercase())
+                assertEquals("xz", doc1.view.value.text().lowercase())
+                assertEquals("y", doc2.view.value.text().lowercase())
             }
 
             ctrl1.close()

@@ -91,7 +91,7 @@ val TextEditorControllerTest by testSuite {
             assertEquals(6, ime1.offsetInBlock)
             assertEquals("nihon", ime1.composingText)
             // Underlying CRDT rope is untouched!
-            assertEquals("Hello World", peerB.currentRope.text())
+            assertEquals("Hello World", peerB.currentView.text())
 
             // Peer A concurrently inserts "Dear " at index 0 and merges into Peer B
             peerA.edit(coalesce = false) { insert(0, "Dear ") }
@@ -108,7 +108,7 @@ val TextEditorControllerTest by testSuite {
             // Commit IME composition "日本 "
             controllerB.commitImeText("日本 ")
             assertNull(controllerB.imeComposition.value)
-            assertEquals("Dear Hello 日本 World", peerB.currentRope.text())
+            assertEquals("Dear Hello 日本 World", peerB.currentView.text())
             assertEquals(14, controllerB.selection.value.focus.index)
 
             controllerB.close()
@@ -235,7 +235,7 @@ val TextEditorControllerTest by testSuite {
             controller.insertNewline()
             controller.pastePlainText("Pasted")
             assertNull(controller.cutSelection())
-            assertEquals("Read only text", doc.currentRope.text())
+            assertEquals("Read only text", doc.currentView.text())
 
             // Selection and Copy remain active in View mode
             controller.selectAll()

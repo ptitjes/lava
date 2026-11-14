@@ -39,8 +39,8 @@ val DocumentTest by testSuite {
             yield()
 
             assertEquals("", docA.state.value.text())
-            assertEquals("", docA.currentRope.text())
-            assertEquals(0, docA.currentRope.length)
+            assertEquals("", docA.currentView.text())
+            assertEquals(0, docA.currentView.length)
 
             // Local insert via transactional edit
             docA.edit {
@@ -49,27 +49,27 @@ val DocumentTest by testSuite {
             docA.flushActiveGroup()
 
             assertEquals("Hi", docA.state.value.text())
-            assertEquals("Hi", docA.rope.value.text())
-            assertEquals("Hi", docA.currentRope.text())
-            assertEquals(2, docA.currentRope.length)
+            assertEquals("Hi", docA.view.value.text())
+            assertEquals("Hi", docA.currentView.text())
+            assertEquals(2, docA.currentView.length)
 
             // Undo
             assertTrue(docA.undo())
             assertEquals("", docA.state.value.text())
-            assertEquals("", docA.rope.value.text())
+            assertEquals("", docA.view.value.text())
 
             // Redo
             assertTrue(docA.redo())
             assertEquals("Hi", docA.state.value.text())
-            assertEquals("Hi", docA.rope.value.text())
+            assertEquals("Hi", docA.view.value.text())
 
             // Remote edit merge via piece
             docB.edit {
                 insert(0, "Yo")
             }
             docA.piece(docB.currentState)
-            assertEquals(true, docA.currentRope.text().contains("Yo"))
-            assertEquals(docA.state.value.text(), docA.currentRope.text())
+            assertEquals(true, docA.currentView.text().contains("Yo"))
+            assertEquals(docA.state.value.text(), docA.currentView.text())
 
             yield()
 
@@ -84,13 +84,13 @@ val DocumentTest by testSuite {
             val doc = RichText<DummyPayload>("peer-rt")
 
             assertEquals("", doc.state.value.text())
-            assertEquals(0, doc.currentRope.length)
+            assertEquals(0, doc.currentView.length)
 
             doc.edit {
                 insert(0, "Hello")
             }
-            assertEquals("Hello", doc.currentRope.text())
-            assertEquals(5, doc.currentRope.length)
+            assertEquals("Hello", doc.currentView.text())
+            assertEquals(5, doc.currentView.length)
 
             doc.edit {
                 addSpan(
@@ -102,7 +102,7 @@ val DocumentTest by testSuite {
             }
 
             // Spans are queryable via SpanId and visible character coordinates only
-            val span = doc.currentRope.spanById(SpanId("span-1"))
+            val span = doc.currentView.spanById(SpanId("span-1"))
             assertEquals(0, span?.start)
             assertEquals(5, span?.end)
             assertEquals(DummyPayload("bold"), span?.payload)
@@ -112,19 +112,19 @@ val DocumentTest by testSuite {
                 updateSpan(SpanId("span-1"), DummyPayload("bold-italic"))
             }
             assertTrue(updated)
-            assertEquals(DummyPayload("bold-italic"), doc.currentRope.spanById(SpanId("span-1"))?.payload)
+            assertEquals(DummyPayload("bold-italic"), doc.currentView.spanById(SpanId("span-1"))?.payload)
 
             // Delete anchor pair
             val removed = doc.edit {
                 removeSpan(SpanId("span-1"))
             }
             assertTrue(removed)
-            assertEquals(null, doc.currentRope.spanById(SpanId("span-1")))
+            assertEquals(null, doc.currentView.spanById(SpanId("span-1")))
 
             // Undo restores the span
             assertTrue(doc.undo())
-            assertEquals(0, doc.currentRope.spanById(SpanId("span-1"))?.start)
-            assertEquals(5, doc.currentRope.spanById(SpanId("span-1"))?.end)
+            assertEquals(0, doc.currentView.spanById(SpanId("span-1"))?.start)
+            assertEquals(5, doc.currentView.spanById(SpanId("span-1"))?.end)
         }
 
         test("Transact and edit(coalesce = true/false) group multiple edits into a single atomic undo unit and single Patch emission.") {
@@ -142,15 +142,15 @@ val DocumentTest by testSuite {
             }
             yield()
 
-            assertEquals("First Second Third", doc.currentRope.text())
+            assertEquals("First Second Third", doc.currentView.text())
             assertEquals(1, doc.undoStackDepth())
             assertEquals(1, patches.size)
 
             assertTrue(doc.undo())
-            assertEquals("", doc.currentRope.text())
+            assertEquals("", doc.currentView.text())
 
             assertTrue(doc.redo())
-            assertEquals("First Second Third", doc.currentRope.text())
+            assertEquals("First Second Third", doc.currentView.text())
 
             job.cancel()
         }

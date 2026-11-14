@@ -22,7 +22,7 @@ import us.tractat.kuilt.crdt.ReplicaId
  *
  * Exposes visible character coordinates (`0..length`), 0-based
  * [io.github.ptitjes.lava.core.document.text.base.Position] `(line, column)`, and line-based
- * [io.github.ptitjes.lava.core.document.text.base.BlockRange]s via [currentRope], while
+ * [io.github.ptitjes.lava.core.document.text.base.BlockRange]s via [currentView], while
  * encapsulating [FugueId] in [TextCrdt].
  */
 public class Text(
@@ -34,7 +34,7 @@ public class Text(
     Document<TextCrdt, TextRope<Unit>, TextEditor<Unit>>(
         replicaId = replicaId,
         initialState = initialState,
-        initialRope = BTreeTextRope.fromFugue(initialState.fugue),
+        initialView = BTreeTextRope.fromFugue(initialState.fugue),
         initialLamportClock = initialLamportClock,
         clock = clock,
     ) {
@@ -48,9 +48,9 @@ public class Text(
     override val undoManager: UndoManager<TextUndoEntry, TextEditType> = UndoManager()
 
     private val currentBTreeRope: BTreeTextRope
-        get() = currentRope as BTreeTextRope
+        get() = currentView as BTreeTextRope
 
-    override fun rebuildRope(newState: TextCrdt): TextRope<Unit> =
+    override fun rebuildView(newState: TextCrdt): TextRope<Unit> =
         BTreeTextRope.fromFugue(newState.fugue)
 
     override fun createTransaction(
@@ -82,7 +82,7 @@ public class Text(
         override fun applyTransaction() {
             this@Text.updateLocalState(
                 newState = workingState,
-                newRope = workingRope,
+                newView = workingRope,
                 patch =
                     Patch(
                         TextCrdt(

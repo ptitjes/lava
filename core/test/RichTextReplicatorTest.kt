@@ -89,13 +89,13 @@ val RichTextReplicatorTest by testSuite {
                 }
 
                 until(5.seconds) {
-                    rtB.currentRope.text() == "Knowledge Graph" &&
-                        rtB.currentRope.spanById(SpanId("span-kg")) != null &&
-                        rtB.currentRope.blockByIndex(0).attributes.kind == MdBlockKind.Heading(1)
+                    rtB.currentView.text() == "Knowledge Graph" &&
+                        rtB.currentView.spanById(SpanId("span-kg")) != null &&
+                        rtB.currentView.blockByIndex(0).attributes.kind == MdBlockKind.Heading(1)
                 }
 
-                assertEquals("Knowledge Graph", rtB.currentRope.text())
-                val payloadB = rtB.currentRope.spanById(SpanId("span-kg"))?.payload
+                assertEquals("Knowledge Graph", rtB.currentView.text())
+                val payloadB = rtB.currentView.spanById(SpanId("span-kg"))?.payload
                 assertNotNull(payloadB)
                 assertEquals("http://example.org/KnowledgeGraph", payloadB.iri)
                 assertEquals(setOf("schema:Dataset"), payloadB.classes)
@@ -113,9 +113,9 @@ val RichTextReplicatorTest by testSuite {
                     insert(length, "!")
                 }
 
-                until(5.seconds) { rtA.currentRope.text() == "Knowledge Graph!" && rtA.currentRope.spanById(SpanId("span-kg"))?.payload?.classes?.contains("schema:Semilattice") == true }
+                until(5.seconds) { rtA.currentView.text() == "Knowledge Graph!" && rtA.currentView.spanById(SpanId("span-kg"))?.payload?.classes?.contains("schema:Semilattice") == true }
 
-                assertEquals(rtA.currentRope.text(), rtB.currentRope.text())
+                assertEquals(rtA.currentView.text(), rtB.currentView.text())
                 assertEquals(rtA.currentState, rtB.currentState)
 
                 repA.close()

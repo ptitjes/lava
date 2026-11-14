@@ -2,9 +2,9 @@ package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.Document
+import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.document.text.TextEditor
 import io.github.ptitjes.lava.core.document.text.TextRope
-import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.CursorPosition
@@ -244,7 +244,7 @@ val EphemeralPresenceChannelsTest by testSuite {
                 insert(0, "H")
             }
             doc.edit { insert(1, "i") }
-            assertEquals("Hi", doc.currentRope.text())
+            assertEquals("Hi", doc.currentView.text())
 
             handle.release()
             documentStore.close()

@@ -56,9 +56,9 @@ val RopeScaleBenchmarkTest by testSuite {
         textDoc.edit(coalesce = false) {
             insert(0, chunk)
         }
-        assertEquals(11000, textDoc.currentRope.length)
+        assertEquals(11000, textDoc.currentView.length)
 
-        val rope = textDoc.currentRope as BTreeTextRope
+        val rope = textDoc.currentView as BTreeTextRope
         val idAtMid = rope.idAtCharIndex(5500)
 
         // Warm up JIT
@@ -93,7 +93,7 @@ val RopeScaleBenchmarkTest by testSuite {
                 insert(0, largeContent)
             }
         }
-        assertEquals(501, richText.currentRope.lineCount)
+        assertEquals(501, richText.currentView.lineCount)
         assertTrue(
             insertDuration.inWholeMilliseconds < 1000,
             "Inserting 500 lines took ${insertDuration.inWholeMilliseconds}ms",
@@ -109,7 +109,7 @@ val RopeScaleBenchmarkTest by testSuite {
                 }
             }
         }
-        assertEquals(50, richText.currentRope.spans.size)
+        assertEquals(50, richText.currentView.spans.size)
         assertTrue(
             spanDuration.inWholeMilliseconds < 1000,
             "Adding 50 spans took ${spanDuration.inWholeMilliseconds}ms",
@@ -118,8 +118,8 @@ val RopeScaleBenchmarkTest by testSuite {
         // Query spans at multiple positions
         val queryDuration = measureTime {
             repeat(1000) { i ->
-                val pos = (i * 13) % richText.currentRope.length
-                richText.currentRope.spansAt(pos)
+                val pos = (i * 13) % richText.currentView.length
+                richText.currentView.spansAt(pos)
             }
         }
         assertTrue(
@@ -129,13 +129,13 @@ val RopeScaleBenchmarkTest by testSuite {
 
         // Undo span additions
         assertTrue(richText.undo())
-        assertEquals(0, richText.currentRope.spans.size)
-        assertEquals(largeContent.length, richText.currentRope.length)
+        assertEquals(0, richText.currentView.spans.size)
+        assertEquals(largeContent.length, richText.currentView.length)
 
         // Redo span additions
         assertTrue(richText.redo())
-        assertEquals(50, richText.currentRope.spans.size)
-        assertEquals(largeContent.length, richText.currentRope.length)
-        assertNotNull(richText.currentRope.spanById(SpanId("s-0")))
+        assertEquals(50, richText.currentView.spans.size)
+        assertEquals(largeContent.length, richText.currentView.length)
+        assertNotNull(richText.currentView.spanById(SpanId("s-0")))
     }
 }

@@ -133,11 +133,11 @@ public class ProjectionManager(
                     ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
                         MDLDCodec.parse(
                             replicaId = ReplicaId(peerId),
-                            mdldText = textDoc.currentRope.text(),
+                            mdldText = textDoc.currentView.text(),
                         )
                     }
                     ?: continue
-            val rope = mdldDoc.currentRope
+            val rope = mdldDoc.currentView
             val text = MDLDCodec.serialize(rope)
             val meta = docMetaMap[docId]
             val rootId = meta?.rootId ?: ""
@@ -245,7 +245,7 @@ public class ProjectionManager(
                     ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
                         MDLDCodec.parse(
                             replicaId = ReplicaId(peerId),
-                            mdldText = textDoc.currentRope.text(),
+                            mdldText = textDoc.currentView.text(),
                         )
                     }
                     ?: continue
@@ -265,7 +265,7 @@ public class ProjectionManager(
                 continue
             }
 
-            val rope = mdldDoc.currentRope
+            val rope = mdldDoc.currentView
             val text = MDLDCodec.serialize(rope)
             val quads = QuadExtractor.extractQuads(rope, docId)
             val (primarySubject, primaryType, primaryLabel, primaryComment) =

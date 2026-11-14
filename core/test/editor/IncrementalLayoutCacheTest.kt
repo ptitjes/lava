@@ -126,7 +126,7 @@ val IncrementalLayoutCacheTest by testSuite {
             doc.edit(coalesce = false) {
                 insert(0, "Line 1\nLine 2")
             }
-            val rope = doc.currentRope
+            val rope = doc.currentView
             for (block in rope.blocks) {
                 val runs = PlainTextStyleProvider.provideStyledRuns(rope, block)
                 assertTrue(runs.inlineRuns.isEmpty())
@@ -146,7 +146,7 @@ val IncrementalLayoutCacheTest by testSuite {
             var measureCount = 0
 
             fun layoutVisibleBlocks() {
-                val rope = doc.currentRope
+                val rope = doc.currentView
                 cache.retainAll(rope.blocks.map { it.id }.toSet())
                 for (block in rope.blocks) {
                     val blockText = rope.text(block.charRange)
@@ -165,7 +165,7 @@ val IncrementalLayoutCacheTest by testSuite {
 
             // Perform 30 single-block edits; each edit must only re-measure the 1 touched block!
             for (step in 0 until 30) {
-                val blocks = doc.currentRope.blocks
+                val blocks = doc.currentView.blocks
                 val targetBlock = blocks[rng.nextInt(blocks.size)]
                 val prevMeasures = measureCount
                 val prevHits = cache.hitCount

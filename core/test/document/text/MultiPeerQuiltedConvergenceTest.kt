@@ -175,15 +175,15 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             richTextB.piece(richTextA)
 
             // Verify rich text convergence properties without data loss:
-            assertEquals(richTextA.currentRope.text(), richTextB.currentRope.text())
-            assertEquals(richTextB.currentRope.text(), richTextC.currentRope.text())
-            assertTrue(richTextA.currentRope.text().contains("CRDT"))
-            assertTrue(richTextA.currentRope.text().contains("with Quilted"))
-            assertTrue(richTextA.currentRope.text().startsWith("# "))
+            assertEquals(richTextA.currentView.text(), richTextB.currentView.text())
+            assertEquals(richTextB.currentView.text(), richTextC.currentView.text())
+            assertTrue(richTextA.currentView.text().contains("CRDT"))
+            assertTrue(richTextA.currentView.text().contains("with Quilted"))
+            assertTrue(richTextA.currentView.text().startsWith("# "))
 
-            val spansA = richTextA.currentRope.spans.associateBy { it.spanId.value }
-            val spansB = richTextB.currentRope.spans.associateBy { it.spanId.value }
-            val spansC = richTextC.currentRope.spans.associateBy { it.spanId.value }
+            val spansA = richTextA.currentView.spans.associateBy { it.spanId.value }
+            val spansB = richTextB.currentView.spans.associateBy { it.spanId.value }
+            val spansC = richTextC.currentView.spans.associateBy { it.spanId.value }
 
             assertEquals(spansA.keys, spansB.keys)
             assertEquals(spansB.keys, spansC.keys)

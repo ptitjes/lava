@@ -153,10 +153,10 @@ val CooperativeCancellationTest by testSuite {
             assertEquals(1, doc.undoStackDepth(), "Active undo group must be flushed on close()")
 
             until(5.seconds) {
-                io.github.ptitjes.lava.core.storage.loadTextDocument(store, "doc-teardown", "peer-teardown")?.currentRope?.text() == "XYZ"
+                io.github.ptitjes.lava.core.storage.loadTextDocument(store, "doc-teardown", "peer-teardown")?.currentView?.text() == "XYZ"
             }
             val loaded = io.github.ptitjes.lava.core.storage.loadTextDocument(store, "doc-teardown", "peer-teardown")
-            assertEquals("XYZ", loaded?.currentRope?.text())
+            assertEquals("XYZ", loaded?.currentView?.text())
 
             ws.close()
         }
