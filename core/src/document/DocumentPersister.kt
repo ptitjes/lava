@@ -1,0 +1,279 @@
+package io.github.ptitjes.lava.core.document
+
+import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.saveDocumentByType
+import io.github.ptitjes.lava.core.util.runBlockingPlatform
+import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Internal helper encapsulating debounced persistence scheduling, sequence-gated flushing,
+ * dirty-state tracking, single-pass CRDT and plain-text serialization, RDF quad extraction, atomic
+ * metadata persistence, and [DocumentChangeEvent.ContentChanged] event emission.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+internal class DocumentPersister(
+    private val store: DurableStore,
+    private val metadataResolver: DocumentMetadataAndOfflineResolver,
+    private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
+    private val debounceTimeoutMs: Long = LavaDocumentStore.DEFAULT_DEBOUNCE_TIMEOUT_MS,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : AutoCloseable {
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    private data class PersistenceState(
+        val hasPendingPersistence: Boolean = false,
+        val hasPendingRemoteChange: Boolean = false,
+        val lastPersistedLamportClock: Long = -1L,
+        val pendingSeq: Long = 0L,
+        val persistedSeq: Long = 0L,
+    )
+
+    private class DocumentPersistenceContext(
+        val docId: String,
+        val document: Document<*, *, *>,
+        var docTypeId: String,
+        val state: AtomicReference<PersistenceState> = AtomicReference(PersistenceState()),
+        val flushMutex: Mutex = Mutex(),
+        var debounceJob: Job? = null,
+    ) {
+        fun markPending(isRemote: Boolean): Long {
+            var newSeq = 0L
+            state.update { curr ->
+                newSeq = curr.pendingSeq + 1L
+                curr.copy(
+                    hasPendingPersistence = true,
+                    hasPendingRemoteChange = curr.hasPendingRemoteChange || isRemote,
+                    pendingSeq = newSeq,
+                )
+            }
+            return newSeq
+        }
+
+        fun consumeRemoteFlag(forceRemote: Boolean?): Boolean {
+            if (forceRemote != null) return forceRemote
+            var wasRemote = false
+            state.update { curr ->
+                wasRemote = curr.hasPendingRemoteChange
+                curr.copy(hasPendingRemoteChange = false)
+            }
+            return wasRemote
+        }
+
+        fun shouldFlush(targetSeq: Long, force: Boolean, forceRemote: Boolean?): Boolean {
+            if (force || forceRemote != null) return true
+            return state.load().persistedSeq < targetSeq
+        }
+
+        fun markPersisted(targetSeq: Long, lamportClock: Long) {
+            state.update { curr ->
+                curr.copy(
+                    persistedSeq = maxOf(curr.persistedSeq, targetSeq),
+                    hasPendingPersistence = curr.pendingSeq > targetSeq,
+                    lastPersistedLamportClock = lamportClock,
+                )
+            }
+        }
+
+        fun markFailed(isRemote: Boolean) {
+            state.update { curr ->
+                curr.copy(
+                    hasPendingPersistence = true,
+                    hasPendingRemoteChange = curr.hasPendingRemoteChange || isRemote,
+                )
+            }
+        }
+
+        fun setInitialLamportClock(lamportClock: Long) {
+            state.update { curr ->
+                curr.copy(lastPersistedLamportClock = lamportClock)
+            }
+        }
+    }
+
+    private val trackedDocuments =
+        AtomicReference<Map<String, DocumentPersistenceContext>>(emptyMap())
+
+    private val _documentEvents =
+        MutableSharedFlow<DocumentChangeEvent>(
+            replay = 16,
+            extraBufferCapacity = 256,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+    val documentEvents: Flow<DocumentChangeEvent> = _documentEvents.asSharedFlow()
+
+    /** Track a canonical in-memory document instance for persistence and event publishing. */
+    fun trackDocument(docId: String, document: Document<*, *, *>, docTypeId: String) {
+        val existing = trackedDocuments.load()[docId]
+        if (existing != null) {
+            existing.docTypeId = docTypeId
+            return
+        }
+        val context =
+            DocumentPersistenceContext(
+                docId = docId,
+                document = document,
+                docTypeId = docTypeId,
+            )
+        context.setInitialLamportClock(document.lamportClock)
+        trackedDocuments.update { it + (docId to context) }
+    }
+
+    /** Update the registered [docTypeId] for an active document. */
+    fun updateDocTypeId(docId: String, docTypeId: String) {
+        trackedDocuments.load()[docId]?.docTypeId = docTypeId
+    }
+
+    /** Update the recorded Lamport timestamp after loading persisted state from storage. */
+    fun updateLastPersistedLamportClock(docId: String, lamportClock: Long) {
+        trackedDocuments.load()[docId]?.setInitialLamportClock(lamportClock)
+    }
+
+    /** Serialize an open tracked document directly to text, or null if untracked. */
+    fun readDocumentText(docId: String): String? {
+        val context = trackedDocuments.load()[docId] ?: return null
+        val doc = context.document
+        @Suppress("UNCHECKED_CAST")
+        val handler =
+            typeRegistry.handlerFor(context.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
+        return handler.serializeToText(doc)
+    }
+
+    /** Schedule a debounced persistence task for [docId]. */
+    fun scheduleDebouncedPersistence(docId: String, isRemote: Boolean = false) {
+        val context = trackedDocuments.load()[docId] ?: return
+        context.markPending(isRemote)
+        if (debounceTimeoutMs <= 0L) {
+            scope.launch(dispatcher) {
+                flushContext(context)
+            }
+            return
+        }
+        context.debounceJob?.cancel()
+        context.debounceJob =
+            scope.launch(dispatcher) {
+                delay(debounceTimeoutMs)
+                flushContext(context)
+            }
+    }
+
+    /** Immediately flush pending persistence for a specific [docId] or all tracked documents. */
+    suspend fun flush(docId: String? = null, force: Boolean = true, forceRemote: Boolean? = null) {
+        if (docId != null) {
+            val context = trackedDocuments.load()[docId] ?: return
+            flushContext(context, force = force, forceRemote = forceRemote)
+        } else {
+            for ((_, context) in trackedDocuments.load()) {
+                flushContext(context, force = force, forceRemote = forceRemote)
+            }
+        }
+    }
+
+    /** Immediately flush pending persistence for [docId]. */
+    suspend fun flushDocument(docId: String, force: Boolean = true, forceRemote: Boolean? = null) {
+        flush(docId = docId, force = force, forceRemote = forceRemote)
+    }
+
+    /** Check whether [docId] has un-persisted pending changes. */
+    fun hasPendingPersistence(docId: String): Boolean =
+        trackedDocuments.load()[docId]?.state?.load()?.hasPendingPersistence ?: false
+
+    /** Check whether [docId] has pending remote changes. */
+    fun hasPendingRemoteChange(docId: String): Boolean =
+        trackedDocuments.load()[docId]?.state?.load()?.hasPendingRemoteChange ?: false
+
+    /** Return the last persisted Lamport clock for [docId]. */
+    fun lastPersistedLamportClock(docId: String): Long =
+        trackedDocuments.load()[docId]?.state?.load()?.lastPersistedLamportClock ?: -1L
+
+    /** Stop tracking [docId], cancelling any active debounce job. */
+    fun unregisterDocument(docId: String) {
+        val context = trackedDocuments.load()[docId]
+        context?.debounceJob?.cancel()
+        trackedDocuments.update { it - docId }
+    }
+
+    private suspend fun flushContext(
+        context: DocumentPersistenceContext,
+        force: Boolean = false,
+        forceRemote: Boolean? = null,
+    ) {
+        context.flushMutex.withLock {
+            context.debounceJob?.cancel()
+            context.debounceJob = null
+            val targetSeq = context.state.load().pendingSeq
+            val isRemote = context.consumeRemoteFlag(forceRemote)
+            if (!context.shouldFlush(targetSeq, force, forceRemote)) {
+                return
+            }
+            val doc = context.document
+            val docId = context.docId
+            val docTypeId = context.docTypeId
+
+            // Save to DurableStore with single serialization pass
+            val saveResult = runSuspendCatching {
+                val snap = saveDocumentByType(doc, docTypeId, store, docId, typeRegistry)
+                metadataResolver.writeDocTypeIdAtomically(docId, docTypeId)
+                snap
+            }
+
+            if (saveResult.isSuccess) {
+                val snapshot = saveResult.getOrThrow()
+                context.markPersisted(targetSeq, doc.lamportClock)
+
+                @Suppress("UNCHECKED_CAST")
+                val handler =
+                    typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
+                val quads = handler.extractProjection(docId, doc).quads
+
+                val event =
+                    DocumentChangeEvent.ContentChanged(
+                        docId = docId,
+                        rootId = null,
+                        title = docId,
+                        markdownText = snapshot.formattedText,
+                        plainText = snapshot.plainText,
+                        causalWatermark = doc.lamportClock.toInt(),
+                        isLocal = !isRemote,
+                        docTypeId = docTypeId,
+                        quads = quads,
+                    )
+                _documentEvents.emit(event)
+            } else {
+                context.markFailed(isRemote)
+            }
+        }
+    }
+
+    override fun close() {
+        val contexts = trackedDocuments.load().values
+        for (context in contexts) {
+            context.debounceJob?.cancel()
+            val _ = runCatching {
+                runBlockingPlatform(dispatcher) {
+                    flushContext(context, force = true)
+                }
+            }
+        }
+        scope.cancel()
+        trackedDocuments.store(emptyMap())
+    }
+}
