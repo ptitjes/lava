@@ -40,7 +40,7 @@ val MarkdownCodecAndTocTest by testSuite {
             """.trimIndent()
 
             val doc = MarkdownCodec.parse("peer-a", md)
-            val rope = doc.currentRope
+            val rope = doc.currentView
 
             // Check block kinds and count
             // 0: Heading(1) "Main Heading"
@@ -84,9 +84,9 @@ val MarkdownCodecAndTocTest by testSuite {
             // Serialize back and re-parse -> structural equivalence
             val serialized = MarkdownCodec.serialize(rope)
             val reparsed = MarkdownCodec.parse("peer-b", serialized)
-            assertEquals(rope.text(), reparsed.currentRope.text())
-            assertEquals(rope.blocks.map { it.attributes.kind }, reparsed.currentRope.blocks.map { it.attributes.kind })
-            assertEquals(rope.spans.map { it.start to (it.end to it.payload.style) }, reparsed.currentRope.spans.map { it.start to (it.end to it.payload.style) })
+            assertEquals(rope.text(), reparsed.currentView.text())
+            assertEquals(rope.blocks.map { it.attributes.kind }, reparsed.currentView.blocks.map { it.attributes.kind })
+            assertEquals(rope.spans.map { it.start to (it.end to it.payload.style) }, reparsed.currentView.spans.map { it.start to (it.end to it.payload.style) })
         }
 
         test("round-trips multi-paragraph and multi-block list items sharing WrapperId equivalence classes.") {
@@ -106,7 +106,7 @@ val MarkdownCodecAndTocTest by testSuite {
             """.trimIndent()
 
             val doc = MarkdownCodec.parse("peer-a", md)
-            val rope = doc.currentRope
+            val rope = doc.currentView
             val projections = WrapperProjection.project(rope.blocks.map { it.attributes })
 
             // Blocks 0, 1, 2 belong to the first bullet item and share the same WrapperId at depth 0
@@ -136,8 +136,8 @@ val MarkdownCodecAndTocTest by testSuite {
             // Round-trip serialization preserves multi-block list item WrapperId grouping
             val serialized = MarkdownCodec.serialize(rope)
             val reparsed = MarkdownCodec.parse("peer-b", serialized)
-            val reparsedProj = WrapperProjection.project(reparsed.currentRope.blocks.map { it.attributes })
-            assertEquals(rope.blockCount, reparsed.currentRope.blockCount)
+            val reparsedProj = WrapperProjection.project(reparsed.currentView.blocks.map { it.attributes })
+            assertEquals(rope.blockCount, reparsed.currentView.blockCount)
             assertTrue(reparsedProj[0].opensContainerAt(0))
             assertTrue(reparsedProj[1].continuesContainerAt(0))
             assertTrue(reparsedProj[2].continuesContainerAt(0))
@@ -152,14 +152,14 @@ val MarkdownCodecAndTocTest by testSuite {
             doc.edit(coalesce = false) {
                 insertMarkdown(6, "**Bold** middle\n\n## Subheading")
             }
-            assertEquals(2, doc.currentRope.blockCount)
-            assertEquals("BeforeBold middle", doc.currentRope.text(doc.currentRope.blockByIndex(0).charRange))
-            assertEquals("SubheadingAfter", doc.currentRope.text(doc.currentRope.blockByIndex(1).charRange))
-            assertEquals(MdBlockKind.Heading(2), doc.currentRope.blockByIndex(1).attributes.kind)
-            assertEquals(1, doc.currentRope.spans.size)
-            assertEquals(6, doc.currentRope.spans[0].start)
-            assertEquals(10, doc.currentRope.spans[0].end)
-            assertEquals(MdSpanStyle.Bold, doc.currentRope.spans[0].payload.style)
+            assertEquals(2, doc.currentView.blockCount)
+            assertEquals("BeforeBold middle", doc.currentView.text(doc.currentView.blockByIndex(0).charRange))
+            assertEquals("SubheadingAfter", doc.currentView.text(doc.currentView.blockByIndex(1).charRange))
+            assertEquals(MdBlockKind.Heading(2), doc.currentView.blockByIndex(1).attributes.kind)
+            assertEquals(1, doc.currentView.spans.size)
+            assertEquals(6, doc.currentView.spans[0].start)
+            assertEquals(10, doc.currentView.spans[0].end)
+            assertEquals(MdSpanStyle.Bold, doc.currentView.spans[0].payload.style)
         }
     }
 
@@ -184,7 +184,7 @@ val MarkdownCodecAndTocTest by testSuite {
             """.trimIndent()
 
             val doc = MarkdownCodec.parse("peer-a", md)
-            val rope = doc.currentRope
+            val rope = doc.currentView
 
             val toc = rope.toc()
             assertEquals(4, toc.size)

@@ -384,7 +384,7 @@ val DocumentEditorCircuitTest by testSuite {
                     override fun present(): CollaboratorPresenceStateProducer.State {
                         return producer.produce(
                             docId = "doc-test-collab",
-                            rope = textDoc.currentRope,
+                            rope = textDoc.currentView,
                             onRevealBlock = { lastRevealedBlockId = it },
                         )
                     }

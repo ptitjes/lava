@@ -90,7 +90,7 @@ val MdLdRichTextSchemaTest by testSuite {
             docB.piece(docA.currentState)
             docC.piece(docA.currentState)
 
-            val firstBlockId = docA.currentRope.blocks.first().id
+            val firstBlockId = docA.currentView.blocks.first().id
 
             // Peer A sets block Heading(1) and bolds "Project Alpha" (0..<13)
             docA.edit(coalesce = false) {
@@ -130,16 +130,16 @@ val MdLdRichTextSchemaTest by testSuite {
             docC.piece(docA.currentState)
             docC.piece(docB.currentState)
 
-            assertEquals(docA.currentRope.blocks, docB.currentRope.blocks)
-            assertEquals(docB.currentRope.blocks, docC.currentRope.blocks)
-            assertEquals(docA.currentRope.spans, docB.currentRope.spans)
-            assertEquals(docB.currentRope.spans, docC.currentRope.spans)
+            assertEquals(docA.currentView.blocks, docB.currentView.blocks)
+            assertEquals(docB.currentView.blocks, docC.currentView.blocks)
+            assertEquals(docA.currentView.spans, docB.currentView.spans)
+            assertEquals(docB.currentView.spans, docC.currentView.spans)
 
-            val headAttrs = docA.currentRope.blockById(firstBlockId)!!.attributes
+            val headAttrs = docA.currentView.blockById(firstBlockId)!!.attributes
             assertEquals(MdBlockKind.Heading(1), headAttrs.kind)
             assertEquals("ex:alpha", headAttrs.ld?.iri)
             assertEquals(MdLdPrefixDeclaration("ex", "http://example.org/"), headAttrs.prefixDeclaration)
-            assertNotNull(docA.currentRope.spanById(aliceSpanId))
+            assertNotNull(docA.currentView.spanById(aliceSpanId))
         }
 
         test("deleting or replacing all carrier text of an MdLdSpan.Semantic span automatically removes the span in the same UndoGroup.") {
@@ -151,29 +151,29 @@ val MdLdRichTextSchemaTest by testSuite {
                     MdLdPayload(iri = "ex:alice", subjectKind = MdLdSubjectDeclarationKind.PersistentSubject),
                 )
             }
-            assertNotNull(doc.currentRope.spanById(pillSpanId))
-            assertEquals(1, doc.currentRope.spans.size)
+            assertNotNull(doc.currentView.spanById(pillSpanId))
+            assertEquals(1, doc.currentView.spans.size)
 
             // Delete "Alice" (6..<11) in a single transaction -> semantic span becomes empty and is auto-removed!
             doc.edit(coalesce = false) {
                 delete(6..<11)
             }
-            assertEquals("Hello  World", doc.currentRope.text())
-            assertNull(doc.currentRope.spanById(pillSpanId))
-            assertTrue(doc.currentRope.spans.isEmpty())
+            assertEquals("Hello  World", doc.currentView.text())
+            assertNull(doc.currentView.spanById(pillSpanId))
+            assertTrue(doc.currentView.spans.isEmpty())
 
             // Single undo restores BOTH "Alice" carrier text AND the MdLdSpan.Semantic span!
             assertTrue(doc.undo())
-            assertEquals("Hello Alice World", doc.currentRope.text())
-            val restoredSpan = doc.currentRope.spanById(pillSpanId)
+            assertEquals("Hello Alice World", doc.currentView.text())
+            val restoredSpan = doc.currentView.spanById(pillSpanId)
             assertNotNull(restoredSpan)
             assertEquals(6, restoredSpan.start)
             assertEquals(11, restoredSpan.end)
 
             // Redo re-deletes both
             assertTrue(doc.redo())
-            assertEquals("Hello  World", doc.currentRope.text())
-            assertNull(doc.currentRope.spanById(pillSpanId))
+            assertEquals("Hello  World", doc.currentView.text())
+            assertNull(doc.currentView.spanById(pillSpanId))
         }
 
         test("deleting text in localized region prunes only overlapping empty semantic spans while distant spans remain intact.") {
@@ -201,26 +201,26 @@ val MdLdRichTextSchemaTest by testSuite {
                     )
             }
 
-            assertEquals(2, doc.currentRope.spans.size)
+            assertEquals(2, doc.currentView.spans.size)
 
             // Delete "Paris" (14..<19)
             doc.edit(coalesce = false) {
                 delete(14..<19)
             }
 
-            assertEquals("Alice visited  and saw the Eiffel Tower.", doc.currentRope.text())
-            assertEquals(1, doc.currentRope.spans.size)
-            assertNull(doc.currentRope.spanById(spanParis))
-            val towerSpan = doc.currentRope.spanById(spanTower)
+            assertEquals("Alice visited  and saw the Eiffel Tower.", doc.currentView.text())
+            assertEquals(1, doc.currentView.spans.size)
+            assertNull(doc.currentView.spanById(spanParis))
+            val towerSpan = doc.currentView.spanById(spanTower)
             assertNotNull(towerSpan)
             assertEquals(27, towerSpan.start)
             assertEquals(39, towerSpan.end)
 
             // Undo restores Paris text and its semantic span
             assertTrue(doc.undo())
-            assertEquals("Alice visited Paris and saw the Eiffel Tower.", doc.currentRope.text())
-            assertEquals(2, doc.currentRope.spans.size)
-            val restoredParis = doc.currentRope.spanById(spanParis)
+            assertEquals("Alice visited Paris and saw the Eiffel Tower.", doc.currentView.text())
+            assertEquals(2, doc.currentView.spans.size)
+            val restoredParis = doc.currentView.spanById(spanParis)
             assertNotNull(restoredParis)
             assertEquals(14, restoredParis.start)
             assertEquals(19, restoredParis.end)

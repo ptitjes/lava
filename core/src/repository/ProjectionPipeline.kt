@@ -248,7 +248,7 @@ public class ProjectionPipeline(
             }
             is DocumentChangeEvent.TitleChanged -> {
                 val liveText =
-                    (documentStore.peekDocument(event.docId)?.currentRope as? TextRope<*>)?.text()
+                    (documentStore.peekDocument(event.docId)?.currentView as? TextRope<*>)?.text()
                         ?: event.markdownText
                 if (liveText.isNotEmpty()) {
                     queueDocumentProjection(
@@ -387,7 +387,7 @@ public class ProjectionPipeline(
         }
 
         if (docId != null && title != null) {
-            val liveText = (documentStore.peekDocument(docId)?.currentRope as? TextRope<*>)?.text()
+            val liveText = (documentStore.peekDocument(docId)?.currentView as? TextRope<*>)?.text()
             val text =
                 liveText
                     ?: runSuspendCatching { documentStore.readDocumentText(docId) }.getOrDefault("")
@@ -449,7 +449,7 @@ public class ProjectionPipeline(
             }
         }
 
-        val liveText = (documentStore.peekDocument(docId)?.currentRope as? TextRope<*>)?.text()
+        val liveText = (documentStore.peekDocument(docId)?.currentView as? TextRope<*>)?.text()
         val text =
             liveText
                 ?: runSuspendCatching { documentStore.readDocumentText(docId) }.getOrDefault("")

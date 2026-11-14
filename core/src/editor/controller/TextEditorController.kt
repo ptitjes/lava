@@ -20,9 +20,6 @@ import io.github.ptitjes.lava.core.editor.model.EditorSelection
 import io.github.ptitjes.lava.core.editor.model.RopeImeCompositionState
 import io.github.ptitjes.lava.core.editor.style.BlockStyleProvider
 import io.github.ptitjes.lava.core.editor.style.PlainTextStyleProvider
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicLong
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +31,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 /**
  * Callback allowing the Compose UI layer (`VisibleBlockLayoutRegistry`) to provide exact visual
@@ -77,7 +77,7 @@ public open class BaseEditorController<
     public val inlineActionBarDebounceMs: Long = 150L,
 ) : AutoCloseable {
 
-    protected val _rope: MutableStateFlow<R> = MutableStateFlow(document.currentRope)
+    protected val _rope: MutableStateFlow<R> = MutableStateFlow(document.currentView)
     public val rope: StateFlow<R> = _rope.asStateFlow()
 
     protected val _mode: MutableStateFlow<EditorMode> = MutableStateFlow(initialMode)
@@ -85,7 +85,7 @@ public open class BaseEditorController<
 
     protected val _selection: MutableStateFlow<EditorSelection> =
         MutableStateFlow(
-            createCollapsedSelection(document.currentRope, 0, CaretBias.Right, null),
+            createCollapsedSelection(document.currentView, 0, CaretBias.Right, null),
         )
     public val selection: StateFlow<EditorSelection> = _selection.asStateFlow()
 
@@ -131,7 +131,7 @@ public open class BaseEditorController<
 
     init {
         scope.launch {
-            document.rope.collect { newRope ->
+            document.view.collect { newRope ->
                 onDocumentRopeUpdated(newRope)
             }
         }
@@ -139,7 +139,7 @@ public open class BaseEditorController<
 
     /** Synchronize controller state immediately with `document.currentRope`. */
     public open fun syncWithDocument() {
-        onDocumentRopeUpdated(document.currentRope)
+        onDocumentRopeUpdated(document.currentView)
     }
 
     protected open fun onLocalRopeUpdated(newRope: R) {}
@@ -149,7 +149,7 @@ public open class BaseEditorController<
         val epochBefore = localMutationEpoch.load()
         // If a subsequent edit has already committed a newer rope, ignore stale intermediate
         // emissions
-        if (newRope !== document.currentRope) return
+        if (newRope !== document.currentView) return
 
         val prevRope = _rope.value
         if (newRope === prevRope) return
@@ -157,7 +157,7 @@ public open class BaseEditorController<
         if (
             activeLocalEdits.load() > 0 ||
                 localMutationEpoch.load() != epochBefore ||
-                newRope !== document.currentRope
+                newRope !== document.currentView
         )
             return
 
@@ -171,7 +171,7 @@ public open class BaseEditorController<
         if (
             activeLocalEdits.load() == 0 &&
                 localMutationEpoch.load() == epochBefore &&
-                newRope === document.currentRope
+                newRope === document.currentView
         ) {
             // Re-anchor selection via CaretAnchor
             val curSel = _selection.value
@@ -187,7 +187,7 @@ public open class BaseEditorController<
             if (
                 activeLocalEdits.load() > 0 ||
                     localMutationEpoch.load() != epochBefore ||
-                    newRope !== document.currentRope
+                    newRope !== document.currentView
             )
                 return
             _selection.value =
@@ -209,7 +209,7 @@ public open class BaseEditorController<
                 if (
                     activeLocalEdits.load() == 0 &&
                         localMutationEpoch.load() == epochBefore &&
-                        newRope === document.currentRope
+                        newRope === document.currentView
                 ) {
                     _imeComposition.value =
                         curIme.copy(
@@ -277,7 +277,7 @@ public open class BaseEditorController<
         bias: CaretBias = CaretBias.Right,
         preferredX: Float? = null,
     ) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val newSel = createCollapsedSelection(currentRope, index, bias, preferredX)
         updateSelectionInternal(newSel, triggerInlineBarSettle = false)
     }
@@ -290,7 +290,7 @@ public open class BaseEditorController<
         preferredX: Float? = null,
         triggerInlineBarSettle: Boolean = true,
     ) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val anchorPos = makeCaretPosition(currentRope, anchorIndex, anchorBias)
         val focusPos = makeCaretPosition(currentRope, focusIndex, focusBias)
         val newSel = EditorSelection(anchor = anchorPos, focus = focusPos, preferredX = preferredX)
@@ -334,12 +334,12 @@ public open class BaseEditorController<
     }
 
     public fun selectAll() {
-        val len = document.currentRope.length
+        val len = document.currentView.length
         setSelection(anchorIndex = 0, focusIndex = len, triggerInlineBarSettle = true)
     }
 
     public fun resolveWordRangeAt(index: Int): IntRange {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val clamped = index.coerceIn(0, currentRope.length)
         return visualNavigationDelegate?.resolveWordRange(clamped)
             ?: computeWordRangeInRope(currentRope, clamped)
@@ -355,7 +355,7 @@ public open class BaseEditorController<
     }
 
     public fun selectBlockAt(index: Int) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val block = currentRope.blockAt(index.coerceIn(0, currentRope.length))
         val start = block.charRange.first
         val end = if (block.charRange.isEmpty()) start else block.charRange.last + 1
@@ -371,7 +371,7 @@ public open class BaseEditorController<
         val _ = localMutationEpoch.addAndFetch(1L)
         return try {
             val res = block()
-            val updatedRope = document.currentRope
+            val updatedRope = document.currentView
             _rope.value = updatedRope
             _canUndo.value = document.canUndo()
             _canRedo.value = document.canRedo()
@@ -437,7 +437,7 @@ public open class BaseEditorController<
 
         val focusIdx = sel.focus.index
         if (focusIdx <= 0) return
-        val prevIdx = findPreviousGraphemeOffset(document.currentRope, focusIdx)
+        val prevIdx = findPreviousGraphemeOffset(document.currentView, focusIdx)
         performLocalEdit {
             document.edit(coalesce = true) {
                 delete(prevIdx..<focusIdx)
@@ -462,7 +462,7 @@ public open class BaseEditorController<
             return
         }
 
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val focusIdx = sel.focus.index
         if (focusIdx >= currentRope.length) return
         val nextIdx = findNextGraphemeOffset(currentRope, focusIdx)
@@ -483,7 +483,7 @@ public open class BaseEditorController<
         }
         val focusIdx = sel.focus.index
         if (focusIdx <= 0) return
-        val wordStart = findWordJumpOffset(document.currentRope, focusIdx, direction = -1)
+        val wordStart = findWordJumpOffset(document.currentView, focusIdx, direction = -1)
         performLocalEdit {
             document.edit(coalesce = false) {
                 delete(wordStart..<focusIdx)
@@ -499,7 +499,7 @@ public open class BaseEditorController<
             deleteForward()
             return
         }
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val focusIdx = sel.focus.index
         if (focusIdx >= currentRope.length) return
         val wordEnd = findWordJumpOffset(currentRope, focusIdx, direction = 1)
@@ -516,7 +516,7 @@ public open class BaseEditorController<
         cancelImeComposition()
         val undone = document.undo()
         if (undone) {
-            onDocumentRopeUpdated(document.currentRope)
+            onDocumentRopeUpdated(document.currentView)
             requestCaretFollow()
         }
         return undone
@@ -527,7 +527,7 @@ public open class BaseEditorController<
         cancelImeComposition()
         val redone = document.redo()
         if (redone) {
-            onDocumentRopeUpdated(document.currentRope)
+            onDocumentRopeUpdated(document.currentView)
             requestCaretFollow()
         }
         return redone
@@ -536,14 +536,14 @@ public open class BaseEditorController<
     public open fun copySelection(): String? {
         val sel = _selection.value
         if (sel.isCollapsed) return null
-        return document.currentRope.text(sel.range)
+        return document.currentView.text(sel.range)
     }
 
     public open fun cutSelection(): String? {
         if (_mode.value != EditorMode.Edit) return null
         val sel = _selection.value
         if (sel.isCollapsed) return null
-        val copied = document.currentRope.text(sel.range)
+        val copied = document.currentView.text(sel.range)
         val targetIdx = sel.minIndex
         performLocalEdit {
             document.edit(coalesce = false) {
@@ -573,7 +573,7 @@ public open class BaseEditorController<
     // =========================================================================
 
     public fun moveHorizontal(delta: Int, extendSelection: Boolean) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val sel = _selection.value
         if (!extendSelection && !sel.isCollapsed) {
             val target = if (delta < 0) sel.minIndex else sel.maxIndex
@@ -602,7 +602,7 @@ public open class BaseEditorController<
     }
 
     public fun moveByWord(direction: Int, extendSelection: Boolean) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val sel = _selection.value
         val newFocus = findWordJumpOffset(currentRope, sel.focus.index, direction)
         if (extendSelection) {
@@ -613,7 +613,7 @@ public open class BaseEditorController<
     }
 
     public fun moveLineStart(extendSelection: Boolean) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val sel = _selection.value
         val focusIdx = sel.focus.index
         val visualRange = visualNavigationDelegate?.resolveVisualLineRange(focusIdx)
@@ -631,7 +631,7 @@ public open class BaseEditorController<
     }
 
     public fun moveLineEnd(extendSelection: Boolean) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val sel = _selection.value
         val focusIdx = sel.focus.index
         val visualRange = visualNavigationDelegate?.resolveVisualLineRange(focusIdx)
@@ -654,7 +654,7 @@ public open class BaseEditorController<
      * consecutive vertical moves.
      */
     public fun moveVertical(direction: Int, extendSelection: Boolean) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val sel = _selection.value
         val focusIdx = sel.focus.index
         val currentPos = currentRope.indexToPosition(focusIdx)
@@ -711,7 +711,7 @@ public open class BaseEditorController<
         compositionSelection: IntRange = composingText.length..composingText.length,
     ) {
         if (_mode.value != EditorMode.Edit) return
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val existing = _imeComposition.value
         if (existing != null) {
             _imeComposition.value =
@@ -729,7 +729,7 @@ public open class BaseEditorController<
                     setCollapsedCaret(sel.minIndex)
                 }
             }
-            val updatedRope = document.currentRope
+            val updatedRope = document.currentView
             val caretIdx = _selection.value.focus.index.coerceIn(0, updatedRope.length)
             val block = updatedRope.blockAt(caretIdx)
             val offsetInBlock = (caretIdx - block.charRange.first).coerceAtLeast(0)
@@ -751,7 +751,7 @@ public open class BaseEditorController<
         _imeComposition.value = null
         val targetIndex =
             if (currentIme != null) {
-                document.currentRope.resolveCaretAnchor(currentIme.anchor)
+                document.currentView.resolveCaretAnchor(currentIme.anchor)
             } else {
                 val sel = _selection.value
                 if (!sel.isCollapsed) {
@@ -786,7 +786,7 @@ public open class BaseEditorController<
     public fun deleteSurroundingText(beforeLength: Int, afterLength: Int) {
         if (_mode.value != EditorMode.Edit) return
         cancelImeComposition()
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val sel = _selection.value
         val start = (sel.minIndex - beforeLength.coerceAtLeast(0)).coerceIn(0, currentRope.length)
         val end = (sel.maxIndex + afterLength.coerceAtLeast(0)).coerceIn(start, currentRope.length)

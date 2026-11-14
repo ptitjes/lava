@@ -173,7 +173,7 @@ public class MdLdEditorController(
 
     private val _toc: MutableStateFlow<List<TocEntry>> =
         MutableStateFlow(
-            document.currentRope.toc(),
+            document.currentView.toc(),
         )
     public val toc: StateFlow<List<TocEntry>> = _toc.asStateFlow()
 
@@ -185,13 +185,13 @@ public class MdLdEditorController(
 
     private val _activeTocEntry: MutableStateFlow<TocEntry?> =
         MutableStateFlow(
-            resolveActiveTocEntry(_toc.value, 0, document.currentRope.length),
+            resolveActiveTocEntry(_toc.value, 0, document.currentView.length),
         )
     public val activeTocEntry: StateFlow<TocEntry?> = _activeTocEntry.asStateFlow()
 
     private val _extractedQuads: MutableStateFlow<List<Quad>> =
         MutableStateFlow(
-            QuadExtractor.extractQuads(document.currentRope, docId),
+            QuadExtractor.extractQuads(document.currentView, docId),
         )
     public val extractedQuads: StateFlow<List<Quad>> = _extractedQuads.asStateFlow()
 
@@ -199,7 +199,7 @@ public class MdLdEditorController(
 
     override fun syncWithDocument() {
         super.syncWithDocument()
-        refreshTocAndQuads(document.currentRope, _selection.value.focus.index)
+        refreshTocAndQuads(document.currentView, _selection.value.focus.index)
     }
 
     override fun onLocalRopeUpdated(newRope: MdLdRichTextRope) {
@@ -207,7 +207,7 @@ public class MdLdEditorController(
     }
 
     override fun onDocumentRopeUpdated(newRope: MdLdRichTextRope) {
-        if (newRope !== document.currentRope) return
+        if (newRope !== document.currentView) return
         val prevRope = _rope.value
         super.onDocumentRopeUpdated(newRope)
         if (_rope.value === newRope && newRope !== prevRope) {
@@ -230,7 +230,7 @@ public class MdLdEditorController(
                 resolveActiveTocEntry(
                     entries,
                     newSelection.focus.index,
-                    document.currentRope.length,
+                    document.currentView.length,
                 )
         }
     }
@@ -256,11 +256,11 @@ public class MdLdEditorController(
         val wasCollapsed = _selection.value.isCollapsed
         val caretBefore = _selection.value.focus.index
         val blockBefore =
-            document.currentRope.blockAt(caretBefore.coerceIn(0, document.currentRope.length))
+            document.currentView.blockAt(caretBefore.coerceIn(0, document.currentView.length))
 
         super.typeText(text)
 
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val caretAfter = _selection.value.focus.index
         val currentBlock = currentRope.blockAt(caretAfter.coerceIn(0, currentRope.length))
 
@@ -317,7 +317,7 @@ public class MdLdEditorController(
         block: BlockRange<MdLdBlock>,
         caretAfter: Int,
     ): Boolean {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val blockStart = block.charRange.first
         val blockEnd = if (block.charRange.isEmpty()) blockStart else block.charRange.last + 1
         if (caretAfter != blockEnd) return false
@@ -351,7 +351,7 @@ public class MdLdEditorController(
         block: BlockRange<MdLdBlock>,
         caretAfter: Int,
     ): Boolean {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val blockStart = block.charRange.first
         val textBeforeCaret = currentRope.text(blockStart..<caretAfter)
         val openBraceInBlock = textBeforeCaret.lastIndexOf('{')
@@ -461,7 +461,7 @@ public class MdLdEditorController(
         block: BlockRange<MdLdBlock>,
         caretAfter: Int,
     ): Boolean {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val blockStart = block.charRange.first
         val prefixLen = caretAfter - blockStart
         if (prefixLen <= 0) return false
@@ -601,7 +601,7 @@ public class MdLdEditorController(
         typedChar: Char,
     ): Boolean {
         if (typedChar !in "*_~`)") return false
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val blockStart = block.charRange.first
         val prefixInBlock = currentRope.text(blockStart..<caretAfter)
 
@@ -731,7 +731,7 @@ public class MdLdEditorController(
         caretAfter: Int,
         currentBlock: BlockRange<MdLdBlock>,
     ) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val currentOverlay = _activeOverlay.value
 
         if (currentOverlay is ActiveEditorOverlay.MdLdCompletion) {
@@ -907,7 +907,7 @@ public class MdLdEditorController(
         val chosen = candidate ?: state.selectedCandidate ?: return false
         dismissOverlay()
 
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val caretNow = _selection.value.focus.index.coerceIn(0, currentRope.length)
 
         when (state.kind) {
@@ -984,7 +984,7 @@ public class MdLdEditorController(
         pendingAutoTransformCaretIndex = null
 
         val sel = _selection.value
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val targetStart = sel.minIndex
         val block = currentRope.blockAt(targetStart.coerceIn(0, currentRope.length))
         val attrs = block.attributes
@@ -1084,7 +1084,7 @@ public class MdLdEditorController(
         pendingAutoTransformCaretIndex = null
 
         val sel = _selection.value
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val targetStart = sel.minIndex
         val block = currentRope.blockAt(targetStart.coerceIn(0, currentRope.length))
         val wrappers = block.attributes.wrappers
@@ -1163,7 +1163,7 @@ public class MdLdEditorController(
             performLocalEdit {
                 undone = document.undo()
                 if (undone) {
-                    val restoredRope = document.currentRope
+                    val restoredRope = document.currentView
                     val restoredBlock =
                         restoredRope.blockAt(sel.focus.index.coerceIn(0, restoredRope.length))
                     val restoredEnd =
@@ -1181,7 +1181,7 @@ public class MdLdEditorController(
             return
         }
 
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val focusIdx = sel.focus.index
         val block = currentRope.blockAt(focusIdx.coerceIn(0, currentRope.length))
         val offsetInBlock = focusIdx - block.charRange.first
@@ -1234,7 +1234,7 @@ public class MdLdEditorController(
         if (_activeOverlay.value is ActiveEditorOverlay.MdLdCompletion) {
             return acceptSelectedCompletionCandidate()
         }
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val focusIdx = _selection.value.focus.index.coerceIn(0, currentRope.length)
         val block = currentRope.blockAt(focusIdx)
 
@@ -1297,7 +1297,7 @@ public class MdLdEditorController(
 
     public fun setBlockKind(kind: MdBlockKind, blockId: BlockId? = null) {
         if (_mode.value != EditorMode.Edit) return
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val targetId =
             blockId
                 ?: currentRope
@@ -1320,7 +1320,7 @@ public class MdLdEditorController(
 
     public fun toggleHeading(level: Int, blockId: BlockId? = null) {
         if (_mode.value != EditorMode.Edit) return
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val targetId =
             blockId
                 ?: currentRope
@@ -1335,7 +1335,7 @@ public class MdLdEditorController(
 
     public fun toggleQuoteWrapper(blockId: BlockId? = null) {
         if (_mode.value != EditorMode.Edit) return
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val targetId =
             blockId
                 ?: currentRope
@@ -1354,7 +1354,7 @@ public class MdLdEditorController(
         toggleIfSame: Boolean = false,
     ) {
         if (_mode.value != EditorMode.Edit) return
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val targetId =
             blockId
                 ?: currentRope
@@ -1369,7 +1369,7 @@ public class MdLdEditorController(
 
     public fun toggleListItem(kind: MdListKind, blockId: BlockId? = null) {
         if (_mode.value != EditorMode.Edit) return
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val targetId =
             blockId
                 ?: currentRope
@@ -1448,7 +1448,7 @@ public class MdLdEditorController(
         spanId: SpanId,
         forceReadOnly: Boolean = _mode.value == EditorMode.View,
     ) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val span = currentRope.spanById(spanId) ?: return
         val sem = span.payload as? MdLdSpan.Semantic ?: return
         val block = currentRope.blockAt(span.start.coerceIn(0, currentRope.length))
@@ -1479,7 +1479,7 @@ public class MdLdEditorController(
         blockId: BlockId,
         forceReadOnly: Boolean = _mode.value == EditorMode.View,
     ) {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val block = currentRope.blockById(blockId) ?: return
         val payload =
             block.attributes.ld
@@ -1548,7 +1548,7 @@ public class MdLdEditorController(
 
     public fun openLinkPopover() {
         if (_mode.value != EditorMode.Edit) return
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val sel = _selection.value
         val existingLink =
             if (sel.isCollapsed) {
@@ -1634,7 +1634,7 @@ public class MdLdEditorController(
                 dismissOverlay()
                 return false
             }
-            val query = document.currentRope.text((slashState.triggerIndex + 1)..<caretAfter)
+            val query = document.currentView.text((slashState.triggerIndex + 1)..<caretAfter)
             val filtered = EditorSlashCommandCatalog.filter(query, MdLdSlashCommandCatalog.allItems)
             _activeOverlay.value =
                 ActiveEditorOverlay.SlashCommandMenu(
@@ -1652,7 +1652,7 @@ public class MdLdEditorController(
             val atStartOrAfterSpace =
                 caretBefore == blockStart ||
                     (caretBefore > blockStart &&
-                        document.currentRope[caretBefore - 1].isWhitespace())
+                        document.currentView[caretBefore - 1].isWhitespace())
             if (atStartOrAfterSpace) {
                 openOverlay(
                     ActiveEditorOverlay.SlashCommandMenu(
@@ -1679,7 +1679,7 @@ public class MdLdEditorController(
             dismissOverlay()
             return
         }
-        val query = document.currentRope.text((slashState.triggerIndex + 1)..<caretNow)
+        val query = document.currentView.text((slashState.triggerIndex + 1)..<caretNow)
         val filtered = EditorSlashCommandCatalog.filter(query, MdLdSlashCommandCatalog.allItems)
         _activeOverlay.value =
             ActiveEditorOverlay.SlashCommandMenu(
@@ -1703,7 +1703,7 @@ public class MdLdEditorController(
         val targetItem = item ?: state.selectedItem ?: return false
         dismissOverlay()
 
-        val caretNow = _selection.value.focus.index.coerceIn(0, document.currentRope.length)
+        val caretNow = _selection.value.focus.index.coerceIn(0, document.currentView.length)
         val deleteStart = state.triggerIndex.coerceIn(0, caretNow)
         var createdSpanId: SpanId? = null
 
@@ -1781,14 +1781,14 @@ public class MdLdEditorController(
     public fun copySelectionMdLd(): String? {
         val sel = _selection.value
         if (sel.isCollapsed) return null
-        return MDLDCodec.serialize(document.currentRope, sel.range)
+        return MDLDCodec.serialize(document.currentView, sel.range)
     }
 
     public fun cutSelectionMdLd(): String? {
         if (_mode.value != EditorMode.Edit) return null
         val sel = _selection.value
         if (sel.isCollapsed) return null
-        val mdld = MDLDCodec.serialize(document.currentRope, sel.range)
+        val mdld = MDLDCodec.serialize(document.currentView, sel.range)
         val targetIdx = sel.minIndex
         performLocalEdit {
             document.edit(coalesce = false) {
@@ -1806,8 +1806,8 @@ public class MdLdEditorController(
         cancelImeComposition()
         val currentSel = _selection.value
         val currentBlock =
-            document.currentRope.blockAt(
-                currentSel.minIndex.coerceIn(0, document.currentRope.length),
+            document.currentView.blockAt(
+                currentSel.minIndex.coerceIn(0, document.currentView.length),
             )
         if (currentBlock.attributes.kind is MdBlockKind.CodeBlock) {
             pastePlainText(mdldText)
@@ -1825,7 +1825,7 @@ public class MdLdEditorController(
                 val targetStart = sel.minIndex
                 val isSelectionNonCollapsed = !sel.isCollapsed
                 val lengthBefore =
-                    document.currentRope.length -
+                    document.currentView.length -
                         (if (isSelectionNonCollapsed) (sel.maxIndex - sel.minIndex) else 0)
                 document.edit(coalesce = false) {
                     if (isSelectionNonCollapsed) {
@@ -1833,14 +1833,14 @@ public class MdLdEditorController(
                     }
                     insertMdLd(index = targetStart, parsedBlocks = parsedBlocks)
                 }
-                val addedLen = (document.currentRope.length - lengthBefore).coerceAtLeast(0)
+                val addedLen = (document.currentView.length - lengthBefore).coerceAtLeast(0)
                 setCollapsedCaret(targetStart + addedLen, CaretBias.Right, preferredX = null)
             }
         }
     }
 
     public fun revealHeading(blockId: BlockId): Boolean {
-        val block = document.currentRope.blockById(blockId) ?: return false
+        val block = document.currentView.blockById(blockId) ?: return false
         if (_mode.value == EditorMode.Edit) {
             setCollapsedCaret(block.charRange.first, CaretBias.Right, preferredX = null)
         }
@@ -1854,7 +1854,7 @@ public class MdLdEditorController(
      * the target block or inline semantic pill `SpanId`.
      */
     public fun revealEntity(iriOrFragment: String): Boolean {
-        val currentRope = document.currentRope
+        val currentRope = document.currentView
         val entityLoc = currentRope.resolveEntity(iriOrFragment)
         if (entityLoc != null) {
             if (_mode.value == EditorMode.Edit) {

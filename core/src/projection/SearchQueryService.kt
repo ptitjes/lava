@@ -24,7 +24,6 @@ import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionItemState
 import io.github.ptitjes.lava.core.repository.TypedRelationshipState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
-import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import kotlin.time.Clock
 
 public interface SearchQueryService : AutoCloseable {
     override fun close() {}
@@ -458,7 +458,7 @@ public class LavaSearchQueryService(
             val liveDoc = projectionPipeline.documentStore.peekDocument(docId)
             @Suppress("UNCHECKED_CAST")
             val liveRope =
-                (liveDoc as? io.github.ptitjes.lava.core.document.text.RichText<*, *>)?.currentRope
+                (liveDoc as? io.github.ptitjes.lava.core.document.text.RichText<*, *>)?.currentView
                     as? MdLdRichTextRope
             if (liveRope != null) {
                 return@withContext FragmentResolver.resolve(liveRope, fragment)
@@ -468,7 +468,7 @@ public class LavaSearchQueryService(
                     ?: return@withContext null
             if (rawText.isBlank()) return@withContext null
             val richText = MDLDCodec.parse(peerId, rawText)
-            FragmentResolver.resolve(richText.currentRope, fragment)
+            FragmentResolver.resolve(richText.currentView, fragment)
         }
 
     override suspend fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? =

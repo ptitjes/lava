@@ -55,10 +55,10 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
     ): PersistedDocumentSnapshot = document.saveMd(store, docId)
 
     override fun serializeToText(document: MdRichText): String =
-        MarkdownCodec.serialize(document.currentRope)
+        MarkdownCodec.serialize(document.currentView)
 
     override fun insertText(document: MdRichText, offset: Int, text: String) {
-        val safeOffset = offset.coerceIn(0, document.currentRope.length)
+        val safeOffset = offset.coerceIn(0, document.currentView.length)
         document.edit(coalesce = false) {
             insert(safeOffset, text)
         }
@@ -122,7 +122,7 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
         eventQuads: List<Quad>,
     ): DocumentProjectionData =
         DocumentProjectionData(
-            ftsContent = document.currentRope.text(),
+            ftsContent = document.currentView.text(),
             quads = emptyList(),
         )
 

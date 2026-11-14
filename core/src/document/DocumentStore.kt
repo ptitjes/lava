@@ -271,7 +271,7 @@ public class LavaDocumentStore(
         managed.lastPersistedLamportClock.store(doc.lamportClock)
         managed.observationJob =
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-                doc.rope.collect {
+                doc.view.collect {
                     scheduleDebouncedPersistence(managed, isRemote = false)
                 }
             }
@@ -407,7 +407,7 @@ public class LavaDocumentStore(
 
         managed.observationJob =
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-                doc.rope.collect {
+                doc.view.collect {
                     scheduleDebouncedPersistence(managed, isRemote = false)
                 }
             }
@@ -465,7 +465,7 @@ public class LavaDocumentStore(
             }
             val snapshot =
                 saveResult.getOrElse {
-                    val txt = (doc.currentRope as? TextRope<*>)?.text() ?: ""
+                    val txt = (doc.currentView as? TextRope<*>)?.text() ?: ""
                     PersistedDocumentSnapshot(txt, txt)
                 }
 
@@ -677,7 +677,7 @@ public class LavaDocumentStore(
                     docId = docId,
                     rootId = rootId,
                     title = docId,
-                    text = (doc.currentRope as? TextRope<*>)?.text() ?: "",
+                    text = (doc.currentView as? TextRope<*>)?.text() ?: "",
                     lamportClock = doc.lamportClock,
                     isLoaded = true,
                     canUndo = doc.canUndo(),
@@ -685,7 +685,7 @@ public class LavaDocumentStore(
                     docTypeId = lease.docTypeId,
                 ),
             )
-            doc.rope.collect { r ->
+            doc.view.collect { r ->
                 emit(
                     DocumentState(
                         docId = docId,
@@ -739,7 +739,7 @@ public class LavaDocumentStore(
         val lease = acquireLease(docId)
         try {
             val doc = lease.document
-            val len = (doc.currentRope as? TextRope<*>)?.length ?: 0
+            val len = (doc.currentView as? TextRope<*>)?.length ?: 0
             @Suppress("UNCHECKED_CAST")
             val handler =
                 typeRegistry.handlerFor(lease.docTypeId) as DocumentTypeHandler<Document<*, *, *>>

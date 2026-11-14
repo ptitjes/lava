@@ -13,21 +13,21 @@ import us.tractat.kuilt.crdt.VersionVector
 
 /**
  * Base reactive document abstraction managing an underlying [DocumentCrdt] state [S], an immutable
- * [DocumentView] snapshot [R], and a transactional editing receiver [E].
+ * [DocumentView] snapshot [V], and a transactional editing receiver [E].
  *
  * Provides reactive observable flows:
  * - [state]: continuously updates with the latest document CRDT state [S]
- * - [rope]: continuously updates with the latest immutable [DocumentView] snapshot [R]
+ * - [view]: continuously updates with the latest immutable [DocumentView] snapshot [V]
  * - [patches]: emits minimal delta [Patch] for local mutations and undo/redo
  * - [mutations]: emits the new state [S] whenever modified by local edits or remote merges
  *
  * Exposes transactional editing via [edit] and single-peer undo/redo operations, while
  * encapsulating internal CRDT identifiers.
  */
-public abstract class Document<S : DocumentCrdt<S>, R : DocumentView, E>(
+public abstract class Document<S : DocumentCrdt<S>, V : DocumentView, E>(
     public val replicaId: ReplicaId,
     initialState: S,
-    initialRope: R,
+    initialView: V,
     initialLamportClock: Long = 0L,
     protected val clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) : AutoCloseable {
@@ -38,11 +38,11 @@ public abstract class Document<S : DocumentCrdt<S>, R : DocumentView, E>(
     public open val currentState: S
         get() = _stateFlow.value
 
-    private val _ropeFlow: MutableStateFlow<@UnsafeVariance R> = MutableStateFlow(initialRope)
-    public open val rope: StateFlow<R> = _ropeFlow.asStateFlow()
+    private val _viewFlow: MutableStateFlow<V> = MutableStateFlow(initialView)
+    public open val view: StateFlow<V> = _viewFlow.asStateFlow()
 
-    public open val currentRope: R
-        get() = _ropeFlow.value
+    public open val currentView: V
+        get() = _viewFlow.value
 
     private val _patches: MutableSharedFlow<Patch<S>> =
         MutableSharedFlow(
@@ -111,11 +111,11 @@ public abstract class Document<S : DocumentCrdt<S>, R : DocumentView, E>(
         flushActiveGroup()
     }
 
-    /** Rebuild the rope snapshot from a newly merged or compacted CRDT state [newState]. */
-    protected abstract fun rebuildRope(newState: S): @UnsafeVariance R
+    /** Rebuild the view snapshot from a newly merged or compacted CRDT state [newState]. */
+    protected abstract fun rebuildView(newState: S): V
 
     /**
-     * Merge a remote state into this document. Rebuilds [rope], emits the merged state to
+     * Merge a remote state into this document. Rebuilds [view], emits the merged state to
      * [mutations], and updates [state] if changed.
      *
      * @return true if the local state changed as a result of the merge
@@ -124,9 +124,9 @@ public abstract class Document<S : DocumentCrdt<S>, R : DocumentView, E>(
         val prior = currentState
         val merged = prior.piece(remoteState)
         if (merged != prior) {
-            val newRope = rebuildRope(merged)
+            val newView = rebuildView(merged)
             _stateFlow.value = merged
-            _ropeFlow.value = newRope
+            _viewFlow.value = newView
             _mutations.tryEmit(merged)
             lamportClock = maxOf(lamportClock, merged.maxLamport())
             return true
@@ -135,7 +135,7 @@ public abstract class Document<S : DocumentCrdt<S>, R : DocumentView, E>(
     }
 
     /**
-     * Apply a remote delta patch to this document. Rebuilds [rope], emits the merged state to
+     * Apply a remote delta patch to this document. Rebuilds [view], emits the merged state to
      * [mutations], and updates [state] if changed.
      *
      * @return true if the local state changed as a result of applying the patch
@@ -145,7 +145,7 @@ public abstract class Document<S : DocumentCrdt<S>, R : DocumentView, E>(
     }
 
     /**
-     * Compact the underlying CRDT state when causally stable, rebuilding [rope] in $O(N)$
+     * Compact the underlying CRDT state when causally stable, rebuilding [view] in $O(N)$
      * bottom-up.
      */
     public open fun compact(
@@ -155,33 +155,23 @@ public abstract class Document<S : DocumentCrdt<S>, R : DocumentView, E>(
     ): Boolean {
         val [compacted, patch] = currentState.compact(stableCut, frontierMax, delivered)
         if (patch == null) return false
-        val newRope = rebuildRope(compacted)
+        val newView = rebuildView(compacted)
         _stateFlow.value = compacted
-        _ropeFlow.value = newRope
+        _viewFlow.value = newView
         _mutations.tryEmit(compacted)
         lamportClock = maxOf(lamportClock, compacted.maxLamport())
         return true
     }
 
     /**
-     * Helper to record a local mutation: updates state, rope, and lamportClock, emits patch, and
+     * Helper to record a local mutation: updates state, view, and lamportClock, emits patch, and
      * emits to mutations.
      */
-    protected fun updateLocalState(newState: S, newRope: R, patch: Patch<S>) {
+    protected fun updateLocalState(newState: S, newView: V, patch: Patch<S>) {
         lamportClock = maxOf(lamportClock, newState.maxLamport())
         _stateFlow.value = newState
-        _ropeFlow.value = newRope
+        _viewFlow.value = newView
         _patches.tryEmit(patch)
         _mutations.tryEmit(newState)
-    }
-
-    /** Helper to record a local mutation while rebuilding the rope from [newState]. */
-    protected fun updateLocalState(newState: S, patch: Patch<S>) {
-        updateLocalState(newState, rebuildRope(newState), patch)
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    internal fun commitTransaction(newState: S, newRope: R, patch: Patch<S>) {
-        updateLocalState(newState, newRope, patch)
     }
 }

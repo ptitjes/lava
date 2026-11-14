@@ -131,7 +131,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             try {
                 val doc = lease.document as MdLdRichText
                 doc.edit(coalesce = false) {
-                    delete(0..<doc.currentRope.length)
+                    delete(0..<doc.currentView.length)
                     insertMdLd(0, "# User Edited Title\n\nCustom user content that must not be lost.")
                 }
                 initialGraph.documentStore.saveDocument("Custom.md")

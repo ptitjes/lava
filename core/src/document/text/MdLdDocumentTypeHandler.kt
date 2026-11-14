@@ -58,16 +58,16 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
     ): PersistedDocumentSnapshot = document.saveMdLd(store, docId)
 
     override fun serializeToText(document: MdLdRichText): String =
-        MDLDCodec.serialize(document.currentRope)
+        MDLDCodec.serialize(document.currentView)
 
     override fun insertText(document: MdLdRichText, offset: Int, text: String) {
-        val safeOffset = offset.coerceIn(0, document.currentRope.length)
+        val safeOffset = offset.coerceIn(0, document.currentView.length)
         document.edit(coalesce = false) {
             if (text.contains('{') && text.contains('}')) {
                 if (
                     text.startsWith(" ") &&
                         safeOffset > 0 &&
-                        document.currentRope.text().getOrNull(safeOffset - 1) != ' '
+                        document.currentView.text().getOrNull(safeOffset - 1) != ' '
                 ) {
                     insert(safeOffset, " ")
                     insertMdLd(safeOffset + 1, text.trimStart())
@@ -141,7 +141,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         document: MdLdRichText,
         eventQuads: List<Quad>,
     ): DocumentProjectionData {
-        val rope = document.currentRope
+        val rope = document.currentView
         val qs =
             if (eventQuads.isNotEmpty()) eventQuads else QuadExtractor.extractQuads(rope, docId)
         val meta = extractPrimaryMetadataFromRope(rope)
@@ -165,7 +165,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
             )
         } else {
             val parsed = MDLDCodec.parse(peerId.ifBlank { "peer-default" }, text)
-            val rope = parsed.currentRope
+            val rope = parsed.currentView
             val qs = QuadExtractor.extractQuads(rope, docId)
             val meta = extractPrimaryMetadataFromRope(rope)
             return meta.copy(quads = qs)

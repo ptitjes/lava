@@ -170,15 +170,15 @@ val FugueBatchInsertionTest by testSuite {
         editor.edit(coalesce = false) {
             insert(0, pasted)
         }
-        assertEquals(pasted, editor.currentRope.text())
+        assertEquals(pasted, editor.currentView.text())
 
         assertTrue(editor.undoStackDepth() > 0)
         assertTrue(editor.undo())
-        assertEquals("", editor.currentRope.text())
+        assertEquals("", editor.currentView.text())
 
         assertTrue(editor.redoStackDepth() > 0)
         assertTrue(editor.redo())
-        assertEquals(pasted, editor.currentRope.text())
+        assertEquals(pasted, editor.currentView.text())
     }
 
     test("Transactional rich text editor supports undo and redo on batched text paste.") {
@@ -191,15 +191,15 @@ val FugueBatchInsertionTest by testSuite {
         editor.edit(coalesce = false) {
             insert(0, pasted)
         }
-        assertEquals(pasted, editor.currentRope.text())
+        assertEquals(pasted, editor.currentView.text())
 
         assertTrue(editor.undoStackDepth() > 0)
         assertTrue(editor.undo())
-        assertEquals("", editor.currentRope.text())
+        assertEquals("", editor.currentView.text())
 
         assertTrue(editor.redoStackDepth() > 0)
         assertTrue(editor.redo())
-        assertEquals(pasted, editor.currentRope.text())
+        assertEquals(pasted, editor.currentView.text())
     }
 
     test("High-volume 10,000 character paste, delete, undo, and redo in RichText and Text complete in milliseconds.") {
@@ -222,21 +222,21 @@ val FugueBatchInsertionTest by testSuite {
                 insert(0, largeBlock)
             }
         }
-        assertEquals(largeBlock, richEditor.currentRope.text())
+        assertEquals(largeBlock, richEditor.currentView.text())
         assertTrue(pasteDuration.inWholeMilliseconds < 2000, "RichText 10k paste took ${pasteDuration.inWholeMilliseconds}ms")
 
         // 2. High-volume undo of paste in RichText
         val undoPasteDuration = measureTime {
             assertTrue(richEditor.undo())
         }
-        assertEquals("", richEditor.currentRope.text())
+        assertEquals("", richEditor.currentView.text())
         assertTrue(undoPasteDuration.inWholeMilliseconds < 2000, "RichText 10k undo took ${undoPasteDuration.inWholeMilliseconds}ms")
 
         // 3. High-volume redo of paste in RichText
         val redoPasteDuration = measureTime {
             assertTrue(richEditor.redo())
         }
-        assertEquals(largeBlock, richEditor.currentRope.text())
+        assertEquals(largeBlock, richEditor.currentView.text())
         assertTrue(redoPasteDuration.inWholeMilliseconds < 2000, "RichText 10k redo took ${redoPasteDuration.inWholeMilliseconds}ms")
 
         // 4. High-volume delete of 10,000 characters in RichText
@@ -245,21 +245,21 @@ val FugueBatchInsertionTest by testSuite {
                 delete(0 until largeBlock.length)
             }
         }
-        assertEquals("", richEditor.currentRope.text())
+        assertEquals("", richEditor.currentView.text())
         assertTrue(deleteDuration.inWholeMilliseconds < 2000, "RichText 10k delete took ${deleteDuration.inWholeMilliseconds}ms")
 
         // 5. High-volume undo of delete in RichText
         val undoDeleteDuration = measureTime {
             assertTrue(richEditor.undo())
         }
-        assertEquals(largeBlock, richEditor.currentRope.text())
+        assertEquals(largeBlock, richEditor.currentView.text())
         assertTrue(undoDeleteDuration.inWholeMilliseconds < 2000, "RichText 10k undo delete took ${undoDeleteDuration.inWholeMilliseconds}ms")
 
         // 6. High-volume redo of delete in RichText
         val redoDeleteDuration = measureTime {
             assertTrue(richEditor.redo())
         }
-        assertEquals("", richEditor.currentRope.text())
+        assertEquals("", richEditor.currentView.text())
         assertTrue(redoDeleteDuration.inWholeMilliseconds < 2000, "RichText 10k redo delete took ${redoDeleteDuration.inWholeMilliseconds}ms")
 
         // Test identical behavior and performance on plain Text editor
@@ -267,18 +267,18 @@ val FugueBatchInsertionTest by testSuite {
         textEditor.edit(coalesce = false) {
             insert(0, largeBlock)
         }
-        assertEquals(largeBlock, textEditor.currentRope.text())
+        assertEquals(largeBlock, textEditor.currentView.text())
 
         val textUndoDuration = measureTime {
             assertTrue(textEditor.undo())
         }
-        assertEquals("", textEditor.currentRope.text())
+        assertEquals("", textEditor.currentView.text())
         assertTrue(textUndoDuration.inWholeMilliseconds < 2000, "Text 10k undo took ${textUndoDuration.inWholeMilliseconds}ms")
 
         val textRedoDuration = measureTime {
             assertTrue(textEditor.redo())
         }
-        assertEquals(largeBlock, textEditor.currentRope.text())
+        assertEquals(largeBlock, textEditor.currentView.text())
         assertTrue(textRedoDuration.inWholeMilliseconds < 2000, "Text 10k redo took ${textRedoDuration.inWholeMilliseconds}ms")
 
         val textDeleteDuration = measureTime {
@@ -286,13 +286,13 @@ val FugueBatchInsertionTest by testSuite {
                 delete(0 until largeBlock.length)
             }
         }
-        assertEquals("", textEditor.currentRope.text())
+        assertEquals("", textEditor.currentView.text())
         assertTrue(textDeleteDuration.inWholeMilliseconds < 2000, "Text 10k delete took ${textDeleteDuration.inWholeMilliseconds}ms")
 
         val textUndoDelDuration = measureTime {
             assertTrue(textEditor.undo())
         }
-        assertEquals(largeBlock, textEditor.currentRope.text())
+        assertEquals(largeBlock, textEditor.currentView.text())
         assertTrue(textUndoDelDuration.inWholeMilliseconds < 2000, "Text 10k undo delete took ${textUndoDelDuration.inWholeMilliseconds}ms")
     }
 
@@ -364,8 +364,8 @@ val FugueBatchInsertionTest by testSuite {
                 insertMarkdown(0, parsed)
             }
         }
-        assertEquals(200, docA.currentRope.blockCount)
-        assertEquals(300, docA.currentRope.spans.size)
+        assertEquals(200, docA.currentView.blockCount)
+        assertEquals(300, docA.currentView.spans.size)
         assertTrue(
             insertDuration.inWholeMilliseconds < 1500,
             "Vectorized 200-block + 300-span insert took ${insertDuration.inWholeMilliseconds}ms",
@@ -373,18 +373,18 @@ val FugueBatchInsertionTest by testSuite {
 
         // Verify peer convergence via piece
         docB.piece(docA.currentState)
-        assertEquals(docA.currentRope.text(), docB.currentRope.text())
-        assertEquals(docA.currentRope.blockCount, docB.currentRope.blockCount)
-        assertEquals(docA.currentRope.spans.size, docB.currentRope.spans.size)
+        assertEquals(docA.currentView.text(), docB.currentView.text())
+        assertEquals(docA.currentView.blockCount, docB.currentView.blockCount)
+        assertEquals(docA.currentView.spans.size, docB.currentView.spans.size)
 
         // Single-step undo & redo
         assertTrue(docA.undo())
-        assertEquals(1, docA.currentRope.blockCount)
-        assertEquals("", docA.currentRope.text())
-        assertTrue(docA.currentRope.spans.isEmpty())
+        assertEquals(1, docA.currentView.blockCount)
+        assertEquals("", docA.currentView.text())
+        assertTrue(docA.currentView.spans.isEmpty())
 
         assertTrue(docA.redo())
-        assertEquals(200, docA.currentRope.blockCount)
-        assertEquals(300, docA.currentRope.spans.size)
+        assertEquals(200, docA.currentView.blockCount)
+        assertEquals(300, docA.currentView.spans.size)
     }
 }

@@ -50,10 +50,10 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         document: Text,
     ): PersistedDocumentSnapshot = document.save(store, docId)
 
-    override fun serializeToText(document: Text): String = document.currentRope.text()
+    override fun serializeToText(document: Text): String = document.currentView.text()
 
     override fun insertText(document: Text, offset: Int, text: String) {
-        val safeOffset = offset.coerceIn(0, document.currentRope.length)
+        val safeOffset = offset.coerceIn(0, document.currentView.length)
         document.edit(coalesce = false) {
             insert(safeOffset, text)
         }
@@ -112,7 +112,7 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         eventQuads: List<Quad>,
     ): DocumentProjectionData =
         DocumentProjectionData(
-            ftsContent = document.currentRope.text(),
+            ftsContent = document.currentView.text(),
             quads = emptyList(),
         )
 

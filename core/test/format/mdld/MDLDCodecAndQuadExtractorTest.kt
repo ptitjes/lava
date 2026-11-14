@@ -26,7 +26,7 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             """.trimIndent()
 
             val doc = MDLDCodec.parse("peer-a", mdld)
-            val rope = doc.currentRope
+            val rope = doc.currentView
 
             // Block 0: [ex] <http://example.org/>
             // Block 1: [schema] <http://schema.org/>
@@ -67,9 +67,9 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             assertTrue(serialized.contains("**CRDT Engine** {schema:about}"))
 
             val reparsed = MDLDCodec.parse("peer-b", serialized)
-            assertEquals(rope.text(), reparsed.currentRope.text())
+            assertEquals(rope.text(), reparsed.currentView.text())
             val quads1 = QuadExtractor.extractQuads(rope, "doc-1")
-            val quads2 = QuadExtractor.extractQuads(reparsed.currentRope, "doc-1")
+            val quads2 = QuadExtractor.extractQuads(reparsed.currentView, "doc-1")
             assertEquals(quads1, quads2)
         }
 
@@ -85,7 +85,7 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             """.trimIndent()
 
             val doc = MDLDCodec.parse("peer-a", mdld)
-            val rope = doc.currentRope
+            val rope = doc.currentView
 
             assertEquals(3, rope.blockCount)
 
@@ -134,7 +134,7 @@ val MDLDCodecAndQuadExtractorTest by testSuite {
             """.trimIndent()
 
             val doc = MDLDCodec.parse("peer-a", mdld)
-            val quads = QuadExtractor.extractQuads(doc.currentRope, "doc-lava")
+            val quads = QuadExtractor.extractQuads(doc.currentView, "doc-lava")
 
             // 1. ex:lava rdf:type schema:SoftwareApplication (CreativeWork was retracted!)
             assertTrue(

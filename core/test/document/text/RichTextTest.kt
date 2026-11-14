@@ -1,6 +1,7 @@
 package io.github.ptitjes.lava.core.document.text
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.document.DocumentGcCoordinator
 import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.document.text.base.BlockRange
 import io.github.ptitjes.lava.core.document.text.base.CaretBias
@@ -20,7 +21,6 @@ import io.github.ptitjes.lava.core.document.text.md.WrapperId
 import io.github.ptitjes.lava.core.document.text.md.WrapperProjection
 import io.github.ptitjes.lava.core.document.util.crdt.AttributeMap
 import io.github.ptitjes.lava.core.document.util.crdt.LWWRegister
-import io.github.ptitjes.lava.core.document.DocumentGcCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -73,31 +73,31 @@ data class QuiltedPayload(
 }
 
 private val <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.length: Int
-    get() = currentRope.length
+    get() = currentView.length
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.text(): String =
-    currentRope.text()
+    currentView.text()
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.text(range: IntRange): String =
-    currentRope.text(range)
+    currentView.text(range)
 
 private val <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.blocks: List<BlockRange<B>>
-    get() = currentRope.blocks
+    get() = currentView.blocks
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.blockByIndex(blockIndex: Int): BlockRange<B> =
-    currentRope.blockByIndex(blockIndex)
+    currentView.blockByIndex(blockIndex)
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.blockById(blockId: BlockId): BlockRange<B>? =
-    currentRope.blockById(blockId)
+    currentView.blockById(blockId)
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spanById(spanId: SpanId): SpanRange<S>? =
-    currentRope.spanById(spanId)
+    currentView.spanById(spanId)
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spansAt(index: Int): List<SpanRange<S>> =
-    currentRope.spansAt(index)
+    currentView.spansAt(index)
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spansIn(range: IntRange): List<SpanRange<S>> =
-    currentRope.spansIn(range)
+    currentView.spansIn(range)
 
 private val <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.baseSequence: Fugue<RichTextItem>
     get() = currentState.baseSequence
@@ -113,10 +113,10 @@ private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.allItems(): List<Ric
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.unicodeToEntityIndex(
     index: Int,
-): Int = (currentRope as BTreeRichTextRope<B, S>).resolveSpanStartEntityIndex(index)
+): Int = (currentView as BTreeRichTextRope<B, S>).resolveSpanStartEntityIndex(index)
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.entityToUnicodeIndex(entityIndex: Int): Int =
-    (currentRope as BTreeRichTextRope<B, S>).entityIndexToCharIndex(entityIndex)
+    (currentView as BTreeRichTextRope<B, S>).entityIndexToCharIndex(entityIndex)
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.beginAtomicGroup() {
     undoManager.beginAtomicGroup()
@@ -172,7 +172,7 @@ private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.getPayload(spanId: S
     spanById(spanId)?.payload
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.spans(): List<SpanRange<S>> =
-    currentRope.spans
+    currentView.spans
 
 private fun <B : Quilted<B>, S : Quilted<S>> RichText<B, S>.span(spanId: SpanId): SpanRange<S>? =
     spanById(spanId)
@@ -1777,12 +1777,12 @@ val RichTextTest by testSuite {
             }
 
             assertEquals("Title\nBody", doc.text())
-            assertEquals(2, doc.currentRope.blockCount)
+            assertEquals(2, doc.currentView.blockCount)
             assertEquals(MdBlockKind.Heading(1), doc.blockByIndex(0).attributes.kind)
-            assertEquals("Title", doc.currentRope.text(doc.blockByIndex(0).charRange))
+            assertEquals("Title", doc.currentView.text(doc.blockByIndex(0).charRange))
             assertEquals(secondBlockId, doc.blockByIndex(1).id)
             assertEquals(MdBlockKind.Paragraph, doc.blockByIndex(1).attributes.kind)
-            assertEquals("Body", doc.currentRope.text(doc.blockByIndex(1).charRange))
+            assertEquals("Body", doc.currentView.text(doc.blockByIndex(1).charRange))
 
             // 2. Update block 1 to Heading(2), then undo and redo UPDATE_BLOCK
             doc.edit {
@@ -1824,17 +1824,17 @@ val RichTextTest by testSuite {
                 assertTrue(joinBlock(secondBlockId))
             }
             assertEquals("TitleBody", doc.text())
-            assertEquals(1, doc.currentRope.blockCount)
+            assertEquals(1, doc.currentView.blockCount)
             assertNull(doc.blockById(secondBlockId))
 
             assertTrue(doc.undo())
             assertEquals("Title\nBody", doc.text())
-            assertEquals(2, doc.currentRope.blockCount)
+            assertEquals(2, doc.currentView.blockCount)
             assertEquals(MdBlockKind.Heading(2), doc.blockById(secondBlockId)?.attributes?.kind)
 
             assertTrue(doc.redo())
             assertEquals("TitleBody", doc.text())
-            assertEquals(1, doc.currentRope.blockCount)
+            assertEquals(1, doc.currentView.blockCount)
         }
 
         test("re-parents contiguous trailing continuation blocks on splitBlock and undoes atomically.") {
@@ -1880,7 +1880,7 @@ val RichTextTest by testSuite {
                 insert(length, "Para 2")
             }
 
-            assertEquals(4, doc.currentRope.blockCount)
+            assertEquals(4, doc.currentView.blockCount)
             assertEquals(wItem1, doc.blockByIndex(0).attributes.wrappers[1].id)
             assertEquals(wItem1, doc.blockByIndex(1).attributes.wrappers[1].id)
             assertEquals(wItem1, doc.blockByIndex(2).attributes.wrappers[1].id)
@@ -1903,7 +1903,7 @@ val RichTextTest by testSuite {
             // Block 2 (b1): "Para 1b" -> re-parented to wItem2!
             // Block 3 (b2): "Para 1c" -> re-parented to wItem2!
             // Block 4 (b3): "Para 2" -> remains wItemOther!
-            assertEquals(5, doc.currentRope.blockCount)
+            assertEquals(5, doc.currentView.blockCount)
             assertEquals(wItem1, doc.blockById(BlockId.HEAD)?.attributes?.wrappers?.get(1)?.id)
             assertEquals(wItem2, doc.blockById(splitId)?.attributes?.wrappers?.get(1)?.id)
             assertEquals(wItem2, doc.blockById(b1)?.attributes?.wrappers?.get(1)?.id)
@@ -1924,7 +1924,7 @@ val RichTextTest by testSuite {
 
             // Undo the split: atomically removes the new block AND restores b1 and b2 back to wItem1!
             assertTrue(doc.undo())
-            assertEquals(4, doc.currentRope.blockCount)
+            assertEquals(4, doc.currentView.blockCount)
             assertEquals(wItem1, doc.blockById(BlockId.HEAD)?.attributes?.wrappers?.get(1)?.id)
             assertEquals(wItem1, doc.blockById(b1)?.attributes?.wrappers?.get(1)?.id)
             assertEquals(wItem1, doc.blockById(b2)?.attributes?.wrappers?.get(1)?.id)
@@ -1932,7 +1932,7 @@ val RichTextTest by testSuite {
 
             // Redo the split: atomically restores splitId and re-parents b1 and b2 to wItem2!
             assertTrue(doc.redo())
-            assertEquals(5, doc.currentRope.blockCount)
+            assertEquals(5, doc.currentView.blockCount)
             assertEquals(wItem2, doc.blockById(splitId)?.attributes?.wrappers?.get(1)?.id)
             assertEquals(wItem2, doc.blockById(b1)?.attributes?.wrappers?.get(1)?.id)
             assertEquals(wItem2, doc.blockById(b2)?.attributes?.wrappers?.get(1)?.id)
@@ -1984,7 +1984,7 @@ val RichTextTest by testSuite {
                 insert(length, "Item 3 Line A")
             }
 
-            assertEquals(4, doc.currentRope.blockCount)
+            assertEquals(4, doc.currentView.blockCount)
 
             // 2. Split b0 in middle ("Item 1| Line A") with nestedWrappers2 (splits item1 into item2)
             val splitBlockId = doc.edit {
@@ -1998,7 +1998,7 @@ val RichTextTest by testSuite {
             // Block 3 (b2): rebound to Item 2
             // Block 4 (b3): remains Item 3
             // Outer Quote and Callout are unchanged across all 5 blocks
-            assertEquals(5, doc.currentRope.blockCount)
+            assertEquals(5, doc.currentView.blockCount)
             for (i in 0 until 5) {
                 val blk = doc.blockByIndex(i)
                 assertEquals(wQuote, blk.attributes.wrappers[0].id)
@@ -2015,7 +2015,7 @@ val RichTextTest by testSuite {
                 joinBlock(splitBlockId)
             }
             assertTrue(joinSuccess)
-            assertEquals(4, doc.currentRope.blockCount)
+            assertEquals(4, doc.currentView.blockCount)
             assertEquals("Item 1 Line A\nItem 1 Line B\nItem 1 Line C\nItem 3 Line A", doc.text())
         }
 
@@ -2036,7 +2036,7 @@ val RichTextTest by testSuite {
                 splitBlock(10, plain)
             }
 
-            assertEquals(4, doc.currentRope.blockCount)
+            assertEquals(4, doc.currentView.blockCount)
             for (b in doc.blocks) {
                 assertTrue(b.attributes.wrappers.isEmpty())
             }

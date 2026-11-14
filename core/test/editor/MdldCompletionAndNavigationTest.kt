@@ -38,7 +38,7 @@ val MdLdCompletionAndNavigationTest by testSuite {
                 Lead is [Alice] {+ex:alice ?schema:author}.
             """.trimIndent()
             val doc = MDLDCodec.parse("peer-a", mdld)
-            val rope = doc.currentRope
+            val rope = doc.currentView
 
             val provider = CompositeMdLdCompletionProvider(
                 workspaceEntitiesProvider = {
@@ -254,7 +254,7 @@ val MdLdCompletionAndNavigationTest by testSuite {
                 See [Alice] {=ex:alice .schema:Person} and [External](https://w3.org).
             """.trimIndent()
             val doc = MDLDCodec.parse("peer-a", mdld)
-            val rope = doc.currentRope
+            val rope = doc.currentView
             val ctrl = MdLdEditorController(document = doc, docId = "doc-1")
 
             // 1. resolveEntity finds both block-level ex:overview and span-level ex:alice (by CURIE or full IRI)

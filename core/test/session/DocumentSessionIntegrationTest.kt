@@ -1,8 +1,8 @@
 package io.github.ptitjes.lava.core.session
 
 import de.infix.testBalloon.framework.core.testSuite
-import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
+import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -30,7 +30,7 @@ val DocumentSessionIntegrationTest by testSuite {
             }
 
             // Peer B places cursor with CaretAnchor at offset 5 ("Hello")
-            val anchorAt5 = textDoc.currentRope.caretAnchorAt(5)
+            val anchorAt5 = textDoc.currentView.caretAnchorAt(5)
             val remotePresence = PeerPresence(
                 peerId = "peer-b",
                 cursor = CursorPosition(index = 5, anchor = anchorAt5),
@@ -51,7 +51,7 @@ val DocumentSessionIntegrationTest by testSuite {
             docStore.insertText("doc-session-test", 0, "Super ")
 
             // Remote anchor should drift-free resolve to 11 ("Super Hello")
-            val resolvedOffset = peerBCaret.resolveOffset(textDoc.currentRope)
+            val resolvedOffset = peerBCaret.resolveOffset(textDoc.currentView)
             assertEquals(11, resolvedOffset)
 
             lease.release()

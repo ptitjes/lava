@@ -8,7 +8,6 @@ import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.text.iterator
 
 private enum class TestEditType {
     INSERT,
@@ -170,33 +169,33 @@ val UndoManagerTest by testSuite {
                 seqA.edit { insert(length, ch.toString()) }
             }
             seqB.piece(seqA.currentState)
-            assertEquals("hello", seqB.currentRope.text())
+            assertEquals("hello", seqB.currentView.text())
 
             // Peer B deletes "ll"
             seqB.edit { delete(2..2) } // removes first 'l'
             seqB.edit { delete(2..2) } // removes second 'l'
-            assertEquals("heo", seqB.currentRope.text())
+            assertEquals("heo", seqB.currentView.text())
 
             // Concurrently Peer A types " world"
             for (ch in " world") {
                 seqA.edit { insert(length, ch.toString()) }
             }
-            assertEquals("hello world", seqA.currentRope.text())
+            assertEquals("hello world", seqA.currentView.text())
 
             // Sync
             seqA.piece(seqB.currentState)
             seqB.piece(seqA.currentState)
-            assertEquals("heo world", seqA.currentRope.text())
-            assertEquals("heo world", seqB.currentRope.text())
+            assertEquals("heo world", seqA.currentView.text())
+            assertEquals("heo world", seqB.currentView.text())
 
             // Peer B undos deletion
             assertTrue(seqB.undo())
-            assertEquals("hello world", seqB.currentRope.text())
+            assertEquals("hello world", seqB.currentView.text())
 
             // Sync to Peer A
             seqA.piece(seqB.currentState)
-            assertEquals("hello world", seqA.currentRope.text())
-            assertEquals("hello world", seqB.currentRope.text())
+            assertEquals("hello world", seqA.currentView.text())
+            assertEquals("hello world", seqB.currentView.text())
         }
 
         test("concurrent deletions from multiple peers require all peers to undo before character revives.") {
@@ -212,22 +211,22 @@ val UndoManagerTest by testSuite {
 
             seqA.piece(seqB.currentState)
             seqB.piece(seqA.currentState)
-            assertEquals("", seqA.currentRope.text())
-            assertEquals("", seqB.currentRope.text())
+            assertEquals("", seqA.currentView.text())
+            assertEquals("", seqB.currentView.text())
 
             // Peer A undos deletion — but Peer B's deletion is still active
             assertTrue(seqA.undo())
-            assertEquals("", seqA.currentRope.text()) // still deleted because Peer B deletion is still active
+            assertEquals("", seqA.currentView.text()) // still deleted because Peer B deletion is still active
 
             seqB.piece(seqA.currentState)
-            assertEquals("", seqB.currentRope.text())
+            assertEquals("", seqB.currentView.text())
 
             // Now Peer B also undos deletion
             assertTrue(seqB.undo())
-            assertEquals("X", seqB.currentRope.text())
+            assertEquals("X", seqB.currentView.text())
 
             seqA.piece(seqB.currentState)
-            assertEquals("X", seqA.currentRope.text())
+            assertEquals("X", seqA.currentView.text())
         }
     }
 
@@ -237,10 +236,10 @@ val UndoManagerTest by testSuite {
             doc.edit { insert(0, "H") }
             doc.edit { insert(1, "i") }
             doc.flushActiveGroup()
-            assertEquals("Hi", doc.currentRope.text())
+            assertEquals("Hi", doc.currentView.text())
 
             assertTrue(doc.undo())
-            assertEquals("", doc.currentRope.text())
+            assertEquals("", doc.currentView.text())
         }
 
         test("redoing restores the undone text.") {
@@ -250,10 +249,10 @@ val UndoManagerTest by testSuite {
             doc.flushActiveGroup()
 
             doc.undo()
-            assertEquals("", doc.currentRope.text())
+            assertEquals("", doc.currentView.text())
 
             assertTrue(doc.redo())
-            assertEquals("Hi", doc.currentRope.text())
+            assertEquals("Hi", doc.currentView.text())
         }
 
         test("new local edits clear the redo stack.") {
