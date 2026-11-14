@@ -24,6 +24,7 @@ import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionItemState
 import io.github.ptitjes.lava.core.repository.TypedRelationshipState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
-import kotlin.time.Clock
 
 public interface SearchQueryService : AutoCloseable {
     override fun close() {}

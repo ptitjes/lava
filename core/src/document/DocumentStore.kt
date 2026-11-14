@@ -11,8 +11,6 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
-import io.github.ptitjes.lava.core.storage.saveDocumentByType
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -24,13 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -216,14 +211,16 @@ public class LavaDocumentStore(
             typeRegistry = typeRegistry,
             json = json,
         )
-
-    private val _documentEvents =
-        MutableSharedFlow<DocumentChangeEvent>(
-            replay = 16,
-            extraBufferCapacity = 256,
-            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    private val persister =
+        DocumentPersister(
+            store = store,
+            metadataResolver = metadataAndOfflineResolver,
+            typeRegistry = typeRegistry,
+            debounceTimeoutMs = debounceTimeoutMs,
+            dispatcher = dispatcher,
         )
-    override val documentEvents: Flow<DocumentChangeEvent> = _documentEvents.asSharedFlow()
+
+    override val documentEvents: Flow<DocumentChangeEvent> = persister.documentEvents
 
     private val _activeLeases = MutableStateFlow<Set<String>>(emptySet())
     override val activeLeases: StateFlow<Set<String>> = _activeLeases.asStateFlow()
@@ -239,13 +236,6 @@ public class LavaDocumentStore(
         val refCount: AtomicReference<Int> = AtomicReference(0),
         var evictionJob: Job? = null,
         var observationJob: Job? = null,
-        var debounceJob: Job? = null,
-        val hasPendingPersistence: AtomicReference<Boolean> = AtomicReference(false),
-        val hasPendingRemoteChange: AtomicReference<Boolean> = AtomicReference(false),
-        val lastPersistedLamportClock: AtomicReference<Long> = AtomicReference(-1L),
-        val pendingSeq: AtomicReference<Long> = AtomicReference(0L),
-        val persistedSeq: AtomicReference<Long> = AtomicReference(0L),
-        val flushMutex: Mutex = Mutex(),
     )
 
     private val managedDocuments = AtomicReference<Map<String, ManagedDocument>>(emptyMap())
@@ -274,11 +264,11 @@ public class LavaDocumentStore(
                 document = doc,
                 refCount = AtomicReference(0),
             )
-        managed.lastPersistedLamportClock.store(doc.lamportClock)
+        persister.trackDocument(docId, doc, docTypeId)
         managed.observationJob =
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 doc.view.collect {
-                    scheduleDebouncedPersistence(managed, isRemote = false)
+                    persister.scheduleDebouncedPersistence(docId, isRemote = false)
                 }
             }
         while (true) {
@@ -298,7 +288,7 @@ public class LavaDocumentStore(
                     doc,
                     loaded,
                 )
-                managed.lastPersistedLamportClock.store(doc.lamportClock)
+                persister.updateLastPersistedLamportClock(docId, doc.lamportClock)
             }
         }
         return doc
@@ -325,6 +315,7 @@ public class LavaDocumentStore(
         val entry = managedDocuments.load()[docId]
         if (entry != null) {
             entry.docTypeId = docTypeId
+            persister.updateDocTypeId(docId, docTypeId)
         }
         metadataAndOfflineResolver.writeDocTypeId(docId, docTypeId)
     }
@@ -342,6 +333,7 @@ public class LavaDocumentStore(
             entry.evictionJob = null
             if (docTypeId != null && docTypeId.isNotBlank() && entry.docTypeId != docTypeId) {
                 entry.docTypeId = docTypeId
+                persister.updateDocTypeId(docId, docTypeId)
                 metadataAndOfflineResolver.writeDocTypeId(docId, docTypeId)
             }
             updateActiveLeases()
@@ -375,101 +367,18 @@ public class LavaDocumentStore(
                 document = doc,
                 refCount = AtomicReference(1),
             )
-        managed.lastPersistedLamportClock.store(doc.lamportClock)
+        persister.trackDocument(docId, doc, effectiveType)
 
         managed.observationJob =
             scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
                 doc.view.collect {
-                    scheduleDebouncedPersistence(managed, isRemote = false)
+                    persister.scheduleDebouncedPersistence(docId, isRemote = false)
                 }
             }
 
         managedDocuments.update { it + (docId to managed) }
         updateActiveLeases()
         return LeaseImpl(managed)
-    }
-
-    private fun scheduleDebouncedPersistence(managed: ManagedDocument, isRemote: Boolean) {
-        managed.pendingSeq.update { it + 1L }
-        managed.hasPendingPersistence.store(true)
-        if (isRemote) {
-            managed.hasPendingRemoteChange.store(true)
-        }
-        if (debounceTimeoutMs <= 0L) {
-            scope.launch(dispatcher) {
-                flushPendingPersistence(managed)
-            }
-            return
-        }
-        managed.debounceJob?.cancel()
-        managed.debounceJob =
-            scope.launch(dispatcher) {
-                delay(debounceTimeoutMs)
-                flushPendingPersistence(managed)
-            }
-    }
-
-    private suspend fun flushPendingPersistence(
-        managed: ManagedDocument,
-        force: Boolean = false,
-        forceRemote: Boolean? = null,
-    ) {
-        managed.flushMutex.withLock {
-            managed.debounceJob?.cancel()
-            managed.debounceJob = null
-            val targetSeq = managed.pendingSeq.load()
-            val isRemote = forceRemote ?: managed.hasPendingRemoteChange.exchange(false)
-            if (managed.persistedSeq.load() >= targetSeq && !force && forceRemote == null) {
-                return
-            }
-            val doc = managed.document
-            val docId = managed.docId
-            val docTypeId = managed.docTypeId
-
-            // Save to DurableStore with single serialization pass
-            val saveResult = runSuspendCatching {
-                val snap = saveDocumentByType(doc, docTypeId, store, docId, typeRegistry)
-                metadataAndOfflineResolver.writeDocTypeIdAtomically(docId, docTypeId)
-                snap
-            }
-            val snapshot = saveResult.getOrElse {
-                val txt = (doc.currentView as? TextRope<*>)?.text() ?: ""
-                PersistedDocumentSnapshot(txt, txt)
-            }
-
-            if (saveResult.isSuccess) {
-                managed.persistedSeq.update { maxOf(it, targetSeq) }
-                if (managed.pendingSeq.load() <= targetSeq) {
-                    managed.hasPendingPersistence.store(false)
-                }
-            } else {
-                managed.hasPendingPersistence.store(true)
-                if (isRemote) {
-                    managed.hasPendingRemoteChange.store(true)
-                }
-            }
-
-            managed.lastPersistedLamportClock.store(doc.lamportClock)
-
-            @Suppress("UNCHECKED_CAST")
-            val handler =
-                typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
-            val quads = handler.extractProjection(docId, doc).quads
-
-            val event =
-                DocumentChangeEvent.ContentChanged(
-                    docId = docId,
-                    rootId = null,
-                    title = docId,
-                    markdownText = snapshot.formattedText,
-                    plainText = snapshot.plainText,
-                    causalWatermark = doc.lamportClock.toInt(),
-                    isLocal = !isRemote,
-                    docTypeId = docTypeId,
-                    quads = quads,
-                )
-            _documentEvents.emit(event)
-        }
     }
 
     private fun releaseLeaseInternal(managed: ManagedDocument) {
@@ -483,7 +392,7 @@ public class LavaDocumentStore(
                 scope.launch(dispatcher) {
                     try {
                         val _ = runSuspendCatching {
-                            flushPendingPersistence(managed, force = true)
+                            persister.flush(managed.docId, force = true)
                         }
                     } finally {
                         pendingEvictionFlushes.update { it - managed }
@@ -498,10 +407,10 @@ public class LavaDocumentStore(
                                     managedDocuments.load()[managed.docId] === managed
                             ) {
                                 managed.observationJob?.cancel()
-                                managed.debounceJob?.cancel()
                                 val _ = runSuspendCatching {
-                                    flushPendingPersistence(managed, force = true)
+                                    persister.flush(managed.docId, force = true)
                                 }
+                                persister.unregisterDocument(managed.docId)
                                 managedDocuments.update { current ->
                                     if (current[managed.docId] === managed) current - managed.docId
                                     else current
@@ -512,14 +421,14 @@ public class LavaDocumentStore(
                     }
             } else {
                 managed.observationJob?.cancel()
-                managed.debounceJob?.cancel()
                 pendingEvictionFlushes.update { it + managed }
                 scope.launch(dispatcher) {
                     try {
                         val _ = runSuspendCatching {
-                            flushPendingPersistence(managed, force = true)
+                            persister.flush(managed.docId, force = true)
                         }
                     } finally {
+                        persister.unregisterDocument(managed.docId)
                         pendingEvictionFlushes.update { it - managed }
                     }
                 }
@@ -556,32 +465,16 @@ public class LavaDocumentStore(
         }
     }
 
-    override suspend fun readDocumentText(docId: String): String {
-        val entry = managedDocuments.load()[docId]
-        val openDoc = entry?.document
-        if (openDoc != null) {
-            @Suppress("UNCHECKED_CAST")
-            val handler =
-                typeRegistry.handlerFor(entry.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
-            return handler.serializeToText(openDoc)
-        }
-        return metadataAndOfflineResolver.readOfflineDocumentText(docId)
-    }
+    override suspend fun readDocumentText(docId: String): String =
+        persister.readDocumentText(docId)
+            ?: metadataAndOfflineResolver.readOfflineDocumentText(docId)
 
     override suspend fun saveDocument(docId: String) {
-        val managed = managedDocuments.load()[docId] ?: return
-        flushPendingPersistence(managed, force = true)
+        persister.flush(docId, force = true)
     }
 
     override suspend fun flush(docId: String?) {
-        if (docId != null) {
-            val managed = managedDocuments.load()[docId] ?: return
-            flushPendingPersistence(managed, force = true)
-        } else {
-            for ((_, managed) in managedDocuments.load()) {
-                flushPendingPersistence(managed, force = true)
-            }
-        }
+        persister.flush(docId, force = true)
     }
 
     override suspend fun mergeRemoteDocumentState(docId: String, remoteBytes: ByteArray): Boolean =
@@ -606,7 +499,7 @@ public class LavaDocumentStore(
                         as DocumentTypeHandler<Document<*, *, *>>
                 val changed = handler.applyRemotePatch(doc, remoteBytes)
                 if (changed) {
-                    flushPendingPersistence(managed, force = true, forceRemote = true)
+                    persister.flush(docId, force = true, forceRemote = true)
                 }
                 changed
             } finally {
@@ -621,7 +514,7 @@ public class LavaDocumentStore(
             val cut = VersionVector(mapOf(ReplicaId(peerId) to doc.lamportClock))
             val compacted = doc.compact(cut, cut, cut)
             if (compacted) {
-                flushPendingPersistence(managed, force = true)
+                persister.flush(docId, force = true)
             }
             compacted
         }
@@ -741,27 +634,10 @@ public class LavaDocumentStore(
             managed.document.flushActiveGroup()
             managed.observationJob?.cancel()
             managed.evictionJob?.cancel()
-            managed.debounceJob?.cancel()
-            val _ = runCatching {
-                kotlinx.coroutines.runBlocking(dispatcher) {
-                    flushPendingPersistence(managed, force = true)
-                }
-            }
         }
+        persister.close()
         scope.cancel()
         managedDocuments.store(emptyMap())
         pendingEvictionFlushes.store(emptySet())
     }
 }
-
-private fun containsMdLdOrMarkdownMarkup(text: String): Boolean =
-    (text.contains('{') && text.contains('}')) ||
-        text.startsWith("#") ||
-        text.contains("**") ||
-        text.contains("*") ||
-        text.contains("_") ||
-        text.contains("`") ||
-        text.contains("[") ||
-        text.contains("]") ||
-        text.contains("(") ||
-        text.contains(")")
