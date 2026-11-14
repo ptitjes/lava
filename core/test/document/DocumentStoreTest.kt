@@ -373,5 +373,41 @@ val DocumentStoreTest by testSuite {
             assertEquals("state-doc", state.docId)
             assertEquals("Authoritative Text", state.text)
         }
+
+        test("pasting markdown via MdEditorController persists across DocumentStore close and reopen") {
+            val tempDir = java.nio.file.Files.createTempDirectory("lava-paste-md-test").toFile()
+            try {
+                val store1 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir.absolutePath)
+                val docStore1 = LavaDocumentStore(store = store1, peerId = "peer-test")
+
+                val lease1 = docStore1.acquireLease("doc-md-paste", DocTypeIds.MARKDOWN)
+                @Suppress("UNCHECKED_CAST")
+                val mdDoc1 = lease1.document as io.github.ptitjes.lava.core.document.text.MdRichText
+                val controller = io.github.ptitjes.lava.core.editor.controller.MdEditorController(mdDoc1)
+                controller.pasteMarkdown("# Title\n\nSome **bold** markdown").join()
+                val textBeforeClose = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc1.currentRope)
+                assertTrue(textBeforeClose.contains("Title"), "Before close expected Title in: $textBeforeClose")
+                controller.close()
+
+                lease1.release()
+                docStore1.close()
+                store1.close()
+
+                val store2 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir.absolutePath)
+                val docStore2 = LavaDocumentStore(store = store2, peerId = "peer-test")
+                val lease2 = docStore2.acquireLease("doc-md-paste", DocTypeIds.MARKDOWN)
+                @Suppress("UNCHECKED_CAST")
+                val mdDoc2 = lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText
+                val serialized = io.github.ptitjes.lava.core.format.markdown.MarkdownCodec.serialize(mdDoc2.currentRope)
+                assertTrue(serialized.contains("Title"), "Expected Title in: $serialized")
+                assertTrue(serialized.contains("**bold**"), "Expected **bold** in: $serialized")
+
+                lease2.release()
+                docStore2.close()
+                store2.close()
+            } finally {
+                tempDir.deleteRecursively()
+            }
+        }
     }
 }

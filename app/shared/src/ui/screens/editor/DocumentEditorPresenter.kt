@@ -128,8 +128,9 @@ public class DocumentEditorPresenter(
         val scope = rememberStableCoroutineScope()
 
         val docState by
-            documentStore
-                .observeDocument(screen.docId, screen.rootId)
+            remember(screen.docId, screen.rootId) {
+                    documentStore.observeDocument(screen.docId, screen.rootId)
+                }
                 .collectAsRetainedState(
                     DocumentState(
                         docId = screen.docId,
