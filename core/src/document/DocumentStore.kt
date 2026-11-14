@@ -11,10 +11,12 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.storage.DurableStore
-import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -38,9 +40,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
-import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.update
 
 /** Per-document metadata persisted in `docs/<docId>/meta.json`. */
 @Serializable
@@ -210,6 +209,13 @@ public class LavaDocumentStore(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutex = Mutex()
+    private val metadataAndOfflineResolver =
+        DocumentMetadataAndOfflineResolver(
+            store = store,
+            peerId = peerId,
+            typeRegistry = typeRegistry,
+            json = json,
+        )
 
     private val _documentEvents =
         MutableSharedFlow<DocumentChangeEvent>(
@@ -309,25 +315,7 @@ public class LavaDocumentStore(
         val inMem = managedDocuments.load()[docId]?.docTypeId
         if (inMem != null) return inMem
 
-        val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
-        if (metaBytes != null) {
-            val meta = runCatching {
-                json.decodeFromString<DocumentMetadata>(metaBytes.decodeToString())
-            }
-                .getOrNull()
-            if (meta != null && meta.docTypeId.isNotBlank()) return meta.docTypeId
-        }
-
-        val contentBytes = store.read(DurableStoreKeys.docContent(docId))
-        if (contentBytes != null) {
-            val isText = runCatching {
-                io.github.ptitjes.lava.core.document.text.TextCrdt.decode(contentBytes)
-            }
-                .isSuccess
-            if (isText) return DocTypeIds.TEXT
-        }
-
-        return null
+        return metadataAndOfflineResolver.resolvePersistedDocTypeIdOrNull(docId)
     }
 
     override suspend fun getDocTypeId(docId: String): String =
@@ -338,8 +326,7 @@ public class LavaDocumentStore(
         if (entry != null) {
             entry.docTypeId = docTypeId
         }
-        val meta = DocumentMetadata(docTypeId = docTypeId)
-        store.write(DurableStoreKeys.docMeta(docId), json.encodeToString(meta).encodeToByteArray())
+        metadataAndOfflineResolver.writeDocTypeId(docId, docTypeId)
     }
 
     override suspend fun acquireLease(docId: String, docTypeId: String?): DocumentLease =
@@ -355,39 +342,24 @@ public class LavaDocumentStore(
             entry.evictionJob = null
             if (docTypeId != null && docTypeId.isNotBlank() && entry.docTypeId != docTypeId) {
                 entry.docTypeId = docTypeId
-                val meta = DocumentMetadata(docTypeId = docTypeId)
-                store.write(
-                    DurableStoreKeys.docMeta(docId),
-                    json.encodeToString(meta).encodeToByteArray(),
-                )
+                metadataAndOfflineResolver.writeDocTypeId(docId, docTypeId)
             }
             updateActiveLeases()
             return LeaseImpl(entry)
         }
 
         // Determine effective docTypeId
-        val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
-        val persistedType =
-            if (metaBytes != null) {
-                runCatching {
-                    json.decodeFromString<DocumentMetadata>(metaBytes.decodeToString())
-                }
-                    .getOrNull()
-                    ?.docTypeId
-            } else null
+        val persistedType = metadataAndOfflineResolver.readPersistedDocTypeId(docId)
 
         val effectiveType =
             docTypeId?.ifBlank { null }
-                ?: persistedType?.ifBlank { null }
-                ?: getDocTypeIdOrNullInternal(docId)
+                ?: persistedType
+                ?: metadataAndOfflineResolver.resolvePersistedDocTypeIdOrNull(docId)
                 ?: DocTypeIds.MARKDOWN_LD
 
         // Persist metadata if explicitly supplied or already persisted and changed
         if (docTypeId != null && docTypeId.isNotBlank() && persistedType != effectiveType) {
-            store.write(
-                DurableStoreKeys.docMeta(docId),
-                json.encodeToString(DocumentMetadata(effectiveType)).encodeToByteArray(),
-            )
+            metadataAndOfflineResolver.writeDocTypeId(docId, effectiveType)
         }
 
         // Load canonical document
@@ -457,17 +429,13 @@ public class LavaDocumentStore(
             // Save to DurableStore with single serialization pass
             val saveResult = runSuspendCatching {
                 val snap = saveDocumentByType(doc, docTypeId, store, docId, typeRegistry)
-                store.writeAtomically(
-                    DurableStoreKeys.docMeta(docId),
-                    json.encodeToString(DocumentMetadata(docTypeId)).encodeToByteArray(),
-                )
+                metadataAndOfflineResolver.writeDocTypeIdAtomically(docId, docTypeId)
                 snap
             }
-            val snapshot =
-                saveResult.getOrElse {
-                    val txt = (doc.currentView as? TextRope<*>)?.text() ?: ""
-                    PersistedDocumentSnapshot(txt, txt)
-                }
+            val snapshot = saveResult.getOrElse {
+                val txt = (doc.currentView as? TextRope<*>)?.text() ?: ""
+                PersistedDocumentSnapshot(txt, txt)
+            }
 
             if (saveResult.isSuccess) {
                 managed.persistedSeq.update { maxOf(it, targetSeq) }
@@ -597,17 +565,7 @@ public class LavaDocumentStore(
                 typeRegistry.handlerFor(entry.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
             return handler.serializeToText(openDoc)
         }
-        val bytes = store.read(DurableStoreKeys.docText(docId))
-        if (bytes != null) {
-            return bytes.decodeToString()
-        }
-        val docTypeId = getDocTypeIdOrNullInternal(docId) ?: DocTypeIds.MARKDOWN_LD
-        @Suppress("UNCHECKED_CAST")
-        val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
-        val loaded = handler.loadDocument(store, docId, ReplicaId(peerId))
-        return if (loaded != null) {
-            handler.serializeToText(loaded)
-        } else ""
+        return metadataAndOfflineResolver.readOfflineDocumentText(docId)
     }
 
     override suspend fun saveDocument(docId: String) {
@@ -778,8 +736,7 @@ public class LavaDocumentStore(
     }
 
     override fun close() {
-        val toFlush =
-            (managedDocuments.load().values + pendingEvictionFlushes.load()).distinct()
+        val toFlush = (managedDocuments.load().values + pendingEvictionFlushes.load()).distinct()
         for (managed in toFlush) {
             managed.document.flushActiveGroup()
             managed.observationJob?.cancel()
