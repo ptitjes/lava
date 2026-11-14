@@ -15,6 +15,8 @@ import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
@@ -35,7 +37,7 @@ import us.tractat.kuilt.session.Room
 @Inject
 public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
 
-    override val docTypeId: String = DocTypeIds.MARKDOWN_LD
+    override val docTypeId: DocTypeId = DocTypeIds.MarkdownLd
     override val defaultFileExtension: String = "mdld"
 
     override fun createDocument(replicaId: ReplicaId): MdLdRichText =
@@ -43,9 +45,9 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
 
     override suspend fun loadDocument(
         store: DurableStore,
-        docId: String,
+        docId: DocId,
         replicaId: ReplicaId,
-    ): MdLdRichText? = loadMdLdDocument(store, docId, replicaId)
+    ): MdLdRichText? = loadMdLdDocument(store, docId.value, replicaId)
 
     override fun mergeLoadedState(target: MdLdRichText, source: MdLdRichText) {
         target.piece(source.currentState)
@@ -53,9 +55,9 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
 
     override suspend fun saveDocument(
         store: DurableStore,
-        docId: String,
+        docId: DocId,
         document: MdLdRichText,
-    ): PersistedDocumentSnapshot = document.saveMdLd(store, docId)
+    ): PersistedDocumentSnapshot = document.saveMdLd(store, docId.value)
 
     override fun serializeToText(document: MdLdRichText): String =
         MDLDCodec.serialize(document.currentView)
@@ -123,12 +125,12 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
 
     override suspend fun connectDocumentReplication(
         room: Room,
-        docId: String,
+        docId: DocId,
         document: MdLdRichText,
         scope: CoroutineScope,
     ): DocumentReplicator<*> =
         DocumentReplicator.forRichText(
-            docId = docId,
+            docId = docId.value,
             richText = document,
             room = room,
             blockSerializer = MdLdBlock.serializer(),
@@ -137,19 +139,20 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         )
 
     override fun extractProjection(
-        docId: String,
+        docId: DocId,
         document: MdLdRichText,
         eventQuads: List<Quad>,
     ): DocumentProjectionData {
         val rope = document.currentView
         val qs =
-            if (eventQuads.isNotEmpty()) eventQuads else QuadExtractor.extractQuads(rope, docId)
+            if (eventQuads.isNotEmpty()) eventQuads
+            else QuadExtractor.extractQuads(rope, docId.value)
         val meta = extractPrimaryMetadataFromRope(rope)
         return meta.copy(quads = qs)
     }
 
     override fun extractProjectionFromText(
-        docId: String,
+        docId: DocId,
         text: String,
         eventQuads: List<Quad>,
         peerId: String,
@@ -166,7 +169,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         } else {
             val parsed = MDLDCodec.parse(peerId.ifBlank { "peer-default" }, text)
             val rope = parsed.currentView
-            val qs = QuadExtractor.extractQuads(rope, docId)
+            val qs = QuadExtractor.extractQuads(rope, docId.value)
             val meta = extractPrimaryMetadataFromRope(rope)
             return meta.copy(quads = qs)
         }

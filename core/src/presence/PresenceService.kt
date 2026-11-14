@@ -9,6 +9,7 @@ import io.github.ptitjes.lava.core.coalescing.framePaced
 import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.sync.PresenceChannel
@@ -120,7 +121,8 @@ public class LavaPresenceService(
     private fun getOrCreateStateFlow(docId: String): MutableStateFlow<PresenceState> {
         var flow = presenceStateFlows.load()[docId]
         if (flow != null) return flow
-        val newFlow = MutableStateFlow(PresenceState(docId = docId, localPeerId = localPeerId))
+        val newFlow =
+            MutableStateFlow(PresenceState(docId = docId.toDocId(), localPeerId = localPeerId))
         presenceStateFlows.update { current ->
             if (current.containsKey(docId)) current else current + (docId to newFlow)
         }
@@ -148,7 +150,7 @@ public class LavaPresenceService(
         val flow = getOrCreateStateFlow(docId)
         val nextState =
             PresenceState(
-                docId = docId,
+                docId = docId.toDocId(),
                 localPeerId = localPeerId,
                 remoteCarets = remoteCarets,
             )

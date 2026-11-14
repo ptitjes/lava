@@ -38,7 +38,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 val root = ws.treeStore.createRoot("Reactive Handbooks", rootId = "root-react-1")
                 withClue("Tree replication service weaved for root") {
                     until(5.seconds) {
-                        ws.syncCoordinator.activeTreeReplicationServices.containsKey(root.rootId)
+                        ws.syncCoordinator.activeTreeReplicationServices.containsKey(root.rootId.value)
                     }
                 }
 
@@ -46,7 +46,7 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
                 ws.treeStore.setRootShared(root.rootId, true)
                 withClue("Access policy service weaved for shared root") {
                     until(5.seconds) {
-                        ws.syncCoordinator.activeAccessPolicyReplicationServices.containsKey(root.rootId)
+                        ws.syncCoordinator.activeAccessPolicyReplicationServices.containsKey(root.rootId.value)
                     }
                 }
 
@@ -112,18 +112,18 @@ val SyncCoordinatorAndDiagnosticsTest by testSuite {
 
                 // Add member
                 val memberPubKey = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
-                ws.accessPolicyStore.grantAccess(root.rootId, memberPubKey, AccessRole.Editor)
+                ws.accessPolicyStore.grantAccess(root.rootId.value, memberPubKey, AccessRole.Editor)
 
-                val initialPolicy = ws.accessPolicyStore.getAccessPolicy(root.rootId)
+                val initialPolicy = ws.accessPolicyStore.getAccessPolicy(root.rootId.value)
                 assertNotNull(initialPolicy)
                 val initialEpoch = initialPolicy.activeEpoch
 
                 // Revoke member with ratchet
-                val ratchetResult = ws.accessPolicyStore.revokeAccess(root.rootId, memberPubKey)
+                val ratchetResult = ws.accessPolicyStore.revokeAccess(root.rootId.value, memberPubKey)
                 assertNotNull(ratchetResult)
                 assertEquals(initialEpoch + 1, ratchetResult.newEpoch)
 
-                val updatedPolicy = ws.accessPolicyStore.getAccessPolicy(root.rootId)
+                val updatedPolicy = ws.accessPolicyStore.getAccessPolicy(root.rootId.value)
                 assertNotNull(updatedPolicy)
                 assertEquals(initialEpoch + 1, updatedPolicy.activeEpoch)
             } finally {

@@ -7,6 +7,9 @@ import io.github.ptitjes.lava.core.identity.LavaDevicePairingCoordinator
 import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.kotest.assertions.nondeterministic.until
@@ -134,10 +137,10 @@ val CooperativeCancellationTest by testSuite {
         test("closing DocumentStore flushes pending edits and saves managed documents.") {
             val store = InMemoryDurableStore()
             val ws = TestLavaWorkspace(store = store, peerId = "peer-teardown")
-            ws.treeStore.createRoot("Workspace", rootId = "root-teardown")
+            ws.treeStore.createRoot("Workspace", rootId = RootId("root-teardown"))
             val documentStore = ws.documentStore
 
-            val lease = documentStore.acquireLease("doc-teardown", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
+            val lease = documentStore.acquireLease(DocId("doc-teardown"), DocTypeIds.Text)
             val doc = lease.document
 
             // Perform direct unpersisted mutation on document to verify close() flushes and saves it

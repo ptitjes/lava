@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.ui.screens.workbench
 
 import dev.zacsweers.metro.Inject
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -33,17 +34,17 @@ public class DefaultWorkspaceBootstrapper(
         if (roots.isEmpty()) {
             withContext(NonCancellable) {
                 val defaultRootId = "MainWorkspace"
-                treeStore.createRoot(defaultRootId, rootId = defaultRootId)
+                treeStore.createRoot(defaultRootId, rootId = defaultRootId.toRootId())
                 treeStore.refreshRoots()
             }
             return null
         } else if (activeRootId == null || activeDocId == null) {
             val firstRoot = roots.first()
-            val targetRootId = activeRootId ?: firstRoot.rootId
-            treeStore.docIdsForRoot(targetRootId)
-            val treeNodes = treeStore.observeTree(targetRootId).value
+            val targetRootId = activeRootId ?: firstRoot.rootId.value
+            treeStore.docIdsForRoot(targetRootId.toRootId())
+            val treeNodes = treeStore.observeTree(targetRootId.toRootId()).value
             val firstDoc = treeNodes.filterIsInstance<TreeNodeItemState.DocRef>().firstOrNull()
-            val targetDocId = activeDocId ?: firstDoc?.docId
+            val targetDocId = activeDocId ?: firstDoc?.docId?.value
             if (targetDocId != null) {
                 return Coordinates(targetRootId, targetDocId)
             }

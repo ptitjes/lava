@@ -20,6 +20,7 @@ import io.github.ptitjes.lava.core.presence.ScrollbarMarker
 import io.github.ptitjes.lava.core.presence.ScrollbarMarkerCalculator
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlin.time.Clock
@@ -66,7 +67,7 @@ public class CollaboratorPresenceStateProducer(
                 .observePresenceState(docId)
                 .collectAsRetainedState(
                     PresenceState(
-                        docId = docId,
+                        docId = docId.toDocId(),
                         localPeerId = presenceService.localPeerId,
                         remoteCarets = emptyList(),
                     ),

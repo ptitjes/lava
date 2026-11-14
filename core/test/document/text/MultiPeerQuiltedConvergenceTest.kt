@@ -8,6 +8,9 @@ import io.github.ptitjes.lava.core.document.text.md.MdBlock
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateSpec
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
@@ -43,7 +46,7 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
             )
             val docRef = treeA.addNode(
                 parent = folder1,
-                kind = LavaNodeKind.DocRef("doc-1", "lava:type:markdown-ld"),
+                kind = LavaNodeKind.DocRef(DocId("doc-1"), DocTypeIds.MarkdownLd),
                 metadata = LavaNodeMetadata(name = "Design Doc", sortOrder = 0.0),
             )
 

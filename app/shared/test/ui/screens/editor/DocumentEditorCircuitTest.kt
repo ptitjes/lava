@@ -25,7 +25,10 @@ import io.github.ptitjes.lava.core.format.mdld.insertMdLd
 import io.github.ptitjes.lava.core.presence.CollaboratorRosterItem
 import io.github.ptitjes.lava.core.presence.PresenceDensity
 import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
@@ -62,33 +65,33 @@ val DocumentEditorCircuitTest by testSuite {
         test("dispatches Text, MdRichText, and MdLdRichText by DocTypeId and feeds FTS5 + QuadStore projections directly from rope.") {
             val ws = TestLavaWorkspace(peerId = "peer-a")
             try {
-                val root = ws.treeStore.createRoot("WorkspaceRoot", rootId = "root-1")
+                val root = ws.treeStore.createRoot("WorkspaceRoot", rootId = RootId("root-1"))
                 ws.treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "doc-text",
+                    docId = DocId("doc-text"),
                     name = "Plain.txt",
-                    docTypeId = DocTypeIds.TEXT,
+                    docTypeId = DocTypeIds.Text,
                 )
                 ws.treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "doc-md",
+                    docId = DocId("doc-md"),
                     name = "Notes.md",
-                    docTypeId = DocTypeIds.MARKDOWN,
+                    docTypeId = DocTypeIds.Markdown,
                 )
                 ws.treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "doc-mdld",
+                    docId = DocId("doc-mdld"),
                     name = "Graph.mdld",
-                    docTypeId = DocTypeIds.MARKDOWN_LD,
+                    docTypeId = DocTypeIds.MarkdownLd,
                 )
 
-                val hText = ws.documentStore.acquireLease("doc-text", DocTypeIds.TEXT)
-                val hMd = ws.documentStore.acquireLease("doc-md", DocTypeIds.MARKDOWN)
-                val hMdLd = ws.documentStore.acquireLease("doc-mdld", DocTypeIds.MARKDOWN_LD)
+                val hText = ws.documentStore.acquireLease(DocId("doc-text"), DocTypeIds.Text)
+                val hMd = ws.documentStore.acquireLease(DocId("doc-md"), DocTypeIds.Markdown)
+                val hMdLd = ws.documentStore.acquireLease(DocId("doc-mdld"), DocTypeIds.MarkdownLd)
                 try {
                     assertTrue(hText.document is Text)
-                    assertEquals(DocTypeIds.MARKDOWN, hMd.docTypeId)
-                    assertEquals(DocTypeIds.MARKDOWN_LD, hMdLd.docTypeId)
+                    assertEquals(DocTypeIds.Markdown, hMd.docTypeId)
+                    assertEquals(DocTypeIds.MarkdownLd, hMdLd.docTypeId)
 
                     // Edit Stage 3 MD-LD document directly via MdLdRichText.edit with insertMdLd
                     val mdldDoc = hMdLd.document as MdLdRichText
@@ -102,15 +105,15 @@ val DocumentEditorCircuitTest by testSuite {
 
                     // Verify FTS5 indexes clean plain text and QuadStore indexes extracted quads
                     io.kotest.assertions.nondeterministic.until(5.seconds) {
-                        ws.searchQueryService.search("Alice").any { it.docId == "doc-mdld" }
+                        ws.searchQueryService.search("Alice").any { it.docId.value == "doc-mdld" }
                     }
                     val searchHits = ws.searchQueryService.search("Alice")
-                    assertTrue(searchHits.any { it.docId == "doc-mdld" })
+                    assertTrue(searchHits.any { it.docId.value == "doc-mdld" })
 
                     io.kotest.assertions.nondeterministic.until(5.seconds) {
-                        ws.projectionPipeline.quadsForDocument("doc-mdld").isNotEmpty()
+                        ws.projectionPipeline.quadsForDocument(DocId("doc-mdld")).isNotEmpty()
                     }
-                    val quads = ws.projectionPipeline.quadsForDocument("doc-mdld")
+                    val quads = ws.projectionPipeline.quadsForDocument(DocId("doc-mdld"))
                     assertTrue(quads.any { it.subject == "http://example.org/lava" && it.obj == "http://example.org/Project" })
                     assertTrue(quads.any { it.subject == "http://example.org/lava" && it.predicate == "http://example.org/author" && it.obj == "http://example.org/alice" })
 
@@ -160,14 +163,14 @@ val DocumentEditorCircuitTest by testSuite {
         test("emits initial loaded state and processes edit intents with undo/redo.") {
             val ws = TestLavaWorkspace(peerId = "peer-a")
             try {
-                val root = ws.treeStore.createRoot("TestRoot", rootId = "root-1")
+                val root = ws.treeStore.createRoot("TestRoot", rootId = RootId("root-1"))
                 ws.treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "test-doc.md",
+                    docId = DocId("test-doc.md"),
                     name = "test-doc.md",
-                    docTypeId = DocTypeIds.MARKDOWN,
+                    docTypeId = DocTypeIds.Markdown,
                 )
-                ws.documentStore.insertText("test-doc.md", 0, "Hello World", "root-1")
+                ws.documentStore.insertText(DocId("test-doc.md"), 0, "Hello World", root.rootId)
 
                 val screen = DocumentEditorScreen("root-1", "test-doc.md")
                 val presenter = DocumentEditorPresenter(
@@ -235,24 +238,24 @@ val DocumentEditorCircuitTest by testSuite {
             val wsA = TestLavaWorkspace(peerId = "peer-editor-a")
             val wsB = TestLavaWorkspace(peerId = "peer-editor-b")
             try {
-                val rootA = wsA.treeStore.createRoot("SharedRoot", rootId = "root-shared")
+                val rootA = wsA.treeStore.createRoot("SharedRoot", rootId = RootId("root-shared"))
                 wsA.treeStore.createDocRef(
                     rootId = rootA.rootId,
-                    docId = "doc-live",
+                    docId = DocId("doc-live"),
                     name = "LiveDoc.md",
-                    docTypeId = DocTypeIds.TEXT,
+                    docTypeId = DocTypeIds.Text,
                 )
-                wsA.documentStore.setDocTypeId("doc-live", DocTypeIds.TEXT)
+                wsA.documentStore.setDocTypeId(DocId("doc-live"), DocTypeIds.Text)
 
-                wsB.treeStore.createRoot("SharedRoot", rootId = "root-shared")
+                wsB.treeStore.createRoot("SharedRoot", rootId = RootId("root-shared"))
                 wsB.treeStore.createDocRef(
-                    rootId = "root-shared",
-                    docId = "doc-live",
+                    rootId = RootId("root-shared"),
+                    docId = DocId("doc-live"),
                     name = "LiveDoc.md",
-                    docTypeId = DocTypeIds.TEXT,
+                    docTypeId = DocTypeIds.Text,
                 )
-                wsB.documentStore.setDocTypeId("doc-live", DocTypeIds.TEXT)
-                val handleB = wsB.documentStore.acquireLease("doc-live", DocTypeIds.TEXT)
+                wsB.documentStore.setDocTypeId(DocId("doc-live"), DocTypeIds.Text)
+                val handleB = wsB.documentStore.acquireLease(DocId("doc-live"), DocTypeIds.Text)
 
                 val screen = DocumentEditorScreen(rootId = "root-shared", docId = "doc-live")
                 val presenter = DocumentEditorPresenter(
@@ -496,14 +499,14 @@ val DocumentEditorCircuitTest by testSuite {
                 // 1. Plain-text document: verify editing and empty TOC without dummy flow allocations
                 ws.treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "plain.txt",
+                    docId = DocId("plain.txt"),
                     name = "plain.txt",
-                    docTypeId = DocTypeIds.TEXT,
+                    docTypeId = DocTypeIds.Text,
                 )
-                ws.documentStore.setDocTypeId("plain.txt", DocTypeIds.TEXT)
-                ws.documentStore.insertText("plain.txt", 0, "Initial plain text", "root-docs")
+                ws.documentStore.setDocTypeId(DocId("plain.txt"), DocTypeIds.Text)
+                ws.documentStore.insertText(DocId("plain.txt"), 0, "Initial plain text", root.rootId)
 
-                val handlePlain = ws.documentStore.acquireLease("plain.txt", DocTypeIds.TEXT)
+                val handlePlain = ws.documentStore.acquireLease(DocId("plain.txt"), DocTypeIds.Text)
                 try {
                     val plainScreen = DocumentEditorScreen("root-docs", "plain.txt")
                     val plainPresenter = DocumentEditorPresenter(
@@ -555,17 +558,17 @@ val DocumentEditorCircuitTest by testSuite {
                 // 2. Rich-text Markdown document: verify TOC observation, fragment navigation, URL generation, and presence density/follow mode
                 ws.treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "spec.md",
+                    docId = DocId("spec.md"),
                     name = "spec.md",
-                    docTypeId = DocTypeIds.MARKDOWN,
+                    docTypeId = DocTypeIds.Markdown,
                 )
-                ws.documentStore.setDocTypeId("spec.md", DocTypeIds.MARKDOWN)
-                val handleMd = ws.documentStore.acquireLease("spec.md", DocTypeIds.MARKDOWN)
+                ws.documentStore.setDocTypeId(DocId("spec.md"), DocTypeIds.Markdown)
+                val handleMd = ws.documentStore.acquireLease(DocId("spec.md"), DocTypeIds.Markdown)
                 try {
                     (handleMd.document as MdRichText).edit(coalesce = false) {
                         insertMarkdown(0, "# Introduction\nWelcome text.\n\n## Architecture\nSystem design details.\n")
                     }
-                    ws.documentStore.saveDocument("spec.md")
+                    ws.documentStore.saveDocument(DocId("spec.md"))
 
                     val mdScreen = DocumentEditorScreen(
                         rootId = "root-docs",

@@ -247,7 +247,13 @@ public suspend fun loadDocumentByType(
     replicaId: String,
     registry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
 ): Document<*, *, *>? =
-    registry.handlerFor(docTypeId).loadDocument(store, docId, ReplicaId(replicaId))
+    registry
+        .handlerFor(docTypeId)
+        .loadDocument(
+            store,
+            io.github.ptitjes.lava.core.repository.DocId(docId),
+            ReplicaId(replicaId),
+        )
 
 /** Save any prose [Document] to [store] according to its [docTypeId]. */
 @Suppress("UNCHECKED_CAST")
@@ -259,5 +265,9 @@ public suspend fun saveDocumentByType(
     registry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
 ): PersistedDocumentSnapshot {
     val handler = registry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
-    return handler.saveDocument(store, docId, document)
+    return handler.saveDocument(
+        store,
+        io.github.ptitjes.lava.core.repository.DocId(docId),
+        document,
+    )
 }

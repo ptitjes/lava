@@ -6,6 +6,10 @@ import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.document.text.TextEditor
 import io.github.ptitjes.lava.core.document.text.TextRope
 import io.github.ptitjes.lava.core.presence.LavaPresenceService
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
@@ -147,9 +151,9 @@ val EphemeralPresenceChannelsTest by testSuite {
             val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
             val documentStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
 
-            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
-            treeStore.createDocRef(root.rootId, "doc-1", "Doc", "lava:type:markdown-ld")
-            val handle = documentStore.acquireLease("doc-1")
+            val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
+            treeStore.createDocRef(root.rootId, DocId("doc-1"), "Doc", DocTypeIds.MarkdownLd)
+            val handle = documentStore.acquireLease(DocId("doc-1"))
 
             val allKeys = store.list("")
             val presenceKeys = allKeys.filter { key ->
@@ -167,9 +171,9 @@ val EphemeralPresenceChannelsTest by testSuite {
             val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
             val documentStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
 
-            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
-            treeStore.createDocRef(root.rootId, "doc-1", "Doc", "lava:type:markdown-ld")
-            val handle = documentStore.acquireLease("doc-1")
+            val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
+            treeStore.createDocRef(root.rootId, DocId("doc-1"), "Doc", DocTypeIds.MarkdownLd)
+            val handle = documentStore.acquireLease(DocId("doc-1"))
 
             val keysBefore = store.list("").size
             val keysAfter = store.list("").size
@@ -235,8 +239,8 @@ val EphemeralPresenceChannelsTest by testSuite {
             val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
             val documentStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
 
-            treeStore.createRoot("Workspace", rootId = "ws-1")
-            val handle = documentStore.acquireLease("doc-1")
+            treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
+            val handle = documentStore.acquireLease(DocId("doc-1"))
 
             val doc = handle.document
             @Suppress("UNCHECKED_CAST")
@@ -258,11 +262,11 @@ val EphemeralPresenceChannelsTest by testSuite {
             val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
             val documentStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
 
-            val root = treeStore.createRoot("Workspace", rootId = "ws-1")
-            treeStore.createDocRef(root.rootId, "doc-a", "Doc A", "lava:type:markdown-ld")
-            treeStore.createDocRef(root.rootId, "doc-b", "Doc B", "lava:type:markdown-ld")
-            val handleA = documentStore.acquireLease("doc-a")
-            val handleB = documentStore.acquireLease("doc-b")
+            val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
+            treeStore.createDocRef(root.rootId, DocId("doc-a"), "Doc A", DocTypeIds.MarkdownLd)
+            treeStore.createDocRef(root.rootId, DocId("doc-b"), "Doc B", DocTypeIds.MarkdownLd)
+            val handleA = documentStore.acquireLease(DocId("doc-a"))
+            val handleB = documentStore.acquireLease(DocId("doc-b"))
 
             val keyA = PresenceChannel.channelKey("doc-a")
             val keyB = PresenceChannel.channelKey("doc-b")

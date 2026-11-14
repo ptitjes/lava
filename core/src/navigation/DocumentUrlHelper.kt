@@ -1,11 +1,14 @@
 package io.github.ptitjes.lava.core.navigation
 
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.toDocId
+
 /** Parsed representation of a Lava URI. */
 public sealed interface ParsedLavaUrl {
     public val fragment: String?
 
     public data class Canonical(
-        val docId: String,
+        val docId: DocId,
         override val fragment: String? = null,
     ) : ParsedLavaUrl
 
@@ -27,6 +30,9 @@ public object DocumentUrlHelper {
      * Builds an immutable Canonical URL of the form `lava:doc:<docId>` or
      * `lava:doc:<docId>#<fragment>`.
      */
+    public fun buildCanonicalUrl(docId: DocId, fragment: String? = null): String =
+        buildCanonicalUrl(docId.value, fragment)
+
     public fun buildCanonicalUrl(docId: String, fragment: String? = null): String {
         val cleanDocId = docId.removePrefix("lava:doc:").removePrefix("lava:")
         val cleanFragment = fragment?.removePrefix("#")
@@ -73,7 +79,7 @@ public object DocumentUrlHelper {
         if (pathPart.startsWith("doc:")) {
             val docId = pathPart.removePrefix("doc:")
             if (docId.isEmpty()) return null
-            return ParsedLavaUrl.Canonical(docId = docId, fragment = fragment)
+            return ParsedLavaUrl.Canonical(docId = docId.toDocId(), fragment = fragment)
         }
 
         val segments = pathPart.split('/').filter { it.isNotEmpty() }

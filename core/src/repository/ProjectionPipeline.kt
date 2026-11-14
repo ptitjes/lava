@@ -31,6 +31,7 @@ import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
+import kotlin.jvm.JvmName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -124,10 +125,10 @@ public class ProjectionPipeline(
         QuadStoreProjection(driver = driver, scope = scope, sqliteDispatcher = sqliteDispatcher)
     }
 
-    private val inMemoryDocs = AtomicReference<Map<String, DocumentContent>>(emptyMap())
-    private val inMemoryQuads = AtomicReference<Map<String, List<Quad>>>(emptyMap())
+    private val inMemoryDocs = AtomicReference<Map<DocId, DocumentContent>>(emptyMap())
+    private val inMemoryQuads = AtomicReference<Map<DocId, List<Quad>>>(emptyMap())
 
-    private fun updateInMemoryTitle(docId: String, title: String) {
+    private fun updateInMemoryTitle(docId: DocId, title: String) {
         inMemoryDocs.update { current ->
             val existing = current[docId]
             if (existing != null) {
@@ -135,7 +136,12 @@ public class ProjectionPipeline(
             } else {
                 current +
                     (docId to
-                        DocumentContent(docId = docId, rootId = "", title = title, content = ""))
+                        DocumentContent(
+                            docId = docId,
+                            rootId = RootId(""),
+                            title = title,
+                            content = "",
+                        ))
             }
         }
     }
@@ -162,7 +168,7 @@ public class ProjectionPipeline(
                 results.add(
                     SearchResult(
                         docId = doc.docId,
-                        rootId = doc.rootId.ifEmpty { null },
+                        rootId = if (doc.rootId.value.isEmpty()) null else doc.rootId,
                         title = doc.title,
                         rank = -1.0,
                         snippet = highlighted,
@@ -253,10 +259,11 @@ public class ProjectionPipeline(
                 if (liveText.isNotEmpty()) {
                     queueDocumentProjection(
                         docId = event.docId,
-                        rootId = event.rootId ?: "",
+                        rootId = event.rootId ?: RootId(""),
                         title = event.newTitle,
                         text = liveText,
                         lamport = 0L,
+                        docTypeId = event.docTypeId,
                     )
                 } else {
                     updateInMemoryTitle(event.docId, event.newTitle)
@@ -268,7 +275,7 @@ public class ProjectionPipeline(
 
     /** Project a tree node into SQLite `tree_nodes` and `projection_watermarks`. */
     public suspend fun projectNode(
-        rootId: String,
+        rootId: RootId,
         node: TreeNodeItemState,
         causalWatermark: Long = 1L,
     ): Unit =
@@ -337,13 +344,20 @@ public class ProjectionPipeline(
             }
         }
 
+    @JvmName("projectNodeByString")
+    public suspend fun projectNode(
+        rootId: String,
+        node: TreeNodeItemState,
+        causalWatermark: Long = 1L,
+    ): Unit = projectNode(rootId.toRootId(), node, causalWatermark)
+
     /**
      * Project a node mutation into SQLite `tree_nodes`, `projection_watermarks`, and FTS / Quads.
      */
     public suspend fun projectNodeMutation(
-        rootId: String,
+        rootId: RootId,
         nodeId: String,
-        docId: String?,
+        docId: DocId?,
         title: String?,
         causalWatermark: Int,
     ) {
@@ -373,7 +387,7 @@ public class ProjectionPipeline(
                         name = name,
                         type = typeStr,
                         targetDocId = docId,
-                        docTypeId = if (docId != null) "lava:type:markdown-ld" else null,
+                        docTypeId = if (docId != null) DocTypeIds.MarkdownLd else null,
                         sortOrder = 0.0,
                         updatedAt = 0L,
                     )
@@ -405,11 +419,27 @@ public class ProjectionPipeline(
         }
     }
 
-    /** Project a newly created DocRef node. */
-    public suspend fun projectDocRefCreated(
+    @JvmName("projectNodeMutationByString")
+    public suspend fun projectNodeMutation(
         rootId: String,
         nodeId: String,
-        docId: String,
+        docId: String?,
+        title: String?,
+        causalWatermark: Int,
+    ) =
+        projectNodeMutation(
+            rootId = rootId.toRootId(),
+            nodeId = nodeId,
+            docId = docId?.toDocId(),
+            title = title,
+            causalWatermark = causalWatermark,
+        )
+
+    /** Project a newly created DocRef node. */
+    public suspend fun projectDocRefCreated(
+        rootId: RootId,
+        nodeId: String,
+        docId: DocId,
         title: String,
     ) {
         val driver = projectionDriver
@@ -436,7 +466,7 @@ public class ProjectionPipeline(
                         name = title,
                         type = "doc_ref",
                         targetDocId = docId,
-                        docTypeId = "lava:type:markdown-ld",
+                        docTypeId = DocTypeIds.MarkdownLd,
                         sortOrder = 0.0,
                         updatedAt = 0L,
                     )
@@ -475,7 +505,7 @@ public class ProjectionPipeline(
                         )
                     treeProj.upsertDocumentOnDispatcher(
                         docId = docId,
-                        docTypeId = "lava:type:markdown-ld",
+                        docTypeId = DocTypeIds.MarkdownLd,
                         title = title,
                         versionLamport = 1L,
                         updatedAt = 0L,
@@ -484,6 +514,20 @@ public class ProjectionPipeline(
             }
         }
     }
+
+    @JvmName("projectDocRefCreatedByString")
+    public suspend fun projectDocRefCreated(
+        rootId: String,
+        nodeId: String,
+        docId: String,
+        title: String,
+    ) =
+        projectDocRefCreated(
+            rootId = rootId.toRootId(),
+            nodeId = nodeId,
+            docId = docId.toDocId(),
+            title = title,
+        )
 
     private data class ExtractedPrimaryMetadata(
         val primarySubject: String?,
@@ -499,7 +543,7 @@ public class ProjectionPipeline(
     private fun queueDocumentProjectionFromEvent(event: DocumentChangeEvent.ContentChanged) {
         if (isClosed) return
         val docId = event.docId
-        val rootId = event.rootId ?: ""
+        val rootId = event.rootId ?: RootId("")
         val title = event.title
         val lamport = event.causalWatermark.toLong()
         val docTypeId = event.docTypeId
@@ -529,9 +573,9 @@ public class ProjectionPipeline(
             }
 
         val inMem = inMemoryDocs.load()[docId]
-        val resolvedRootId = if (rootId.isNotBlank()) rootId else inMem?.rootId ?: ""
+        val resolvedRootId = if (rootId.value.isNotBlank()) rootId else inMem?.rootId ?: RootId("")
         val resolvedTitle =
-            if (title.isNotBlank() && title != docId) title else inMem?.title ?: title
+            if (title.isNotBlank() && title != docId.value) title else inMem?.title ?: title
 
         applyQueuedProjection(
             docId = docId,
@@ -556,12 +600,12 @@ public class ProjectionPipeline(
      * metadata upsert on [sqliteDispatcher].
      */
     private fun queueDocumentProjection(
-        docId: String,
-        rootId: String,
+        docId: DocId,
+        rootId: RootId,
         title: String,
         text: String,
         lamport: Long,
-        docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
     ) {
         if (isClosed) return
         val liveDoc = documentStore.peekDocument(docId)
@@ -584,9 +628,9 @@ public class ProjectionPipeline(
             }
 
         val inMem = inMemoryDocs.load()[docId]
-        val resolvedRootId = if (rootId.isNotBlank()) rootId else inMem?.rootId ?: ""
+        val resolvedRootId = if (rootId.value.isNotBlank()) rootId else inMem?.rootId ?: RootId("")
         val resolvedTitle =
-            if (title.isNotBlank() && title != docId) title else inMem?.title ?: title
+            if (title.isNotBlank() && title != docId.value) title else inMem?.title ?: title
 
         applyQueuedProjection(
             docId = docId,
@@ -607,14 +651,14 @@ public class ProjectionPipeline(
     }
 
     private fun applyQueuedProjection(
-        docId: String,
-        rootId: String,
+        docId: DocId,
+        rootId: RootId,
         title: String,
         ftsContent: String,
         quads: List<Quad>,
         meta: ExtractedPrimaryMetadata,
         lamport: Long,
-        docTypeId: String,
+        docTypeId: DocTypeId,
     ) {
         inMemoryDocs.update { current ->
             current +
@@ -666,11 +710,11 @@ public class ProjectionPipeline(
                     )
 
                     val docStateHash =
-                        "doc:$docId:$title:${ftsContent.hashCode()}:${quads.hashCode()}"
+                        "doc:${docId.value}:$title:${ftsContent.hashCode()}:${quads.hashCode()}"
                             .hashCode()
                             .toString()
                     treeProj.upsertWatermarkOnDispatcher(
-                        entityId = docId,
+                        entityId = docId.value,
                         lamportTimestamp = lamport,
                         stateHash = docStateHash,
                     )
@@ -683,12 +727,12 @@ public class ProjectionPipeline(
      * Unified document projection implementation used for both incremental updates and rebuilds.
      */
     public suspend fun projectDocument(
-        docId: String,
-        rootId: String,
+        docId: DocId,
+        rootId: RootId,
         title: String,
         text: String,
         lamport: Long,
-        docTypeId: String = DocTypeIds.MARKDOWN_LD,
+        docTypeId: DocTypeId = DocTypeIds.MarkdownLd,
     ) {
         if (isClosed) return
         val liveDoc = documentStore.peekDocument(docId)
@@ -772,17 +816,35 @@ public class ProjectionPipeline(
                 )
 
                 val docStateHash =
-                    "doc:$docId:$title:${ftsContent.hashCode()}:${quads.hashCode()}"
+                    "doc:${docId.value}:$title:${ftsContent.hashCode()}:${quads.hashCode()}"
                         .hashCode()
                         .toString()
                 treeProj.upsertWatermarkOnDispatcher(
-                    entityId = docId,
+                    entityId = docId.value,
                     lamportTimestamp = lamport,
                     stateHash = docStateHash,
                 )
             }
         }
     }
+
+    @JvmName("projectDocumentByString")
+    public suspend fun projectDocument(
+        docId: String,
+        rootId: String,
+        title: String,
+        text: String,
+        lamport: Long,
+        docTypeId: String = DocTypeIds.MARKDOWN_LD,
+    ) =
+        projectDocument(
+            docId = docId.toDocId(),
+            rootId = rootId.toRootId(),
+            title = title,
+            text = text,
+            lamport = lamport,
+            docTypeId = docTypeId.toDocTypeId(),
+        )
 
     /**
      * Flush all pending projection batches (FTS5 debounced queue and Quad Store debounced queue).
@@ -799,7 +861,7 @@ public class ProjectionPipeline(
             flush()
             val driver = projectionDriver
 
-            val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
+            val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
 
             // 1. Rebuild Tree Projections from roots
             val roots =
@@ -809,21 +871,21 @@ public class ProjectionPipeline(
                         listRootsFromStore()
                     }
 
-            val loadedTrees = mutableMapOf<String, ReplicatedTree<LavaNodeKind, LavaNodeMetadata>>()
+            val loadedTrees = mutableMapOf<RootId, ReplicatedTree<LavaNodeKind, LavaNodeMetadata>>()
             for (root in roots) {
                 val rootId = root.rootId
                 val tree =
                     (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId)?.tree
                         ?: ReplicatedTree.load(
                             store = store,
-                            keyPrefix = "roots/$rootId",
+                            keyPrefix = "roots/${rootId.value}",
                             replicaId = peerId,
                             kindSerializer = LavaNodeKind.serializer(),
                             metadataSerializer = LavaNodeMetadata.serializer(),
                         )
                         ?: ReplicatedTree.load(
                             store = store,
-                            keyPrefix = "roots/$rootId/tree",
+                            keyPrefix = "roots/${rootId.value}/tree",
                             replicaId = peerId,
                             kindSerializer = LavaNodeKind.serializer(),
                             metadataSerializer = LavaNodeMetadata.serializer(),
@@ -842,10 +904,10 @@ public class ProjectionPipeline(
 
             for (docId in allDocIds) {
                 val meta = docMetaMap[docId]
-                val rootId = meta?.rootId ?: ""
-                val title = meta?.title ?: docId
-                val docTypeId = meta?.docTypeId ?: DocTypeIds.MARKDOWN_LD
-                val loadedDoc = loadDocumentByType(store, docId, docTypeId, peerId)
+                val rootId = meta?.rootId ?: RootId("")
+                val title = meta?.title ?: docId.value
+                val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
+                val loadedDoc = loadDocumentByType(store, docId.value, docTypeId.value, peerId)
                 val lamport = loadedDoc?.lamportClock ?: 0L
 
                 val liveDoc = documentStore.peekDocument(docId)
@@ -867,7 +929,7 @@ public class ProjectionPipeline(
                         handler.extractProjection(docId, loadedDoc)
                     } else {
                         val rawText =
-                            store.read(DurableStoreKeys.docText(docId))?.decodeToString()
+                            store.read(DurableStoreKeys.docText(docId.value))?.decodeToString()
                                 ?: documentStore.readDocumentText(docId)
                         handler.extractProjectionFromText(docId, rawText, emptyList(), peerId)
                     }
@@ -883,7 +945,7 @@ public class ProjectionPipeline(
 
                 if (driver != null) {
                     val docStateHash =
-                        "doc:$docId:$title:${ftsText.hashCode()}:${quads.hashCode()}"
+                        "doc:${docId.value}:$title:${ftsText.hashCode()}:${quads.hashCode()}"
                             .hashCode()
                             .toString()
                     docUpserts.add {
@@ -906,7 +968,7 @@ public class ProjectionPipeline(
                             updatedAt = 0L,
                         )
                         treeProj.upsertWatermarkOnDispatcher(
-                            entityId = docId,
+                            entityId = docId.value,
                             lamportTimestamp = lamport,
                             stateHash = docStateHash,
                         )
@@ -965,7 +1027,7 @@ public class ProjectionPipeline(
                 TreeProjection.createTables(driver, sqliteDispatcher)
             }
 
-            val docMetaMap = mutableMapOf<String, ProjectedDocMeta>()
+            val docMetaMap = mutableMapOf<DocId, ProjectedDocMeta>()
             val roots =
                 treeStore.roots.value
                     .map { RootInfo(it.rootId, it.name) }
@@ -979,14 +1041,14 @@ public class ProjectionPipeline(
                     (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId)?.tree
                         ?: ReplicatedTree.load(
                             store = store,
-                            keyPrefix = "roots/$rootId",
+                            keyPrefix = "roots/${rootId.value}",
                             replicaId = peerId,
                             kindSerializer = LavaNodeKind.serializer(),
                             metadataSerializer = LavaNodeMetadata.serializer(),
                         )
                         ?: ReplicatedTree.load(
                             store = store,
-                            keyPrefix = "roots/$rootId/tree",
+                            keyPrefix = "roots/${rootId.value}/tree",
                             replicaId = peerId,
                             kindSerializer = LavaNodeKind.serializer(),
                             metadataSerializer = LavaNodeMetadata.serializer(),
@@ -1009,10 +1071,11 @@ public class ProjectionPipeline(
             val allDocIds = scanAllDocIds(docMetaMap.keys)
             for (docId in allDocIds) {
                 val meta = docMetaMap[docId]
-                val rootId = meta?.rootId ?: ""
-                val title = meta?.title ?: docId
-                val docTypeId = meta?.docTypeId ?: DocTypeIds.MARKDOWN_LD
-                val doc = loadDocumentByType(store, docId, docTypeId, peerId) ?: continue
+                val rootId = meta?.rootId ?: RootId("")
+                val title = meta?.title ?: docId.value
+                val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
+                val doc =
+                    loadDocumentByType(store, docId.value, docTypeId.value, peerId) ?: continue
 
                 if (driver != null) {
                     val treeProj =
@@ -1022,7 +1085,8 @@ public class ProjectionPipeline(
                             userId = userId,
                             sqliteDispatcher = sqliteDispatcher,
                         )
-                    val alreadyProjected = treeProj.isAlreadyProjected(docId, doc.lamportClock)
+                    val alreadyProjected =
+                        treeProj.isAlreadyProjected(docId.value, doc.lamportClock)
                     if (alreadyProjected) {
                         continue
                     }
@@ -1111,17 +1175,21 @@ public class ProjectionPipeline(
         return quadStore?.allQuads() ?: inMemoryQuads.load().values.flatten()
     }
 
-    public suspend fun quadsForDocument(docId: String): List<Quad> {
+    public suspend fun quadsForDocument(docId: DocId): List<Quad> {
         flush()
         return quadStore?.quadsForDocument(docId) ?: inMemoryQuads.load()[docId].orEmpty()
     }
+
+    @JvmName("quadsForDocumentByString")
+    public suspend fun quadsForDocument(docId: String): List<Quad> =
+        quadsForDocument(docId.toDocId())
 
     public suspend fun queryQuads(
         subject: String? = null,
         predicate: String? = null,
         `object`: String? = null,
         graph: String? = null,
-        docId: String? = null,
+        docId: DocId? = null,
     ): List<Quad> {
         flush()
         val all = if (docId != null) quadsForDocument(docId) else allQuads()
@@ -1132,6 +1200,15 @@ public class ProjectionPipeline(
                 (graph == null || quad.graph == graph)
         }
     }
+
+    @JvmName("queryQuadsByString")
+    public suspend fun queryQuads(
+        subject: String? = null,
+        predicate: String? = null,
+        `object`: String? = null,
+        graph: String? = null,
+        docId: String? = null,
+    ): List<Quad> = queryQuads(subject, predicate, `object`, graph, docId?.toDocId())
 
     override fun close() {
         if (isClosed) return
@@ -1162,9 +1239,9 @@ public class ProjectionPipeline(
     }
 
     private fun collectDocMetaFromTree(
-        rootId: String,
+        rootId: RootId,
         tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-        metaMap: MutableMap<String, ProjectedDocMeta>,
+        metaMap: MutableMap<DocId, ProjectedDocMeta>,
     ) {
         for (nodeId in tree.allNodes()) {
             val kind = tree.getKind(nodeId) ?: continue
@@ -1195,27 +1272,27 @@ public class ProjectionPipeline(
         }
     }
 
-    private suspend fun scanAllDocIds(knownDocIds: Set<String>): Set<String> {
+    private suspend fun scanAllDocIds(knownDocIds: Set<DocId>): Set<DocId> {
         val docIds = knownDocIds.toMutableSet()
         val docKeys = store.list("docs/")
         for (key in docKeys) {
             val parts = key.path.split("/")
             if (parts.size >= 2 && parts[0] == "docs" && parts[1].isNotBlank()) {
-                docIds.add(parts[1])
+                docIds.add(parts[1].toDocId())
             }
         }
         return docIds
     }
 
     public data class RootInfo(
-        public val rootId: String,
+        public val rootId: RootId,
         public val name: String,
     )
 
     private data class ProjectedDocMeta(
-        val docId: String,
-        val rootId: String,
+        val docId: DocId,
+        val rootId: RootId,
         val title: String,
-        val docTypeId: String,
+        val docTypeId: DocTypeId,
     )
 }

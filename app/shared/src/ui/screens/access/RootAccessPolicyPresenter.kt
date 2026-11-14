@@ -19,6 +19,7 @@ import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.ui.screens.keyring.ContactsStateProducer
 import io.github.ptitjes.lava.ui.screens.keyring.formatFingerprint
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
@@ -73,7 +74,7 @@ public class RootAccessPolicyPresenter(
             accessPolicyStore
                 .observePolicy(screen.rootId)
                 .collectAsRetainedState(
-                    RootAccessPolicyState(rootId = screen.rootId),
+                    RootAccessPolicyState(rootId = screen.rootId.toRootId()),
                 )
 
         LaunchedEffect(screen.rootId, policy.epoch) {

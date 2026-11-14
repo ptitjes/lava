@@ -14,16 +14,22 @@ import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.repository.BacklinkGroupState
 import io.github.ptitjes.lava.core.repository.BacklinkItemState
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.EntityItemState
 import io.github.ptitjes.lava.core.repository.ForwardConnectionState
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceKind
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.SearchResultItemState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionItemState
 import io.github.ptitjes.lava.core.repository.TypedRelationshipState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toDocTypeId
+import kotlin.jvm.JvmName
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -122,59 +128,134 @@ public interface SearchQueryService : AutoCloseable {
         predicate: String? = null,
         objectIri: String? = null,
         graph: String? = null,
-        docId: String? = null,
+        docId: DocId? = null,
     ): List<Quad>
 
-    public suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution?
+    public suspend fun resolveFragment(docId: DocId, fragment: String): FragmentResolution?
 
-    public suspend fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution?
+    public suspend fun resolveCanonicalUrl(docId: DocId): CanonicalUrlResolution?
 
     public suspend fun resolvePathAlias(pathSegments: List<String>): PathAliasResolution?
 
     public suspend fun resolvePathAlias(url: String): PathAliasResolution?
 
     public fun observeIncomingBacklinkGroups(
-        docId: String,
+        docId: DocId,
         entityIris: List<String> = emptyList(),
     ): Flow<List<BacklinkGroupState>>
 
     public fun observeOutgoingReferences(
-        docId: String,
+        docId: DocId,
         content: String,
     ): Flow<List<OutgoingReferenceState>>
 
     public fun observeSemanticAssertionGroups(
-        docId: String,
+        docId: DocId,
         entityIris: List<String> = emptyList(),
     ): Flow<List<SemanticAssertionGroupState>>
 
     public fun observeUnlinkedMentions(
-        activeDocId: String,
+        activeDocId: DocId,
         activeDocTitle: String,
         aliases: List<String> = emptyList(),
     ): Flow<List<UnlinkedMentionItemState>>
 
     public suspend fun getIncomingBacklinkGroups(
-        docId: String,
+        docId: DocId,
         entityIris: List<String> = emptyList(),
     ): List<BacklinkGroupState>
 
     public suspend fun getOutgoingReferences(
-        docId: String,
+        docId: DocId,
         content: String,
     ): List<OutgoingReferenceState>
 
     public suspend fun getSemanticAssertionGroups(
-        docId: String,
+        docId: DocId,
         entityIris: List<String> = emptyList(),
     ): List<SemanticAssertionGroupState>
 
     public suspend fun getUnlinkedMentions(
-        activeDocId: String,
+        activeDocId: DocId,
         activeDocTitle: String,
         aliases: List<String> = emptyList(),
     ): List<UnlinkedMentionItemState>
 }
+
+// --- SearchQueryService String Bridges ---
+
+@JvmName("queryQuadsServiceString")
+public suspend fun SearchQueryService.queryQuads(
+    subject: String? = null,
+    predicate: String? = null,
+    objectIri: String? = null,
+    graph: String? = null,
+    docId: String? = null,
+): List<Quad> = queryQuads(subject, predicate, objectIri, graph, docId?.toDocId())
+
+@JvmName("resolveFragmentServiceString")
+public suspend fun SearchQueryService.resolveFragment(
+    docId: String,
+    fragment: String,
+): FragmentResolution? = resolveFragment(docId.toDocId(), fragment)
+
+@JvmName("resolveCanonicalUrlServiceString")
+public suspend fun SearchQueryService.resolveCanonicalUrl(
+    docId: String,
+): CanonicalUrlResolution? = resolveCanonicalUrl(docId.toDocId())
+
+@JvmName("observeIncomingBacklinkGroupsServiceString")
+public fun SearchQueryService.observeIncomingBacklinkGroups(
+    docId: String,
+    entityIris: List<String> = emptyList(),
+): Flow<List<BacklinkGroupState>> = observeIncomingBacklinkGroups(docId.toDocId(), entityIris)
+
+@JvmName("observeOutgoingReferencesServiceString")
+public fun SearchQueryService.observeOutgoingReferences(
+    docId: String,
+    content: String,
+): Flow<List<OutgoingReferenceState>> = observeOutgoingReferences(docId.toDocId(), content)
+
+@JvmName("observeSemanticAssertionGroupsServiceString")
+public fun SearchQueryService.observeSemanticAssertionGroups(
+    docId: String,
+    entityIris: List<String> = emptyList(),
+): Flow<List<SemanticAssertionGroupState>> =
+    observeSemanticAssertionGroups(docId.toDocId(), entityIris)
+
+@JvmName("observeUnlinkedMentionsServiceString")
+public fun SearchQueryService.observeUnlinkedMentions(
+    activeDocId: String,
+    activeDocTitle: String,
+    aliases: List<String> = emptyList(),
+): Flow<List<UnlinkedMentionItemState>> =
+    observeUnlinkedMentions(activeDocId.toDocId(), activeDocTitle, aliases)
+
+@JvmName("getIncomingBacklinkGroupsServiceString")
+public suspend fun SearchQueryService.getIncomingBacklinkGroups(
+    docId: String,
+    entityIris: List<String> = emptyList(),
+): List<BacklinkGroupState> = getIncomingBacklinkGroups(docId.toDocId(), entityIris)
+
+@JvmName("getOutgoingReferencesServiceString")
+public suspend fun SearchQueryService.getOutgoingReferences(
+    docId: String,
+    content: String,
+): List<OutgoingReferenceState> = getOutgoingReferences(docId.toDocId(), content)
+
+@JvmName("getSemanticAssertionGroupsServiceString")
+public suspend fun SearchQueryService.getSemanticAssertionGroups(
+    docId: String,
+    entityIris: List<String> = emptyList(),
+): List<SemanticAssertionGroupState> = getSemanticAssertionGroups(docId.toDocId(), entityIris)
+
+@JvmName("getUnlinkedMentionsServiceString")
+public suspend fun SearchQueryService.getUnlinkedMentions(
+    activeDocId: String,
+    activeDocTitle: String,
+    aliases: List<String> = emptyList(),
+): List<UnlinkedMentionItemState> =
+    getUnlinkedMentions(activeDocId.toDocId(), activeDocTitle, aliases)
 
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class, binding = binding<SearchQueryService>())
@@ -336,11 +417,11 @@ public class LavaSearchQueryService(
             ftsResults.map { fts ->
                 SearchResultItemState(
                     docId = fts.docId,
-                    rootId = fts.rootId ?: "",
+                    rootId = fts.rootId ?: RootId(""),
                     title = fts.title,
                     snippet = fts.snippet,
                     score = -fts.rank,
-                    docTypeId = "lava:type:markdown-ld",
+                    docTypeId = DocTypeIds.MarkdownLd,
                     path = "",
                     isPinned = false,
                     lastModified = 0L,
@@ -361,9 +442,10 @@ public class LavaSearchQueryService(
         withContext(dispatcher) {
             val quads = projectionPipeline.backlinks(objectIri)
             quads.map {
+                val srcDocId = it.graph.ifEmpty { it.subject.removePrefix("lava:doc:") }
                 BacklinkItemState(
-                    sourceDocId = it.graph.ifEmpty { it.subject.removePrefix("lava:doc:") },
-                    sourceTitle = it.graph.ifEmpty { it.subject.removePrefix("lava:doc:") },
+                    sourceDocId = srcDocId.toDocId(),
+                    sourceTitle = srcDocId,
                     predicate = contractIri(it.predicate),
                     snippet = "${it.subject} ${it.predicate} ${it.obj}",
                     targetIri = it.obj,
@@ -431,7 +513,12 @@ public class LavaSearchQueryService(
                             ?: subject.substringAfterLast("/").substringAfterLast("#"),
                     type = typeQuads.firstOrNull { it.subject == subject }?.obj,
                     comment = commentQuads[subject]?.obj,
-                    docId = quads.firstOrNull { it.subject == subject }?.graph?.ifEmpty { null },
+                    docId =
+                        quads
+                            .firstOrNull { it.subject == subject }
+                            ?.graph
+                            ?.ifEmpty { null }
+                            ?.toDocId(),
                 )
             }
         }
@@ -441,7 +528,7 @@ public class LavaSearchQueryService(
         predicate: String?,
         objectIri: String?,
         graph: String?,
-        docId: String?,
+        docId: DocId?,
     ): List<Quad> =
         withContext(dispatcher) {
             projectionPipeline.queryQuads(
@@ -453,7 +540,7 @@ public class LavaSearchQueryService(
             )
         }
 
-    override suspend fun resolveFragment(docId: String, fragment: String): FragmentResolution? =
+    override suspend fun resolveFragment(docId: DocId, fragment: String): FragmentResolution? =
         withContext(dispatcher) {
             val liveDoc = projectionPipeline.documentStore.peekDocument(docId)
             @Suppress("UNCHECKED_CAST")
@@ -471,7 +558,7 @@ public class LavaSearchQueryService(
             FragmentResolver.resolve(richText.currentView, fragment)
         }
 
-    override suspend fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? =
+    override suspend fun resolveCanonicalUrl(docId: DocId): CanonicalUrlResolution? =
         withContext(dispatcher) {
             val driver = projectionPipeline.projectionDriver ?: return@withContext null
             var found: CanonicalUrlResolution? = null
@@ -479,7 +566,7 @@ public class LavaSearchQueryService(
                 identifier = null,
                 sql =
                     "SELECT root_id, node_id, parent_id, name, type, doc_type_id, path " +
-                        "FROM tree_nodes WHERE doc_id = '${docId.replace("'", "''")}' LIMIT 1",
+                        "FROM tree_nodes WHERE doc_id = '${docId.value.replace("'", "''")}' LIMIT 1",
                 mapper = { cur ->
                     if (cur.next().value) {
                         val rootId = cur.getString(0) ?: ""
@@ -487,7 +574,7 @@ public class LavaSearchQueryService(
                         val parentId = cur.getString(2)
                         val name = cur.getString(3) ?: ""
                         val type = cur.getString(4) ?: "DocRef"
-                        val docTypeId = cur.getString(5) ?: "lava:type:markdown-ld"
+                        val docTypeId = cur.getString(5) ?: DocTypeIds.MARKDOWN_LD
                         val path = cur.getString(6) ?: name
                         found =
                             CanonicalUrlResolution(
@@ -496,7 +583,7 @@ public class LavaSearchQueryService(
                                 parentNodeId = parentId,
                                 name = name,
                                 type = type,
-                                docTypeId = docTypeId,
+                                docTypeId = docTypeId.toDocTypeId(),
                                 pathAlias = path,
                             )
                     }
@@ -532,8 +619,8 @@ public class LavaSearchQueryService(
                                 parentNodeId = parentId,
                                 name = name,
                                 type = type,
-                                targetDocId = docId,
-                                docTypeId = docTypeId,
+                                targetDocId = docId?.toDocId(),
+                                docTypeId = docTypeId?.toDocTypeId(),
                             )
                     }
                     app.cash.sqldelight.db.QueryResult.Value(Unit)
@@ -551,7 +638,7 @@ public class LavaSearchQueryService(
         }
 
     override fun observeIncomingBacklinkGroups(
-        docId: String,
+        docId: DocId,
         entityIris: List<String>,
     ): Flow<List<BacklinkGroupState>> = flow {
         emit(getIncomingBacklinkGroups(docId, entityIris))
@@ -559,7 +646,7 @@ public class LavaSearchQueryService(
         .flowOn(dispatcher)
 
     override fun observeOutgoingReferences(
-        docId: String,
+        docId: DocId,
         content: String,
     ): Flow<List<OutgoingReferenceState>> = flow {
         emit(getOutgoingReferences(docId, content))
@@ -567,7 +654,7 @@ public class LavaSearchQueryService(
         .flowOn(dispatcher)
 
     override fun observeSemanticAssertionGroups(
-        docId: String,
+        docId: DocId,
         entityIris: List<String>,
     ): Flow<List<SemanticAssertionGroupState>> = flow {
         emit(getSemanticAssertionGroups(docId, entityIris))
@@ -575,7 +662,7 @@ public class LavaSearchQueryService(
         .flowOn(dispatcher)
 
     override fun observeUnlinkedMentions(
-        activeDocId: String,
+        activeDocId: DocId,
         activeDocTitle: String,
         aliases: List<String>,
     ): Flow<List<UnlinkedMentionItemState>> = flow {
@@ -584,11 +671,11 @@ public class LavaSearchQueryService(
         .flowOn(dispatcher)
 
     override suspend fun getIncomingBacklinkGroups(
-        docId: String,
+        docId: DocId,
         entityIris: List<String>,
     ): List<BacklinkGroupState> =
         withContext(dispatcher) {
-            val targetIris = (setOf(docId, "lava:doc:$docId") + entityIris).toSet()
+            val targetIris = (setOf(docId.value, "lava:doc:${docId.value}") + entityIris).toSet()
             val allBacklinkQuads = mutableListOf<Quad>()
             for (target in targetIris) {
                 allBacklinkQuads.addAll(projectionPipeline.backlinks(target))
@@ -597,7 +684,7 @@ public class LavaSearchQueryService(
             val items = allBacklinkQuads.map { quad ->
                 val srcDocId = quad.graph.ifEmpty { quad.subject.removePrefix("lava:doc:") }
                 BacklinkItemState(
-                    sourceDocId = srcDocId,
+                    sourceDocId = srcDocId.toDocId(),
                     sourceTitle = srcDocId,
                     predicate = quad.predicate,
                     snippet = "${quad.subject} ${quad.predicate} ${quad.obj}",
@@ -610,7 +697,7 @@ public class LavaSearchQueryService(
                 .map { (srcId, backlinkItems) ->
                     BacklinkGroupState(
                         sourceDocId = srcId,
-                        sourceTitle = srcId,
+                        sourceTitle = srcId.value,
                         isExpanded = true,
                         items = backlinkItems,
                     )
@@ -618,7 +705,7 @@ public class LavaSearchQueryService(
         }
 
     override suspend fun getOutgoingReferences(
-        docId: String,
+        docId: DocId,
         content: String,
     ): List<OutgoingReferenceState> =
         withContext(dispatcher) {
@@ -676,7 +763,7 @@ public class LavaSearchQueryService(
         }
 
     override suspend fun getSemanticAssertionGroups(
-        docId: String,
+        docId: DocId,
         entityIris: List<String>,
     ): List<SemanticAssertionGroupState> =
         withContext(dispatcher) {
@@ -704,7 +791,7 @@ public class LavaSearchQueryService(
         }
 
     override suspend fun getUnlinkedMentions(
-        activeDocId: String,
+        activeDocId: DocId,
         activeDocTitle: String,
         aliases: List<String>,
     ): List<UnlinkedMentionItemState> =
@@ -731,4 +818,77 @@ public class LavaSearchQueryService(
             }
             results
         }
+
+    @JvmName("queryQuadsServiceStringMember")
+    public suspend fun queryQuads(
+        subject: String? = null,
+        predicate: String? = null,
+        objectIri: String? = null,
+        graph: String? = null,
+        docId: String? = null,
+    ): List<Quad> = queryQuads(subject, predicate, objectIri, graph, docId?.toDocId())
+
+    @JvmName("resolveFragmentServiceStringMember")
+    public suspend fun resolveFragment(
+        docId: String,
+        fragment: String,
+    ): FragmentResolution? = resolveFragment(docId.toDocId(), fragment)
+
+    @JvmName("resolveCanonicalUrlServiceStringMember")
+    public suspend fun resolveCanonicalUrl(
+        docId: String,
+    ): CanonicalUrlResolution? = resolveCanonicalUrl(docId.toDocId())
+
+    @JvmName("observeIncomingBacklinkGroupsServiceStringMember")
+    public fun observeIncomingBacklinkGroups(
+        docId: String,
+        entityIris: List<String> = emptyList(),
+    ): Flow<List<BacklinkGroupState>> = observeIncomingBacklinkGroups(docId.toDocId(), entityIris)
+
+    @JvmName("observeOutgoingReferencesServiceStringMember")
+    public fun observeOutgoingReferences(
+        docId: String,
+        content: String,
+    ): Flow<List<OutgoingReferenceState>> = observeOutgoingReferences(docId.toDocId(), content)
+
+    @JvmName("observeSemanticAssertionGroupsServiceStringMember")
+    public fun observeSemanticAssertionGroups(
+        docId: String,
+        entityIris: List<String> = emptyList(),
+    ): Flow<List<SemanticAssertionGroupState>> =
+        observeSemanticAssertionGroups(docId.toDocId(), entityIris)
+
+    @JvmName("observeUnlinkedMentionsServiceStringMember")
+    public fun observeUnlinkedMentions(
+        activeDocId: String,
+        activeDocTitle: String,
+        aliases: List<String> = emptyList(),
+    ): Flow<List<UnlinkedMentionItemState>> =
+        observeUnlinkedMentions(activeDocId.toDocId(), activeDocTitle, aliases)
+
+    @JvmName("getIncomingBacklinkGroupsServiceStringMember")
+    public suspend fun getIncomingBacklinkGroups(
+        docId: String,
+        entityIris: List<String> = emptyList(),
+    ): List<BacklinkGroupState> = getIncomingBacklinkGroups(docId.toDocId(), entityIris)
+
+    @JvmName("getOutgoingReferencesServiceStringMember")
+    public suspend fun getOutgoingReferences(
+        docId: String,
+        content: String,
+    ): List<OutgoingReferenceState> = getOutgoingReferences(docId.toDocId(), content)
+
+    @JvmName("getSemanticAssertionGroupsServiceStringMember")
+    public suspend fun getSemanticAssertionGroups(
+        docId: String,
+        entityIris: List<String> = emptyList(),
+    ): List<SemanticAssertionGroupState> = getSemanticAssertionGroups(docId.toDocId(), entityIris)
+
+    @JvmName("getUnlinkedMentionsServiceStringMember")
+    public suspend fun getUnlinkedMentions(
+        activeDocId: String,
+        activeDocTitle: String,
+        aliases: List<String> = emptyList(),
+    ): List<UnlinkedMentionItemState> =
+        getUnlinkedMentions(activeDocId.toDocId(), activeDocTitle, aliases)
 }

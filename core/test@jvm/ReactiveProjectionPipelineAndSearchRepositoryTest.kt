@@ -6,7 +6,13 @@ import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.format.mdld.FragmentType
 import io.github.ptitjes.lava.core.projection.LavaSearchQueryService
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.LavaTreeStore
 import io.kotest.assertions.nondeterministic.until
@@ -66,7 +72,7 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
                 until(5.seconds) { searchService.search("eventual").size == 1 }
                 val searchResults = searchService.search("eventual")
                 assertEquals(1, searchResults.size)
-                assertEquals("doc-crdt-1", searchResults[0].docId)
+                assertEquals(DocId("doc-crdt-1"), searchResults[0].docId)
 
                 // Backlinks and graph queries work directly on SearchQueryService
                 until(5.seconds) { searchService.getBacklinks("http://example.org/Concept").size == 1 }
@@ -106,18 +112,18 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             )
 
             try {
-                treeStore.createRoot("Default", "root-default")
-                treeStore.createDocRef("root-default", "doc-notes", "InitialTitle.md")
-                docStore.insertText("doc-notes", 0, "Initial content for indexing test.", "root-default")
+                treeStore.createRoot("Default", RootId("root-default"))
+                treeStore.createDocRef(RootId("root-default"), DocId("doc-notes"), "InitialTitle.md")
+                docStore.insertText(DocId("doc-notes"), 0, "Initial content for indexing test.", RootId("root-default"))
                 pipeline.flush()
 
                 until(5.seconds) { searchService.search("indexing").size == 1 }
                 val res1 = searchService.search("indexing")
                 assertEquals(1, res1.size)
-                assertEquals("doc-notes", res1[0].docId)
+                assertEquals(DocId("doc-notes"), res1[0].docId)
 
                 // Rename node in TreeStore
-                treeStore.renameNode("root-default", "doc-notes", "RenamedTitle.md")
+                treeStore.renameNode(RootId("root-default"), "doc-notes", "RenamedTitle.md")
                 pipeline.flush()
 
                 // Title update should be reflected in search results
@@ -150,11 +156,11 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             )
 
             try {
-                treeStore.createRoot("Wiki", "root-wiki")
-                treeStore.createDocRef("root-wiki", "doc-arch", "Architecture.md")
+                treeStore.createRoot("Wiki", RootId("root-wiki"))
+                treeStore.createDocRef(RootId("root-wiki"), DocId("doc-arch"), "Architecture.md")
 
                 docStore.insertText(
-                    docId = "doc-arch",
+                    docId = DocId("doc-arch"),
                     offset = 0,
                     text = """
                         # System Overview
@@ -165,35 +171,35 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
                         
                         Latency is ultra low.
                     """.trimIndent(),
-                    rootId = "root-wiki",
+                    rootId = RootId("root-wiki"),
                 )
                 pipeline.flush()
 
                 // 1. Resolve full IRI
-                until(5.seconds) { searchService.resolveFragment("doc-arch", "http://lava.io/crdt/fugue") != null }
-                val iriRes = searchService.resolveFragment("doc-arch", "http://lava.io/crdt/fugue")
+                until(5.seconds) { searchService.resolveFragment(DocId("doc-arch"), "http://lava.io/crdt/fugue") != null }
+                val iriRes = searchService.resolveFragment(DocId("doc-arch"), "http://lava.io/crdt/fugue")
                 assertNotNull(iriRes)
                 assertEquals(FragmentType.ENTITY_IRI, iriRes.type)
                 assertEquals("Fugue CRDT", iriRes.label)
 
                 // 2. Resolve local fragment / short ID
-                val shortRes = searchService.resolveFragment("doc-arch", "fugue")
+                val shortRes = searchService.resolveFragment(DocId("doc-arch"), "fugue")
                 assertNotNull(shortRes)
                 assertEquals(FragmentType.ENTITY_IRI, shortRes.type)
 
                 // 3. Resolve heading slug
-                val headingRes = searchService.resolveFragment("doc-arch", "performance-metrics")
+                val headingRes = searchService.resolveFragment(DocId("doc-arch"), "performance-metrics")
                 assertNotNull(headingRes)
                 assertEquals(FragmentType.HEADING_SLUG, headingRes.type)
                 assertEquals("Performance Metrics", headingRes.label)
 
                 // 4. Resolve top-level heading
-                val topHeadingRes = searchService.resolveFragment("doc-arch", "system-overview")
+                val topHeadingRes = searchService.resolveFragment(DocId("doc-arch"), "system-overview")
                 assertNotNull(topHeadingRes)
                 assertEquals(FragmentType.HEADING_SLUG, topHeadingRes.type)
 
                 // 5. Unknown fragment returns null
-                val nullRes = searchService.resolveFragment("doc-arch", "non-existent")
+                val nullRes = searchService.resolveFragment(DocId("doc-arch"), "non-existent")
                 assertNull(nullRes)
             } finally {
                 pipeline.close()
@@ -220,32 +226,32 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             )
 
             try {
-                treeStore.createRoot("Main", "root-main")
-                treeStore.createDocRef("root-main", "doc-alpha", "Alpha.md")
-                treeStore.createDocRef("root-main", "doc-beta", "Beta.md")
+                treeStore.createRoot("Main", RootId("root-main"))
+                treeStore.createDocRef(RootId("root-main"), DocId("doc-alpha"), "Alpha.md")
+                treeStore.createDocRef(RootId("root-main"), DocId("doc-beta"), "Beta.md")
 
                 docStore.insertText(
-                    docId = "doc-alpha",
+                    docId = DocId("doc-alpha"),
                     offset = 0,
                     text = "Alpha document links to [Beta Document]{+doc-beta ?schema:mentions} and references ConceptA.",
-                    rootId = "root-main",
+                    rootId = RootId("root-main"),
                 )
                 pipeline.flush()
 
                 // Outgoing references
-                until(5.seconds) { searchService.getOutgoingReferences("doc-alpha", docStore.readDocumentText("doc-alpha")).size == 1 }
-                val outgoing = searchService.getOutgoingReferences("doc-alpha", docStore.readDocumentText("doc-alpha"))
+                until(5.seconds) { searchService.getOutgoingReferences(DocId("doc-alpha"), docStore.readDocumentText(DocId("doc-alpha"))).size == 1 }
+                val outgoing = searchService.getOutgoingReferences(DocId("doc-alpha"), docStore.readDocumentText(DocId("doc-alpha")))
                 assertEquals(1, outgoing.size)
                 assertEquals("doc-beta", outgoing[0].target)
 
                 // Incoming backlinks for Beta
-                until(5.seconds) { searchService.getIncomingBacklinkGroups("doc-beta", emptyList()).size == 1 }
-                val incomingBeta = searchService.getIncomingBacklinkGroups("doc-beta", emptyList())
+                until(5.seconds) { searchService.getIncomingBacklinkGroups(DocId("doc-beta"), emptyList()).size == 1 }
+                val incomingBeta = searchService.getIncomingBacklinkGroups(DocId("doc-beta"), emptyList())
                 assertEquals(1, incomingBeta.size)
-                assertEquals("doc-alpha", incomingBeta[0].sourceDocId)
+                assertEquals(DocId("doc-alpha"), incomingBeta[0].sourceDocId)
 
                 // Unlinked mentions for ConceptA
-                val mentions = searchService.getUnlinkedMentions("doc-alpha", "Alpha", listOf("ConceptA"))
+                val mentions = searchService.getUnlinkedMentions(DocId("doc-alpha"), "Alpha", listOf("ConceptA"))
                 assertEquals(1, mentions.size)
                 assertEquals("ConceptA", mentions[0].matchedText)
             } finally {
@@ -273,11 +279,11 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             )
 
             try {
-                treeStore.createRoot("Storm", "root-storm")
+                treeStore.createRoot("Storm", RootId("root-storm"))
 
                 // Create 5 documents
                 for (d in 1..5) {
-                    treeStore.createDocRef("root-storm", "doc-storm-$d", "Storm$d.md")
+                    treeStore.createDocRef(RootId("root-storm"), DocId("doc-storm-$d"), "Storm$d.md")
                 }
 
                 // Concurrently write to all 5 documents
@@ -285,7 +291,7 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
                     for (d in 1..5) {
                         launch(Dispatchers.Default) {
                             for (i in 1..20) {
-                                docStore.insertText("doc-storm-$d", (i - 1) * 20, "chunk-$i-d$d ", "root-storm")
+                                docStore.insertText(DocId("doc-storm-$d"), (i - 1) * 20, "chunk-$i-d$d ", RootId("root-storm"))
                             }
                         }
                     }
@@ -297,7 +303,7 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
                     until(5.seconds) { searchService.search("chunk-20-d$d").size == 1 }
                     val results = searchService.search("chunk-20-d$d")
                     assertEquals(1, results.size, "Document $d must contain chunk-20-d$d")
-                    assertEquals("doc-storm-$d", results[0].docId)
+                    assertEquals(DocId("doc-storm-$d"), results[0].docId)
                 }
             } finally {
                 pipeline.close()

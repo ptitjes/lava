@@ -155,8 +155,8 @@ public class OmnisearchPresenter(
                 val res = mode.results.getOrNull(selectedIndex)
                 if (res != null) {
                     handleSelectResult(
-                        docId = res.docId,
-                        rootId = res.rootId,
+                        docId = res.docId.value,
+                        rootId = res.rootId.value,
                         navigator = navigator,
                     )
                 }

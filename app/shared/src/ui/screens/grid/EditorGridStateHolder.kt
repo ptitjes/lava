@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.ptitjes.lava.core.document.DocumentLease
 import io.github.ptitjes.lava.core.document.DocumentStore
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.workspace.DetachedWindow
 import io.github.ptitjes.lava.core.workspace.DockQuadrant
 import io.github.ptitjes.lava.core.workspace.EditorTab
@@ -93,7 +94,7 @@ public class EditorGridStateHolder(
             val key = "$rootId:$docId"
             var lease = sessionHandles[key]
             if (lease == null) {
-                lease = documentStore.acquireLease(docId)
+                lease = documentStore.acquireLease(docId.toDocId())
                 sessionHandles[key] = lease
             }
             return lease

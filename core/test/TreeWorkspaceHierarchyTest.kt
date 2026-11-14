@@ -2,7 +2,10 @@ package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.DocumentMetadata
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
@@ -27,8 +30,8 @@ val TreeWorkspaceHierarchyTest by testSuite {
 
             val roots = treeStore.roots.value
             assertEquals(2, roots.size)
-            assertTrue(roots.any { it.rootId == "root-personal" && it.name == "Personal" })
-            assertTrue(roots.any { it.rootId == "root-team" && it.name == "Team" })
+            assertTrue(roots.any { it.rootId == RootId("root-personal") && it.name == "Personal" })
+            assertTrue(roots.any { it.rootId == RootId("root-team") && it.name == "Team" })
 
             treeStore.close()
         }
@@ -41,16 +44,16 @@ val TreeWorkspaceHierarchyTest by testSuite {
             val folder = treeStore1.createFolder(root1.rootId, "Notes")
             treeStore1.createDocRef(
                 rootId = root1.rootId,
-                docId = "doc-guide",
+                docId = DocId("doc-guide"),
                 name = "Guide.md",
-                docTypeId = "lava:type:markdown-ld",
+                docTypeId = DocTypeIds.MarkdownLd,
                 parentFolderId = folder.nodeId,
             )
             treeStore1.close()
 
             // Joining peer creating/opening the same rootId
             val treeStore2 = LavaTreeStore(store = store, peerId = "peer-2")
-            val joinedRoot = treeStore2.createRoot("Shared Workspace", rootId = "root-shared")
+            val joinedRoot = treeStore2.createRoot("Shared Workspace", rootId = RootId("root-shared"))
             val treeFlow = treeStore2.observeTree(joinedRoot.rootId)
             until(5.seconds) { treeFlow.value.size == 2 }
 
@@ -62,7 +65,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             assertEquals(1, folderChildren.size)
             assertEquals("Guide.md", folderChildren[0].name)
             val docRefNode = folderChildren[0] as TreeNodeItemState.DocRef
-            assertEquals("doc-guide", docRefNode.docId)
+            assertEquals(DocId("doc-guide"), docRefNode.docId)
 
             treeStore2.close()
         }
@@ -120,7 +123,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
 
             val restoredRoots = treeStore2.roots.value
             assertEquals(1, restoredRoots.size)
-            assertEquals("ws-1", restoredRoots[0].rootId)
+            assertEquals(RootId("ws-1"), restoredRoots[0].rootId)
             assertEquals("Workspace", restoredRoots[0].name)
 
             val treeFlow = treeStore2.observeTree("ws-1")
@@ -171,7 +174,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             assertFalse(treeStore.moveNode(root.rootId, parent.nodeId, parent.nodeId))
 
             // Moving grandchild to root should succeed
-            assertTrue(treeStore.moveNode(root.rootId, grandChild.nodeId, root.rootId))
+            assertTrue(treeStore.moveNode(root.rootId, grandChild.nodeId, root.rootId.value))
             val rootChildren = treeFlow.value.filter { it.parentId == null }
             assertTrue(rootChildren.any { it.nodeId == grandChild.nodeId })
 
@@ -219,9 +222,9 @@ val TreeWorkspaceHierarchyTest by testSuite {
             // Create a DocRef inside the folder
             val docRef = treeStore.createDocRef(
                 rootId = root.rootId,
-                docId = "doc-abc-123",
+                docId = DocId("doc-abc-123"),
                 name = "My Document",
-                docTypeId = "lava:type:markdown-ld",
+                docTypeId = DocTypeIds.MarkdownLd,
                 parentFolderId = docsFolder.nodeId,
                 sortOrder = 0.0,
             )
@@ -233,9 +236,9 @@ val TreeWorkspaceHierarchyTest by testSuite {
             assertNotNull(docNode)
             assertTrue(docNode is TreeNodeItemState.DocRef)
             assertEquals("My Document", docNode.name)
-            assertEquals("doc-abc-123", docNode.docId)
+            assertEquals(DocId("doc-abc-123"), docNode.docId)
             assertEquals(docsFolder.nodeId, docNode.parentId)
-            assertEquals("lava:type:markdown-ld", docNode.docTypeId)
+            assertEquals(DocTypeIds.MarkdownLd, docNode.docTypeId)
 
             treeStore.close()
         }
@@ -253,9 +256,9 @@ val TreeWorkspaceHierarchyTest by testSuite {
             val childFolder = treeStore.createFolder(sourceRoot.rootId, "Lava App", parentFolderId = sourceFolder.nodeId, sortOrder = 0.0)
             val docRef = treeStore.createDocRef(
                 rootId = sourceRoot.rootId,
-                docId = "doc-lava-arch",
+                docId = DocId("doc-lava-arch"),
                 name = "Architecture.md",
-                docTypeId = "lava:type:markdown-ld",
+                docTypeId = DocTypeIds.MarkdownLd,
                 parentFolderId = childFolder.nodeId,
             )
 
@@ -287,7 +290,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
 
             val docInDst = dstFlow.value.find { it.nodeId == docRef.nodeId } as? TreeNodeItemState.DocRef
             assertNotNull(docInDst)
-            assertEquals("doc-lava-arch", docInDst.docId)
+            assertEquals(DocId("doc-lava-arch"), docInDst.docId)
             assertEquals(childFolder.nodeId, docInDst.parentId)
 
             treeStore.close()
@@ -304,9 +307,9 @@ val TreeWorkspaceHierarchyTest by testSuite {
 
             val originalDoc = treeStore.createDocRef(
                 rootId = rootSrc.rootId,
-                docId = "doc-original-42",
+                docId = DocId("doc-original-42"),
                 name = "Original Article.md",
-                docTypeId = "lava:type:markdown-ld",
+                docTypeId = DocTypeIds.MarkdownLd,
             )
 
             val dstFlow = treeStore.observeTree(rootDst.rootId)
@@ -323,21 +326,22 @@ val TreeWorkspaceHierarchyTest by testSuite {
             until(5.seconds) { dstFlow.value.size == 1 }
             val aliasNode = dstFlow.value[0] as TreeNodeItemState.DocAlias
             assertEquals("Original Article.md", aliasNode.name)
-            assertEquals("doc-original-42", aliasNode.docId)
+            assertEquals(DocId("doc-original-42"), aliasNode.docId)
             assertFalse(aliasNode.isBroken)
 
             // Relink alias to new document
             val relinked = treeStore.relinkAlias(
                 rootId = rootDst.rootId,
                 nodeId = alias.nodeId,
-                newDocId = "doc-relinked-99",
+                newDocId = DocId("doc-relinked-99"),
+                newDocTypeId = DocTypeIds.MarkdownLd,
                 newName = "Updated Article.md",
             )
             assertTrue(relinked)
 
             val updatedNode = dstFlow.value[0] as TreeNodeItemState.DocAlias
             assertEquals("Updated Article.md", updatedNode.name)
-            assertEquals("doc-relinked-99", updatedNode.docId)
+            assertEquals(DocId("doc-relinked-99"), updatedNode.docId)
 
             // Delete alias
             val deleted = treeStore.deleteNode(rootDst.rootId, alias.nodeId)
@@ -352,28 +356,28 @@ val TreeWorkspaceHierarchyTest by testSuite {
         test("persists metadata for text, markdown, and mdld documents and updates docTypeId on rename.") {
             val store = InMemoryDurableStore()
             val treeStore = LavaTreeStore(store = store, peerId = "peer-test-1")
-            val root = treeStore.createRoot("Docs Root", rootId = "root-docs")
+            val root = treeStore.createRoot("Docs Root", rootId = RootId("root-docs"))
 
             val docTxt =
                 treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "doc-txt-1",
+                    docId = DocId("doc-txt-1"),
                     name = "Notes.txt",
-                    docTypeId = DocTypeIds.TEXT,
+                    docTypeId = DocTypeIds.Text,
                 )
             val docMd =
                 treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "doc-md-1",
+                    docId = DocId("doc-md-1"),
                     name = "Guide.md",
-                    docTypeId = DocTypeIds.MARKDOWN,
+                    docTypeId = DocTypeIds.Markdown,
                 )
             val docMdLd =
                 treeStore.createDocRef(
                     rootId = root.rootId,
-                    docId = "doc-mdld-1",
+                    docId = DocId("doc-mdld-1"),
                     name = "Spec.mdld",
-                    docTypeId = DocTypeIds.MARKDOWN_LD,
+                    docTypeId = DocTypeIds.MarkdownLd,
                 )
 
             // Verify metadata persisted in DurableStore
@@ -399,7 +403,7 @@ val TreeWorkspaceHierarchyTest by testSuite {
             val treeFlow = treeStore.observeTree(root.rootId)
             until(5.seconds) {
                 treeFlow.value.find { it.nodeId == docTxt.nodeId }?.name == "Notes.md" &&
-                    (treeFlow.value.find { it.nodeId == docTxt.nodeId } as? TreeNodeItemState.DocRef)?.docTypeId == DocTypeIds.MARKDOWN
+                    (treeFlow.value.find { it.nodeId == docTxt.nodeId } as? TreeNodeItemState.DocRef)?.docTypeId == DocTypeIds.Markdown
             }
 
             val updatedTxtMetaBytes = store.read(DurableStoreKeys.docMeta("doc-txt-1"))

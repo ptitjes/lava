@@ -4,6 +4,12 @@ import com.slack.circuit.test.FakeNavigator
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.text.MdLdRichText
 import io.github.ptitjes.lava.core.format.mdld.insertMdLd
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
 import io.github.ptitjes.lava.ui.screens.diagnostics.NetworkDiagnosticsScreen
@@ -61,19 +67,19 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertTrue(graph1.documentStageAdapters.containsKey(io.github.ptitjes.lava.core.repository.DocTypeIds.MARKDOWN_LD))
 
             // Modify state in graph1
-            graph1.treeStore.createRoot("AlphaRoot", rootId = "root-alpha")
-            graph1.documentStore.insertText("AlphaDoc.md", 0, "Content from Graph Alpha", "root-alpha")
+            graph1.treeStore.createRoot("AlphaRoot", rootId = RootId("root-alpha"))
+            graph1.documentStore.insertText(DocId("AlphaDoc.md"), 0, "Content from Graph Alpha", RootId("root-alpha"))
 
             // Verify isolation: graph2 does not see graph1's roots
             graph2.treeStore.refreshRoots()
             val roots2 = graph2.treeStore.roots.value
-            assertTrue(roots2.none { it.rootId == "root-alpha" }, "Graph 2 should not see roots created in Graph 1")
+            assertTrue(roots2.none { it.rootId == RootId("root-alpha") }, "Graph 2 should not see roots created in Graph 1")
 
             // Create root in graph2
-            graph2.treeStore.createRoot("BetaRoot", rootId = "root-beta")
+            graph2.treeStore.createRoot("BetaRoot", rootId = RootId("root-beta"))
             graph1.treeStore.refreshRoots()
             val roots1 = graph1.treeStore.roots.value
-            assertTrue(roots1.none { it.rootId == "root-beta" }, "Graph 1 should not see roots created in Graph 2")
+            assertTrue(roots1.none { it.rootId == RootId("root-beta") }, "Graph 1 should not see roots created in Graph 2")
         } finally {
             graph1.close()
             graph2.close()
@@ -89,8 +95,8 @@ val MetroAppGraphHierarchyTest by testSuite {
             originalPeerId = initialGraph.peerId
             assertTrue(originalPeerId.isNotBlank())
 
-            initialGraph.treeStore.createRoot("PersistentWorkspace", rootId = "root-p1")
-            initialGraph.documentStore.insertText("Note.md", 0, "Persistent Note Content", "root-p1")
+            initialGraph.treeStore.createRoot("PersistentWorkspace", rootId = RootId("root-p1"))
+            initialGraph.documentStore.insertText(DocId("Note.md"), 0, "Persistent Note Content", RootId("root-p1"))
         } finally {
             initialGraph.close()
         }
@@ -102,9 +108,9 @@ val MetroAppGraphHierarchyTest by testSuite {
 
             recreatedGraph.treeStore.refreshRoots()
             val roots = recreatedGraph.treeStore.roots.value
-            assertTrue(roots.any { it.rootId == "root-p1" }, "Roots must survive graph restart")
+            assertTrue(roots.any { it.rootId == RootId("root-p1") }, "Roots must survive graph restart")
 
-            val reopenedText = recreatedGraph.documentStore.readDocumentText("Note.md")
+            val reopenedText = recreatedGraph.documentStore.readDocumentText(DocId("Note.md"))
             assertEquals("Persistent Note Content", reopenedText)
         } finally {
             recreatedGraph.close()
@@ -123,18 +129,18 @@ val MetroAppGraphHierarchyTest by testSuite {
             val coords = bootstrapper.bootstrapIfNeeded(null, null)
             assertNull(coords)
 
-            initialGraph.treeStore.createDocRef("MainWorkspace", "Custom.md", "Custom.md")
-            initialGraph.documentStore.insertText("Custom.md", 0, "# Initial Title", "MainWorkspace")
+            initialGraph.treeStore.createDocRef(RootId("MainWorkspace"), DocId("Custom.md"), "Custom.md")
+            initialGraph.documentStore.insertText(DocId("Custom.md"), 0, "# Initial Title", RootId("MainWorkspace"))
 
             // User edits the document
-            val lease = initialGraph.documentStore.acquireLease("Custom.md")
+            val lease = initialGraph.documentStore.acquireLease(DocId("Custom.md"))
             try {
                 val doc = lease.document as MdLdRichText
                 doc.edit(coalesce = false) {
                     delete(0..<doc.currentView.length)
                     insertMdLd(0, "# User Edited Title\n\nCustom user content that must not be lost.")
                 }
-                initialGraph.documentStore.saveDocument("Custom.md")
+                initialGraph.documentStore.saveDocument(DocId("Custom.md"))
             } finally {
                 lease.release()
             }
@@ -154,7 +160,7 @@ val MetroAppGraphHierarchyTest by testSuite {
             assertEquals("MainWorkspace", coords.rootId)
             assertEquals("Custom.md", coords.docId)
 
-            val text = reopenedGraph.documentStore.readDocumentText("Custom.md")
+            val text = reopenedGraph.documentStore.readDocumentText(DocId("Custom.md"))
             assertEquals("# User Edited Title\n\nCustom user content that must not be lost.", text)
         } finally {
             reopenedGraph.close()

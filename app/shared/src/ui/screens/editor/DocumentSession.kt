@@ -9,6 +9,8 @@ import io.github.ptitjes.lava.core.format.markdown.TocNode
 import io.github.ptitjes.lava.core.navigation.DocumentUrlHelper
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -101,7 +103,7 @@ public class DefaultDocumentSession(
 
     override fun save() {
         coroutineScope.launch {
-            documentStore.saveDocument(docId)
+            documentStore.saveDocument(docId.toDocId())
         }
     }
 
@@ -177,11 +179,11 @@ public class DefaultDocumentSession(
                 val targetNodeId =
                     treeNodes
                         .find {
-                            (it is TreeNodeItemState.DocRef && it.docId == docId) ||
-                                (it is TreeNodeItemState.DocAlias && it.docId == docId)
+                            (it is TreeNodeItemState.DocRef && it.docId.value == docId) ||
+                                (it is TreeNodeItemState.DocAlias && it.docId.value == docId)
                         }
                         ?.nodeId ?: docId
-                treeStore.renameNode(rootId, targetNodeId, trimmed)
+                treeStore.renameNode(rootId.toRootId(), targetNodeId, trimmed)
             }
         }
     }

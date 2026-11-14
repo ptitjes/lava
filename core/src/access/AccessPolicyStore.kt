@@ -11,6 +11,7 @@ import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.MemberPolicyState
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.StoreKey
@@ -134,7 +135,9 @@ public class LavaAccessPolicyStore(
 
     private fun getOrCreatePolicyFlow(
         rootId: String,
-        initialFactory: () -> RootAccessPolicyState = { RootAccessPolicyState(rootId = rootId) },
+        initialFactory: () -> RootAccessPolicyState = {
+            RootAccessPolicyState(rootId = rootId.toRootId())
+        },
     ): Pair<MutableStateFlow<RootAccessPolicyState>, Boolean> {
         policyFlows.load()[rootId]?.let {
             return it to false
@@ -169,13 +172,13 @@ public class LavaAccessPolicyStore(
                         )
                     }
                 RootAccessPolicyState(
-                    rootId = rootId,
+                    rootId = rootId.toRootId(),
                     epoch = policy.activeEpoch,
                     members = members,
                 )
             } else {
                 RootAccessPolicyState(
-                    rootId = rootId,
+                    rootId = rootId.toRootId(),
                     epoch = 0L,
                     members =
                         listOf(
@@ -258,7 +261,7 @@ public class LavaAccessPolicyStore(
                         )
                     }
                 RootAccessPolicyState(
-                    rootId = rootId,
+                    rootId = rootId.toRootId(),
                     epoch = cachedPolicy?.activeEpoch ?: 0L,
                     members = initialMembers,
                 )

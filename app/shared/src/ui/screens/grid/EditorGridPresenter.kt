@@ -14,6 +14,8 @@ import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.workspace.EditorTab
 import io.github.ptitjes.lava.core.workspace.WorkspaceGeometryStorage
@@ -80,7 +82,10 @@ public class EditorGridPresenter(
             remember(screen.initialRootId, screen.initialDocId) {
                 if (!screen.initialRootId.isNullOrBlank() && !screen.initialDocId.isNullOrBlank()) {
                     val initialTitle =
-                        treeStore.peekDocumentTitle(screen.initialRootId, screen.initialDocId)
+                        treeStore.peekDocumentTitle(
+                            screen.initialRootId.toRootId(),
+                            screen.initialDocId.toDocId(),
+                        )
                     EditorTab(
                         id = "tab-init",
                         rootId = screen.initialRootId,
@@ -307,16 +312,20 @@ public class EditorGridPresenter(
                         val dId = event.docId
                         val title = event.title
                         if (dId != null && title != null) {
-                            stateHolder.updateSingleDocTitle(event.rootId, dId, title)
+                            stateHolder.updateSingleDocTitle(event.rootId.value, dId.value, title)
                         }
                     }
                     is TreeChangeEvent.DocRefCreated -> {
-                        stateHolder.updateSingleDocTitle(event.rootId, event.docId, event.title)
+                        stateHolder.updateSingleDocTitle(
+                            event.rootId.value,
+                            event.docId.value,
+                            event.title,
+                        )
                     }
                     is TreeChangeEvent.NodeDeleted -> {
                         val dId = event.docId
                         if (dId != null) {
-                            stateHolder.closeTabsForDoc(event.rootId, dId)
+                            stateHolder.closeTabsForDoc(event.rootId.value, dId.value)
                         }
                     }
                     else -> {}

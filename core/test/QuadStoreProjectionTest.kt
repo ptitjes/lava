@@ -16,6 +16,10 @@ import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
 import io.github.ptitjes.lava.core.projection.QuadStoreProjection
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -641,21 +645,21 @@ val QuadStoreEndToEndTest by testSuite {
         test("fragment resolution works end-to-end through SearchQueryService.") {
             val store = InMemoryDurableStore()
             val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            ws.treeStore.createRoot("Test Root", rootId = "test-root")
-            ws.documentStore.insertText("doc-1", 0, "Hello {=http://example.org/World}world{/}!", "test-root")
+            ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
+            ws.documentStore.insertText(DocId("doc-1"), 0, "Hello {=http://example.org/World}world{/}!", RootId("test-root"))
 
             // Resolve fragment by IRI
-            val resolution = ws.searchQueryService.resolveFragment("doc-1", "http://example.org/World")
+            val resolution = ws.searchQueryService.resolveFragment(DocId("doc-1"), "http://example.org/World")
             assertNotNull(resolution)
             assertEquals(FragmentType.ENTITY_IRI, resolution.type)
 
             // Resolve fragment by last path segment
-            val resolution2 = ws.searchQueryService.resolveFragment("doc-1", "World")
+            val resolution2 = ws.searchQueryService.resolveFragment(DocId("doc-1"), "World")
             assertNotNull(resolution2)
             assertEquals(FragmentType.ENTITY_IRI, resolution2.type)
 
             // Non-existent fragment
-            val noMatch = ws.searchQueryService.resolveFragment("doc-1", "nonexistent")
+            val noMatch = ws.searchQueryService.resolveFragment(DocId("doc-1"), "nonexistent")
             assertNull(noMatch)
 
             ws.close()
@@ -664,11 +668,11 @@ val QuadStoreEndToEndTest by testSuite {
         test("fragment resolution with heading fallback.") {
             val store = InMemoryDurableStore()
             val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
-            ws.treeStore.createRoot("Test Root", rootId = "test-root")
-            ws.documentStore.insertText("doc-1", 0, "# Introduction\nSome content here.", "test-root")
+            ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
+            ws.documentStore.insertText(DocId("doc-1"), 0, "# Introduction\nSome content here.", RootId("test-root"))
 
             // Resolve fragment by heading slug
-            val resolution = ws.searchQueryService.resolveFragment("doc-1", "introduction")
+            val resolution = ws.searchQueryService.resolveFragment(DocId("doc-1"), "introduction")
             assertNotNull(resolution)
             assertEquals(FragmentType.HEADING_SLUG, resolution.type)
             assertEquals("Introduction", resolution.label)
@@ -681,33 +685,33 @@ val QuadStoreEndToEndTest by testSuite {
             QuadStoreProjection.createTables(driver)
             val store = InMemoryDurableStore()
             val ws = TestLavaWorkspace(store = store, peerId = "peer-test", projectionDriver = driver)
-            ws.treeStore.createRoot("Test Root", rootId = "test-root")
-            val lease = ws.documentStore.acquireLease("doc-1")
+            ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
+            val lease = ws.documentStore.acquireLease(DocId("doc-1"))
 
-            ws.documentStore.insertText("doc-1", 0, "Hello ", "test-root")
+            ws.documentStore.insertText(DocId("doc-1"), 0, "Hello ", RootId("test-root"))
             ws.projectionPipeline.flush()
             assertEquals(0, ws.projectionPipeline.allQuads().size)
 
             // Type MD-LD entity annotation
-            ws.documentStore.insertText("doc-1", 6, "{.schema:Person}", "test-root")
+            ws.documentStore.insertText(DocId("doc-1"), 6, "{.schema:Person}", RootId("test-root"))
             ws.projectionPipeline.flush()
 
             val entityQuads = ws.projectionPipeline.allQuads()
             assertTrue(entityQuads.isNotEmpty(), "Quads should be indexed for the entity")
-            assertTrue(ws.documentStore.readDocumentText("doc-1").contains("schema:Person"))
+            assertTrue(ws.documentStore.readDocumentText(DocId("doc-1")).contains("schema:Person"))
 
             // Undo the entity annotation
-            assertTrue(ws.documentStore.undo("doc-1"))
+            assertTrue(ws.documentStore.undo(DocId("doc-1")))
             ws.projectionPipeline.flush()
 
             // Underlying prose is completely intact
-            assertEquals("Hello ", ws.documentStore.readDocumentText("doc-1"))
+            assertEquals("Hello ", ws.documentStore.readDocumentText(DocId("doc-1")))
             // Quads are immediately retracted from SQLite ld_quads projection
             val retractedQuads = ws.projectionPipeline.allQuads()
             assertEquals(0, retractedQuads.size, "Quads for undone entity should be retracted")
 
             // Redo re-applies entity annotation and re-projects quads
-            assertTrue(ws.documentStore.redo("doc-1"))
+            assertTrue(ws.documentStore.redo(DocId("doc-1")))
             ws.projectionPipeline.flush()
             val redoneQuads = ws.projectionPipeline.allQuads()
             assertEquals(entityQuads.size, redoneQuads.size, "Quads should be restored upon redo")

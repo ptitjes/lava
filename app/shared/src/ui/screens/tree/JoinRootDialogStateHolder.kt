@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
@@ -56,10 +57,11 @@ public class JoinRootDialogStateHolder(
                     } else {
                         null to "Joined Root"
                     }
-                val created = treeStore.createRoot(name = targetRootName, rootId = targetRootId)
+                val created =
+                    treeStore.createRoot(name = targetRootName, rootId = targetRootId?.toRootId())
                 treeStore.setRootShared(created.rootId, true)
                 val resultRoot = created.copy(isShared = true)
-                onRootJoined(resultRoot.rootId)
+                onRootJoined(resultRoot.rootId.value)
                 isOpen = false
                 uriInput = ""
             }

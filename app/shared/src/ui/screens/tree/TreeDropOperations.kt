@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.ui.screens.tree
 
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 
 public suspend fun executeTreeDrop(
@@ -29,9 +31,9 @@ public suspend fun executeTreeDrop(
     if (target.isAliasCreation || isAltPressed) {
         if (draggedRow.rootId != targetRow.rootId) {
             treeStore.createCrossRootAlias(
-                sourceRootId = draggedRow.rootId,
+                sourceRootId = draggedRow.rootId.toRootId(),
                 nodeId = draggedNodeId,
-                targetRootId = targetRow.rootId,
+                targetRootId = targetRow.rootId.toRootId(),
                 targetParentId = targetParentId,
             )
         } else {
@@ -42,8 +44,8 @@ public suspend fun executeTreeDrop(
                     else -> draggedNodeId
                 }
             treeStore.createDocAlias(
-                rootId = targetRow.rootId,
-                docId = docId,
+                rootId = targetRow.rootId.toRootId(),
+                docId = docId.toDocId(),
                 name = draggedRow.name,
                 parentFolderId = targetParentId,
             )
@@ -51,14 +53,14 @@ public suspend fun executeTreeDrop(
     } else {
         if (draggedRow.rootId != targetRow.rootId) {
             treeStore.moveNodeAcrossRoots(
-                sourceRootId = draggedRow.rootId,
+                sourceRootId = draggedRow.rootId.toRootId(),
                 nodeId = draggedNodeId,
-                targetRootId = targetRow.rootId,
+                targetRootId = targetRow.rootId.toRootId(),
                 targetParentId = targetParentId,
             )
         } else {
             treeStore.moveNode(
-                rootId = targetRow.rootId,
+                rootId = targetRow.rootId.toRootId(),
                 nodeId = draggedNodeId,
                 newParentId = targetParentId ?: targetRow.rootId,
             )

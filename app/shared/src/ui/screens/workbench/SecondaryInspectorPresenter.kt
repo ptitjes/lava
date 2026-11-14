@@ -16,6 +16,7 @@ import io.github.ptitjes.lava.core.repository.BacklinkGroupState
 import io.github.ptitjes.lava.core.repository.OutgoingReferenceState
 import io.github.ptitjes.lava.core.repository.SemanticAssertionGroupState
 import io.github.ptitjes.lava.core.repository.UnlinkedMentionItemState
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.ui.screens.editor.CollaboratorPresenceStateProducer
 import io.github.ptitjes.lava.ui.utils.retain
 import kotlinx.coroutines.flow.flowOf
@@ -87,7 +88,10 @@ public class SecondaryInspectorPresenter(
         val incomingBacklinks by
             remember(isKnowledgeGraphActive, currentDocId) {
                     if (isKnowledgeGraphActive && currentDocId != null) {
-                        searchQueryService.observeIncomingBacklinkGroups(currentDocId, emptyList())
+                        searchQueryService.observeIncomingBacklinkGroups(
+                            currentDocId.toDocId(),
+                            emptyList(),
+                        )
                     } else {
                         flowOf(emptyList())
                     }
@@ -97,7 +101,10 @@ public class SecondaryInspectorPresenter(
         val outgoingReferences by
             remember(isKnowledgeGraphActive, currentDocId, currentDocText) {
                     if (isKnowledgeGraphActive && currentDocId != null && currentDocText != null) {
-                        searchQueryService.observeOutgoingReferences(currentDocId, currentDocText)
+                        searchQueryService.observeOutgoingReferences(
+                            currentDocId.toDocId(),
+                            currentDocText,
+                        )
                     } else {
                         flowOf(emptyList())
                     }
@@ -107,7 +114,10 @@ public class SecondaryInspectorPresenter(
         val semanticAssertions by
             remember(isKnowledgeGraphActive, currentDocId) {
                     if (isKnowledgeGraphActive && currentDocId != null) {
-                        searchQueryService.observeSemanticAssertionGroups(currentDocId, emptyList())
+                        searchQueryService.observeSemanticAssertionGroups(
+                            currentDocId.toDocId(),
+                            emptyList(),
+                        )
                     } else {
                         flowOf(emptyList())
                     }
@@ -122,7 +132,7 @@ public class SecondaryInspectorPresenter(
                             !currentDocTitle.isNullOrBlank()
                     ) {
                         searchQueryService.observeUnlinkedMentions(
-                            currentDocId,
+                            currentDocId.toDocId(),
                             currentDocTitle,
                             emptyList(),
                         )

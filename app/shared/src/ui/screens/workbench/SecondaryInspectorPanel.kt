@@ -304,7 +304,7 @@ public fun BacklinksAndLinkedDataContent(
                                 state.eventSink(
                                     WorkbenchScreen.Event.SelectDocument(
                                         rootId = state.activeRootId ?: "",
-                                        docId = group.sourceDocId,
+                                        docId = group.sourceDocId.value,
                                     ),
                                 )
                             },

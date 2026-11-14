@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.TreeState
@@ -69,7 +70,7 @@ public class TreeReplicationService(
         }
 
     private suspend fun setupTreeQuilter(seam: Seam) {
-        val initialBytes = treeStore.encodeTreeState(rootId)
+        val initialBytes = treeStore.encodeTreeState(rootId.toRootId())
         val initialTree =
             if (initialBytes != null) {
                 runCatching {
@@ -102,7 +103,7 @@ public class TreeReplicationService(
                     isApplyingRemote = true
                     try {
                         val bytes = json.encodeToString(serializer, remoteState).encodeToByteArray()
-                        treeStore.mergeRemoteTreeState(rootId, bytes)
+                        treeStore.mergeRemoteTreeState(rootId.toRootId(), bytes)
                     } finally {
                         isApplyingRemote = false
                     }
@@ -112,8 +113,8 @@ public class TreeReplicationService(
 
         scope.launch {
             treeStore.treeEvents.collectLatest { event ->
-                if (!isApplyingRemote && event.rootId == rootId) {
-                    val bytes = treeStore.encodeTreeState(rootId)
+                if (!isApplyingRemote && event.rootId.value == rootId) {
+                    val bytes = treeStore.encodeTreeState(rootId.toRootId())
                     if (bytes != null) {
                         val current = runCatching {
                             json.decodeFromString(serializer, bytes.decodeToString())

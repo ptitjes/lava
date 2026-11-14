@@ -81,7 +81,7 @@ public fun TreeNavigatorUi(
         remember(state.linearizedItems, state.selectedNodeId) {
             state.linearizedItems.firstOrNull { it.id == state.selectedNodeId }
         }
-    val activeRootId = selectedRow?.rootId ?: state.roots.firstOrNull()?.rootId ?: ""
+    val activeRootId: String = selectedRow?.rootId ?: state.roots.firstOrNull()?.rootId?.value ?: ""
     val activeFolderId =
         when (selectedRow) {
             is TreeItemRow.FolderRow -> selectedRow.id

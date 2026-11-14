@@ -3,7 +3,10 @@ package io.github.ptitjes.lava.core
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.document.text.Text
 import io.github.ptitjes.lava.core.document.text.TextCrdt
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.kotest.assertions.nondeterministic.until
@@ -292,8 +295,8 @@ val P2PDocumentReplicationTest by testSuite {
                 val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
                 val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
 
-                val handleA = wsA.documentStore.acquireLease("doc-collab", DocTypeIds.TEXT)
-                val handleB = wsB.documentStore.acquireLease("doc-collab", DocTypeIds.TEXT)
+                val handleA = wsA.documentStore.acquireLease(DocId("doc-collab"), DocTypeIds.Text)
+                val handleB = wsB.documentStore.acquireLease(DocId("doc-collab"), DocTypeIds.Text)
                 val docA = handleA.document as Text
                 val docB = handleB.document as Text
 

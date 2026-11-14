@@ -81,7 +81,7 @@ public class LavaNetworkDiagnosticsService(
             } else {
                 val roots = treeStore.roots.value
                 for (root in roots) {
-                    syncCoordinator.triggerAntiEntropyResync(root.rootId)
+                    syncCoordinator.triggerAntiEntropyResync(root.rootId.value)
                 }
             }
         }

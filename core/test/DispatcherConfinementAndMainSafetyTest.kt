@@ -7,7 +7,9 @@ import io.github.ptitjes.lava.core.access.LavaInviteService
 import io.github.ptitjes.lava.core.access.LavaKeyManagementService
 import io.github.ptitjes.lava.core.document.LavaDocumentStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.FileSystemDurableStore
@@ -70,20 +72,20 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 }
 
                 val rootDeferred = async(testDispatcher) {
-                    treeStore.createRoot("Deterministic Vault", rootId = "root-det")
+                    treeStore.createRoot("Deterministic Vault", rootId = RootId("root-det"))
                 }
                 scheduler.runCurrent()
                 val root = rootDeferred.await()
-                assertEquals("root-det", root.rootId)
+                assertEquals(RootId("root-det"), root.rootId)
                 assertEquals("Deterministic Vault", root.name)
 
                 val docRefDeferred = async(testDispatcher) {
-                    treeStore.createDocRef("root-det", "doc-det-1", "Deterministic.md")
+                    treeStore.createDocRef(RootId("root-det"), DocId("doc-det-1"), "Deterministic.md")
                 }
                 scheduler.runCurrent()
                 val docRef = docRefDeferred.await()
-                assertEquals("doc-det-1", docRef.docId)
-                assertTrue(treeEvents.any { it is TreeChangeEvent.DocRefCreated && it.docId == "doc-det-1" })
+                assertEquals(DocId("doc-det-1"), docRef.docId)
+                assertTrue(treeEvents.any { it is TreeChangeEvent.DocRefCreated && it.docId == DocId("doc-det-1") })
 
                 // 3. DocumentStore executes on injected StandardTestDispatcher
                 val docEvents = mutableListOf<DocumentChangeEvent>()
@@ -92,19 +94,19 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 }
 
                 val leaseDeferred = async(testDispatcher) {
-                    documentStore.acquireLease("doc-det-1")
+                    documentStore.acquireLease(DocId("doc-det-1"))
                 }
                 scheduler.runCurrent()
                 val handle = leaseDeferred.await()
                 assertNotNull(handle)
 
                 val insertDeferred = async(testDispatcher) {
-                    documentStore.insertText("doc-det-1", 0, "Hello StandardTestDispatcher", "root-det")
+                    documentStore.insertText(DocId("doc-det-1"), 0, "Hello StandardTestDispatcher", RootId("root-det"))
                 }
                 scheduler.runCurrent()
                 insertDeferred.await()
 
-                assertEquals("Hello StandardTestDispatcher", documentStore.readDocumentText("doc-det-1"))
+                assertEquals("Hello StandardTestDispatcher", documentStore.readDocumentText(DocId("doc-det-1")))
                 assertTrue(docEvents.any { it is DocumentChangeEvent.ContentChanged && it.markdownText == "Hello StandardTestDispatcher" })
 
                 // 4. AccessPolicyStore executes on injected StandardTestDispatcher
@@ -227,9 +229,9 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
 
                 // Setup initial roots and document
                 val setupJob = launch(testDispatcher) {
-                    treeStore.createRoot("Source Vault", "root-src")
-                    treeStore.createRoot("Target Vault", "root-dst")
-                    treeStore.createDocRef("root-src", "doc-move-1", "Movable.md")
+                    treeStore.createRoot("Source Vault", RootId("root-src"))
+                    treeStore.createRoot("Target Vault", RootId("root-dst"))
+                    treeStore.createDocRef(RootId("root-src"), DocId("doc-move-1"), "Movable.md")
                     accessPolicyStore.grantAccess("root-src", "collab-revoke", AccessRole.Editor)
                 }
                 scheduler.runCurrent()
@@ -243,9 +245,9 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 // 1. Launch moveNodeAcrossRoots in a caller Job and cancel the caller Job immediately before testDispatcher runs the async work
                 val moveCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
                     treeStore.moveNodeAcrossRoots(
-                        sourceRootId = "root-src",
+                        sourceRootId = RootId("root-src"),
                         nodeId = nodeToMove,
-                        targetRootId = "root-dst",
+                        targetRootId = RootId("root-dst"),
                         targetParentId = null,
                         sortOrder = 1.0,
                     )
@@ -271,20 +273,20 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 val docEvents = mutableListOf<DocumentChangeEvent.ContentChanged>()
                 val collectorJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
                     documentStore.documentEvents.collect { ev ->
-                        if (ev is DocumentChangeEvent.ContentChanged && ev.docId == "doc-move-1") {
+                        if (ev is DocumentChangeEvent.ContentChanged && ev.docId == DocId("doc-move-1")) {
                             docEvents.add(ev)
                         }
                     }
                 }
 
                 val leaseJob = async(testDispatcher) {
-                    documentStore.acquireLease("doc-move-1")
+                    documentStore.acquireLease(DocId("doc-move-1"))
                 }
                 scheduler.runCurrent()
                 val handle = leaseJob.await()
 
                 val initInsertJob = launch(testDispatcher) {
-                    documentStore.insertText("doc-move-1", 0, "Initial content", "root-dst")
+                    documentStore.insertText(DocId("doc-move-1"), 0, "Initial content", RootId("root-dst"))
                 }
                 scheduler.runCurrent()
                 assertTrue(initInsertJob.isCompleted)
@@ -293,22 +295,22 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
 
                 // Launch replaceText in a caller Job and cancel the caller Job mid-flight
                 val replaceCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                    documentStore.replaceText("doc-move-1", "# HeadingReplaced content", "root-dst")
+                    documentStore.replaceText(DocId("doc-move-1"), "# HeadingReplaced content", RootId("root-dst"))
                 }
                 replaceCallerJob.cancel()
                 scheduler.runCurrent()
 
-                assertEquals("# HeadingReplaced content", documentStore.readDocumentText("doc-move-1"))
+                assertEquals("# HeadingReplaced content", documentStore.readDocumentText(DocId("doc-move-1")))
                 assertEquals(1, docContentWrites, "replaceText must perform exactly one DurableStore docContent write")
                 assertEquals(1, docEvents.size, "replaceText must emit exactly one ContentChanged event")
 
                 // Verify single undo group: one undo restores "Initial content"
                 val undoDeferred = async(testDispatcher) {
-                    documentStore.undo("doc-move-1")
+                    documentStore.undo(DocId("doc-move-1"))
                 }
                 scheduler.runCurrent()
                 assertTrue(undoDeferred.await())
-                assertEquals("Initial content", documentStore.readDocumentText("doc-move-1"))
+                assertEquals("Initial content", documentStore.readDocumentText(DocId("doc-move-1")))
 
                 handle.release()
                 scheduler.runCurrent()
@@ -361,7 +363,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 policyReads = 0
 
                 // Call observeTree 5 times for the same rootId
-                val treeFlows = (1..5).map { treeStore.observeTree("root-idem") }
+                val treeFlows = (1..5).map { treeStore.observeTree(RootId("root-idem")) }
                 scheduler.runCurrent()
                 assertEquals(1, manifestReads, "observeTree must only trigger one initial load for root-idem")
 

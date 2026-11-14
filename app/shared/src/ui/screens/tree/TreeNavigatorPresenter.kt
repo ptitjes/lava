@@ -15,6 +15,9 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toDocTypeId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.tree.TreeViewStateStore
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyScreen
@@ -102,8 +105,8 @@ public class TreeNavigatorPresenter(
         LaunchedEffect(roots) {
             val updatedExpanded = expandedNodeIds.toMutableSet()
             for (r in roots) {
-                val persisted = treeViewStateStore.getExpandedNodes(r.rootId)
-                updatedExpanded.add(r.rootId)
+                val persisted = treeViewStateStore.getExpandedNodes(r.rootId.value)
+                updatedExpanded.add(r.rootId.value)
                 if (persisted.isNotEmpty()) {
                     updatedExpanded.addAll(persisted)
                 }
@@ -121,8 +124,8 @@ public class TreeNavigatorPresenter(
                     for (item in items) {
                         if (item.isPinned) {
                             when (item) {
-                                is TreeNodeItemState.DocRef -> pinned.add(item.docId)
-                                is TreeNodeItemState.DocAlias -> pinned.add(item.docId)
+                                is TreeNodeItemState.DocRef -> pinned.add(item.docId.value)
+                                is TreeNodeItemState.DocAlias -> pinned.add(item.docId.value)
                                 else -> {}
                             }
                         }
@@ -214,7 +217,7 @@ public class TreeNavigatorPresenter(
                     }
                     is TreeNavigatorScreen.Event.ExpandAll -> {
                         val allNodeIds = mutableSetOf<String>()
-                        roots.forEach { allNodeIds.add(it.rootId) }
+                        roots.forEach { allNodeIds.add(it.rootId.value) }
                         treeNodesByRoot.values.forEach { list ->
                             list.filterIsInstance<TreeNodeItemState.Folder>().forEach {
                                 allNodeIds.add(it.nodeId)
@@ -313,7 +316,7 @@ public class TreeNavigatorPresenter(
                         val newName = event.newName.trim()
                         if (newName.isNotBlank()) {
                             scope.launch {
-                                treeStore.renameNode(event.rootId, targetNodeId, newName)
+                                treeStore.renameNode(event.rootId.toRootId(), targetNodeId, newName)
                             }
                         }
                         selectionState.finishRenaming()
@@ -324,7 +327,7 @@ public class TreeNavigatorPresenter(
                     is TreeNavigatorScreen.Event.TogglePin -> {
                         val isPinned = pinnedDocIds.contains(event.docId)
                         scope.launch {
-                            treeStore.setPinned(event.rootId, event.docId, !isPinned)
+                            treeStore.setPinned(event.rootId.toRootId(), event.docId, !isPinned)
                         }
                     }
                     is TreeNavigatorScreen.Event.CreateRoot -> {
@@ -364,21 +367,24 @@ public class TreeNavigatorPresenter(
                                 }
                             val newDoc =
                                 treeStore.createDocRef(
-                                    rootId = event.rootId,
-                                    docId = docId,
+                                    rootId = event.rootId.toRootId(),
+                                    docId = docId.toDocId(),
                                     name = effectiveTitle,
-                                    docTypeId = effectiveDocTypeId,
+                                    docTypeId = effectiveDocTypeId.toDocTypeId(),
                                     parentFolderId = event.parentFolderId,
                                 )
                             navigator.goTo(
-                                DocumentEditorScreen(rootId = event.rootId, docId = newDoc.docId),
+                                DocumentEditorScreen(
+                                    rootId = event.rootId,
+                                    docId = newDoc.docId.value,
+                                ),
                             )
                         }
                     }
                     is TreeNavigatorScreen.Event.CreateFolder -> {
                         scope.launch {
                             treeStore.createFolder(
-                                rootId = event.rootId,
+                                rootId = event.rootId.toRootId(),
                                 name = event.name,
                                 parentFolderId = event.parentFolderId,
                             )
@@ -386,7 +392,7 @@ public class TreeNavigatorPresenter(
                     }
                     is TreeNavigatorScreen.Event.DeleteNode -> {
                         scope.launch {
-                            treeStore.deleteNode(event.rootId, event.nodeId)
+                            treeStore.deleteNode(event.rootId.toRootId(), event.nodeId)
                         }
                     }
                     is TreeNavigatorScreen.Event.StartDragging -> {
@@ -417,15 +423,15 @@ public class TreeNavigatorPresenter(
                     is TreeNavigatorScreen.Event.RelinkAlias -> {
                         scope.launch {
                             treeStore.relinkAlias(
-                                rootId = event.rootId,
+                                rootId = event.rootId.toRootId(),
                                 nodeId = event.aliasId,
-                                newDocId = event.newTargetDocId,
+                                newDocId = event.newTargetDocId.toDocId(),
                             )
                         }
                     }
                     is TreeNavigatorScreen.Event.RemoveBrokenAlias -> {
                         scope.launch {
-                            treeStore.deleteNode(event.rootId, event.aliasId)
+                            treeStore.deleteNode(event.rootId.toRootId(), event.aliasId)
                         }
                     }
                     is TreeNavigatorScreen.Event.OpenJoinRootDialog -> {
@@ -442,7 +448,7 @@ public class TreeNavigatorPresenter(
                     }
                     is TreeNavigatorScreen.Event.OpenShareRoot -> {
                         scope.launch {
-                            treeStore.setRootShared(event.rootId, true)
+                            treeStore.setRootShared(event.rootId.toRootId(), true)
                         }
                         navigator.goTo(RootAccessPolicyScreen(event.rootId))
                     }

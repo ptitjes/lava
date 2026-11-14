@@ -4,6 +4,12 @@ import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.net.LavaRendezvous
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
+import io.github.ptitjes.lava.core.repository.toDocId
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.net.MdnsWebSocketMeshLoom
 import io.github.ptitjes.lava.net.NwPlatformLoom
 import io.github.ptitjes.lava.ui.di.JvmAppGraphs
@@ -419,28 +425,28 @@ val PlatformCompositeLoomTest by testSuite {
 
         try {
             // 1. Host creates a Root and an initial Document
-            val hostRoot = graphHost.treeStore.createRoot("Shared Team Vault", rootId = "root-team-e2e")
+            val hostRoot = graphHost.treeStore.createRoot("Shared Team Vault", rootId = RootId("root-team-e2e"))
             graphHost.treeStore.createDocRef(
                 rootId = hostRoot.rootId,
-                docId = "doc-collab-1",
+                docId = DocId("doc-collab-1"),
                 name = "DesignDoc.md",
             )
             graphHost.documentStore.insertText(
-                docId = "doc-collab-1",
+                docId = DocId("doc-collab-1"),
                 offset = 0,
                 text = "Hello",
                 rootId = hostRoot.rootId,
             )
 
             // 2. Host shares the Root via SyncCoordinator.hostSharedRoot
-            val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId)
+            val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId.value)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
             assertEquals("root-team-e2e", parsedInvite.rootId)
             assertTrue(parsedInvite.roomKey.isNotBlank())
 
             // 3. Joiner joins the Shared Root via SyncCoordinator.joinSharedRoot
             val joinedRoot = graphJoiner.syncCoordinator.joinSharedRoot(parsedInvite)
-            assertEquals("root-team-e2e", joinedRoot.rootId)
+            assertEquals(RootId("root-team-e2e"), joinedRoot.rootId)
             assertTrue(joinedRoot.isShared)
 
             // 4. Verify DesignDoc.md replicates to Joiner's TreeStore and its initial content converges
@@ -448,16 +454,16 @@ val PlatformCompositeLoomTest by testSuite {
             withClue("Step 4 DesignDoc in tree") { until(15.seconds) { joinerTreeFlow.value.any { it.name == "DesignDoc.md" } } }
 
             // 5. Both Host and Joiner open DesignDoc.md in DocumentStore / DocumentEditorPresenter
-            val handleHost = graphHost.documentStore.acquireLease("doc-collab-1")
-            val handleJoiner = graphJoiner.documentStore.acquireLease("doc-collab-1")
+            val handleHost = graphHost.documentStore.acquireLease(DocId("doc-collab-1"))
+            val handleJoiner = graphJoiner.documentStore.acquireLease(DocId("doc-collab-1"))
 
             val hostDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
             val joinerDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
             val hostDocJob = graphHost.projectionPipeline.scope.launch {
-                graphHost.documentStore.observeDocument("doc-collab-1", hostRoot.rootId).collect { hostDocStateFlow.value = it }
+                graphHost.documentStore.observeDocument(DocId("doc-collab-1"), hostRoot.rootId).collect { hostDocStateFlow.value = it }
             }
             val joinerDocJob = graphJoiner.projectionPipeline.scope.launch {
-                graphJoiner.documentStore.observeDocument("doc-collab-1", hostRoot.rootId).collect { joinerDocStateFlow.value = it }
+                graphJoiner.documentStore.observeDocument(DocId("doc-collab-1"), hostRoot.rootId).collect { joinerDocStateFlow.value = it }
             }
             val hostPresenceFlow = graphHost.presenceService.observePresenceState("doc-collab-1")
             val joinerPresenceFlow = graphJoiner.presenceService.observePresenceState("doc-collab-1")
@@ -470,7 +476,7 @@ val PlatformCompositeLoomTest by testSuite {
 
             // 6. Joiner appends " World" and moves cursor to offset 11; Host observes live text and caret convergence
             graphJoiner.documentStore.insertText(
-                docId = "doc-collab-1",
+                docId = DocId("doc-collab-1"),
                 offset = 5,
                 text = " World [TargetNote]{?schema:mentions}",
                 rootId = hostRoot.rootId,
@@ -492,12 +498,12 @@ val PlatformCompositeLoomTest by testSuite {
             // Verify Host's FTS5 search index and Quad Store backlinks were updated by remote DocumentReplicator merge
             withClue("Step 6 FTS5 search") {
                 until(15.seconds) {
-                    graphHost.searchQueryService.search("World").any { it.docId == "doc-collab-1" }
+                    graphHost.searchQueryService.search("World").any { it.docId == DocId("doc-collab-1") }
                 }
             }
             withClue("Step 6 Backlinks") {
                 until(15.seconds) {
-                    graphHost.searchQueryService.getBacklinks("TargetNote").any { it.sourceDocId == "doc-collab-1" }
+                    graphHost.searchQueryService.getBacklinks("TargetNote").any { it.sourceDocId == DocId("doc-collab-1") }
                 }
             }
 
@@ -526,11 +532,11 @@ val PlatformCompositeLoomTest by testSuite {
             // 8. Host creates a second document AFTER the room is connected, types into it, and Joiner opens it
             graphHost.treeStore.createDocRef(
                 rootId = hostRoot.rootId,
-                docId = "doc-collab-2",
+                docId = DocId("doc-collab-2"),
                 name = "LateCreated.md",
             )
             graphHost.documentStore.insertText(
-                docId = "doc-collab-2",
+                docId = DocId("doc-collab-2"),
                 offset = 0,
                 text = "Late document content",
                 rootId = hostRoot.rootId,
@@ -539,7 +545,7 @@ val PlatformCompositeLoomTest by testSuite {
             withClue("Step 8 LateCreated in tree") { until(15.seconds) { joinerTreeFlow.value.any { it.name == "LateCreated.md" } } }
             val joinerLateDocStateFlow = kotlinx.coroutines.flow.MutableStateFlow<io.github.ptitjes.lava.core.repository.DocumentState?>(null)
             val joinerLateDocJob = graphJoiner.projectionPipeline.scope.launch {
-                graphJoiner.documentStore.observeDocument("doc-collab-2", hostRoot.rootId).collect { joinerLateDocStateFlow.value = it }
+                graphJoiner.documentStore.observeDocument(DocId("doc-collab-2"), hostRoot.rootId).collect { joinerLateDocStateFlow.value = it }
             }
             withClue("Step 8 Joiner late doc text") {
                 until(15.seconds) {

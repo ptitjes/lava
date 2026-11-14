@@ -6,7 +6,9 @@ import io.github.ptitjes.lava.core.identity.LavaDeviceRegistryStore
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
 import io.github.ptitjes.lava.core.net.InMemoryMeshLoom
 import io.github.ptitjes.lava.core.repository.DevicePairingState
+import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocumentState
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
@@ -280,8 +282,8 @@ val DevicePairingTest by testSuite {
             identityStore1.getOrCreateIdentity()
             val secret = byteArrayOf(9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 6)
             identityStore1.setPersonalSyncSecret(secret)
-            treeStore1.createRoot("Personal", "default")
-            treeStore2.createRoot("Personal", "default")
+            treeStore1.createRoot("Personal", RootId("default"))
+            treeStore2.createRoot("Personal", RootId("default"))
 
             // 2. Perform pairing so Device 2 becomes enrolled with Device 1
             val payload = ws2.devicePairingCoordinator.generatePairingPayload(ttlSeconds = 180)
@@ -352,12 +354,12 @@ val DevicePairingTest by testSuite {
             }
 
             // Create personal folder & document on Device 1 in default root
-            val personalFolder = treeStoreRestart1.createFolder("default", "Personal Notes")
-            treeStoreRestart1.createDocRef("default", "doc-personal-1", "Diary.md", parentFolderId = personalFolder.nodeId)
-            val leaseDev1 = docStoreRestart1.acquireLease("doc-personal-1")
-            val leaseDev2 = docStoreRestart2.acquireLease("doc-personal-1")
+            val personalFolder = treeStoreRestart1.createFolder(RootId("default"), "Personal Notes")
+            treeStoreRestart1.createDocRef(RootId("default"), DocId("doc-personal-1"), "Diary.md", parentFolderId = personalFolder.nodeId)
+            val leaseDev1 = docStoreRestart1.acquireLease(DocId("doc-personal-1"))
+            val leaseDev2 = docStoreRestart2.acquireLease(DocId("doc-personal-1"))
             try {
-                docStoreRestart1.insertText("doc-personal-1", 0, "Hello from restarted Device 1!", "default")
+                docStoreRestart1.insertText(DocId("doc-personal-1"), 0, "Hello from restarted Device 1!", RootId("default"))
 
                 // Device 2 should immediately replicate the personal tree hierarchy and document content
                 val dev2TreeFlow = treeStoreRestart2.observeTree("default")
@@ -368,9 +370,9 @@ val DevicePairingTest by testSuite {
                     }
                 }
 
-                var dev2DocState = DocumentState("doc-personal-1", "default", "doc-personal-1", "")
+                var dev2DocState = DocumentState(DocId("doc-personal-1"), RootId("default"), "doc-personal-1", "")
                 val docJob = wsRestart2.projectionPipeline.scope.launch {
-                    docStoreRestart2.observeDocument("doc-personal-1", "default").collect { dev2DocState = it }
+                    docStoreRestart2.observeDocument(DocId("doc-personal-1"), RootId("default")).collect { dev2DocState = it }
                 }
                 withClue("Device 2 receives document content") {
                     until(10.seconds) {
