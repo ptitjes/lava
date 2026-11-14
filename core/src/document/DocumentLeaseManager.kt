@@ -1,0 +1,283 @@
+package io.github.ptitjes.lava.core.document
+
+import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import us.tractat.kuilt.crdt.ReplicaId
+
+/**
+ * Internal lifecycle manager encapsulating canonical in-memory [Document] caching,
+ * reference-counted [DocumentLease] acquisition and release, [activeLeases] state tracking,
+ * 30-second eviction grace period handling, and shutdown flushing in coordination with
+ * [DocumentPersister].
+ */
+@OptIn(ExperimentalAtomicApi::class)
+internal class DocumentLeaseManager(
+    private val store: DurableStore,
+    private val metadataResolver: DocumentMetadataAndOfflineResolver,
+    private val persister: DocumentPersister,
+    private val peerId: String = "peer-default",
+    private val evictionTimeoutMs: Long = LavaDocumentStore.DEFAULT_EVICTION_TIMEOUT_MS,
+    private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : AutoCloseable {
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val mutex = Mutex()
+
+    private val _activeLeases = MutableStateFlow<Set<String>>(emptySet())
+    val activeLeases: StateFlow<Set<String>> = _activeLeases.asStateFlow()
+
+    private class ManagedDocument(
+        val docId: String,
+        var docTypeId: String,
+        val document: Document<*, *, *>,
+        val refCount: AtomicReference<Int> = AtomicReference(0),
+        var evictionJob: Job? = null,
+        var observationJob: Job? = null,
+    )
+
+    private val managedDocuments = AtomicReference<Map<String, ManagedDocument>>(emptyMap())
+    private val pendingEvictionFlushes = AtomicReference<Set<ManagedDocument>>(emptySet())
+
+    private fun updateActiveLeases() {
+        _activeLeases.value = managedDocuments.load().keys
+    }
+
+    fun peekDocument(docId: String): Document<*, *, *>? = managedDocuments.load()[docId]?.document
+
+    fun peekDocTypeId(docId: String): String? = managedDocuments.load()[docId]?.docTypeId
+
+    fun leaseCount(docId: String): Int = managedDocuments.load()[docId]?.refCount?.load() ?: 0
+
+    fun updateDocTypeId(docId: String, docTypeId: String) {
+        val entry = managedDocuments.load()[docId]
+        if (entry != null) {
+            entry.docTypeId = docTypeId
+            persister.updateDocTypeId(docId, docTypeId)
+        }
+    }
+
+    fun getOrCreateDocument(
+        docId: String,
+        docTypeId: String,
+    ): Document<*, *, *> {
+        val existing = managedDocuments.load()[docId]
+        if (existing != null) {
+            return existing.document
+        }
+        val repId = ReplicaId(peerId)
+        val handler = typeRegistry.handlerFor(docTypeId)
+        val doc: Document<*, *, *> = handler.createDocument(repId)
+        val managed =
+            ManagedDocument(
+                docId = docId,
+                docTypeId = docTypeId,
+                document = doc,
+                refCount = AtomicReference(0),
+            )
+        persister.trackDocument(docId, doc, docTypeId)
+        managed.observationJob =
+            scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                doc.view.collect {
+                    persister.scheduleDebouncedPersistence(docId, isRemote = false)
+                }
+            }
+        while (true) {
+            val current = managedDocuments.load()
+            val entry = current[docId]
+            if (entry != null) return entry.document
+            if (managedDocuments.compareAndSet(current, current + (docId to managed))) {
+                updateActiveLeases()
+                break
+            }
+        }
+        scope.launch(dispatcher) {
+            val loaded = handler.loadDocument(store, docId, repId)
+            if (loaded != null) {
+                @Suppress("UNCHECKED_CAST")
+                (handler as DocumentTypeHandler<Document<*, *, *>>).mergeLoadedState(
+                    doc,
+                    loaded,
+                )
+                persister.updateLastPersistedLamportClock(docId, doc.lamportClock)
+            }
+        }
+        return doc
+    }
+
+    suspend fun acquireLease(docId: String, docTypeId: String? = null): DocumentLease =
+        mutex.withLock {
+            acquireLeaseInternal(docId, docTypeId)
+        }
+
+    private suspend fun acquireLeaseInternal(docId: String, docTypeId: String?): DocumentLease {
+        val entry = managedDocuments.load()[docId]
+        if (entry != null) {
+            entry.refCount.update { it + 1 }
+            entry.evictionJob?.cancel()
+            entry.evictionJob = null
+            if (docTypeId != null && docTypeId.isNotBlank() && entry.docTypeId != docTypeId) {
+                entry.docTypeId = docTypeId
+                persister.updateDocTypeId(docId, docTypeId)
+                metadataResolver.writeDocTypeId(docId, docTypeId)
+            }
+            updateActiveLeases()
+            return LeaseImpl(entry)
+        }
+
+        // Determine effective docTypeId
+        val persistedType = metadataResolver.readPersistedDocTypeId(docId)
+
+        val effectiveType =
+            docTypeId?.ifBlank { null }
+                ?: persistedType
+                ?: metadataResolver.resolvePersistedDocTypeIdOrNull(docId)
+                ?: DocTypeIds.MARKDOWN_LD
+
+        // Persist metadata if explicitly supplied or already persisted and changed
+        if (docTypeId != null && docTypeId.isNotBlank() && persistedType != effectiveType) {
+            metadataResolver.writeDocTypeId(docId, effectiveType)
+        }
+
+        // Load canonical document
+        val handler = typeRegistry.handlerFor(effectiveType)
+        val doc: Document<*, *, *> =
+            handler.loadDocument(store, docId, ReplicaId(peerId))
+                ?: handler.createDocument(ReplicaId(peerId))
+
+        val managed =
+            ManagedDocument(
+                docId = docId,
+                docTypeId = effectiveType,
+                document = doc,
+                refCount = AtomicReference(1),
+            )
+        persister.trackDocument(docId, doc, effectiveType)
+
+        managed.observationJob =
+            scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                doc.view.collect {
+                    persister.scheduleDebouncedPersistence(docId, isRemote = false)
+                }
+            }
+
+        managedDocuments.update { it + (docId to managed) }
+        updateActiveLeases()
+        return LeaseImpl(managed)
+    }
+
+    private fun releaseLeaseInternal(managed: ManagedDocument) {
+        managed.refCount.update { it - 1 }
+        val remaining = managed.refCount.load()
+        updateActiveLeases()
+        if (remaining <= 0) {
+            managed.evictionJob?.cancel()
+            if (evictionTimeoutMs > 0L) {
+                pendingEvictionFlushes.update { it + managed }
+                scope.launch(dispatcher) {
+                    try {
+                        val _ = runSuspendCatching {
+                            persister.flush(managed.docId, force = true)
+                        }
+                    } finally {
+                        pendingEvictionFlushes.update { it - managed }
+                    }
+                }
+                managed.evictionJob =
+                    scope.launch(dispatcher) {
+                        delay(evictionTimeoutMs)
+                        mutex.withLock {
+                            if (
+                                managed.refCount.load() <= 0 &&
+                                    managedDocuments.load()[managed.docId] === managed
+                            ) {
+                                managed.observationJob?.cancel()
+                                val _ = runSuspendCatching {
+                                    persister.flush(managed.docId, force = true)
+                                }
+                                persister.unregisterDocument(managed.docId)
+                                managedDocuments.update { current ->
+                                    if (current[managed.docId] === managed) current - managed.docId
+                                    else current
+                                }
+                                updateActiveLeases()
+                            }
+                        }
+                    }
+            } else {
+                managed.observationJob?.cancel()
+                pendingEvictionFlushes.update { it + managed }
+                scope.launch(dispatcher) {
+                    try {
+                        val _ = runSuspendCatching {
+                            persister.flush(managed.docId, force = true)
+                        }
+                    } finally {
+                        persister.unregisterDocument(managed.docId)
+                        pendingEvictionFlushes.update { it - managed }
+                    }
+                }
+                managedDocuments.update { current ->
+                    if (current[managed.docId] === managed) current - managed.docId else current
+                }
+                updateActiveLeases()
+            }
+        }
+    }
+
+    private inner class LeaseImpl(
+        private val managed: ManagedDocument,
+    ) : DocumentLease {
+        private var released = false
+
+        override val docId: String
+            get() = managed.docId
+
+        override val docTypeId: String
+            get() = managed.docTypeId
+
+        override val document: Document<*, *, *>
+            get() = managed.document
+
+        override val isReleased: Boolean
+            get() = released
+
+        override fun release() {
+            if (!released) {
+                released = true
+                releaseLeaseInternal(managed)
+            }
+        }
+    }
+
+    override fun close() {
+        val toFlush = (managedDocuments.load().values + pendingEvictionFlushes.load()).distinct()
+        for (managed in toFlush) {
+            managed.document.flushActiveGroup()
+            managed.observationJob?.cancel()
+            managed.evictionJob?.cancel()
+        }
+        scope.cancel()
+        managedDocuments.store(emptyMap())
+        pendingEvictionFlushes.store(emptySet())
+        updateActiveLeases()
+    }
+}
