@@ -13,6 +13,10 @@ public object DocTypeIds {
     public const val TEXT: String = "lava:type:text"
     public const val MARKDOWN: String = "lava:type:markdown"
     public const val MARKDOWN_LD: String = "lava:type:markdown-ld"
+
+    public val Text: DocTypeId = DocTypeId(TEXT)
+    public val Markdown: DocTypeId = DocTypeId(MARKDOWN)
+    public val MarkdownLd: DocTypeId = DocTypeId(MARKDOWN_LD)
 }
 
 @Serializable
