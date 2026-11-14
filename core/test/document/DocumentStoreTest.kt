@@ -410,4 +410,64 @@ val DocumentStoreTest by testSuite {
             }
         }
     }
+
+    testSuite("Metadata & Offline Text Resolution") {
+        test("resolves and sets docTypeId metadata without requiring open lease.") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+
+            assertNull(docStore.getDocTypeIdOrNull("doc-meta-1"))
+            assertEquals(DocTypeIds.MARKDOWN_LD, docStore.getDocTypeId("doc-meta-1"))
+
+            docStore.setDocTypeId("doc-meta-1", DocTypeIds.MARKDOWN)
+            assertEquals(DocTypeIds.MARKDOWN, docStore.getDocTypeIdOrNull("doc-meta-1"))
+            assertEquals(DocTypeIds.MARKDOWN, docStore.getDocTypeId("doc-meta-1"))
+
+            docStore.close()
+            store.close()
+        }
+
+        test("falls back to legacy TextCrdt detection when meta.json is missing.") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+
+            val legacyDoc = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-legacy"))
+            legacyDoc.edit {
+                insert(0, "Legacy text content")
+            }
+            store.write(DurableStoreKeys.docContent("legacy-doc"), TextCrdt.encode(legacyDoc.currentState))
+
+            assertEquals(DocTypeIds.TEXT, docStore.getDocTypeIdOrNull("legacy-doc"))
+            assertEquals(DocTypeIds.TEXT, docStore.getDocTypeId("legacy-doc"))
+
+            val lease = docStore.acquireLease("legacy-doc")
+            assertEquals(DocTypeIds.TEXT, lease.docTypeId)
+            assertTrue(lease.document is Text)
+            assertEquals("Legacy text content", (lease.document as Text).currentView.text())
+
+            lease.release()
+            docStore.close()
+            store.close()
+        }
+
+        test("reads offline document plain text directly from store when not in memory.") {
+            val store = InMemoryDurableStore()
+            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+
+            // Case 1: docText key is available
+            store.write(DurableStoreKeys.docText("offline-doc-1"), "Offline Cached Text".encodeToByteArray())
+            assertEquals("Offline Cached Text", docStore.readDocumentText("offline-doc-1"))
+
+            // Case 2: docText key is absent but docContent is present
+            val legacyDoc = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-legacy"))
+            legacyDoc.edit {
+                insert(0, "Decoded From Content")
+            }
+            store.write(DurableStoreKeys.docContent("offline-doc-2"), TextCrdt.encode(legacyDoc.currentState))
+            assertEquals("Decoded From Content", docStore.readDocumentText("offline-doc-2"))
+
+            docStore.close()
+            store.close()
+        }
+    }
 }
