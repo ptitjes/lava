@@ -1,13 +1,11 @@
 package io.github.ptitjes.lava.core.sync
 
 import io.github.ptitjes.lava.core.net.LavaRendezvous
-import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.RootItemState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import us.tractat.kuilt.session.Room
 
 /**
  * Top-level coordinator for reactive replication and sync room weaving across the service DAG.
@@ -34,12 +32,6 @@ public interface SyncCoordinator : AutoCloseable {
     public suspend fun rotateSharedRootEpoch(rootId: RootId, roomKey: String)
 
     public fun disconnectSharedRootRoom(rootId: RootId)
-
-    public fun connectPresenceChannel(room: Room, docId: DocId): PresenceChannel?
-
-    public fun getPresenceChannel(docId: DocId): PresenceChannel? = null
-
-    public fun disconnectPresenceChannel(docId: DocId)
 
     override fun close() {}
 }

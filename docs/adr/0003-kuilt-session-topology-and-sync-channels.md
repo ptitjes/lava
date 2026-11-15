@@ -28,20 +28,17 @@ Kuilt (`us.tractat.kuilt:*` v0.7.3) provides peer-symmetric transports (`Loom`, 
    - Over each room's long-lived `CompositeSeam` (wrapped in a non-closing `Seam` view), `SyncRepository` continuously evaluates `ElectionLobby.electHost(seam.peers)` (`min(PeerId)`): a solo or lowest-`PeerId` peer immediately adopts the `Seam` as `SessionRole.Host` (`SeamRoomFactory.adopt`), and if a peer with a lower `PeerId` joins the mesh, the higher-`PeerId` peer cleanly steps down and re-adopts the same underlying `Seam` as `SessionRole.Joiner` without tearing down transport links or blocking on a 2PC pre-session lobby barrier.
    - For non-direct spoke communication over star or heterogeneous transports, `SeamRoom` automatically routes frames through Star Relay Forwarding (`0x72`). Spoke nodes require no custom routing logic.
 
-3. **Hierarchical Sub-Channel Namespaces**:
-   - Channel identifiers follow a deterministic URN naming convention:
-     - Root Tree Hierarchy: `"lava:root:<rootId>:tree"`
-     - Root Access Policy: `"lava:root:<rootId>:policy"`
-     - Document CRDT Content: `"lava:doc:<docId>:content"`
-     - Document Ephemeral Presence: `"lava:doc:<docId>:presence"`
-   - Sub-channel identifiers map locally to identical 2-byte integer tags via `channelSubId(id)`, preventing frame collisions across concurrent workspaces.
+3. **Consolidated `MuxSeam` Tag Layout (`0x00` / `0x01`), `KeyedQuilter<K>`, and `RoomPresenceReplicator`**:
+   - Each `Personal Sync Room` (`lava:user:<userId>`) and `Shared Root Sync Room` (`lava:root:<rootId>`) opens a single `MuxSeam` over its room `Seam` with two 1-byte sub-seam tags:
+     - `0x00`: `KeyedQuilter<K>` (`KeyedQuilter<UserSyncKey>` for Personal Sync Rooms; `KeyedQuilter<RootSyncKey>` for Shared Root Sync Rooms), performing collection-level and per-key anti-entropy via `CausalWatermark` slicing and cold `sync-summary.cbor` indexes.
+     - `0x01`: `RoomPresenceReplicator`, multiplexing ephemeral `PeerPresence` updates across all documents in the room.
 
 4. **Two-Tier Personal Sync: Eager Trees, Lazy Docs with Pinning**:
    - **Eager Tree Sync**: Paired devices immediately replicate `MovableTree` and `LWWMap` metadata over `"lava:root:<rootId>:tree"`, ensuring directory changes and document pointers are instantly visible across all user devices.
    - **Lazy Document Sync with Pinning**: Unopened document CRDT streams (`Fugue`) are not transferred eagerly. Instead, peers verify consistency by exchanging compact Merkle `RootDigest` hashes. Full states or delta logs are fetched on-demand when a user opens a document, or eagerly if the parent Folder or Root is explicitly designated as a **Pinned Node** ("Available Offline").
 
-5. **Decoupled Ephemeral Presence Channels**:
-   - Volatile collaborator state (cursor positions, selection ranges, viewport rectangles) streams exclusively over dedicated `"lava:doc:<docId>:presence"` channels backed by `EphemeralMapTracker`.
+5. **Decoupled Ephemeral Presence (`RoomPresenceReplicator`)**:
+   - Volatile collaborator state (cursor positions, selection ranges, viewport rectangles) streams exclusively over `MuxSeam` tag `0x01` via `RoomPresenceReplicator` backed by `EphemeralMapTracker`.
    - Ephemeral frames use monotonic clocks and local receive-time TTL eviction, avoiding causal ACK logs, tombstones, and garbage collection churn on durable `Fugue` sequence CRDTs.
 
 6. **Adaptive Liveness and Hierarchical Partition Healing**:
