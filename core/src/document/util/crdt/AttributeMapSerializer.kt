@@ -15,7 +15,21 @@ public class AttributeMapSerializer<K, V : Quilted<V>>(
     override val descriptor: SerialDescriptor = mapSerializer.descriptor
 
     override fun serialize(encoder: Encoder, value: AttributeMap<K, V>) {
-        mapSerializer.serialize(encoder, value.entries)
+        val sortedEntries =
+            if (value.entries.size <= 1) {
+                value.entries
+            } else {
+                val firstKey = value.entries.keys.first()
+                if (firstKey is Comparable<*>) {
+                    @Suppress("UNCHECKED_CAST")
+                    value.entries.entries
+                        .sortedWith(compareBy { it.key as Comparable<Any> })
+                        .associate { it.toPair() }
+                } else {
+                    value.entries
+                }
+            }
+        mapSerializer.serialize(encoder, sortedEntries)
     }
 
     override fun deserialize(decoder: Decoder): AttributeMap<K, V> {

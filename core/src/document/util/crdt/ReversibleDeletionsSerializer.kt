@@ -33,8 +33,14 @@ public class ReversibleDeletionsSerializer<Id : Comparable<Id>>(
         }
 
     override fun serialize(encoder: Encoder, value: ReversibleDeletions<Id>) {
+        val sortedRecords =
+            value.records.entries
+                .sortedBy { it.key }
+                .associate { (id, inner) ->
+                    id to inner.entries.sortedBy { it.key }.associate { it.toPair() }
+                }
         encoder.encodeStructure(descriptor) {
-            encodeSerializableElement(descriptor, 0, mapSerializer, value.records)
+            encodeSerializableElement(descriptor, 0, mapSerializer, sortedRecords)
         }
     }
 

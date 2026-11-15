@@ -14,8 +14,11 @@ import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -23,8 +26,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.json.Json
 import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
@@ -108,6 +115,34 @@ public interface DocumentStore {
      * documents.
      */
     public suspend fun flush(docId: DocId? = null) {}
+
+    /**
+     * Execute [block] with an acquired [DocumentLease] for [docId], releasing the lease on
+     * completion.
+     */
+    public suspend fun <T> withDocument(
+        docId: DocId,
+        docTypeId: DocTypeId? = null,
+        block: suspend (DocumentLease) -> T,
+    ): T {
+        val lease = acquireLease(docId, docTypeId)
+        return try {
+            block(lease)
+        } finally {
+            lease.release()
+        }
+    }
+
+    /** Schedule debounced persistence for a remote merge on [docId]. */
+    public fun scheduleRemotePersistence(docId: DocId) {}
+
+    /**
+     * Return the [DocSyncSummary] for [docId], serving hot leased documents over the cold index.
+     */
+    public suspend fun getSyncSummary(docId: DocId): DocSyncSummary? = null
+
+    /** Return all known [DocSyncSummary] entries, with hot leased documents overlaid. */
+    public suspend fun listSyncSummaries(): Map<DocId, DocSyncSummary> = emptyMap()
 
     /**
      * Merge remote binary CRDT patch or snapshot bytes into the canonical in-memory document and
@@ -200,6 +235,16 @@ public class LavaDocumentStore(
         dispatcher = dispatcher,
     )
 
+    private val summaryIndexMutex = Mutex()
+    private val coldSummaryIndex = AtomicReference<Map<DocId, DocSyncSummary>?>(null)
+
+    private class MemoizedHotSummary(
+        val state: Any,
+        val summary: DocSyncSummary,
+    )
+
+    private val hotSummaryCache = AtomicReference<Map<DocId, MemoizedHotSummary>>(emptyMap())
+
     private val metadataAndOfflineResolver =
         DocumentMetadataAndOfflineResolver(
             store = store,
@@ -214,6 +259,9 @@ public class LavaDocumentStore(
             typeRegistry = typeRegistry,
             debounceTimeoutMs = debounceTimeoutMs,
             dispatcher = dispatcher,
+            onSummaryPersisted = { docId, summary ->
+                coldSummaryIndex.update { it?.plus(docId to summary) }
+            },
         )
     private val leaseManager =
         DocumentLeaseManager(
@@ -266,6 +314,93 @@ public class LavaDocumentStore(
 
     override suspend fun flush(docId: DocId?) {
         persister.flush(docId, force = true)
+    }
+
+    override fun scheduleRemotePersistence(docId: DocId) {
+        persister.scheduleDebouncedPersistence(docId, isRemote = true)
+    }
+
+    override suspend fun getSyncSummary(docId: DocId): DocSyncSummary? {
+        val hotDoc = peekDocument(docId)
+        if (hotDoc != null) {
+            return computeHotSummary(docId, hotDoc)
+        }
+        return ensureColdSummaryIndex()[docId]
+    }
+
+    override suspend fun listSyncSummaries(): Map<DocId, DocSyncSummary> {
+        val cold = ensureColdSummaryIndex()
+        val activeIds = activeLeases.value
+        if (activeIds.isEmpty()) return cold
+        val result = cold.toMutableMap()
+        for (docId in activeIds) {
+            val hotDoc = peekDocument(docId) ?: continue
+            result[docId] = computeHotSummary(docId, hotDoc)
+        }
+        return result
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun computeHotSummary(docId: DocId, doc: Document<*, *, *>): DocSyncSummary {
+        val state = doc.currentState
+        val cached = hotSummaryCache.load()[docId]
+        if (cached != null && cached.state === state) {
+            return cached.summary
+        }
+        val docTypeId = peekDocTypeId(docId) ?: DocTypeIds.MarkdownLd
+        val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
+        val summary = handler.computeSyncSummary(doc)
+        hotSummaryCache.update { it + (docId to MemoizedHotSummary(state, summary)) }
+        return summary
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun ensureColdSummaryIndex(): Map<DocId, DocSyncSummary> {
+        coldSummaryIndex.load()?.let {
+            return it
+        }
+        return summaryIndexMutex.withLock {
+            coldSummaryIndex.load()?.let {
+                return@withLock it
+            }
+            val keys = store.list("docs/")
+            val docIds =
+                keys
+                    .mapNotNull { key ->
+                        val rest = key.path.removePrefix("docs/")
+                        val id = rest.substringBefore('/', missingDelimiterValue = "")
+                        if (id.isNotEmpty()) DocId(id) else null
+                    }
+                    .distinct()
+            val index = LinkedHashMap<DocId, DocSyncSummary>(docIds.size)
+            for (docId in docIds) {
+                val summaryBytes = store.read(DurableStoreKeys.docSyncSummary(docId))
+                if (summaryBytes != null) {
+                    val decoded = runCatching {
+                        Cbor.decodeFromByteArray(DocSyncSummary.serializer(), summaryBytes)
+                    }
+                        .getOrNull()
+                    if (decoded != null) {
+                        index[docId] = decoded
+                        continue
+                    }
+                }
+                // One-time atomic backfill for legacy snapshots lacking a sidecar
+                val docTypeId =
+                    metadataAndOfflineResolver.resolvePersistedDocTypeIdOrNull(docId)
+                        ?: DocTypeIds.Text
+                val handler =
+                    typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
+                val loaded = handler.loadDocument(store, docId, peerId) ?: continue
+                val summary = handler.computeSyncSummary(loaded)
+                val encoded = Cbor.encodeToByteArray(DocSyncSummary.serializer(), summary)
+                store.writeAtomically(DurableStoreKeys.docSyncSummary(docId), encoded)
+                index[docId] = summary
+            }
+            coldSummaryIndex.store(index)
+            index
+        }
     }
 
     override suspend fun mergeRemoteDocumentState(docId: DocId, remoteBytes: ByteArray): Boolean {

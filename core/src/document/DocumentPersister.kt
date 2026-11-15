@@ -4,6 +4,7 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.storage.DurableStore
+import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -26,6 +27,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.Cbor
 
 /**
  * Internal helper encapsulating debounced persistence scheduling, sequence-gated flushing,
@@ -39,6 +42,7 @@ internal class DocumentPersister(
     private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
     private val debounceTimeoutMs: Long = LavaDocumentStore.DEFAULT_DEBOUNCE_TIMEOUT_MS,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val onSummaryPersisted: (DocId, DocSyncSummary) -> Unit = { _, _ -> },
 ) {
 
     private val closed = AtomicBoolean(false)
@@ -245,11 +249,16 @@ internal class DocumentPersister(
                         typeRegistry,
                     )
                 metadataResolver.writeDocTypeIdAtomically(docId, docTypeId)
+                @OptIn(ExperimentalSerializationApi::class)
+                val summaryBytes =
+                    Cbor.encodeToByteArray(DocSyncSummary.serializer(), snap.syncSummary)
+                store.writeAtomically(DurableStoreKeys.docSyncSummary(docId), summaryBytes)
                 snap
             }
 
             if (saveResult.isSuccess) {
                 val snapshot = saveResult.getOrThrow()
+                onSummaryPersisted(docId, snapshot.syncSummary)
                 context.markPersisted(targetSeq, doc.lamportClock)
 
                 @Suppress("UNCHECKED_CAST")
