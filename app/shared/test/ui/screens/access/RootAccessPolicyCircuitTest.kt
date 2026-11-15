@@ -10,6 +10,7 @@ import com.slack.circuit.test.test
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.access.AccessRole
 import io.github.ptitjes.lava.core.repository.ContactCardState
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.ui.di.getPlatformAppGraph
 import io.github.ptitjes.lava.ui.screens.access.MemberPolicyItemState
 import io.github.ptitjes.lava.ui.screens.access.RootAccessPolicyPresenter
@@ -52,7 +53,7 @@ val RootAccessPolicyCircuitTest by testSuite {
                 // Bootstrap root in engine and access policy with local identity as owner
                 graph.treeStore.createRoot(rootId, rootId = io.github.ptitjes.lava.core.repository.RootId(rootId))
                 val localIdentity = identityStore.getOrCreateIdentity()
-                accessPolicyStore.grantAccess(rootId, localIdentity.userId, AccessRole.Owner)
+                accessPolicyStore.grantAccess(RootId(rootId), localIdentity.userId, AccessRole.Owner)
 
                 // Pre-populate keyring with a trusted contact
                 val bobContact = ContactCardState(

@@ -3,11 +3,9 @@ package io.github.ptitjes.lava.core.document
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
-import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
-import kotlin.jvm.JvmName
 import kotlinx.coroutines.CoroutineScope
 import us.tractat.kuilt.core.Seam
 import us.tractat.kuilt.crdt.ReplicaId
@@ -71,45 +69,6 @@ public interface DocumentTypeHandler<D : Document<*, *, *>> {
         docId: DocId,
         text: String,
         eventQuads: List<Quad> = emptyList(),
-        peerId: String = "",
+        peerId: ReplicaId? = null,
     ): DocumentProjectionData
 }
-
-// --- DocumentTypeHandler String Bridges ---
-
-@JvmName("loadDocumentHandlerString")
-public suspend fun <D : Document<*, *, *>> DocumentTypeHandler<D>.loadDocument(
-    store: DurableStore,
-    docId: String,
-    replicaId: ReplicaId,
-): D? = loadDocument(store, docId.toDocId(), replicaId)
-
-@JvmName("saveDocumentHandlerString")
-public suspend fun <D : Document<*, *, *>> DocumentTypeHandler<D>.saveDocument(
-    store: DurableStore,
-    docId: String,
-    document: D,
-): PersistedDocumentSnapshot = saveDocument(store, docId.toDocId(), document)
-
-@JvmName("connectDocumentReplicationHandlerString")
-public suspend fun <D : Document<*, *, *>> DocumentTypeHandler<D>.connectDocumentReplication(
-    room: Room,
-    docId: String,
-    document: D,
-    scope: CoroutineScope,
-): DocumentReplicator<*> = connectDocumentReplication(room, docId.toDocId(), document, scope)
-
-@JvmName("extractProjectionHandlerString")
-public fun <D : Document<*, *, *>> DocumentTypeHandler<D>.extractProjection(
-    docId: String,
-    document: D,
-    eventQuads: List<Quad> = emptyList(),
-): DocumentProjectionData = extractProjection(docId.toDocId(), document, eventQuads)
-
-@JvmName("extractProjectionFromTextHandlerString")
-public fun <D : Document<*, *, *>> DocumentTypeHandler<D>.extractProjectionFromText(
-    docId: String,
-    text: String,
-    eventQuads: List<Quad> = emptyList(),
-    peerId: String = "",
-): DocumentProjectionData = extractProjectionFromText(docId.toDocId(), text, eventQuads, peerId)

@@ -40,7 +40,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             val testDispatcher = StandardTestDispatcher(scheduler)
             val store = InMemoryDurableStore()
             val identityStore = LavaIdentityStore(store = store, dispatcher = testDispatcher)
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test-disp", dispatcher = testDispatcher)
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-test-disp"), dispatcher = testDispatcher)
             val keyManagementService = LavaKeyManagementService(store = store, identityStore = identityStore, dispatcher = testDispatcher)
             val inviteService = LavaInviteService()
             val accessPolicyStore = LavaAccessPolicyStore(
@@ -48,10 +48,10 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 keyManagementService = keyManagementService,
                 inviteService = inviteService,
                 identityStore = identityStore,
-                peerId = "peer-test-disp",
+                peerId = ReplicaId("peer-test-disp"),
                 dispatcher = testDispatcher,
             )
-            val documentStore = LavaDocumentStore(store = store, peerId = "peer-test-disp", evictionTimeoutMs = 0L, dispatcher = testDispatcher)
+            val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-test-disp"), evictionTimeoutMs = 0L, dispatcher = testDispatcher)
 
             try {
                 // Advance initial repository startup jobs
@@ -112,17 +112,17 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
 
                 // 4. AccessPolicyStore executes on injected StandardTestDispatcher
                 val grantDeferred = async(testDispatcher) {
-                    accessPolicyStore.grantAccess("root-det", "collaborator-1", AccessRole.Editor)
+                    accessPolicyStore.grantAccess(RootId("root-det"), "collaborator-1", AccessRole.Editor)
                 }
                 scheduler.runCurrent()
                 grantDeferred.await()
 
-                val policyFlow = accessPolicyStore.observePolicy("root-det")
+                val policyFlow = accessPolicyStore.observePolicy(RootId("root-det"))
                 scheduler.runCurrent()
                 assertTrue(policyFlow.value.members.any { it.userId == "collaborator-1" && it.role == AccessRole.Editor })
 
                 val ratchetDeferred = async(testDispatcher) {
-                    accessPolicyStore.revokeAccess("root-det", "collaborator-1")
+                    accessPolicyStore.revokeAccess(RootId("root-det"), "collaborator-1")
                 }
                 scheduler.runCurrent()
                 val ratchet = ratchetDeferred.await()
@@ -205,14 +205,14 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             val delegateStore = InMemoryDurableStore()
             val store = object : io.github.ptitjes.lava.core.storage.DurableStore by delegateStore {
                 override suspend fun writeAtomically(key: StoreKey, bytes: ByteArray) {
-                    if (key == DurableStoreKeys.docContent("doc-move-1")) {
+                    if (key == DurableStoreKeys.docContent(DocId("doc-move-1"))) {
                         docContentWrites++
                     }
                     delegateStore.writeAtomically(key, bytes)
                 }
             }
             val identityStore = LavaIdentityStore(store = store, dispatcher = testDispatcher)
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-atomic-mut", dispatcher = testDispatcher)
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-atomic-mut"), dispatcher = testDispatcher)
             val keyManagementService = LavaKeyManagementService(store = store, identityStore = identityStore, dispatcher = testDispatcher)
             val inviteService = LavaInviteService()
             val accessPolicyStore = LavaAccessPolicyStore(
@@ -220,10 +220,10 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 keyManagementService = keyManagementService,
                 inviteService = inviteService,
                 identityStore = identityStore,
-                peerId = "peer-atomic-mut",
+                peerId = ReplicaId("peer-atomic-mut"),
                 dispatcher = testDispatcher,
             )
-            val documentStore = LavaDocumentStore(store = store, peerId = "peer-atomic-mut", evictionTimeoutMs = 0L, dispatcher = testDispatcher)
+            val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-atomic-mut"), evictionTimeoutMs = 0L, dispatcher = testDispatcher)
 
             try {
                 scheduler.runCurrent()
@@ -233,13 +233,13 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                     treeStore.createRoot("Source Vault", RootId("root-src"))
                     treeStore.createRoot("Target Vault", RootId("root-dst"))
                     treeStore.createDocRef(RootId("root-src"), DocId("doc-move-1"), "Movable.md")
-                    accessPolicyStore.grantAccess("root-src", "collab-revoke", AccessRole.Editor)
+                    accessPolicyStore.grantAccess(RootId("root-src"), "collab-revoke", AccessRole.Editor)
                 }
                 scheduler.runCurrent()
                 assertTrue(setupJob.isCompleted)
 
-                val srcTree = treeStore.observeTree("root-src")
-                val dstTree = treeStore.observeTree("root-dst")
+                val srcTree = treeStore.observeTree(RootId("root-src"))
+                val dstTree = treeStore.observeTree(RootId("root-dst"))
                 scheduler.runCurrent()
                 val nodeToMove = srcTree.value.first { it.name == "Movable.md" }.nodeId
 
@@ -261,12 +261,12 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
 
                 // 2. Launch revokeAccess in a caller Job and cancel the caller Job mid-flight
                 val revokeCallerJob = launch(testDispatcher, start = CoroutineStart.UNDISPATCHED) {
-                    accessPolicyStore.revokeAccess("root-src", "collab-revoke")
+                    accessPolicyStore.revokeAccess(RootId("root-src"), "collab-revoke")
                 }
                 revokeCallerJob.cancel()
                 scheduler.runCurrent()
 
-                val policyState = accessPolicyStore.observePolicy("root-src").value
+                val policyState = accessPolicyStore.observePolicy(RootId("root-src")).value
                 assertTrue(policyState.epoch >= 2L, "Epoch must ratchet even if caller Job is cancelled")
                 assertTrue(policyState.members.any { it.userId == "collab-revoke" && it.isRevoked }, "Member must be marked revoked")
 
@@ -336,15 +336,15 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
             val delegate = InMemoryDurableStore()
             val countingStore = object : io.github.ptitjes.lava.core.storage.DurableStore by delegate {
                 override suspend fun read(key: StoreKey): ByteArray? {
-                    if (key == DurableStoreKeys.rootManifest("root-idem")) manifestReads++
-                    if (key == DurableStoreKeys.docContent("doc-idem")) docReads++
-                    if (key == DurableStoreKeys.rootPolicy("root-idem")) policyReads++
+                    if (key == DurableStoreKeys.rootManifest(RootId("root-idem"))) manifestReads++
+                    if (key == DurableStoreKeys.docContent(DocId("doc-idem"))) docReads++
+                    if (key == DurableStoreKeys.rootPolicy(RootId("root-idem"))) policyReads++
                     return delegate.read(key)
                 }
             }
 
             val identityStore = LavaIdentityStore(store = countingStore, dispatcher = testDispatcher)
-            val treeStore = LavaTreeStore(store = countingStore, peerId = "peer-idem", dispatcher = testDispatcher)
+            val treeStore = LavaTreeStore(store = countingStore, peerId = ReplicaId("peer-idem"), dispatcher = testDispatcher)
             val keyManagementService = LavaKeyManagementService(store = countingStore, identityStore = identityStore, dispatcher = testDispatcher)
             val inviteService = LavaInviteService()
             val accessPolicyStore = LavaAccessPolicyStore(
@@ -352,10 +352,10 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 keyManagementService = keyManagementService,
                 inviteService = inviteService,
                 identityStore = identityStore,
-                peerId = "peer-idem",
+                peerId = ReplicaId("peer-idem"),
                 dispatcher = testDispatcher,
             )
-            val documentStore = LavaDocumentStore(store = countingStore, peerId = "peer-idem", evictionTimeoutMs = 0L, dispatcher = testDispatcher)
+            val documentStore = LavaDocumentStore(store = countingStore, peerId = ReplicaId("peer-idem"), evictionTimeoutMs = 0L, dispatcher = testDispatcher)
 
             try {
                 scheduler.runCurrent()
@@ -369,7 +369,7 @@ val DispatcherConfinementAndMainSafetyTest by testSuite {
                 assertEquals(1, manifestReads, "observeTree must only trigger one initial load for root-idem")
 
                 // Call observePolicy 5 times for the same rootId
-                val policyFlows = (1..5).map { accessPolicyStore.observePolicy("root-idem") }
+                val policyFlows = (1..5).map { accessPolicyStore.observePolicy(RootId("root-idem")) }
                 scheduler.runCurrent()
                 assertEquals(1, policyReads, "observePolicy must only trigger one initial load for root-idem")
 

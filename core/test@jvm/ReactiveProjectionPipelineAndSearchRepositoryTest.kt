@@ -19,6 +19,7 @@ import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import us.tractat.kuilt.crdt.ReplicaId
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -40,14 +41,14 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
 
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-1")
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-1")
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+            val docStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-1"))
             val pipeline = ProjectionPipeline(
                 store = store,
                 treeStore = treeStore,
                 documentStore = docStore,
                 projectionDriver = driver,
-                peerId = "peer-1",
+                peerId = ReplicaId("peer-1"),
             )
             val searchService = LavaSearchQueryService(
                 projectionPipeline = pipeline,
@@ -55,16 +56,16 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
 
             try {
                 // 1. Create root and document via domain stores
-                val root = treeStore.createRoot("Research", "root-1")
-                val folder = treeStore.createFolder("root-1", "CRDTs")
-                val docRef = treeStore.createDocRef("root-1", "doc-crdt-1", "Survey.md", parentFolderId = folder.nodeId)
+                val root = treeStore.createRoot("Research", RootId("root-1"))
+                val folder = treeStore.createFolder(RootId("root-1"), "CRDTs")
+                val docRef = treeStore.createDocRef(RootId("root-1"), DocId("doc-crdt-1"), "Survey.md", parentFolderId = folder.nodeId)
 
                 // Insert document text with Linked Data annotation
                 docStore.insertText(
-                    docId = "doc-crdt-1",
+                    docId = DocId("doc-crdt-1"),
                     offset = 0,
                     text = "# Introduction\n\nConflict-free replicated data types provide strong eventual consistency [Concept]{?schema:about <http://example.org/Concept>} for distributed systems.",
-                    rootId = "root-1",
+                    rootId = RootId("root-1"),
                 )
                 pipeline.flush()
 
@@ -98,14 +99,14 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
 
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-1")
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-1")
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+            val docStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-1"))
             val pipeline = ProjectionPipeline(
                 store = store,
                 treeStore = treeStore,
                 documentStore = docStore,
                 projectionDriver = driver,
-                peerId = "peer-1",
+                peerId = ReplicaId("peer-1"),
             )
             val searchService = LavaSearchQueryService(
                 projectionPipeline = pipeline,
@@ -142,14 +143,14 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
 
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-1")
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-1")
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+            val docStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-1"))
             val pipeline = ProjectionPipeline(
                 store = store,
                 treeStore = treeStore,
                 documentStore = docStore,
                 projectionDriver = driver,
-                peerId = "peer-1",
+                peerId = ReplicaId("peer-1"),
             )
             val searchService = LavaSearchQueryService(
                 projectionPipeline = pipeline,
@@ -212,14 +213,14 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
 
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-1")
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-1")
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-1"))
+            val docStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-1"))
             val pipeline = ProjectionPipeline(
                 store = store,
                 treeStore = treeStore,
                 documentStore = docStore,
                 projectionDriver = driver,
-                peerId = "peer-1",
+                peerId = ReplicaId("peer-1"),
             )
             val searchService = LavaSearchQueryService(
                 projectionPipeline = pipeline,
@@ -265,14 +266,14 @@ val ReactiveProjectionPipelineAndSearchRepositoryTest by testSuite {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
 
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-storm")
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-storm")
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-storm"))
+            val docStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-storm"))
             val pipeline = ProjectionPipeline(
                 store = store,
                 treeStore = treeStore,
                 documentStore = docStore,
                 projectionDriver = driver,
-                peerId = "peer-storm",
+                peerId = ReplicaId("peer-storm"),
             )
             val searchService = LavaSearchQueryService(
                 projectionPipeline = pipeline,

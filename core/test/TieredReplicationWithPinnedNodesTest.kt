@@ -10,7 +10,7 @@ import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
-import io.github.ptitjes.lava.core.tree.LavaTreeStore
+import us.tractat.kuilt.crdt.ReplicaId
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,7 +28,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
     testSuite("Pinned Nodes API") {
         test("pinning and unpinning a folder tracks pinned state correctly.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val folder = treeStore.createFolder(root.rootId, "Travel", sortOrder = 0.0)
@@ -49,7 +49,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
         test("pinning the entire Root marks it as pinned.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             treeStore.setPinned(root.rootId, ReplicatedTree.ROOT_ID, true)
@@ -65,7 +65,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
     testSuite("Collect pinned document IDs") {
         test("collects all DocRefs under a pinned folder.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val folder = treeStore.createFolder(root.rootId, "Travel", sortOrder = 0.0)
@@ -84,7 +84,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
         test("collects all DocRefs recursively under nested pinned folders.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val travelFolder = treeStore.createFolder(root.rootId, "Travel", sortOrder = 0.0)
@@ -108,7 +108,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
         test("collects all DocRefs when the entire Root is pinned.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val folder = treeStore.createFolder(root.rootId, "General", sortOrder = 0.0)
@@ -127,7 +127,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
         test("returns empty set when nothing is pinned.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val folder = treeStore.createFolder(root.rootId, "Unpinned", sortOrder = 0.0)
@@ -141,7 +141,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
         test("pinning a leaf DocRef directly marks only that document.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val folder = treeStore.createFolder(root.rootId, "Folder", sortOrder = 0.0)
@@ -162,8 +162,8 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
     testSuite("Eager vs lazy channel union") {
         test("eager channels are the union of pinned documents and active leases.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", evictionTimeoutMs = 0L)
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
+            val docStore = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = store, peerId = ReplicaId("peer-test"), evictionTimeoutMs = 0L)
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val pinnedFolder = treeStore.createFolder(root.rootId, "Pinned", sortOrder = 0.0)
@@ -196,8 +196,8 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
         test("opened documents remain active in leases after unpinning their folder.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", evictionTimeoutMs = 0L)
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
+            val docStore = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = store, peerId = ReplicaId("peer-test"), evictionTimeoutMs = 0L)
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val folder = treeStore.createFolder(root.rootId, "Temp", sortOrder = 0.0)
@@ -224,10 +224,10 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeStoreA = LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeStoreB = LavaTreeStore(store = storeB, peerId = "peer-b")
-            val docStoreA = LavaDocumentStore(store = storeA, peerId = "peer-a", evictionTimeoutMs = 0L)
-            val docStoreB = LavaDocumentStore(store = storeB, peerId = "peer-b", evictionTimeoutMs = 0L)
+            val treeStoreA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeStoreB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
+            val docStoreA = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = storeA, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
+            val docStoreB = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = storeB, peerId = ReplicaId("peer-b"), evictionTimeoutMs = 0L)
 
             treeStoreA.createRoot("Shared Root", rootId = RootId("shared-root"))
             treeStoreB.createRoot("Shared Root", rootId = RootId("shared-root"))
@@ -236,8 +236,8 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
             // Peer A creates a folder with documents
             val folder = rootA.createFolder("Research", sortOrder = 0.0)
-            rootA.createDocRef("Doc 1", "doc-1", "lava:type:markdown-ld", parentFolderId = folder.nodeId)
-            rootA.createDocRef("Doc 2", "doc-2", "lava:type:markdown-ld", parentFolderId = folder.nodeId)
+            rootA.createDocRef("Doc 1", DocId("doc-1"), DocTypeIds.MarkdownLd, parentFolderId = folder.nodeId)
+            rootA.createDocRef("Doc 2", DocId("doc-2"), DocTypeIds.MarkdownLd, parentFolderId = folder.nodeId)
 
             // Peer A opens and edits doc-1 and doc-2
             docStoreA.insertText(DocId("doc-1"), 0, "Content of doc 1", rootA.rootId)
@@ -269,10 +269,10 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeStoreA = LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeStoreB = LavaTreeStore(store = storeB, peerId = "peer-b")
-            val docStoreA = LavaDocumentStore(store = storeA, peerId = "peer-a", evictionTimeoutMs = 0L)
-            val docStoreB = LavaDocumentStore(store = storeB, peerId = "peer-b", evictionTimeoutMs = 0L)
+            val treeStoreA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeStoreB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
+            val docStoreA = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = storeA, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
+            val docStoreB = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = storeB, peerId = ReplicaId("peer-b"), evictionTimeoutMs = 0L)
 
             treeStoreA.createRoot("Shared Root", rootId = RootId("shared-root"))
             treeStoreB.createRoot("Shared Root", rootId = RootId("shared-root"))
@@ -281,8 +281,8 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
             // Peer A creates a folder with documents
             val folder = rootA.createFolder("Travel", sortOrder = 0.0)
-            rootA.createDocRef("Itinerary", "doc-itinerary", "lava:type:markdown-ld", parentFolderId = folder.nodeId)
-            rootA.createDocRef("Packing List", "doc-packing", "lava:type:markdown-ld", parentFolderId = folder.nodeId)
+            rootA.createDocRef("Itinerary", DocId("doc-itinerary"), DocTypeIds.MarkdownLd, parentFolderId = folder.nodeId)
+            rootA.createDocRef("Packing List", DocId("doc-packing"), DocTypeIds.MarkdownLd, parentFolderId = folder.nodeId)
 
             // Peer A creates content for the documents
             docStoreA.insertText(DocId("doc-itinerary"), 0, "Flight at 6am", rootA.rootId)
@@ -318,8 +318,8 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
 
         test("unpinning a folder returns its documents to lazy replication.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", evictionTimeoutMs = 0L)
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
+            val docStore = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = store, peerId = ReplicaId("peer-test"), evictionTimeoutMs = 0L)
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
             val folder = treeStore.createFolder(root.rootId, "Temp", sortOrder = 0.0)
@@ -351,10 +351,10 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeStoreA = LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeStoreB = LavaTreeStore(store = storeB, peerId = "peer-b")
-            val docStoreA = LavaDocumentStore(store = storeA, peerId = "peer-a", evictionTimeoutMs = 0L)
-            val docStoreB = LavaDocumentStore(store = storeB, peerId = "peer-b", evictionTimeoutMs = 0L)
+            val treeStoreA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeStoreB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
+            val docStoreA = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = storeA, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
+            val docStoreB = io.github.ptitjes.lava.core.document.LavaDocumentStore(store = storeB, peerId = ReplicaId("peer-b"), evictionTimeoutMs = 0L)
 
             treeStoreA.createRoot("Shared Root", rootId = RootId("shared-root"))
             treeStoreB.createRoot("Shared Root", rootId = RootId("shared-root"))
@@ -403,7 +403,7 @@ val TieredReplicationWithPinnedNodesTest by testSuite {
     testSuite("DocAlias handling in pinned nodes") {
         test("collects DocAlias docIds alongside DocRefs under pinned folders.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-test")
+            val treeStore = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = store, peerId = ReplicaId("peer-test"))
             treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
             val root = requireNotNull(treeStore.getInternalRootForTesting("ws-1"))
 

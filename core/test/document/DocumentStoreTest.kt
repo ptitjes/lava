@@ -30,7 +30,7 @@ val DocumentStoreTest by testSuite {
     testSuite("Lease Management & Reference Counting") {
         test("acquiring a lease loads document and persists docTypeId metadata in meta.json.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
             val lease = docStore.acquireLease(DocId("doc-1"), DocTypeIds.MarkdownLd)
             assertEquals(DocId("doc-1"), lease.docId)
@@ -39,7 +39,7 @@ val DocumentStoreTest by testSuite {
             assertEquals(1, docStore.leaseCount(DocId("doc-1")))
 
             // Verify meta.json was written
-            val metaBytes = store.read(DurableStoreKeys.docMeta("doc-1"))
+            val metaBytes = store.read(DurableStoreKeys.docMeta(DocId("doc-1")))
             assertNotNull(metaBytes)
             assertTrue(metaBytes.decodeToString().contains(DocTypeIds.MARKDOWN_LD))
 
@@ -50,7 +50,7 @@ val DocumentStoreTest by testSuite {
 
         test("multiple leases share canonical in-memory instance and increment reference count.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
             val lease1 = docStore.acquireLease(DocId("shared-doc"), DocTypeIds.Text)
             assertEquals(1, docStore.leaseCount(DocId("shared-doc")))
@@ -74,7 +74,7 @@ val DocumentStoreTest by testSuite {
 
         test("re-acquiring lease within eviction grace period cancels eviction.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", evictionTimeoutMs = 150L)
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), evictionTimeoutMs = 150L)
 
             val lease1 = docStore.acquireLease(DocId("grace-doc"), DocTypeIds.Text)
             val docInstance = lease1.document
@@ -102,7 +102,7 @@ val DocumentStoreTest by testSuite {
     testSuite("Persistence & Event Emission") {
         test("local edits automatically persist to DurableStore and emit local DocumentChangeEvent.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 50L)
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), debounceTimeoutMs = 50L)
 
             val events = mutableListOf<DocumentChangeEvent>()
             val job = launch {
@@ -124,7 +124,7 @@ val DocumentStoreTest by testSuite {
             assertTrue(event.isLocal)
 
             // Verify content was persisted to DurableStore
-            val contentBytes = store.read(DurableStoreKeys.docText("edit-doc"))
+            val contentBytes = store.read(DurableStoreKeys.docText(DocId("edit-doc")))
             assertNotNull(contentBytes)
             assertEquals("Hello Local Edit", contentBytes.decodeToString())
 
@@ -136,7 +136,7 @@ val DocumentStoreTest by testSuite {
 
         test("remote state merge applies piece, persists to DurableStore, and emits remote DocumentChangeEvent.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
             val events = mutableListOf<DocumentChangeEvent>()
             val job = launch {
@@ -173,7 +173,7 @@ val DocumentStoreTest by testSuite {
         test("local edits update in-memory Rope immediately without blocking on synchronous disk write") {
             val store = InMemoryDurableStore()
             // Configure a long debounce window to verify in-memory update precedes disk write
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 300L)
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), debounceTimeoutMs = 300L)
 
             val lease = docStore.acquireLease(DocId("async-type-doc"), DocTypeIds.Text)
             val textDoc = lease.document as Text
@@ -186,14 +186,14 @@ val DocumentStoreTest by testSuite {
             assertEquals("Immediate In-Memory Text", textDoc.currentView.text())
 
             // At this exact moment, disk write has NOT occurred yet because of debounce
-            val immediateDiskBytes = store.read(DurableStoreKeys.docText("async-type-doc"))
+            val immediateDiskBytes = store.read(DurableStoreKeys.docText(DocId("async-type-doc")))
             assertNull(immediateDiskBytes)
 
             // Once debounce settles, content is persisted to storage
             until(2.seconds) {
-                store.read(DurableStoreKeys.docText("async-type-doc")) != null
+                store.read(DurableStoreKeys.docText(DocId("async-type-doc"))) != null
             }
-            val persistedBytes = store.read(DurableStoreKeys.docText("async-type-doc"))
+            val persistedBytes = store.read(DurableStoreKeys.docText(DocId("async-type-doc")))
             assertNotNull(persistedBytes)
             assertEquals("Immediate In-Memory Text", persistedBytes.decodeToString())
 
@@ -204,7 +204,7 @@ val DocumentStoreTest by testSuite {
 
         test("rapid consecutive typing coalesces into single debounced persistence and event emission") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 200L)
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), debounceTimeoutMs = 200L)
 
             val events = mutableListOf<DocumentChangeEvent>()
             val job = launch {
@@ -233,7 +233,7 @@ val DocumentStoreTest by testSuite {
             val event = events.first() as DocumentChangeEvent.ContentChanged
             assertEquals("Char1 Char2 Char3 Char4 Char5 ", event.plainText)
 
-            val persisted = store.read(DurableStoreKeys.docText("coalesce-doc"))?.decodeToString()
+            val persisted = store.read(DurableStoreKeys.docText(DocId("coalesce-doc")))?.decodeToString()
             assertEquals("Char1 Char2 Char3 Char4 Char5 ", persisted)
 
             job.cancel()
@@ -244,7 +244,7 @@ val DocumentStoreTest by testSuite {
 
         test("deterministic flush persists pending un-debounced edits") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 5000L)
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), debounceTimeoutMs = 5000L)
 
             val lease = docStore.acquireLease(DocId("flush-close-doc"), DocTypeIds.Text)
             val textDoc = lease.document as Text
@@ -257,7 +257,7 @@ val DocumentStoreTest by testSuite {
             docStore.flush()
 
             // Verify content was deterministically flushed to DurableStore
-            val persisted = store.read(DurableStoreKeys.docText("flush-close-doc"))?.decodeToString()
+            val persisted = store.read(DurableStoreKeys.docText(DocId("flush-close-doc")))?.decodeToString()
             assertEquals("Flush On Close Durability", persisted)
 
             lease.release()
@@ -269,7 +269,7 @@ val DocumentStoreTest by testSuite {
             val store = InMemoryDurableStore()
             val docStore = LavaDocumentStore(
                 store = store,
-                peerId = "peer-test",
+                peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"),
                 evictionTimeoutMs = 50L,
                 debounceTimeoutMs = 5000L,
             )
@@ -285,7 +285,7 @@ val DocumentStoreTest by testSuite {
             lease.release()
             until(2.seconds) { docStore.peekDocument(DocId("evict-flush-doc")) == null }
 
-            val persisted = store.read(DurableStoreKeys.docText("evict-flush-doc"))?.decodeToString()
+            val persisted = store.read(DurableStoreKeys.docText(DocId("evict-flush-doc")))?.decodeToString()
             assertEquals("Flush On Eviction", persisted)
 
             docStore.close()
@@ -294,7 +294,7 @@ val DocumentStoreTest by testSuite {
 
         test("single serialization pass produces identical formatted text for store and change event") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 50L)
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), debounceTimeoutMs = 50L)
 
             val events = mutableListOf<DocumentChangeEvent>()
             val job = launch {
@@ -312,7 +312,7 @@ val DocumentStoreTest by testSuite {
             until(2.seconds) { events.isNotEmpty() }
 
             val event = events.last() as DocumentChangeEvent.ContentChanged
-            val persistedText = store.read(DurableStoreKeys.docText("md-doc"))?.decodeToString()
+            val persistedText = store.read(DurableStoreKeys.docText(DocId("md-doc")))?.decodeToString()
 
             assertNotNull(persistedText)
             assertEquals(persistedText, event.markdownText)
@@ -325,7 +325,7 @@ val DocumentStoreTest by testSuite {
 
         test("quad extraction converges on debounced snapshot and prevents phantom quads") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test", debounceTimeoutMs = 50L)
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"), debounceTimeoutMs = 50L)
 
             val events = mutableListOf<DocumentChangeEvent>()
             val job = launch {
@@ -384,7 +384,7 @@ val DocumentStoreTest by testSuite {
             kotlinx.io.files.SystemFileSystem.createDirectories(tempDir)
             try {
                 val store1 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir, kotlinx.io.files.SystemFileSystem)
-                val docStore1 = LavaDocumentStore(store = store1, peerId = "peer-test")
+                val docStore1 = LavaDocumentStore(store = store1, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
                 val lease1 = docStore1.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
                 @Suppress("UNCHECKED_CAST")
@@ -400,7 +400,7 @@ val DocumentStoreTest by testSuite {
                 store1.close()
 
                 val store2 = io.github.ptitjes.lava.core.storage.FileSystemDurableStore(tempDir, kotlinx.io.files.SystemFileSystem)
-                val docStore2 = LavaDocumentStore(store = store2, peerId = "peer-test")
+                val docStore2 = LavaDocumentStore(store = store2, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
                 val lease2 = docStore2.acquireLease(DocId("doc-md-paste"), DocTypeIds.Markdown)
                 @Suppress("UNCHECKED_CAST")
                 val mdDoc2 = lease2.document as io.github.ptitjes.lava.core.document.text.MdRichText
@@ -429,7 +429,7 @@ val DocumentStoreTest by testSuite {
     testSuite("Metadata & Offline Text Resolution") {
         test("resolves and sets docTypeId metadata without requiring open lease.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
             assertNull(docStore.getDocTypeIdOrNull(DocId("doc-meta-1")))
             assertEquals(DocTypeIds.MarkdownLd, docStore.getDocTypeId(DocId("doc-meta-1")))
@@ -444,13 +444,13 @@ val DocumentStoreTest by testSuite {
 
         test("falls back to legacy TextCrdt detection when meta.json is missing.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
             val legacyDoc = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-legacy"))
             legacyDoc.edit {
                 insert(0, "Legacy text content")
             }
-            store.write(DurableStoreKeys.docContent("legacy-doc"), TextCrdt.encode(legacyDoc.currentState))
+            store.write(DurableStoreKeys.docContent(DocId("legacy-doc")), TextCrdt.encode(legacyDoc.currentState))
 
             assertEquals(DocTypeIds.Text, docStore.getDocTypeIdOrNull(DocId("legacy-doc")))
             assertEquals(DocTypeIds.Text, docStore.getDocTypeId(DocId("legacy-doc")))
@@ -467,10 +467,10 @@ val DocumentStoreTest by testSuite {
 
         test("reads offline document plain text directly from store when not in memory.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-test")
+            val docStore = LavaDocumentStore(store = store, peerId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
 
             // Case 1: docText key is available
-            store.write(DurableStoreKeys.docText("offline-doc-1"), "Offline Cached Text".encodeToByteArray())
+            store.write(DurableStoreKeys.docText(DocId("offline-doc-1")), "Offline Cached Text".encodeToByteArray())
             assertEquals("Offline Cached Text", docStore.readDocumentText(DocId("offline-doc-1")))
 
             // Case 2: docText key is absent but docContent is present
@@ -478,7 +478,7 @@ val DocumentStoreTest by testSuite {
             legacyDoc.edit {
                 insert(0, "Decoded From Content")
             }
-            store.write(DurableStoreKeys.docContent("offline-doc-2"), TextCrdt.encode(legacyDoc.currentState))
+            store.write(DurableStoreKeys.docContent(DocId("offline-doc-2")), TextCrdt.encode(legacyDoc.currentState))
             assertEquals("Decoded From Content", docStore.readDocumentText(DocId("offline-doc-2")))
 
             docStore.close()

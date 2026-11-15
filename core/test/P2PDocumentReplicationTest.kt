@@ -6,6 +6,7 @@ import io.github.ptitjes.lava.core.document.text.TextCrdt
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
@@ -45,7 +46,7 @@ val P2PDocumentReplicationTest by testSuite {
                 val (roomA, _) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val doc = Text(replicaId = ReplicaId("peer-a"))
                 val replicator = DocumentReplicator(
-                    docId = "spec-doc",
+                    docId = DocId("spec-doc"),
                     document = doc,
                     room = roomA,
                     scope = scope,
@@ -53,7 +54,6 @@ val P2PDocumentReplicationTest by testSuite {
 
                 assertEquals("lava:doc:spec-doc:content", replicator.channelId)
                 assertNotNull(replicator.quilter)
-                replicator.close()
             } finally {
                 testJob.cancel()
             }
@@ -69,8 +69,8 @@ val P2PDocumentReplicationTest by testSuite {
                 val docA = Text(replicaId = ReplicaId("peer-a"))
                 val docB = Text(replicaId = ReplicaId("peer-b"))
 
-                val repA = DocumentReplicator("doc-1", docA, roomA, scope)
-                val repB = DocumentReplicator("doc-1", docB, roomB, scope)
+                val repA = DocumentReplicator(DocId("doc-1"), docA, roomA, scope)
+                val repB = DocumentReplicator(DocId("doc-1"), docB, roomB, scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
@@ -120,9 +120,6 @@ val P2PDocumentReplicationTest by testSuite {
 
                 until(15.seconds) { docB.currentView.text() == "Hllo" }
                 assertEquals("Hllo", docB.currentView.text())
-
-                repA.close()
-                repB.close()
             } finally {
                 testJob.cancel()
             }
@@ -138,8 +135,8 @@ val P2PDocumentReplicationTest by testSuite {
                 val docA = Text(replicaId = ReplicaId("peer-a"))
                 val docB = Text(replicaId = ReplicaId("peer-b"))
 
-                val repA = DocumentReplicator("doc-1", docA, roomA, scope)
-                val repB = DocumentReplicator("doc-1", docB, roomB, scope)
+                val repA = DocumentReplicator(DocId("doc-1"), docA, roomA, scope)
+                val repB = DocumentReplicator(DocId("doc-1"), docB, roomB, scope)
 
                 // Wire B -> A normally
                 scope.launch {
@@ -206,9 +203,6 @@ val P2PDocumentReplicationTest by testSuite {
                 // Peer B must now process buffered seq 2 and converge to "AB"
                 until(15.seconds) { docB.currentView.text() == "AB" }
                 assertEquals("AB", docB.currentView.text())
-
-                repA.close()
-                repB.close()
             } finally {
                 testJob.cancel()
             }
@@ -230,8 +224,8 @@ val P2PDocumentReplicationTest by testSuite {
                     resendRetryInterval = 100.milliseconds,
                 )
 
-                val repA = DocumentReplicator("doc-1", docA, roomA, scope, fastConfig)
-                val repB = DocumentReplicator("doc-1", docB, roomB, scope, fastConfig)
+                val repA = DocumentReplicator(DocId("doc-1"), docA, roomA, scope, fastConfig)
+                val repB = DocumentReplicator(DocId("doc-1"), docB, roomB, scope, fastConfig)
 
                 // Wire with pause switch (starts unpaused = initial sync)
                 val partitionActive = AtomicBoolean(false)
@@ -276,9 +270,6 @@ val P2PDocumentReplicationTest by testSuite {
                 assertTrue(docA.currentView.text().contains("Lava CRDT"))
                 assertTrue(docA.currentView.text().contains("Engine"))
                 assertTrue(docA.currentView.text().contains("Protocol"))
-
-                repA.close()
-                repB.close()
             } finally {
                 testJob.cancel()
             }
@@ -292,8 +283,8 @@ val P2PDocumentReplicationTest by testSuite {
             try {
                 val storeA = InMemoryDurableStore()
                 val storeB = InMemoryDurableStore()
-                val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
-                val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+                val wsA = TestLavaWorkspace(store = storeA, peerId = ReplicaId("peer-a"))
+                val wsB = TestLavaWorkspace(store = storeB, peerId = ReplicaId("peer-b"))
 
                 val handleA = wsA.documentStore.acquireLease(DocId("doc-collab"), DocTypeIds.Text)
                 val handleB = wsB.documentStore.acquireLease(DocId("doc-collab"), DocTypeIds.Text)
@@ -301,8 +292,8 @@ val P2PDocumentReplicationTest by testSuite {
                 val docB = handleB.document as Text
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val replicatorA = wsA.syncCoordinator.connectDocumentReplication(roomA, "doc-collab", "team-root")
-                val replicatorB = wsB.syncCoordinator.connectDocumentReplication(roomB, "doc-collab", "team-root")
+                val replicatorA = wsA.syncCoordinator.connectDocumentReplication(roomA, DocId("doc-collab"), RootId("team-root"))
+                val replicatorB = wsB.syncCoordinator.connectDocumentReplication(roomB, DocId("doc-collab"), RootId("team-root"))
                 assertNotNull(replicatorA)
                 assertNotNull(replicatorB)
 

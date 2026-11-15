@@ -21,6 +21,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -644,7 +645,7 @@ val QuadStoreEndToEndTest by testSuite {
 
         test("fragment resolution works end-to-end through SearchQueryService.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test"))
             ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
             ws.documentStore.insertText(DocId("doc-1"), 0, "Hello {=http://example.org/World}world{/}!", RootId("test-root"))
 
@@ -667,7 +668,7 @@ val QuadStoreEndToEndTest by testSuite {
 
         test("fragment resolution with heading fallback.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test")
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test"))
             ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
             ws.documentStore.insertText(DocId("doc-1"), 0, "# Introduction\nSome content here.", RootId("test-root"))
 
@@ -684,7 +685,7 @@ val QuadStoreEndToEndTest by testSuite {
             val driver = InMemoryQuadDriver()
             QuadStoreProjection.createTables(driver)
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test"), projectionDriver = driver)
             ws.treeStore.createRoot("Test Root", rootId = RootId("test-root"))
             val lease = ws.documentStore.acquireLease(DocId("doc-1"))
 

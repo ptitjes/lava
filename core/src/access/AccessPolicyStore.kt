@@ -12,7 +12,6 @@ import io.github.ptitjes.lava.core.repository.KeyRatchetState
 import io.github.ptitjes.lava.core.repository.MemberPolicyState
 import io.github.ptitjes.lava.core.repository.RootAccessPolicyState
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.StoreKey
@@ -61,63 +60,29 @@ public interface AccessPolicyStore : AutoCloseable {
 
     public fun observePolicy(rootId: RootId): StateFlow<RootAccessPolicyState>
 
-    public fun observePolicy(rootId: String): StateFlow<RootAccessPolicyState> =
-        observePolicy(rootId.toRootId())
-
     public suspend fun getAccessPolicy(rootId: RootId): RootAccessPolicy?
-
-    public suspend fun getAccessPolicy(rootId: String): RootAccessPolicy? =
-        getAccessPolicy(rootId.toRootId())
 
     public suspend fun setAccessPolicy(rootId: RootId, policy: RootAccessPolicy)
 
-    public suspend fun setAccessPolicy(rootId: String, policy: RootAccessPolicy): Unit =
-        setAccessPolicy(rootId.toRootId(), policy)
-
     public suspend fun grantAccess(rootId: RootId, userId: String, role: AccessRole)
-
-    public suspend fun grantAccess(rootId: String, userId: String, role: AccessRole): Unit =
-        grantAccess(rootId.toRootId(), userId, role)
 
     public suspend fun revokeAccess(rootId: RootId, userId: String): KeyRatchetState?
 
-    public suspend fun revokeAccess(rootId: String, userId: String): KeyRatchetState? =
-        revokeAccess(rootId.toRootId(), userId)
-
     public suspend fun mergeRemotePolicy(rootId: RootId, remoteBytes: ByteArray): Boolean
-
-    public suspend fun mergeRemotePolicy(rootId: String, remoteBytes: ByteArray): Boolean =
-        mergeRemotePolicy(rootId.toRootId(), remoteBytes)
 
     public suspend fun compactPolicy(rootId: RootId, maxLamport: Long): Boolean
 
-    public suspend fun compactPolicy(rootId: String, maxLamport: Long): Boolean =
-        compactPolicy(rootId.toRootId(), maxLamport)
-
     public suspend fun canWrite(rootId: RootId, authorPublicKeyHex: String): Boolean
-
-    public suspend fun canWrite(rootId: String, authorPublicKeyHex: String): Boolean =
-        canWrite(rootId.toRootId(), authorPublicKeyHex)
 
     public suspend fun verifyCommitAuthorized(
         rootId: RootId,
         authorPublicKeyHex: String,
     ): CommitAuthorizationResult
 
-    public suspend fun verifyCommitAuthorized(
-        rootId: String,
-        authorPublicKeyHex: String,
-    ): CommitAuthorizationResult = verifyCommitAuthorized(rootId.toRootId(), authorPublicKeyHex)
-
     public suspend fun getRootInviteUri(
         rootId: RootId,
         wsEndpoint: String = "ws://127.0.0.1:8080",
     ): String?
-
-    public suspend fun getRootInviteUri(
-        rootId: String,
-        wsEndpoint: String = "ws://127.0.0.1:8080",
-    ): String? = getRootInviteUri(rootId.toRootId(), wsEndpoint)
 }
 
 @OptIn(ExperimentalAtomicApi::class)
@@ -129,12 +94,10 @@ public class LavaAccessPolicyStore(
     private val keyManagementService: KeyManagementService,
     private val inviteService: InviteService,
     private val identityStore: IdentityStore,
-    peerId: String = "peer-default",
-    private val userId: String = peerId,
+    private val peerId: ReplicaId = ReplicaId("peer-default"),
+    private val userId: String = peerId.value,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AccessPolicyStore {
-
-    private val peerId: ReplicaId = ReplicaId(peerId)
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutationMutex = Mutex()
@@ -239,7 +202,7 @@ public class LavaAccessPolicyStore(
         loadedPolicies.load()[rootId]?.let {
             return it
         }
-        val policyBytes = store.read(DurableStoreKeys.rootPolicy(rootId.value)) ?: return null
+        val policyBytes = store.read(DurableStoreKeys.rootPolicy(rootId)) ?: return null
         return runCatching {
             val policy = RootAccessPolicy.deserialize(policyBytes)
             loadedPolicies.update { it + (rootId to policy) }
@@ -251,7 +214,7 @@ public class LavaAccessPolicyStore(
     private suspend fun savePolicy(rootId: RootId, policy: RootAccessPolicy) {
         loadedPolicies.update { it + (rootId to policy) }
         val bytes = RootAccessPolicy.serialize(policy)
-        store.writeAtomically(DurableStoreKeys.rootPolicy(rootId.value), bytes)
+        store.writeAtomically(DurableStoreKeys.rootPolicy(rootId), bytes)
         saveMemberMappings(rootId)
     }
 
@@ -371,7 +334,7 @@ public class LavaAccessPolicyStore(
 
                         val contentKey =
                             keyManagementService.getOrCreateRootContentKey(
-                                rootId.value,
+                                rootId,
                                 policy.activeEpoch,
                             )
                         policy.addMember(
@@ -402,7 +365,7 @@ public class LavaAccessPolicyStore(
 
                 val nextEpoch = policy.activeEpoch + 1
                 val newContentKey =
-                    keyManagementService.generateAndStoreRootContentKey(rootId.value, nextEpoch)
+                    keyManagementService.generateAndStoreRootContentKey(rootId, nextEpoch)
                 val result =
                     policy.revokeMemberWithRatchet(
                         replicaId = peerId,
@@ -509,7 +472,7 @@ public class LavaAccessPolicyStore(
 
     override suspend fun getRootInviteUri(rootId: RootId, wsEndpoint: String): String? =
         withContext(dispatcher) {
-            val manifestBytes = store.read(DurableStoreKeys.rootManifest(rootId.value))
+            val manifestBytes = store.read(DurableStoreKeys.rootManifest(rootId))
             val rootName =
                 manifestBytes?.let {
                     runCatching {
@@ -520,7 +483,7 @@ public class LavaAccessPolicyStore(
 
             val policy = loadPolicy(rootId)
             val epoch = policy?.activeEpoch ?: 1L
-            val contentKey = keyManagementService.getOrCreateRootContentKey(rootId.value, epoch)
+            val contentKey = keyManagementService.getOrCreateRootContentKey(rootId, epoch)
             val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, epoch)
             inviteService.formatRootInviteUri(
                 rootId = rootId,

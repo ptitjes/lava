@@ -6,6 +6,9 @@ import io.github.ptitjes.lava.core.document.text.base.BlockId
 import io.github.ptitjes.lava.core.document.text.base.BlockRange
 import io.github.ptitjes.lava.core.document.text.base.Position
 import io.github.ptitjes.lava.core.document.text.internals.BTreeTextRope
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.save
@@ -112,7 +115,7 @@ val TextDocumentTest by testSuite {
     testSuite("Persistence and CRDT provenance") {
         test("saves and restores document state with full CRDT provenance across sessions.") {
             val store = InMemoryDurableStore()
-            val docId = "doc-provenance"
+            val docId = DocId("doc-provenance")
 
             val docA = Text(replicaId = ReplicaId("peer-a"))
             for (ch in "The Quick Brown Fox") {
@@ -133,7 +136,7 @@ val TextDocumentTest by testSuite {
             docA.save(store, docId)
 
             // Reconstruct in a new Text session
-            val restored = loadTextDocument(store, docId, replicaId = "peer-b")
+            val restored = loadTextDocument(store, docId, replicaId = ReplicaId("peer-b"))
             assertNotNull(restored)
             assertEquals(docA.currentView.text(), restored.currentView.text())
             assertEquals(docA.currentView.length, restored.currentView.length)
@@ -153,7 +156,7 @@ val TextDocumentTest by testSuite {
 
         test("returns null for unknown document.") {
             val store = InMemoryDurableStore()
-            val result = loadTextDocument(store, "nonexistent", replicaId = "peer-a")
+            val result = loadTextDocument(store, DocId("nonexistent"), replicaId = ReplicaId("peer-a"))
             assertEquals(null, result)
         }
     }
@@ -163,12 +166,12 @@ val TextDocumentTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
-            val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+            val wsA = TestLavaWorkspace(store = storeA, peerId = ReplicaId("peer-a"))
+            val wsB = TestLavaWorkspace(store = storeB, peerId = ReplicaId("peer-b"))
 
             // Both peers open the same document
-            val handleA = wsA.documentStore.acquireLease("doc-1", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
-            val handleB = wsB.documentStore.acquireLease("doc-1", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
+            val handleA = wsA.documentStore.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
+            val handleB = wsB.documentStore.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
             val docA = handleA.document as Text
             val docB = handleB.document as Text
 
@@ -179,8 +182,8 @@ val TextDocumentTest by testSuite {
             assertEquals("", docB.currentView.text())
 
             // Save and verify persistence
-            docA.save(storeA, "doc-1")
-            val restoredA = loadTextDocument(storeA, "doc-1", replicaId = "peer-a")
+            docA.save(storeA, DocId("doc-1"))
+            val restoredA = loadTextDocument(storeA, DocId("doc-1"), replicaId = ReplicaId("peer-a"))
             assertNotNull(restoredA)
 
             handleA.release()
@@ -195,11 +198,11 @@ val TextDocumentTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
-            val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+            val wsA = TestLavaWorkspace(store = storeA, peerId = ReplicaId("peer-a"))
+            val wsB = TestLavaWorkspace(store = storeB, peerId = ReplicaId("peer-b"))
 
-            val handleA = wsA.documentStore.acquireLease("doc-1", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
-            val handleB = wsB.documentStore.acquireLease("doc-1", io.github.ptitjes.lava.core.repository.DocTypeIds.TEXT)
+            val handleA = wsA.documentStore.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
+            val handleB = wsB.documentStore.acquireLease(DocId("doc-1"), io.github.ptitjes.lava.core.repository.DocTypeIds.Text)
             val docA = handleA.document as Text
             val docB = handleB.document as Text
 
@@ -208,8 +211,8 @@ val TextDocumentTest by testSuite {
             docB.piece(docA.currentState)
 
             // Partition: both peers independently save their state
-            docA.save(storeA, "doc-1")
-            docB.save(storeB, "doc-1")
+            docA.save(storeA, DocId("doc-1"))
+            docB.save(storeB, DocId("doc-1"))
 
             // Heal partition: bidirectional merge
             docA.piece(docB.currentState)
@@ -314,7 +317,7 @@ val TextDocumentTest by testSuite {
 
     testSuite("TextRope and TextEditor Coordinate & Block Queries") {
         test("empty TextRope has 1 line and 1 block with BlockId.HEAD and empty ranges.") {
-            val doc = Text("peer-rope-empty")
+            val doc = Text(ReplicaId("peer-rope-empty"))
             val rope = doc.currentView
             rope.checkInvariants()
 
@@ -340,7 +343,7 @@ val TextDocumentTest by testSuite {
         }
 
         test("resolves indexToPosition, positionToIndex, lineRange, and BlockRange<Unit> across multiple lines and tombstones.") {
-            val doc = Text("peer-rope-lines")
+            val doc = Text(ReplicaId("peer-rope-lines"))
             doc.edit {
                 insert(0, "Alpha\nBeta\n\nGamma")
             }
@@ -412,7 +415,7 @@ val TextDocumentTest by testSuite {
         }
 
         test("TextEditor supports position-based insert, delete, and replace within a single transaction.") {
-            val doc = Text("peer-editor-ops")
+            val doc = Text(ReplicaId("peer-editor-ops"))
             doc.edit {
                 insert(Position(0, 0), "Line 1\nLine 3")
                 insert(Position(1, 0), "Line 2\n")

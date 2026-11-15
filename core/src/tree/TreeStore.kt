@@ -14,8 +14,6 @@ import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.TreeChangeEvent
 import io.github.ptitjes.lava.core.repository.TreeNodeItemState
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
@@ -167,20 +165,20 @@ public interface TreeStore : AutoCloseable {
 @ContributesBinding(AppScope::class, binding = binding<TreeStore>())
 public class LavaTreeStore(
     public val store: DurableStore,
-    public val peerId: String = "peer-default",
-    public val userId: String = peerId,
+    public val peerId: ReplicaId = ReplicaId("peer-default"),
+    public val userId: String = peerId.value,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : TreeStore {
 
     @Inject
     public constructor(
         store: DurableStore,
-        peerId: String,
+        peerId: ReplicaId,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
         peerId = peerId,
-        userId = peerId,
+        userId = peerId.value,
         dispatcher = dispatcher,
     )
 
@@ -234,7 +232,7 @@ public class LavaTreeStore(
     override suspend fun compactRoot(rootId: RootId, maxOpsThreshold: Int): Boolean =
         withContext(dispatcher) {
             val root = getOrOpenRoot(rootId) ?: return@withContext false
-            val cut = VersionVector(mapOf(ReplicaId(peerId) to root.tree.lamportClock))
+            val cut = VersionVector(mapOf(peerId to root.tree.lamportClock))
             val compacted = root.compact(cut, cut, cut)
             if (compacted) {
                 val (flow, _) = getOrCreateTreeFlow(rootId)
@@ -313,7 +311,7 @@ public class LavaTreeStore(
             return it
         }
 
-        val manifestBytes = store.read(DurableStoreKeys.rootManifest(rootId.value)) ?: return null
+        val manifestBytes = store.read(DurableStoreKeys.rootManifest(rootId)) ?: return null
         val manifest = runCatching {
             json.decodeFromString(RootManifest.serializer(), manifestBytes.decodeToString())
         }
@@ -529,8 +527,7 @@ public class LavaTreeStore(
     override suspend fun createRoot(name: String, rootId: RootId?): RootItemState =
         withContext(dispatcher) {
             val effectiveRootId = rootId ?: generateRootId(name)
-            val existingManifestBytes =
-                store.read(DurableStoreKeys.rootManifest(effectiveRootId.value))
+            val existingManifestBytes = store.read(DurableStoreKeys.rootManifest(effectiveRootId))
             val existingManifest = existingManifestBytes?.let {
                 runCatching {
                     json.decodeFromString(RootManifest.serializer(), it.decodeToString())
@@ -582,7 +579,7 @@ public class LavaTreeStore(
             _rootCatalog.update {
                 val patch =
                     it.set(
-                        ReplicaId(peerId),
+                        peerId,
                         rootCatalogLamportClock,
                         effectiveRootId.value,
                         manifest,
@@ -620,7 +617,7 @@ public class LavaTreeStore(
                 _rootCatalog.update {
                     val patch =
                         it.set(
-                            ReplicaId(peerId),
+                            peerId,
                             rootCatalogLamportClock,
                             rootId.value,
                             root.manifest,
@@ -697,10 +694,10 @@ public class LavaTreeStore(
             val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
             val docRef = root.createDocRef(name, docId, docTypeId, parentFolderId, sortOrder)
 
-            val metaBytes = store.read(DurableStoreKeys.docMeta(docId.value))
+            val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
             if (metaBytes == null) {
                 store.write(
-                    DurableStoreKeys.docMeta(docId.value),
+                    DurableStoreKeys.docMeta(docId),
                     json
                         .encodeToString(
                             DocumentMetadata.serializer(),
@@ -758,10 +755,10 @@ public class LavaTreeStore(
             val root = getOrOpenRoot(rootId) ?: error("Root not found: $rootId")
             val alias = root.createDocAlias(name, docId, docTypeId, parentFolderId, sortOrder)
 
-            val metaBytes = store.read(DurableStoreKeys.docMeta(docId.value))
+            val metaBytes = store.read(DurableStoreKeys.docMeta(docId))
             if (metaBytes == null) {
                 store.write(
-                    DurableStoreKeys.docMeta(docId.value),
+                    DurableStoreKeys.docMeta(docId),
                     json
                         .encodeToString(
                             DocumentMetadata.serializer(),
@@ -932,7 +929,7 @@ public class LavaTreeStore(
 
             val sourceNode =
                 sourceRoot.getNode(nodeId)
-                    ?: sourceRoot.findDocNode(nodeId)
+                    ?: sourceRoot.findDocNode(DocId(nodeId))
                     ?: return@withContext null
             val (docId, docTypeId) =
                 when (sourceNode) {
@@ -1022,7 +1019,7 @@ public class LavaTreeStore(
                     when (docNode) {
                         is LavaTreeNode.DocRefNode -> {
                             store.write(
-                                DurableStoreKeys.docMeta(docNode.docId.value),
+                                DurableStoreKeys.docMeta(docNode.docId),
                                 json
                                     .encodeToString(
                                         DocumentMetadata.serializer(),
@@ -1034,7 +1031,7 @@ public class LavaTreeStore(
                         }
                         is LavaTreeNode.DocAliasNode -> {
                             store.write(
-                                DurableStoreKeys.docMeta(docNode.docId.value),
+                                DurableStoreKeys.docMeta(docNode.docId),
                                 json
                                     .encodeToString(
                                         DocumentMetadata.serializer(),
@@ -1232,456 +1229,4 @@ public class LavaTreeStore(
         val raw = if (sanitized.isNotBlank()) "$sanitized-$suffix" else "root-$suffix"
         return RootId(raw)
     }
-
-    @JvmName("observeTreeByStringMember")
-    public fun observeTree(rootId: String): StateFlow<List<TreeNodeItemState>> =
-        observeTree(rootId.toRootId())
-
-    @JvmName("createRootByStringMember")
-    public suspend fun createRoot(name: String, rootId: String?): RootItemState =
-        createRoot(name, rootId?.toRootId())
-
-    @JvmName("renameRootByStringMember")
-    public suspend fun renameRoot(rootId: String, newName: String): Boolean =
-        renameRoot(rootId.toRootId(), newName)
-
-    @JvmName("createFolderByStringMember")
-    public suspend fun createFolder(
-        rootId: String,
-        name: String,
-        parentFolderId: String? = null,
-        sortOrder: Double = 0.0,
-    ): TreeNodeItemState.Folder = createFolder(rootId.toRootId(), name, parentFolderId, sortOrder)
-
-    @JvmName("createNodeTypedMember")
-    public suspend fun createNode(
-        rootId: RootId,
-        name: String,
-        parentFolderId: String? = null,
-        sortOrder: Double = 0.0,
-    ): TreeNodeItemState.Folder = createFolder(rootId, name, parentFolderId, sortOrder)
-
-    @JvmName("createNodeByStringMember")
-    public suspend fun createNode(
-        rootId: String,
-        name: String,
-        parentFolderId: String? = null,
-        sortOrder: Double = 0.0,
-    ): TreeNodeItemState.Folder = createFolder(rootId.toRootId(), name, parentFolderId, sortOrder)
-
-    @JvmName("createDocRefByStringMember")
-    public suspend fun createDocRef(
-        rootId: String,
-        docId: String,
-        name: String,
-        docTypeId: String = DocTypeIds.MARKDOWN_LD,
-        parentFolderId: String? = null,
-        sortOrder: Double = 0.0,
-    ): TreeNodeItemState.DocRef =
-        createDocRef(
-            rootId = rootId.toRootId(),
-            docId = docId.toDocId(),
-            name = name,
-            docTypeId = docTypeId.toDocTypeId(),
-            parentFolderId = parentFolderId,
-            sortOrder = sortOrder,
-        )
-
-    @JvmName("createDocAliasByStringMember")
-    public suspend fun createDocAlias(
-        rootId: String,
-        docId: String,
-        name: String,
-        docTypeId: String = DocTypeIds.MARKDOWN_LD,
-        parentFolderId: String? = null,
-        sortOrder: Double = 0.0,
-    ): TreeNodeItemState.DocAlias =
-        createDocAlias(
-            rootId = rootId.toRootId(),
-            docId = docId.toDocId(),
-            name = name,
-            docTypeId = docTypeId.toDocTypeId(),
-            parentFolderId = parentFolderId,
-            sortOrder = sortOrder,
-        )
-
-    @JvmName("moveNodeByStringMember")
-    public suspend fun moveNode(
-        rootId: String,
-        nodeId: String,
-        newParentId: String,
-        sortOrder: Double = 0.0,
-    ): Boolean = moveNode(rootId.toRootId(), nodeId, newParentId, sortOrder)
-
-    @JvmName("moveNodeAcrossRootsByStringMember")
-    public suspend fun moveNodeAcrossRoots(
-        sourceRootId: String,
-        nodeId: String,
-        targetRootId: String,
-        targetParentId: String?,
-        sortOrder: Double = 0.0,
-    ): Boolean =
-        moveNodeAcrossRoots(
-            sourceRootId = sourceRootId.toRootId(),
-            nodeId = nodeId,
-            targetRootId = targetRootId.toRootId(),
-            targetParentId = targetParentId,
-            sortOrder = sortOrder,
-        )
-
-    @JvmName("createCrossRootAliasByStringMember")
-    public suspend fun createCrossRootAlias(
-        sourceRootId: String,
-        nodeId: String,
-        targetRootId: String,
-        targetParentId: String?,
-        sortOrder: Double = 0.0,
-    ): TreeNodeItemState.DocAlias? =
-        createCrossRootAlias(
-            sourceRootId = sourceRootId.toRootId(),
-            nodeId = nodeId,
-            targetRootId = targetRootId.toRootId(),
-            targetParentId = targetParentId,
-            sortOrder = sortOrder,
-        )
-
-    @JvmName("relinkAliasByStringMember")
-    public suspend fun relinkAlias(
-        rootId: String,
-        nodeId: String,
-        newDocId: String,
-        newDocTypeId: String = DocTypeIds.MARKDOWN_LD,
-        newName: String? = null,
-    ): Boolean =
-        relinkAlias(
-            rootId = rootId.toRootId(),
-            nodeId = nodeId,
-            newDocId = newDocId.toDocId(),
-            newDocTypeId = newDocTypeId.toDocTypeId(),
-            newName = newName,
-        )
-
-    @JvmName("renameNodeByStringMember")
-    public suspend fun renameNode(rootId: String, nodeId: String, newName: String): Boolean =
-        renameNode(rootId.toRootId(), nodeId, newName)
-
-    @JvmName("deleteNodeByStringMember")
-    public suspend fun deleteNode(rootId: String, nodeId: String): Boolean =
-        deleteNode(rootId.toRootId(), nodeId)
-
-    @JvmName("setPinnedByStringMember")
-    public suspend fun setPinned(rootId: String, nodeId: String, pinned: Boolean): Unit =
-        setPinned(rootId.toRootId(), nodeId, pinned)
-
-    @JvmName("setNodePinnedTypedMember")
-    public suspend fun setNodePinned(rootId: RootId, nodeId: String, pinned: Boolean): Unit =
-        setPinned(rootId, nodeId, pinned)
-
-    @JvmName("setNodePinnedByStringMember")
-    public suspend fun setNodePinned(rootId: String, nodeId: String, pinned: Boolean): Unit =
-        setPinned(rootId.toRootId(), nodeId, pinned)
-
-    @JvmName("isPinnedByStringMember")
-    public suspend fun isPinned(rootId: String, nodeId: String): Boolean =
-        isPinned(rootId.toRootId(), nodeId)
-
-    @JvmName("togglePinByStringMember")
-    public suspend fun togglePin(rootId: String, nodeId: String): Boolean =
-        togglePin(rootId.toRootId(), nodeId)
-
-    @JvmName("setRootSharedByStringMember")
-    public suspend fun setRootShared(rootId: String, isShared: Boolean): Unit =
-        setRootShared(rootId.toRootId(), isShared)
-
-    @JvmName("docIdsForRootByStringMember")
-    public suspend fun docIdsForRoot(rootId: String): Set<String> =
-        docIdsForRoot(rootId.toRootId()).map { it.value }.toSet()
-
-    @JvmName("getEagerDocIdsByStringMember")
-    public suspend fun getEagerDocIds(rootId: String): Set<String> =
-        getEagerDocIds(rootId.toRootId()).map { it.value }.toSet()
-
-    @JvmName("findDocTitleByStringMember")
-    public suspend fun findDocTitle(docId: String): String? = findDocTitle(docId.toDocId())
-
-    @JvmName("encodeTreeStateByStringMember")
-    public suspend fun encodeTreeState(rootId: String): ByteArray? =
-        encodeTreeState(rootId.toRootId())
-
-    @JvmName("mergeRemoteTreeStateByStringMember")
-    public suspend fun mergeRemoteTreeState(rootId: String, remoteBytes: ByteArray): Boolean =
-        mergeRemoteTreeState(rootId.toRootId(), remoteBytes)
-
-    @JvmName("compactRootByStringMember")
-    public suspend fun compactRoot(rootId: String, maxOpsThreshold: Int = 100): Boolean =
-        compactRoot(rootId.toRootId(), maxOpsThreshold)
-
-    @JvmName("compactRootWithCutsByStringMember")
-    public suspend fun compactRoot(
-        rootId: String,
-        moveCut: VersionVector,
-        metaCut: VersionVector,
-        clockCut: VersionVector,
-    ): Boolean = compactRoot(rootId.toRootId(), moveCut, metaCut, clockCut)
-
-    @JvmName("peekDocumentTitleByStringMember")
-    public fun peekDocumentTitle(rootId: String, docId: String): String =
-        peekDocumentTitle(rootId.toRootId(), docId.toDocId())
-
-    @JvmName("handleRemoteTreeChangeStringMember")
-    public fun handleRemoteTreeChange(rootId: String): Unit =
-        handleRemoteTreeChange(rootId.toRootId())
 }
-
-// --- TreeStore String Bridges ---
-
-@JvmName("observeTreeString")
-public fun TreeStore.observeTree(rootId: String): StateFlow<List<TreeNodeItemState>> =
-    observeTree(rootId.toRootId())
-
-@JvmName("createRootString")
-public suspend fun TreeStore.createRoot(name: String, rootId: String?): RootItemState =
-    createRoot(name, rootId?.toRootId())
-
-@JvmName("renameRootString")
-public suspend fun TreeStore.renameRoot(rootId: String, newName: String): Boolean =
-    renameRoot(rootId.toRootId(), newName)
-
-@JvmName("createFolderString")
-public suspend fun TreeStore.createFolder(
-    rootId: String,
-    name: String,
-    parentFolderId: String? = null,
-    sortOrder: Double = 0.0,
-): TreeNodeItemState.Folder = createFolder(rootId.toRootId(), name, parentFolderId, sortOrder)
-
-@JvmName("createNodeTyped")
-public suspend fun TreeStore.createNode(
-    rootId: RootId,
-    name: String,
-    parentFolderId: String? = null,
-    sortOrder: Double = 0.0,
-): TreeNodeItemState.Folder = createFolder(rootId, name, parentFolderId, sortOrder)
-
-@JvmName("createNodeString")
-public suspend fun TreeStore.createNode(
-    rootId: String,
-    name: String,
-    parentFolderId: String? = null,
-    sortOrder: Double = 0.0,
-): TreeNodeItemState.Folder = createFolder(rootId.toRootId(), name, parentFolderId, sortOrder)
-
-@JvmName("createDocRefRootIdString")
-public suspend fun TreeStore.createDocRef(
-    rootId: RootId,
-    docId: String,
-    name: String,
-    docTypeId: String = DocTypeIds.MARKDOWN_LD,
-    parentFolderId: String? = null,
-    sortOrder: Double = 0.0,
-): TreeNodeItemState.DocRef =
-    createDocRef(
-        rootId = rootId,
-        docId = docId.toDocId(),
-        name = name,
-        docTypeId = docTypeId.toDocTypeId(),
-        parentFolderId = parentFolderId,
-        sortOrder = sortOrder,
-    )
-
-@JvmName("createDocAliasRootIdString")
-public suspend fun TreeStore.createDocAlias(
-    rootId: RootId,
-    docId: String,
-    name: String,
-    docTypeId: String = DocTypeIds.MARKDOWN_LD,
-    parentFolderId: String? = null,
-    sortOrder: Double = 0.0,
-): TreeNodeItemState.DocAlias =
-    createDocAlias(
-        rootId = rootId,
-        docId = docId.toDocId(),
-        name = name,
-        docTypeId = docTypeId.toDocTypeId(),
-        parentFolderId = parentFolderId,
-        sortOrder = sortOrder,
-    )
-
-@JvmName("relinkAliasRootIdString")
-public suspend fun TreeStore.relinkAlias(
-    rootId: RootId,
-    nodeId: String,
-    newDocId: String,
-    newDocTypeId: String = DocTypeIds.MARKDOWN_LD,
-    newName: String? = null,
-): Boolean =
-    relinkAlias(
-        rootId = rootId,
-        nodeId = nodeId,
-        newDocId = newDocId.toDocId(),
-        newDocTypeId = newDocTypeId.toDocTypeId(),
-        newName = newName,
-    )
-
-@JvmName("createDocRefString")
-public suspend fun TreeStore.createDocRef(
-    rootId: String,
-    docId: String,
-    name: String,
-    docTypeId: String = DocTypeIds.MARKDOWN_LD,
-    parentFolderId: String? = null,
-    sortOrder: Double = 0.0,
-): TreeNodeItemState.DocRef =
-    createDocRef(
-        rootId = rootId.toRootId(),
-        docId = docId.toDocId(),
-        name = name,
-        docTypeId = docTypeId.toDocTypeId(),
-        parentFolderId = parentFolderId,
-        sortOrder = sortOrder,
-    )
-
-@JvmName("createDocAliasString")
-public suspend fun TreeStore.createDocAlias(
-    rootId: String,
-    docId: String,
-    name: String,
-    docTypeId: String = DocTypeIds.MARKDOWN_LD,
-    parentFolderId: String? = null,
-    sortOrder: Double = 0.0,
-): TreeNodeItemState.DocAlias =
-    createDocAlias(
-        rootId = rootId.toRootId(),
-        docId = docId.toDocId(),
-        name = name,
-        docTypeId = docTypeId.toDocTypeId(),
-        parentFolderId = parentFolderId,
-        sortOrder = sortOrder,
-    )
-
-@JvmName("moveNodeString")
-public suspend fun TreeStore.moveNode(
-    rootId: String,
-    nodeId: String,
-    newParentId: String,
-    sortOrder: Double = 0.0,
-): Boolean = moveNode(rootId.toRootId(), nodeId, newParentId, sortOrder)
-
-@JvmName("moveNodeAcrossRootsString")
-public suspend fun TreeStore.moveNodeAcrossRoots(
-    sourceRootId: String,
-    nodeId: String,
-    targetRootId: String,
-    targetParentId: String?,
-    sortOrder: Double = 0.0,
-): Boolean =
-    moveNodeAcrossRoots(
-        sourceRootId = sourceRootId.toRootId(),
-        nodeId = nodeId,
-        targetRootId = targetRootId.toRootId(),
-        targetParentId = targetParentId,
-        sortOrder = sortOrder,
-    )
-
-@JvmName("createCrossRootAliasString")
-public suspend fun TreeStore.createCrossRootAlias(
-    sourceRootId: String,
-    nodeId: String,
-    targetRootId: String,
-    targetParentId: String?,
-    sortOrder: Double = 0.0,
-): TreeNodeItemState.DocAlias? =
-    createCrossRootAlias(
-        sourceRootId = sourceRootId.toRootId(),
-        nodeId = nodeId,
-        targetRootId = targetRootId.toRootId(),
-        targetParentId = targetParentId,
-        sortOrder = sortOrder,
-    )
-
-@JvmName("relinkAliasString")
-public suspend fun TreeStore.relinkAlias(
-    rootId: String,
-    nodeId: String,
-    newDocId: String,
-    newDocTypeId: String = DocTypeIds.MARKDOWN_LD,
-    newName: String? = null,
-): Boolean =
-    relinkAlias(
-        rootId = rootId.toRootId(),
-        nodeId = nodeId,
-        newDocId = newDocId.toDocId(),
-        newDocTypeId = newDocTypeId.toDocTypeId(),
-        newName = newName,
-    )
-
-@JvmName("renameNodeString")
-public suspend fun TreeStore.renameNode(rootId: String, nodeId: String, newName: String): Boolean =
-    renameNode(rootId.toRootId(), nodeId, newName)
-
-@JvmName("deleteNodeString")
-public suspend fun TreeStore.deleteNode(rootId: String, nodeId: String): Boolean =
-    deleteNode(rootId.toRootId(), nodeId)
-
-@JvmName("setPinnedString")
-public suspend fun TreeStore.setPinned(rootId: String, nodeId: String, pinned: Boolean): Unit =
-    setPinned(rootId.toRootId(), nodeId, pinned)
-
-@JvmName("setNodePinnedTyped")
-public suspend fun TreeStore.setNodePinned(rootId: RootId, nodeId: String, pinned: Boolean): Unit =
-    setPinned(rootId, nodeId, pinned)
-
-@JvmName("setNodePinnedString")
-public suspend fun TreeStore.setNodePinned(rootId: String, nodeId: String, pinned: Boolean): Unit =
-    setPinned(rootId.toRootId(), nodeId, pinned)
-
-@JvmName("isPinnedString")
-public suspend fun TreeStore.isPinned(rootId: String, nodeId: String): Boolean =
-    isPinned(rootId.toRootId(), nodeId)
-
-@JvmName("togglePinString")
-public suspend fun TreeStore.togglePin(rootId: String, nodeId: String): Boolean =
-    togglePin(rootId.toRootId(), nodeId)
-
-@JvmName("setRootSharedString")
-public suspend fun TreeStore.setRootShared(rootId: String, isShared: Boolean): Unit =
-    setRootShared(rootId.toRootId(), isShared)
-
-@JvmName("docIdsForRootString")
-public suspend fun TreeStore.docIdsForRoot(rootId: String): Set<String> =
-    docIdsForRoot(rootId.toRootId()).map { it.value }.toSet()
-
-@JvmName("getEagerDocIdsString")
-public suspend fun TreeStore.getEagerDocIds(rootId: String): Set<String> =
-    getEagerDocIds(rootId.toRootId()).map { it.value }.toSet()
-
-@JvmName("findDocTitleString")
-public suspend fun TreeStore.findDocTitle(docId: String): String? = findDocTitle(docId.toDocId())
-
-@JvmName("encodeTreeStateString")
-public suspend fun TreeStore.encodeTreeState(rootId: String): ByteArray? =
-    encodeTreeState(rootId.toRootId())
-
-@JvmName("mergeRemoteTreeStateString")
-public suspend fun TreeStore.mergeRemoteTreeState(rootId: String, remoteBytes: ByteArray): Boolean =
-    mergeRemoteTreeState(rootId.toRootId(), remoteBytes)
-
-@JvmName("compactRootString")
-public suspend fun TreeStore.compactRoot(rootId: String, maxOpsThreshold: Int = 100): Boolean =
-    compactRoot(rootId.toRootId(), maxOpsThreshold)
-
-@JvmName("compactRootWithCutsString")
-public suspend fun TreeStore.compactRoot(
-    rootId: String,
-    moveCut: VersionVector,
-    metaCut: VersionVector,
-    clockCut: VersionVector,
-): Boolean = compactRoot(rootId.toRootId(), moveCut, metaCut, clockCut)
-
-@JvmName("peekDocumentTitleString")
-public fun TreeStore.peekDocumentTitle(rootId: String, docId: String): String =
-    peekDocumentTitle(rootId.toRootId(), docId.toDocId())
-
-@JvmName("handleRemoteTreeChangeString")
-public fun TreeStore.handleRemoteTreeChange(rootId: String): Unit =
-    handleRemoteTreeChange(rootId.toRootId())

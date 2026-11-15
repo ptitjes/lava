@@ -40,13 +40,13 @@ val EphemeralPresenceChannelsTest by testSuite {
 
     testSuite("Presence channel key generation") {
         test("generates the correct channel key format.") {
-            val key = PresenceChannel.channelKey("doc-123")
+            val key = PresenceChannel.channelKey(DocId("doc-123"))
             assertEquals("lava:doc:doc-123:presence", key)
         }
 
         test("channel key is unique per document.") {
-            val keyA = PresenceChannel.channelKey("doc-a")
-            val keyB = PresenceChannel.channelKey("doc-b")
+            val keyA = PresenceChannel.channelKey(DocId("doc-a"))
+            val keyB = PresenceChannel.channelKey(DocId("doc-b"))
             assertFalse(keyA == keyB)
             assertTrue(keyA.startsWith("lava:doc:"))
             assertTrue(keyA.endsWith(":presence"))
@@ -148,8 +148,8 @@ val EphemeralPresenceChannelsTest by testSuite {
     testSuite("Ephemeral presence — zero durable writes") {
         test("presence data is never written to DurableStore.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
-            val documentStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-a"))
+            val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
 
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
             treeStore.createDocRef(root.rootId, DocId("doc-1"), "Doc", DocTypeIds.MarkdownLd)
@@ -168,8 +168,8 @@ val EphemeralPresenceChannelsTest by testSuite {
 
         test("presence channel API does not trigger database writes.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
-            val documentStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-a"))
+            val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
 
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
             treeStore.createDocRef(root.rootId, DocId("doc-1"), "Doc", DocTypeIds.MarkdownLd)
@@ -223,21 +223,21 @@ val EphemeralPresenceChannelsTest by testSuite {
 
     testSuite("PresenceService presence tracking integration") {
         test("getPresenceChannel returns null before connecting.") {
-            val presenceService = LavaPresenceService(peerId = "peer-a")
+            val presenceService = LavaPresenceService(localPeerId = ReplicaId("peer-a"))
             assertEquals(emptyMap(), presenceService.observePresence(DocId("doc-1")).value)
             presenceService.close()
         }
 
         test("removePeerPresence on nonexistent doc is safe.") {
-            val presenceService = LavaPresenceService(peerId = "peer-a")
+            val presenceService = LavaPresenceService(localPeerId = ReplicaId("peer-a"))
             presenceService.removePeerPresence(DocId("nonexistent-doc"), ReplicaId("peer-x"))
             presenceService.close()
         }
 
         test("document editing is independent of presence state.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
-            val documentStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-a"))
+            val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
 
             treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
             val handle = documentStore.acquireLease(DocId("doc-1"))
@@ -259,8 +259,8 @@ val EphemeralPresenceChannelsTest by testSuite {
     testSuite("Presence channel isolation") {
         test("presence channels are scoped per document.") {
             val store = InMemoryDurableStore()
-            val treeStore = LavaTreeStore(store = store, peerId = "peer-a")
-            val documentStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
+            val treeStore = LavaTreeStore(store = store, peerId = ReplicaId("peer-a"))
+            val documentStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
 
             val root = treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
             treeStore.createDocRef(root.rootId, DocId("doc-a"), "Doc A", DocTypeIds.MarkdownLd)

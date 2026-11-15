@@ -13,7 +13,7 @@ val InviteServiceTest by testSuite {
     testSuite("Root invite URI formatting and parsing") {
         test("formats and parses standard root invite URI") {
             val uri = inviteService.formatRootInviteUri(
-                rootId = "root-123",
+                rootId = RootId("root-123"),
                 rootName = "My Vault",
                 roomKey = "secret-room-key",
             )
@@ -30,11 +30,11 @@ val InviteServiceTest by testSuite {
 
         test("formats and parses root invite with endpoint and host peer") {
             val uri = inviteService.formatRootInviteUri(
-                rootId = "root-456",
+                rootId = RootId("root-456"),
                 rootName = "Collab",
                 roomKey = "key-abc",
                 wsEndpoint = "ws://127.0.0.1:8080/ws",
-                hostPeerId = "peer-host-1",
+                hostPeerId = ReplicaId("peer-host-1"),
             )
             val parsed = inviteService.parseRootInviteUri(uri)
             assertNotNull(parsed)

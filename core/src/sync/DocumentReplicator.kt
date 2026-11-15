@@ -310,24 +310,6 @@ public fun DocumentReplicator(
     )
 
 public fun DocumentReplicator(
-    docId: String,
-    document: Text,
-    room: Room,
-    scope: CoroutineScope,
-    config: QuilterConfig =
-        QuilterConfig(antiEntropyInterval = 50.milliseconds, resendRetryInterval = 50.milliseconds),
-    onRemoteMerged: (suspend () -> Unit)? = null,
-): DocumentReplicator<TextCrdt> =
-    DocumentReplicator(
-        docId = docId.toDocId(),
-        document = document,
-        room = room,
-        scope = scope,
-        config = config,
-        onRemoteMerged = onRemoteMerged,
-    )
-
-public fun DocumentReplicator(
     document: Text,
     room: Room,
     scope: CoroutineScope,
@@ -367,27 +349,6 @@ public fun <Block : Quilted<Block>, Span : Quilted<Span>> DocumentReplicator(
         onRemoteMerged = onRemoteMerged,
     )
 
-public fun <Block : Quilted<Block>, Span : Quilted<Span>> DocumentReplicator(
-    docId: String,
-    document: RichText<Block, Span>,
-    room: Room,
-    blockSerializer: KSerializer<Block>,
-    spanSerializer: KSerializer<Span>,
-    scope: CoroutineScope,
-    config: QuilterConfig = QuilterConfig(),
-    onRemoteMerged: (suspend () -> Unit)? = null,
-): DocumentReplicator<RichTextCrdt<Block, Span>> =
-    DocumentReplicator(
-        docId = docId.toDocId(),
-        document = document,
-        room = room,
-        blockSerializer = blockSerializer,
-        spanSerializer = spanSerializer,
-        scope = scope,
-        config = config,
-        onRemoteMerged = onRemoteMerged,
-    )
-
 public fun <Span : Quilted<Span>> DocumentReplicator(
     docId: DocId = DocId(""),
     document: RichText<NoBlock, Span>,
@@ -400,25 +361,6 @@ public fun <Span : Quilted<Span>> DocumentReplicator(
     DocumentReplicator.forRichText(
         docId = docId,
         richText = document,
-        room = room,
-        payloadSerializer = payloadSerializer,
-        scope = scope,
-        config = config,
-        onRemoteMerged = onRemoteMerged,
-    )
-
-public fun <Span : Quilted<Span>> DocumentReplicator(
-    docId: String,
-    document: RichText<NoBlock, Span>,
-    room: Room,
-    payloadSerializer: KSerializer<Span>,
-    scope: CoroutineScope,
-    config: QuilterConfig = QuilterConfig(),
-    onRemoteMerged: (suspend () -> Unit)? = null,
-): DocumentReplicator<RichTextCrdt<NoBlock, Span>> =
-    DocumentReplicator(
-        docId = docId.toDocId(),
-        document = document,
         room = room,
         payloadSerializer = payloadSerializer,
         scope = scope,

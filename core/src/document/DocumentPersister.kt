@@ -3,8 +3,6 @@ package io.github.ptitjes.lava.core.document
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
 import io.github.ptitjes.lava.core.util.runBlockingPlatform
@@ -12,7 +10,6 @@ import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
-import kotlin.jvm.JvmName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -142,27 +139,15 @@ internal class DocumentPersister(
         trackedDocuments.update { it + (docId to context) }
     }
 
-    @JvmName("trackDocumentByString")
-    fun trackDocument(docId: String, document: Document<*, *, *>, docTypeId: String) =
-        trackDocument(docId.toDocId(), document, docTypeId.toDocTypeId())
-
     /** Update the registered [docTypeId] for an active document. */
     fun updateDocTypeId(docId: DocId, docTypeId: DocTypeId) {
         trackedDocuments.load()[docId]?.docTypeId = docTypeId
     }
 
-    @JvmName("updateDocTypeIdByString")
-    fun updateDocTypeId(docId: String, docTypeId: String) =
-        updateDocTypeId(docId.toDocId(), docTypeId.toDocTypeId())
-
     /** Update the recorded Lamport timestamp after loading persisted state from storage. */
     fun updateLastPersistedLamportClock(docId: DocId, lamportClock: Long) {
         trackedDocuments.load()[docId]?.setInitialLamportClock(lamportClock)
     }
-
-    @JvmName("updateLastPersistedLamportClockByString")
-    fun updateLastPersistedLamportClock(docId: String, lamportClock: Long) =
-        updateLastPersistedLamportClock(docId.toDocId(), lamportClock)
 
     /** Serialize an open tracked document directly to text, or null if untracked. */
     fun readDocumentText(docId: DocId): String? {
@@ -173,9 +158,6 @@ internal class DocumentPersister(
             typeRegistry.handlerFor(context.docTypeId) as DocumentTypeHandler<Document<*, *, *>>
         return handler.serializeToText(doc)
     }
-
-    @JvmName("readDocumentTextByString")
-    fun readDocumentText(docId: String): String? = readDocumentText(docId.toDocId())
 
     /** Schedule a debounced persistence task for [docId]. */
     fun scheduleDebouncedPersistence(docId: DocId, isRemote: Boolean = false) {
@@ -195,10 +177,6 @@ internal class DocumentPersister(
             }
     }
 
-    @JvmName("scheduleDebouncedPersistenceByString")
-    fun scheduleDebouncedPersistence(docId: String, isRemote: Boolean = false) =
-        scheduleDebouncedPersistence(docId.toDocId(), isRemote)
-
     /** Immediately flush pending persistence for a specific [docId] or all tracked documents. */
     suspend fun flush(docId: DocId? = null, force: Boolean = true, forceRemote: Boolean? = null) {
         if (docId != null) {
@@ -211,39 +189,22 @@ internal class DocumentPersister(
         }
     }
 
-    @JvmName("flushByString")
-    suspend fun flush(docId: String?, force: Boolean = true, forceRemote: Boolean? = null) =
-        flush(docId?.toDocId(), force = force, forceRemote = forceRemote)
-
     /** Immediately flush pending persistence for [docId]. */
     suspend fun flushDocument(docId: DocId, force: Boolean = true, forceRemote: Boolean? = null) {
         flush(docId = docId, force = force, forceRemote = forceRemote)
     }
 
-    @JvmName("flushDocumentByString")
-    suspend fun flushDocument(docId: String, force: Boolean = true, forceRemote: Boolean? = null) =
-        flushDocument(docId.toDocId(), force = force, forceRemote = forceRemote)
-
     /** Check whether [docId] has un-persisted pending changes. */
     fun hasPendingPersistence(docId: DocId): Boolean =
         trackedDocuments.load()[docId]?.state?.load()?.hasPendingPersistence ?: false
-
-    @JvmName("hasPendingPersistenceByString")
-    fun hasPendingPersistence(docId: String): Boolean = hasPendingPersistence(docId.toDocId())
 
     /** Check whether [docId] has pending remote changes. */
     fun hasPendingRemoteChange(docId: DocId): Boolean =
         trackedDocuments.load()[docId]?.state?.load()?.hasPendingRemoteChange ?: false
 
-    @JvmName("hasPendingRemoteChangeByString")
-    fun hasPendingRemoteChange(docId: String): Boolean = hasPendingRemoteChange(docId.toDocId())
-
     /** Return the last persisted Lamport clock for [docId]. */
     fun lastPersistedLamportClock(docId: DocId): Long =
         trackedDocuments.load()[docId]?.state?.load()?.lastPersistedLamportClock ?: -1L
-
-    @JvmName("lastPersistedLamportClockByString")
-    fun lastPersistedLamportClock(docId: String): Long = lastPersistedLamportClock(docId.toDocId())
 
     /** Stop tracking [docId], cancelling any active debounce job. */
     fun unregisterDocument(docId: DocId) {
@@ -251,9 +212,6 @@ internal class DocumentPersister(
         context?.debounceJob?.cancel()
         trackedDocuments.update { it - docId }
     }
-
-    @JvmName("unregisterDocumentByString")
-    fun unregisterDocument(docId: String) = unregisterDocument(docId.toDocId())
 
     private suspend fun flushContext(
         context: DocumentPersistenceContext,
@@ -277,9 +235,9 @@ internal class DocumentPersister(
                 val snap =
                     saveDocumentByType(
                         doc,
-                        docTypeId.value,
+                        docTypeId,
                         store,
-                        docId.value,
+                        docId,
                         typeRegistry,
                     )
                 metadataResolver.writeDocTypeIdAtomically(docId, docTypeId)

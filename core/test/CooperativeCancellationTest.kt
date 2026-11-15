@@ -11,12 +11,14 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
+import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -136,7 +138,7 @@ val CooperativeCancellationTest by testSuite {
     testSuite("DocumentStore teardown") {
         test("closing DocumentStore flushes pending edits and saves managed documents.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-teardown")
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-teardown"))
             ws.treeStore.createRoot("Workspace", rootId = RootId("root-teardown"))
             val documentStore = ws.documentStore
 
@@ -156,9 +158,9 @@ val CooperativeCancellationTest by testSuite {
             assertEquals(1, doc.undoStackDepth(), "Active undo group must be flushed on close()")
 
             until(5.seconds) {
-                io.github.ptitjes.lava.core.storage.loadTextDocument(store, "doc-teardown", "peer-teardown")?.currentView?.text() == "XYZ"
+                loadTextDocument(store, DocId("doc-teardown"), ReplicaId("peer-teardown"))?.currentView?.text() == "XYZ"
             }
-            val loaded = io.github.ptitjes.lava.core.storage.loadTextDocument(store, "doc-teardown", "peer-teardown")
+            val loaded = loadTextDocument(store, DocId("doc-teardown"), ReplicaId("peer-teardown"))
             assertEquals("XYZ", loaded?.currentView?.text())
 
             ws.close()

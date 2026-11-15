@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.core.access
 
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,12 +24,12 @@ val AccessPolicyStoreTest by testSuite {
                 keyManagementService = kms,
                 inviteService = invite,
                 identityStore = identityStore,
-                peerId = "peer-owner",
+                peerId = ReplicaId("peer-owner"),
                 userId = "user-owner",
                 dispatcher = Dispatchers.Default,
             )
 
-            val rootId = "root-policy-store-test"
+            val rootId = RootId("root-policy-store-test")
             val events = mutableListOf<AccessPolicyEvent>()
             val job = CoroutineScope(Dispatchers.Default).launch {
                 accessPolicyStore.accessPolicyEvents.collect { events.add(it) }

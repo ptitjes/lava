@@ -60,7 +60,7 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
-            treeStore.createRoot("root-1", rootId = "root-1")
+            treeStore.createRoot("root-1", rootId = RootId("root-1"))
             treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
@@ -141,7 +141,7 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
-            treeStore.createRoot("root-1", rootId = "root-1")
+            treeStore.createRoot("root-1", rootId = RootId("root-1"))
             treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
@@ -214,7 +214,7 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
-            treeStore.createRoot("root-1", rootId = "root-1")
+            treeStore.createRoot("root-1", rootId = RootId("root-1"))
             treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
@@ -280,7 +280,7 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
-            treeStore.createRoot("root-1", rootId = "root-1")
+            treeStore.createRoot("root-1", rootId = RootId("root-1"))
             treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
@@ -321,7 +321,7 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
-            treeStore.createRoot("vault-1", rootId = "vault-1")
+            treeStore.createRoot("vault-1", rootId = RootId("vault-1"))
             treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(
@@ -447,7 +447,7 @@ val WorkbenchCircuitTest by testSuite {
             assertEquals(1, roots.size)
             assertEquals(RootId("MainWorkspace"), roots[0].rootId)
 
-            val treeNodes = ws.treeStore.observeTree("MainWorkspace").value
+            val treeNodes = ws.treeStore.observeTree(RootId("MainWorkspace")).value
             assertTrue(treeNodes.none { it is TreeNodeItemState.DocRef })
 
             // When already bootstrapped and coordinates provided
@@ -455,7 +455,7 @@ val WorkbenchCircuitTest by testSuite {
             assertNull(subsequentCoords)
 
             // When roots exist with a document and activeDocId is null
-            ws.treeStore.createDocRef("MainWorkspace", "doc-1", "doc-1")
+            ws.treeStore.createDocRef(RootId("MainWorkspace"), DocId("doc-1"), "doc-1")
             val resolvedCoords = bootstrapper.bootstrapIfNeeded("MainWorkspace", null)
             assertNotNull(resolvedCoords)
             assertEquals("MainWorkspace", resolvedCoords.rootId)
@@ -469,8 +469,8 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
-            treeStore.createRoot("workspace-1", rootId = "workspace-1")
-            treeStore.createDocRef(rootId = "workspace-1", docId = "doc-alpha", name = "Document Alpha")
+            treeStore.createRoot("workspace-1", rootId = RootId("workspace-1"))
+            treeStore.createDocRef(rootId = RootId("workspace-1"), docId = DocId("doc-alpha"), name = "Document Alpha")
             treeStore.refreshRoots()
 
             data class TestBreadcrumbState(val segments: List<BreadcrumbSegment>) : com.slack.circuit.runtime.CircuitUiState
@@ -513,12 +513,12 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
-            treeStore.createRoot("workspace-1", rootId = "workspace-1")
-            treeStore.createDocRef(rootId = "workspace-1", docId = "doc-1", name = "doc-1")
+            treeStore.createRoot("workspace-1", rootId = RootId("workspace-1"))
+            treeStore.createDocRef(rootId = RootId("workspace-1"), docId = DocId("doc-1"), name = "doc-1")
             treeStore.refreshRoots()
 
             ws.presenceService.updateRemotePresence(
-                "doc-1",
+                DocId("doc-1"),
                 io.github.ptitjes.lava.core.sync.PeerPresence(
                     peerId = ReplicaId("peer-carol"),
                     cursor = io.github.ptitjes.lava.core.sync.CursorPosition(10),
@@ -594,8 +594,8 @@ val WorkbenchCircuitTest by testSuite {
         val ws = TestLavaWorkspace()
         try {
             val treeStore = ws.treeStore
-            treeStore.createRoot("vault-main", rootId = "vault-main")
-            treeStore.createDocRef(rootId = "vault-main", docId = "doc-main", name = "doc-main")
+            treeStore.createRoot("vault-main", rootId = RootId("vault-main"))
+            treeStore.createDocRef(rootId = RootId("vault-main"), docId = DocId("doc-main"), name = "doc-main")
             treeStore.refreshRoots()
 
             val presenter = WorkbenchPresenter(

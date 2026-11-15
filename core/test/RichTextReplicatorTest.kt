@@ -10,6 +10,7 @@ import io.github.ptitjes.lava.core.document.text.md.MdBlockKind
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdClassSpec
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPredicateSpec
+import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.session.test.FakeRoom
 import us.tractat.kuilt.session.test.fakeRoomPair
 import kotlin.test.assertEquals
@@ -33,11 +35,11 @@ val RichTextReplicatorTest by testSuite {
             try {
                 val (roomA, _) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val rt = RichText<MdBlock, MdLdPayload>(
-                    replicaId = "peer-a",
+                    replicaId = ReplicaId("peer-a"),
                     defaultBlockAttributes = MdBlock.DEFAULT,
                 )
                 val replicator = DocumentReplicator(
-                    docId = "doc-123",
+                    docId = DocId("doc-123"),
                     document = rt,
                     room = roomA,
                     blockSerializer = MdBlock.serializer(),
@@ -47,7 +49,6 @@ val RichTextReplicatorTest by testSuite {
 
                 assertEquals("lava:doc:doc-123:content", replicator.channelId)
                 assertNotNull(replicator.quilter)
-                replicator.close()
             } finally {
                 testJob.cancel()
             }
@@ -59,16 +60,16 @@ val RichTextReplicatorTest by testSuite {
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val rtA = RichText<MdBlock, MdLdPayload>(
-                    replicaId = "peer-a",
+                    replicaId = ReplicaId("peer-a"),
                     defaultBlockAttributes = MdBlock.DEFAULT,
                 )
                 val rtB = RichText<MdBlock, MdLdPayload>(
-                    replicaId = "peer-b",
+                    replicaId = ReplicaId("peer-b"),
                     defaultBlockAttributes = MdBlock.DEFAULT,
                 )
 
-                val repA = DocumentReplicator("doc-1", rtA, roomA, MdBlock.serializer(), MdLdPayload.serializer(), scope)
-                val repB = DocumentReplicator("doc-1", rtB, roomB, MdBlock.serializer(), MdLdPayload.serializer(), scope)
+                val repA = DocumentReplicator(DocId("doc-1"), rtA, roomA, MdBlock.serializer(), MdLdPayload.serializer(), scope)
+                val repB = DocumentReplicator(DocId("doc-1"), rtB, roomB, MdBlock.serializer(), MdLdPayload.serializer(), scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
@@ -117,9 +118,6 @@ val RichTextReplicatorTest by testSuite {
 
                 assertEquals(rtA.currentView.text(), rtB.currentView.text())
                 assertEquals(rtA.currentState, rtB.currentState)
-
-                repA.close()
-                repB.close()
             } finally {
                 testJob.cancel()
             }

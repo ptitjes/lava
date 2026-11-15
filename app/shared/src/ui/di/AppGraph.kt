@@ -104,6 +104,11 @@ public interface CircuitGraphModule {
     @Provides
     public fun provideWorkspaceGeometryStorage(): WorkspaceGeometryStorage =
         InMemoryWorkspaceGeometryStorage()
+
+    @SingleIn(AppScope::class)
+    @Provides
+    public fun provideReplicaId(peerId: String): us.tractat.kuilt.crdt.ReplicaId =
+        us.tractat.kuilt.crdt.ReplicaId(peerId)
 }
 
 public expect fun getPlatformAppGraph(): AppGraph

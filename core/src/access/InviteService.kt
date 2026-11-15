@@ -34,21 +34,6 @@ public interface InviteService {
         hostPeerId: ReplicaId? = null,
     ): String
 
-    public fun formatRootInviteUri(
-        rootId: String,
-        rootName: String = rootId,
-        roomKey: String = "",
-        wsEndpoint: String? = null,
-        hostPeerId: String? = null,
-    ): String =
-        formatRootInviteUri(
-            rootId = rootId.toRootId(),
-            rootName = rootName,
-            roomKey = roomKey,
-            wsEndpoint = wsEndpoint,
-            hostPeerId = hostPeerId?.let { ReplicaId(it) },
-        )
-
     public fun parseRootInviteUri(uriOrText: String): RootInvite?
 
     public fun formatPairingPayload(payload: PairingPayload): String

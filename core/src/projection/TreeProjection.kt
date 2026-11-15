@@ -4,13 +4,10 @@ import app.cash.sqldelight.db.SqlDriver
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import io.github.ptitjes.lava.core.util.defaultSqliteDispatcher
-import kotlin.jvm.JvmName
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -188,28 +185,6 @@ public class TreeProjection(
             )
         }
 
-    @JvmName("upsertNodeByString")
-    public suspend fun upsertNode(
-        nodeId: String,
-        parentNodeId: String?,
-        name: String,
-        type: String,
-        targetDocId: String?,
-        docTypeId: String?,
-        sortOrder: Double,
-        updatedAt: Long,
-    ): Unit =
-        upsertNode(
-            nodeId,
-            parentNodeId,
-            name,
-            type,
-            targetDocId?.toDocId(),
-            docTypeId?.toDocTypeId(),
-            sortOrder,
-            updatedAt,
-        )
-
     internal fun upsertNodeOnDispatcher(
         nodeId: String,
         parentNodeId: String?,
@@ -259,30 +234,6 @@ public class TreeProjection(
                 updatedAt = updatedAt,
             )
         }
-
-    @JvmName("upsertDocumentByString")
-    public suspend fun upsertDocument(
-        docId: String,
-        docTypeId: String,
-        title: String,
-        primarySubject: String? = null,
-        primaryType: String? = null,
-        primaryLabel: String? = null,
-        primaryComment: String? = null,
-        versionLamport: Long = 0L,
-        updatedAt: Long,
-    ): Unit =
-        upsertDocument(
-            docId = docId.toDocId(),
-            docTypeId = docTypeId.toDocTypeId(),
-            title = title,
-            primarySubject = primarySubject,
-            primaryType = primaryType,
-            primaryLabel = primaryLabel,
-            primaryComment = primaryComment,
-            versionLamport = versionLamport,
-            updatedAt = updatedAt,
-        )
 
     internal fun upsertDocumentOnDispatcher(
         docId: DocId,
@@ -423,12 +374,6 @@ public class TreeProjection(
         }
         return null
     }
-
-    @JvmName("resolveCanonicalUrlFromTreeByString")
-    public fun resolveCanonicalUrlFromTree(
-        docId: String,
-        tree: ReplicatedTree<LavaNodeKind, LavaNodeMetadata>,
-    ): CanonicalUrlResolution? = resolveCanonicalUrlFromTree(docId.toDocId(), tree)
 
     /** Resolve a Path Alias by walking the in-memory tree. */
     public fun resolvePathAliasFromTree(

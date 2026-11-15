@@ -2,6 +2,7 @@ package io.github.ptitjes.lava.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import io.github.ptitjes.lava.core.presence.CollaboratorPalette
+import us.tractat.kuilt.crdt.ReplicaId
 
 /** Compose Color mappings for the deterministic 12-slot collaborator perceptual palette. */
 public object CollaboratorThemeColors {
@@ -15,7 +16,7 @@ public object CollaboratorThemeColors {
             Color(parseColorHex(hex))
         }
 
-    public fun colorForPeer(peerId: String, isDark: Boolean = true): Color {
+    public fun colorForPeer(peerId: ReplicaId, isDark: Boolean = true): Color {
         val slot = CollaboratorPalette.slotForPeer(peerId)
         return colorForSlot(slot, isDark)
     }

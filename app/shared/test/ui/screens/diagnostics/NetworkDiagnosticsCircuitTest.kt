@@ -76,7 +76,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
 
                     // Update peer telemetry
                     diagnosticsService.updatePeerMetrics(
-                        "peer-1",
+                        ReplicaId("peer-1"),
                         PeerMetricsState(
                             peerId = ReplicaId("peer-1"),
                             displayName = "Alice",
@@ -225,7 +225,7 @@ val NetworkDiagnosticsCircuitTest by testSuite {
                     store = failingStore,
                     treeStore = graph.treeStore,
                     documentStore = graph.documentStore,
-                    peerId = "peer-test",
+                    peerId = ReplicaId("peer-test"),
                 )
                 try {
                     val presenter = NetworkDiagnosticsPresenter(

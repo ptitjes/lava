@@ -11,6 +11,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -32,7 +33,7 @@ val FTS5SearchProjectionTest by testSuite {
         test("indexes and searches document content.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test-1"), projectionDriver = driver)
             try {
                 ws.treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
                 ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-1"), "Quick Brown Fox")
@@ -51,7 +52,7 @@ val FTS5SearchProjectionTest by testSuite {
         test("returns ranked results for multiple documents.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test-1"), projectionDriver = driver)
             try {
                 ws.treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
                 ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-kotlin"), "Kotlin Programming")
@@ -73,7 +74,7 @@ val FTS5SearchProjectionTest by testSuite {
         test("returns empty results for non-matching query.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test-1"), projectionDriver = driver)
             try {
                 ws.treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
                 ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-1"), "Hello")
@@ -89,7 +90,7 @@ val FTS5SearchProjectionTest by testSuite {
 
         test("search works without projection driver.") {
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1")
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test-1"))
             try {
                 val results = ws.searchQueryService.search("anything")
                 assertEquals(0, results.size)
@@ -179,7 +180,7 @@ val FTS5SearchProjectionTest by testSuite {
         test("searches across documents after indexing multiple documents.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test-1"), projectionDriver = driver)
             try {
                 ws.treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
 
@@ -216,7 +217,7 @@ val FTS5SearchProjectionTest by testSuite {
         test("handles queries with dots and special punctuation without throwing SQLiteException.") {
             val driver = createSqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-test-1", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-test-1"), projectionDriver = driver)
             try {
                 ws.treeStore.createRoot("Workspace", rootId = RootId("ws-1"))
                 ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-1"), "System.out.println guide")

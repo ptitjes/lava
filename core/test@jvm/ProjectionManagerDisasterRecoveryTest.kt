@@ -16,6 +16,7 @@ import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import us.tractat.kuilt.crdt.ReplicaId
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -39,13 +40,13 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
         test("drops or clears existing SQLite tables before repopulating from authoritative CRDT snapshots.") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-a"), userId = "user-a", projectionDriver = driver)
             try {
-                ws.treeStore.createRoot("Research", rootId = "root-res")
-                val folder = ws.treeStore.createFolder("root-res", "Papers")
-                ws.treeStore.createDocRef("root-res", "doc-crdt", "CRDT Survey", "lava:type:markdown-ld", folder.nodeId)
+                ws.treeStore.createRoot("Research", rootId = RootId("root-res"))
+                val folder = ws.treeStore.createFolder(RootId("root-res"), "Papers")
+                ws.treeStore.createDocRef(RootId("root-res"), DocId("doc-crdt"), "CRDT Survey", DocTypeIds.MarkdownLd, folder.nodeId)
 
-                ws.documentStore.insertText("doc-crdt", 0, "# Introduction\n\nConflict-free replicated data types provide strong eventual consistency [Concept]{?schema:about <http://example.org/Concept>} for distributed systems.", "root-res")
+                ws.documentStore.insertText(DocId("doc-crdt"), 0, "# Introduction\n\nConflict-free replicated data types provide strong eventual consistency [Concept]{?schema:about <http://example.org/Concept>} for distributed systems.", RootId("root-res"))
                 ws.projectionPipeline.flush()
 
                 // Verify initial projection state
@@ -90,18 +91,18 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
         test("rebuilds multiple roots with nested hierarchies and aliases.") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-a"), userId = "user-a", projectionDriver = driver)
             try {
-                ws.treeStore.createRoot("Workspace 1", rootId = "ws-1")
-                val f1 = ws.treeStore.createFolder("ws-1", "Folder A")
-                ws.treeStore.createDocRef("ws-1", "doc-1", "Doc 1", "lava:type:markdown-ld", f1.nodeId)
+                ws.treeStore.createRoot("Workspace 1", rootId = RootId("ws-1"))
+                val f1 = ws.treeStore.createFolder(RootId("ws-1"), "Folder A")
+                ws.treeStore.createDocRef(RootId("ws-1"), DocId("doc-1"), "Doc 1", DocTypeIds.MarkdownLd, f1.nodeId)
 
-                ws.treeStore.createRoot("Workspace 2", rootId = "ws-2")
-                val f2 = ws.treeStore.createFolder("ws-2", "Folder B")
-                ws.treeStore.createDocRef("ws-2", "doc-2", "Doc 2", "lava:type:markdown-ld", f2.nodeId)
+                ws.treeStore.createRoot("Workspace 2", rootId = RootId("ws-2"))
+                val f2 = ws.treeStore.createFolder(RootId("ws-2"), "Folder B")
+                ws.treeStore.createDocRef(RootId("ws-2"), DocId("doc-2"), "Doc 2", DocTypeIds.MarkdownLd, f2.nodeId)
 
-                ws.documentStore.insertText("doc-1", 0, "Content for document one", "ws-1")
-                ws.documentStore.insertText("doc-2", 0, "Content for document two", "ws-2")
+                ws.documentStore.insertText(DocId("doc-1"), 0, "Content for document one", RootId("ws-1"))
+                ws.documentStore.insertText(DocId("doc-2"), 0, "Content for document two", RootId("ws-2"))
                 ws.projectionPipeline.flush()
 
                 ws.projectionPipeline.rebuildAll()
@@ -120,12 +121,12 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
         test("repopulates tree_nodes, documents, fts_documents, and ld_quads with updated projection watermarks.") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-a"), userId = "user-a", projectionDriver = driver)
             try {
-                ws.treeStore.createRoot("Engineering", rootId = "root-eng")
-                val node = ws.treeStore.createDocRef("root-eng", "doc-arch", "Architecture", "lava:type:markdown-ld", null)
+                ws.treeStore.createRoot("Engineering", rootId = RootId("root-eng"))
+                val node = ws.treeStore.createDocRef(RootId("root-eng"), DocId("doc-arch"), "Architecture", DocTypeIds.MarkdownLd, null)
 
-                ws.documentStore.insertText("doc-arch", 0, "Lava [Engine]{=http://lava.io/Engine} Architecture", "root-eng")
+                ws.documentStore.insertText(DocId("doc-arch"), 0, "Lava [Engine]{=http://lava.io/Engine} Architecture", RootId("root-eng"))
                 ws.projectionPipeline.flush()
 
                 ws.projectionPipeline.rebuildAll()
@@ -157,13 +158,13 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
         test("full-text search, graph quad queries, and tree path resolution produce identical results.") {
             val driver = createInMemorySqliteDriver()
             val store = InMemoryDurableStore()
-            val ws = TestLavaWorkspace(store = store, peerId = "peer-a", userId = "user-a", projectionDriver = driver)
+            val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-a"), userId = "user-a", projectionDriver = driver)
             try {
-                ws.treeStore.createRoot("KnowledgeBase", rootId = "kb")
-                val coreFolder = ws.treeStore.createFolder("kb", "Core")
-                ws.treeStore.createDocRef("kb", "doc-storage", "Storage", "lava:type:markdown-ld", coreFolder.nodeId)
+                ws.treeStore.createRoot("KnowledgeBase", rootId = RootId("kb"))
+                val coreFolder = ws.treeStore.createFolder(RootId("kb"), "Core")
+                ws.treeStore.createDocRef(RootId("kb"), DocId("doc-storage"), "Storage", DocTypeIds.MarkdownLd, coreFolder.nodeId)
 
-                ws.documentStore.insertText("doc-storage", 0, "Storage Engine uses [DurableStore]{.http://lava.io/DurableStore} and SQLite projections.", "kb")
+                ws.documentStore.insertText(DocId("doc-storage"), 0, "Storage Engine uses [DurableStore]{.http://lava.io/DurableStore} and SQLite projections.", RootId("kb"))
                 ws.projectionPipeline.flush()
 
                 val root = requireNotNull(ws.treeStore.getInternalRootForTesting("kb"))
@@ -172,8 +173,8 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 val preSearch = ws.searchQueryService.search("Storage Engine")
                 until(5.seconds) { ws.projectionPipeline.backlinks("http://lava.io/DurableStore").size == 1 }
                 val preQuads = ws.projectionPipeline.backlinks("http://lava.io/DurableStore")
-                val preCanonical = root.resolveCanonicalUrl("doc-storage")
-                val prePathAlias = root.resolvePathAlias("lava:user-a/kb/Core/Storage")
+                val preCanonical = root.resolveCanonicalUrl(DocId("doc-storage"))
+                val prePathAlias = root.resolvePathAlias(listOf("Core", "Storage"))
 
                 assertNotNull(preCanonical)
                 assertNotNull(prePathAlias)
@@ -188,8 +189,8 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 val postSearch = ws.searchQueryService.search("Storage Engine")
                 until(5.seconds) { ws.projectionPipeline.backlinks("http://lava.io/DurableStore").size == 1 }
                 val postQuads = ws.projectionPipeline.backlinks("http://lava.io/DurableStore")
-                val postCanonical = root.resolveCanonicalUrl("doc-storage")
-                val postPathAlias = root.resolvePathAlias("lava:user-a/kb/Core/Storage")
+                val postCanonical = root.resolveCanonicalUrl(DocId("doc-storage"))
+                val postPathAlias = root.resolvePathAlias(listOf("Core", "Storage"))
 
                 // Assert 100% parity
                 assertEquals(preSearch.size, postSearch.size)
@@ -220,13 +221,13 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             // Phase 1: Workspace writes authoritative state and projects into SQLite disk database
             run {
                 val driver = createDiskSqliteDriver(dbFile)
-                val ws = TestLavaWorkspace(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-alpha"), userId = "user-alpha", projectionDriver = driver)
                 try {
-                    ws.treeStore.createRoot("Personal", rootId = "root-pers")
-                    val notes = ws.treeStore.createFolder("root-pers", "Notes")
-                    ws.treeStore.createDocRef("root-pers", "doc-ideas", "Ideas", "lava:type:markdown-ld", notes.nodeId)
+                    ws.treeStore.createRoot("Personal", rootId = RootId("root-pers"))
+                    val notes = ws.treeStore.createFolder(RootId("root-pers"), "Notes")
+                    ws.treeStore.createDocRef(RootId("root-pers"), DocId("doc-ideas"), "Ideas", DocTypeIds.MarkdownLd, notes.nodeId)
 
-                    ws.documentStore.insertText("doc-ideas", 0, "Exploring decentralized [Topic]{.http://schema.org/Topic} with Kotlin Multiplatform.", "root-pers")
+                    ws.documentStore.insertText(DocId("doc-ideas"), 0, "Exploring decentralized [Topic]{.http://schema.org/Topic} with Kotlin Multiplatform.", RootId("root-pers"))
                     ws.projectionPipeline.flush()
 
                     // Verify healthy state
@@ -250,7 +251,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
             // Phase 3: Workspace restart with a fresh/reconnected SQLite driver on disk
             run {
                 val driver = createDiskSqliteDriver(dbFile)
-                val ws = TestLavaWorkspace(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                val ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-alpha"), userId = "user-alpha", projectionDriver = driver)
                 try {
                     // Trigger self-healing projection rebuild
                     ws.projectionPipeline.rebuildAll()
@@ -267,13 +268,13 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                     assertEquals(1, quads.size, "Quad store semantic index must be completely restored")
                     assertEquals("http://schema.org/Topic", quads[0].obj)
 
-                    ws.treeStore.getOrOpenRoot("root-pers")
+                    ws.treeStore.getOrOpenRoot(RootId("root-pers"))
                     val root = requireNotNull(ws.treeStore.getInternalRootForTesting("root-pers"))
-                    val canonical = root.resolveCanonicalUrl("doc-ideas")
+                    val canonical = root.resolveCanonicalUrl(DocId("doc-ideas"))
                     assertNotNull(canonical, "Canonical URL resolution must be completely restored")
                     assertEquals(DocId("doc-ideas"), canonical.docId)
 
-                    val pathAlias = root.resolvePathAlias("lava:user-alpha/root-pers/Notes/Ideas")
+                    val pathAlias = root.resolvePathAlias(listOf("Notes", "Ideas"))
                     assertNotNull(pathAlias, "Path alias resolution must be completely restored")
                     assertEquals(DocId("doc-ideas"), pathAlias.targetDocId)
                 } finally {
@@ -296,17 +297,17 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
 
                 // Session 1: Create workspace backed by disk store and disk SQLite database
                 var driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                var ws = TestLavaWorkspace(store = store, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                var ws = TestLavaWorkspace(store = store, peerId = ReplicaId("peer-alpha"), userId = "user-alpha", projectionDriver = driver)
                 var expansionStorage = SqliteTreeExpansionStorage(driver)
 
-                ws.treeStore.createRoot("Research Workspace", "root-research")
-                val folder = ws.treeStore.createFolder("root-research", "Articles")
-                ws.treeStore.createDocRef("root-research", "doc-crdt", "CRDT Deep Dive", "lava:type:markdown-ld", folder.nodeId)
-                ws.documentStore.insertText("doc-crdt", 0, "# CRDT Deep Dive\nExplaining state-based replication.", "root-research")
+                ws.treeStore.createRoot("Research Workspace", RootId("root-research"))
+                val folder = ws.treeStore.createFolder(RootId("root-research"), "Articles")
+                ws.treeStore.createDocRef(RootId("root-research"), DocId("doc-crdt"), "CRDT Deep Dive", DocTypeIds.MarkdownLd, folder.nodeId)
+                ws.documentStore.insertText(DocId("doc-crdt"), 0, "# CRDT Deep Dive\nExplaining state-based replication.", RootId("root-research"))
 
                 // Update expansion state in SQLite
-                expansionStorage.setNodeExpanded("root-research", folder.nodeId, true)
-                val expandedBefore = expansionStorage.loadExpandedNodes("root-research")
+                expansionStorage.setNodeExpanded(RootId("root-research"), folder.nodeId, true)
+                val expandedBefore = expansionStorage.loadExpandedNodes(RootId("root-research"))
                 assertTrue(expandedBefore.contains(folder.nodeId))
 
                 // Flush projections
@@ -324,14 +325,15 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 // Session 2: Reopen from disk without deleting database
                 val store2 = FileSystemDurableStore(storePath, SystemFileSystem)
                 driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                ws = TestLavaWorkspace(store = store2, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                ws = TestLavaWorkspace(store = store2, peerId = ReplicaId("peer-alpha"), userId = "user-alpha", projectionDriver = driver)
                 expansionStorage = SqliteTreeExpansionStorage(driver)
 
                 // Verify folder expansion survived restart
-                val expandedAfter = expansionStorage.loadExpandedNodes("root-research")
+                val expandedAfter = expansionStorage.loadExpandedNodes(RootId("root-research"))
                 assertTrue(expandedAfter.contains(folder.nodeId))
 
                 // Verify search index survived restart
+                ws.projectionPipeline.catchUp()
                 until(5.seconds) { ws.searchQueryService.search("replication").size == 1 }
                 val searchRes2 = ws.searchQueryService.search("replication")
                 assertEquals(1, searchRes2.size)
@@ -347,7 +349,7 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 // Reopen with fresh empty SQLite DB - ProjectionPipeline catches up and reconstructs everything
                 val store3 = FileSystemDurableStore(storePath, SystemFileSystem)
                 driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}")
-                ws = TestLavaWorkspace(store = store3, peerId = "peer-alpha", userId = "user-alpha", projectionDriver = driver)
+                ws = TestLavaWorkspace(store = store3, peerId = ReplicaId("peer-alpha"), userId = "user-alpha", projectionDriver = driver)
 
                 // Catch-up / rebuild projections from authoritative FileSystemDurableStore
                 ws.projectionPipeline.catchUp()
@@ -357,8 +359,8 @@ val ProjectionManagerDisasterRecoveryTest by testSuite {
                 assertEquals(1, searchRes3.size)
                 assertEquals(DocId("doc-crdt"), searchRes3[0].docId)
 
-                ws.treeStore.getOrOpenRoot("root-research")
-                val treeFlow = ws.treeStore.observeTree("root-research")
+                ws.treeStore.getOrOpenRoot(RootId("root-research"))
+                val treeFlow = ws.treeStore.observeTree(RootId("root-research"))
                 until(5.seconds) { treeFlow.value.any { it.parentId == folder.nodeId } }
                 val treeNodes = treeFlow.value.filter { it.parentId == folder.nodeId }
                 assertEquals(1, treeNodes.size)

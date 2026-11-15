@@ -10,6 +10,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.identity.IdentityStore
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.StoreKey
@@ -21,13 +22,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 public interface KeyManagementService {
-    public suspend fun generateAndStoreRootContentKey(rootId: String, epoch: Long = 1L): ByteArray
+    public suspend fun generateAndStoreRootContentKey(rootId: RootId, epoch: Long = 1L): ByteArray
 
-    public suspend fun getOrCreateRootContentKey(rootId: String, epoch: Long = 1L): ByteArray
+    public suspend fun getOrCreateRootContentKey(rootId: RootId, epoch: Long = 1L): ByteArray
 
-    public suspend fun getRootContentKey(rootId: String, epoch: Long? = null): ByteArray?
+    public suspend fun getRootContentKey(rootId: RootId, epoch: Long? = null): ByteArray?
 
-    public suspend fun storeRootContentKey(rootId: String, epoch: Long, key: ByteArray)
+    public suspend fun storeRootContentKey(rootId: RootId, epoch: Long, key: ByteArray)
 
     public suspend fun sealKeyBox(
         rootContentKey: ByteArray,
@@ -52,13 +53,13 @@ public class LavaKeyManagementService(
 
     private val mutex = Mutex()
 
-    private fun contentKeyStoreKey(rootId: String): StoreKey =
+    private fun contentKeyStoreKey(rootId: RootId): StoreKey =
         DurableStoreKeys.rootContentKey(rootId)
 
-    private fun epochKeyStoreKey(rootId: String, epoch: Long): StoreKey =
-        StoreKey("keys/roots/$rootId/epoch-$epoch.key")
+    private fun epochKeyStoreKey(rootId: RootId, epoch: Long): StoreKey =
+        StoreKey("keys/roots/${rootId.value}/epoch-$epoch.key")
 
-    override suspend fun generateAndStoreRootContentKey(rootId: String, epoch: Long): ByteArray =
+    override suspend fun generateAndStoreRootContentKey(rootId: RootId, epoch: Long): ByteArray =
         withContext(dispatcher) {
             mutex.withLock {
                 val key = RootAccessPolicy.generateRootContentKey()
@@ -68,7 +69,7 @@ public class LavaKeyManagementService(
             }
         }
 
-    override suspend fun getOrCreateRootContentKey(rootId: String, epoch: Long): ByteArray =
+    override suspend fun getOrCreateRootContentKey(rootId: RootId, epoch: Long): ByteArray =
         withContext(dispatcher) {
             mutex.withLock {
                 val existing = store.read(contentKeyStoreKey(rootId))
@@ -82,7 +83,7 @@ public class LavaKeyManagementService(
             }
         }
 
-    override suspend fun getRootContentKey(rootId: String, epoch: Long?): ByteArray? =
+    override suspend fun getRootContentKey(rootId: RootId, epoch: Long?): ByteArray? =
         withContext(dispatcher) {
             mutex.withLock {
                 if (epoch != null) {
@@ -94,7 +95,7 @@ public class LavaKeyManagementService(
             }
         }
 
-    override suspend fun storeRootContentKey(rootId: String, epoch: Long, key: ByteArray): Unit =
+    override suspend fun storeRootContentKey(rootId: RootId, epoch: Long, key: ByteArray): Unit =
         withContext(dispatcher) {
             mutex.withLock {
                 store.writeAtomically(contentKeyStoreKey(rootId), key)

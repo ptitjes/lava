@@ -7,6 +7,7 @@ import app.cash.sqldelight.db.SqlPreparedStatement
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.projection.TreeProjection
 import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.repository.toRootId
@@ -15,6 +16,7 @@ import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaRoot
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
 import io.kotest.assertions.nondeterministic.until
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -239,8 +241,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
 
             treeRepoA.createRoot("Shared Root", rootId = RootId("shared-root"))
             treeRepoB.createRoot("Shared Root", rootId = RootId("shared-root"))
@@ -292,8 +294,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
 
             treeRepoA.createRoot("Shared Root", rootId = RootId("shared-root"))
             treeRepoB.createRoot("Shared Root", rootId = RootId("shared-root"))
@@ -339,8 +341,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
 
             treeRepoA.createRoot("Shared Root", rootId = RootId("shared-root"))
             treeRepoB.createRoot("Shared Root", rootId = RootId("shared-root"))
@@ -375,9 +377,9 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeB = InMemoryDurableStore()
             val storeC = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
-            val treeRepoC = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeC, peerId = "peer-c")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
+            val treeRepoC = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeC, peerId = ReplicaId("peer-c"))
 
             treeRepoA.createRoot("Shared", rootId = RootId("shared"))
             treeRepoB.createRoot("Shared", rootId = RootId("shared"))
@@ -428,7 +430,7 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
 
             val ws = TestLavaWorkspace(
                 store = store,
-                peerId = "peer-test",
+                peerId = ReplicaId("peer-test"),
                 userId = "user-test",
                 projectionDriver = driver,
             )
@@ -450,7 +452,7 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
 
             val ws = TestLavaWorkspace(
                 store = store,
-                peerId = "peer-test",
+                peerId = ReplicaId("peer-test"),
                 userId = "user-test",
                 projectionDriver = driver,
             )
@@ -484,7 +486,7 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
 
             val ws = TestLavaWorkspace(
                 store = store,
-                peerId = "peer-test",
+                peerId = ReplicaId("peer-test"),
                 userId = "user-test",
                 projectionDriver = driver,
             )
@@ -519,8 +521,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
 
             treeRepoA.createRoot("Shared", rootId = RootId("shared"))
             treeRepoB.createRoot("Shared", rootId = RootId("shared"))
@@ -532,8 +534,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val f3 = rootA.createFolder("Folder3", sortOrder = 2.0)
             val sub1 = rootA.createFolder("Sub1", parentFolderId = f1.nodeId, sortOrder = 0.0)
             val sub2 = rootA.createFolder("Sub2", parentFolderId = f2.nodeId, sortOrder = 0.0)
-            rootA.createDocRef("Doc1", "doc-1", "lava:type:markdown-ld", parentFolderId = f3.nodeId)
-            rootA.createDocRef("Doc2", "doc-2", "lava:type:markdown-ld", parentFolderId = sub1.nodeId)
+            rootA.createDocRef("Doc1", DocId("doc-1"), DocTypeIds.MarkdownLd, parentFolderId = f3.nodeId)
+            rootA.createDocRef("Doc2", DocId("doc-2"), DocTypeIds.MarkdownLd, parentFolderId = sub1.nodeId)
 
             syncTo(rootA, rootB)
 
@@ -572,8 +574,8 @@ val ConcurrentTreeConflictResolutionTest by testSuite {
             val storeA = InMemoryDurableStore()
             val storeB = InMemoryDurableStore()
 
-            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = "peer-a")
-            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = "peer-b")
+            val treeRepoA = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeA, peerId = ReplicaId("peer-a"))
+            val treeRepoB = io.github.ptitjes.lava.core.tree.LavaTreeStore(store = storeB, peerId = ReplicaId("peer-b"))
 
             treeRepoA.createRoot("Shared", rootId = RootId("shared"))
             treeRepoB.createRoot("Shared", rootId = RootId("shared"))

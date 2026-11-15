@@ -13,6 +13,7 @@ import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import kotlinx.coroutines.delay
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -29,7 +30,7 @@ val DocumentLeaseManagerTest by testSuite {
         debounceTimeoutMs: Long = 50L,
     ) : AutoCloseable {
         val store = InMemoryDurableStore()
-        val metadataResolver = DocumentMetadataAndOfflineResolver(store = store, peerId = "peer-test")
+        val metadataResolver = DocumentMetadataAndOfflineResolver(store = store, peerId = ReplicaId("peer-test"))
         val persister =
             DocumentPersister(
                 store = store,
@@ -41,7 +42,7 @@ val DocumentLeaseManagerTest by testSuite {
                 store = store,
                 metadataResolver = metadataResolver,
                 persister = persister,
-                peerId = "peer-test",
+                peerId = ReplicaId("peer-test"),
                 evictionTimeoutMs = evictionTimeoutMs,
             )
 
@@ -63,7 +64,7 @@ val DocumentLeaseManagerTest by testSuite {
                 assertFalse(lease.isReleased)
 
                 // Verify meta.json was written
-                val metaBytes = f.store.read(DurableStoreKeys.docMeta("doc-1"))
+                val metaBytes = f.store.read(DurableStoreKeys.docMeta(DocId("doc-1")))
                 assertNotNull(metaBytes)
                 assertTrue(metaBytes.decodeToString().contains(DocTypeIds.MARKDOWN_LD))
 

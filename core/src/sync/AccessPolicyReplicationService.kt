@@ -59,7 +59,10 @@ public class AccessPolicyReplicationService(
         get() = policyQuilter?.cutFrontier
 
     public suspend fun broadcastPolicy(policy: RootAccessPolicy) {
-        policyQuilter?.apply(Patch(policy))
+        val q = policyQuilter ?: return
+        runSuspendCatching {
+            q.apply(Patch(policy))
+        }
     }
 
     public companion object {
@@ -143,11 +146,11 @@ public class AccessPolicyReplicationService(
         val myKeyBox = policy.keyDistribution[myPubKeyHex] ?: return
         if (
             myKeyBox.epoch > lastObservedEpoch ||
-                keyManagementService.getRootContentKey(rootId.value, myKeyBox.epoch) == null
+                keyManagementService.getRootContentKey(rootId, myKeyBox.epoch) == null
         ) {
             val unsealedKey = keyManagementService.unsealKeyBox(myKeyBox)
             if (unsealedKey != null) {
-                keyManagementService.storeRootContentKey(rootId.value, myKeyBox.epoch, unsealedKey)
+                keyManagementService.storeRootContentKey(rootId, myKeyBox.epoch, unsealedKey)
                 lastObservedEpoch = myKeyBox.epoch
             }
         }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -27,7 +28,7 @@ val DocumentPersisterTest by testSuite {
 
     class PersisterFixture(debounceTimeoutMs: Long = 50L) : AutoCloseable {
         val store = InMemoryDurableStore()
-        val metadataResolver = DocumentMetadataAndOfflineResolver(store = store, peerId = "peer-test")
+        val metadataResolver = DocumentMetadataAndOfflineResolver(store = store, peerId = ReplicaId("peer-test"))
         val persister =
             DocumentPersister(
                 store = store,
@@ -52,7 +53,7 @@ val DocumentPersisterTest by testSuite {
     testSuite("Debounced Persistence & Event Emission") {
         testFixture { PersisterFixture(debounceTimeoutMs = 50L) } asParameterForEach {
             test("schedules debounced persistence and emits ContentChanged event.") { f ->
-                val textDoc = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
+                val textDoc = Text(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-1"), textDoc, DocTypeIds.Text)
 
                 val (events, job) = f.collectEvents(this)
@@ -63,7 +64,7 @@ val DocumentPersisterTest by testSuite {
                 f.persister.scheduleDebouncedPersistence(DocId("doc-1"), isRemote = false)
 
                 // Initially not written before debounce completes
-                assertNull(f.store.read(DurableStoreKeys.docText("doc-1")))
+                assertNull(f.store.read(DurableStoreKeys.docText(DocId("doc-1"))))
 
                 until(2.seconds) { events.isNotEmpty() }
 
@@ -72,10 +73,10 @@ val DocumentPersisterTest by testSuite {
                 assertEquals("Debounced Content", event.plainText)
                 assertTrue(event.isLocal)
 
-                val persisted = f.store.read(DurableStoreKeys.docText("doc-1"))?.decodeToString()
+                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-1")))?.decodeToString()
                 assertEquals("Debounced Content", persisted)
 
-                val meta = f.store.read(DurableStoreKeys.docMeta("doc-1"))?.decodeToString()
+                val meta = f.store.read(DurableStoreKeys.docMeta(DocId("doc-1")))?.decodeToString()
                 assertNotNull(meta)
                 assertTrue(meta.contains(DocTypeIds.TEXT))
 
@@ -85,7 +86,7 @@ val DocumentPersisterTest by testSuite {
 
         testFixture { PersisterFixture(debounceTimeoutMs = 150L) } asParameterForEach {
             test("coalesces rapid consecutive edits into a single persistence and event.") { f ->
-                val textDoc = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
+                val textDoc = Text(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-coalesce"), textDoc, DocTypeIds.Text)
 
                 val (events, job) = f.collectEvents(this)
@@ -105,7 +106,7 @@ val DocumentPersisterTest by testSuite {
                 assertEquals(DocId("doc-coalesce"), event.docId)
                 assertEquals("Part1 Part2 Part3 Part4 ", event.plainText)
 
-                val persisted = f.store.read(DurableStoreKeys.docText("doc-coalesce"))?.decodeToString()
+                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-coalesce")))?.decodeToString()
                 assertEquals("Part1 Part2 Part3 Part4 ", persisted)
 
                 job.cancel()
@@ -116,7 +117,7 @@ val DocumentPersisterTest by testSuite {
     testSuite("Sequence-Gated Flushing & Dirty State") {
         testFixture { PersisterFixture(debounceTimeoutMs = 5000L) } asParameterForEach {
             test("immediate flush persists pending un-debounced edits deterministically.") { f ->
-                val textDoc = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
+                val textDoc = Text(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-flush"), textDoc, DocTypeIds.Text)
 
                 textDoc.edit {
@@ -130,14 +131,14 @@ val DocumentPersisterTest by testSuite {
                 f.persister.flush(DocId("doc-flush"))
 
                 assertFalse(f.persister.hasPendingPersistence(DocId("doc-flush")))
-                val persisted = f.store.read(DurableStoreKeys.docText("doc-flush"))?.decodeToString()
+                val persisted = f.store.read(DurableStoreKeys.docText(DocId("doc-flush")))?.decodeToString()
                 assertEquals("Immediate Flush Value", persisted)
             }
         }
 
         testFixture { PersisterFixture(debounceTimeoutMs = 50L) } asParameterForEach {
             test("flush handles remote state merge with isLocal = false.") { f ->
-                val textDoc = Text(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
+                val textDoc = Text(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-remote"), textDoc, DocTypeIds.Text)
 
                 val (events, job) = f.collectEvents(this)
@@ -163,7 +164,7 @@ val DocumentPersisterTest by testSuite {
         testFixture { PersisterFixture(debounceTimeoutMs = 50L) } asParameterForEach {
             test("extracts RDF quads and formats Markdown-LD document.") { f ->
                 @Suppress("UNCHECKED_CAST")
-                val mdldDoc = MdLdRichText(replicaId = us.tractat.kuilt.crdt.ReplicaId("peer-test"))
+                val mdldDoc = MdLdRichText(replicaId = ReplicaId("peer-test"))
                 f.persister.trackDocument(DocId("doc-mdld"), mdldDoc, DocTypeIds.MarkdownLd)
 
                 val (events, job) = f.collectEvents(this)
@@ -180,7 +181,7 @@ val DocumentPersisterTest by testSuite {
                 val event = events.last() as DocumentChangeEvent.ContentChanged
                 assertEquals(DocId("doc-mdld"), event.docId)
                 assertTrue(event.quads.isNotEmpty())
-                val persistedText = f.store.read(DurableStoreKeys.docText("doc-mdld"))?.decodeToString()
+                val persistedText = f.store.read(DurableStoreKeys.docText(DocId("doc-mdld")))?.decodeToString()
                 assertNotNull(persistedText)
                 assertEquals(persistedText, event.markdownText)
 

@@ -44,7 +44,7 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
         store: DurableStore,
         docId: DocId,
         replicaId: ReplicaId,
-    ): MdRichText? = loadMdDocument(store, docId.value, replicaId)
+    ): MdRichText? = loadMdDocument(store, docId, replicaId)
 
     override fun mergeLoadedState(target: MdRichText, source: MdRichText) {
         target.piece(source.currentState)
@@ -54,7 +54,7 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
         store: DurableStore,
         docId: DocId,
         document: MdRichText,
-    ): PersistedDocumentSnapshot = document.saveMd(store, docId.value)
+    ): PersistedDocumentSnapshot = document.saveMd(store, docId)
 
     override fun serializeToText(document: MdRichText): String =
         MarkdownCodec.serialize(document.currentView)
@@ -110,7 +110,7 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
         scope: CoroutineScope,
     ): DocumentReplicator<*> =
         DocumentReplicator.forRichText(
-            docId = docId.value,
+            docId = docId,
             richText = document,
             room = room,
             blockSerializer = MdBlock.serializer(),
@@ -132,7 +132,7 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
         docId: DocId,
         text: String,
         eventQuads: List<Quad>,
-        peerId: String,
+        peerId: ReplicaId?,
     ): DocumentProjectionData =
         DocumentProjectionData(
             ftsContent = text,

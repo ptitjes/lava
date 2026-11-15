@@ -10,7 +10,6 @@ import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.PresenceCaret
 import io.github.ptitjes.lava.core.repository.PresenceState
-import io.github.ptitjes.lava.core.repository.toDocId
 import io.github.ptitjes.lava.core.sync.CursorPosition
 import io.github.ptitjes.lava.core.sync.PeerPresence
 import io.github.ptitjes.lava.core.sync.PresenceChannel
@@ -46,37 +45,20 @@ public interface PresenceService : AutoCloseable {
     /** Observe the reactive presence map of collaborating peers for [docId]. */
     public fun observePresence(docId: DocId): StateFlow<Map<ReplicaId, PeerPresence>>
 
-    public fun observePresence(docId: String): StateFlow<Map<ReplicaId, PeerPresence>> =
-        observePresence(docId.toDocId())
-
     /** Observe frame-paced (16ms throttled) collaborator presence for [docId]. */
     public fun observePresenceFramePaced(
         docId: DocId,
         frameDurationMs: Long = 16L,
     ): Flow<Map<ReplicaId, PeerPresence>> = observePresence(docId).framePaced(frameDurationMs)
 
-    public fun observePresenceFramePaced(
-        docId: String,
-        frameDurationMs: Long = 16L,
-    ): Flow<Map<ReplicaId, PeerPresence>> =
-        observePresenceFramePaced(docId.toDocId(), frameDurationMs)
-
     /** Observe the high-level [PresenceState] for [docId]. */
     public fun observePresenceState(docId: DocId): StateFlow<PresenceState>
-
-    public fun observePresenceState(docId: String): StateFlow<PresenceState> =
-        observePresenceState(docId.toDocId())
 
     /** Observe frame-paced (16ms throttled) [PresenceState] for [docId]. */
     public fun observePresenceStateFramePaced(
         docId: DocId,
         frameDurationMs: Long = 16L,
     ): Flow<PresenceState> = observePresenceState(docId).framePaced(frameDurationMs)
-
-    public fun observePresenceStateFramePaced(
-        docId: String,
-        frameDurationMs: Long = 16L,
-    ): Flow<PresenceState> = observePresenceStateFramePaced(docId.toDocId(), frameDurationMs)
 
     /** Update the local peer's cursor position and optional selection range for [docId]. */
     public suspend fun updateLocalCaret(
@@ -89,54 +71,18 @@ public interface PresenceService : AutoCloseable {
         selectionEndAnchor: CaretAnchor? = null,
     )
 
-    public suspend fun updateLocalCaret(
-        docId: String,
-        offset: Int,
-        anchor: CaretAnchor? = null,
-        selectionStart: Int? = null,
-        selectionEnd: Int? = null,
-        selectionStartAnchor: CaretAnchor? = null,
-        selectionEndAnchor: CaretAnchor? = null,
-    ): Unit =
-        updateLocalCaret(
-            docId = docId.toDocId(),
-            offset = offset,
-            anchor = anchor,
-            selectionStart = selectionStart,
-            selectionEnd = selectionEnd,
-            selectionStartAnchor = selectionStartAnchor,
-            selectionEndAnchor = selectionEndAnchor,
-        )
-
     /** Update or merge remote peer presence for [docId]. */
     public suspend fun updateRemotePresence(docId: DocId, presence: PeerPresence)
-
-    public suspend fun updateRemotePresence(docId: String, presence: PeerPresence): Unit =
-        updateRemotePresence(docId.toDocId(), presence)
 
     /** Remove presence for a peer from [docId] (e.g. on peer departure). */
     public suspend fun removePeerPresence(docId: DocId, peerId: ReplicaId)
 
-    public suspend fun removePeerPresence(docId: String, peerId: String): Unit =
-        removePeerPresence(docId.toDocId(), ReplicaId(peerId))
-
-    public suspend fun removePeerPresence(docId: DocId, peerId: String): Unit =
-        removePeerPresence(docId, ReplicaId(peerId))
-
-    public suspend fun removePeerPresence(docId: String, peerId: ReplicaId): Unit =
-        removePeerPresence(docId.toDocId(), peerId)
-
     /** Clear all presence state for [docId]. */
     public suspend fun clearPresence(docId: DocId)
-
-    public suspend fun clearPresence(docId: String): Unit = clearPresence(docId.toDocId())
 
     /** Register an active [PresenceChannel] for [docId] to bridge network presence. */
     public fun bindPresenceChannel(docId: DocId, channel: PresenceChannel): AutoCloseable =
         AutoCloseable {}
-
-    public fun bindPresenceChannel(docId: String, channel: PresenceChannel): AutoCloseable =
-        bindPresenceChannel(docId.toDocId(), channel)
 }
 
 @OptIn(ExperimentalAtomicApi::class)
@@ -144,11 +90,9 @@ public interface PresenceService : AutoCloseable {
 @ContributesBinding(AppScope::class, binding = binding<PresenceService>())
 @Inject
 public class LavaPresenceService(
-    peerId: String = "peer-default",
+    override val localPeerId: ReplicaId = ReplicaId("peer-default"),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : PresenceService {
-
-    override val localPeerId: ReplicaId = ReplicaId(peerId)
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val presenceFlows =
