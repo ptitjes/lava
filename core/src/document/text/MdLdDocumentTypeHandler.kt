@@ -24,13 +24,10 @@ import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.storage.loadMdLdDocument
 import io.github.ptitjes.lava.core.storage.saveMdLd
-import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.github.ptitjes.lava.core.sync.EntityBinding
 import io.github.ptitjes.lava.core.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.sync.TypedEntityBinding
-import kotlinx.coroutines.CoroutineScope
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.session.Room
 
 @SingleIn(AppScope::class)
 @ContributesIntoMap(AppScope::class, binding = binding<DocumentTypeHandler<*>>())
@@ -147,21 +144,6 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
             false
         }
     }
-
-    override suspend fun connectDocumentReplication(
-        room: Room,
-        docId: DocId,
-        document: MdLdRichText,
-        scope: CoroutineScope,
-    ): DocumentReplicator<*> =
-        DocumentReplicator.forRichText(
-            docId = docId,
-            richText = document,
-            room = room,
-            blockSerializer = MdLdBlock.serializer(),
-            spanSerializer = MdLdSpan.serializer(),
-            scope = scope,
-        )
 
     override fun extractProjection(
         docId: DocId,

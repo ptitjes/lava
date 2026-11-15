@@ -8,26 +8,26 @@ import dev.zacsweers.metro.binding
 import io.github.ptitjes.lava.core.access.AccessPolicyEvent
 import io.github.ptitjes.lava.core.access.AccessPolicyStore
 import io.github.ptitjes.lava.core.access.KeyManagementService
+import io.github.ptitjes.lava.core.access.RootAccessPolicy
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentStore
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
+import io.github.ptitjes.lava.core.identity.ContactCard
 import io.github.ptitjes.lava.core.identity.ContactStore
 import io.github.ptitjes.lava.core.identity.DeviceRegistryStore
+import io.github.ptitjes.lava.core.identity.EnrolledDevice
 import io.github.ptitjes.lava.core.identity.IdentityStore
 import io.github.ptitjes.lava.core.net.LavaRendezvous
 import io.github.ptitjes.lava.core.net.NetworkRoomManager
 import io.github.ptitjes.lava.core.presence.PresenceService
 import io.github.ptitjes.lava.core.repository.DocId
-import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.repository.RootItemState
 import io.github.ptitjes.lava.core.repository.toRootId
-import io.github.ptitjes.lava.core.tree.LavaNodeKind
-import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
-import io.github.ptitjes.lava.core.tree.LavaTreeStore
+import io.github.ptitjes.lava.core.tree.RootManifest
 import io.github.ptitjes.lava.core.tree.TreeStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import kotlin.time.Duration.Companion.seconds
@@ -46,6 +46,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.builtins.serializer
+import us.tractat.kuilt.crdt.LWWMap
 import us.tractat.kuilt.session.Room
 
 /**
@@ -77,10 +80,6 @@ public class LavaSyncCoordinator(
     private val _syncState = MutableStateFlow(NetworkSyncState())
     override val syncState: StateFlow<NetworkSyncState> = _syncState.asStateFlow()
 
-    private val userCatalogServices = mutableMapOf<String, UserCatalogReplicationService>()
-    private val treeServices = mutableMapOf<String, TreeReplicationService>()
-    private val accessPolicyServices = mutableMapOf<String, AccessPolicyReplicationService>()
-
     private val userKeyedQuilters = mutableMapOf<String, KeyedQuilter<UserSyncKey>>()
     private val userPresenceReplicators = mutableMapOf<String, RoomPresenceReplicator>()
     private val userProviders = mutableMapOf<String, UserSyncEntityProvider>()
@@ -96,15 +95,6 @@ public class LavaSyncCoordinator(
     private val rootLocalDeltaFlows =
         mutableMapOf<String, MutableSharedFlow<KeyedDelta<RootSyncKey>>>()
 
-    override val activeUserReplicationServices: Map<String, UserCatalogReplicationService>
-        get() = userCatalogServices.toMap()
-
-    override val activeTreeReplicationServices: Map<String, TreeReplicationService>
-        get() = treeServices.toMap()
-
-    override val activeAccessPolicyReplicationServices: Map<String, AccessPolicyReplicationService>
-        get() = accessPolicyServices.toMap()
-
     init {
         start()
     }
@@ -116,6 +106,8 @@ public class LavaSyncCoordinator(
         observeRooms()
         observeIdentityAndUserCatalog()
         observeTreesAndSharedRoots()
+        observeUserCatalogAndRegistryEvents()
+        observeTreeEventsForKeyedQuilters()
         observeDocumentEventsForKeyedQuilters()
         observeEpochRotations()
     }
@@ -129,8 +121,8 @@ public class LavaSyncCoordinator(
     }
 
     private fun updateSyncState(networkRooms: Set<String> = emptySet()) {
-        val rootRooms = treeServices.keys.map { NetworkRoomManager.rootChannelId(it) }
-        val userRooms = userCatalogServices.keys.map { NetworkRoomManager.userChannelId(it) }
+        val rootRooms = rootKeyedQuilters.keys.map { NetworkRoomManager.rootChannelId(it) }
+        val userRooms = userKeyedQuilters.keys.map { NetworkRoomManager.userChannelId(it) }
         val allActive = (networkRooms + rootRooms + userRooms).toList()
         _syncState.value =
             _syncState.value.copy(
@@ -140,25 +132,14 @@ public class LavaSyncCoordinator(
             )
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun observeIdentityAndUserCatalog() {
         scope.launch {
             identityStore.identityState.collect { identity ->
                 if (identity != null) {
                     val userId = identity.userId
                     mutex.withLock {
-                        if (!userCatalogServices.containsKey(userId)) {
-                            val service =
-                                UserCatalogReplicationService(
-                                    userId = userId,
-                                    networkRoomManager = networkRoomManager,
-                                    treeStore = treeStore,
-                                    deviceRegistryStore = deviceRegistryStore,
-                                    contactStore = contactStore,
-                                    dispatcher = dispatcher,
-                                )
-                            userCatalogServices[userId] = service
-                            service.start()
-
+                        if (!userKeyedQuilters.containsKey(userId)) {
                             val muxSeam =
                                 networkRoomManager.getOrCreateMuxSeam(
                                     NetworkRoomManager.userChannelId(userId),
@@ -167,6 +148,8 @@ public class LavaSyncCoordinator(
                                 UserSyncEntityProvider(
                                     documentStore = documentStore,
                                     treeStore = treeStore,
+                                    deviceRegistryStore = deviceRegistryStore,
+                                    contactStore = contactStore,
                                     typeRegistry = typeRegistry,
                                 )
                             provider.refreshSummaries()
@@ -197,99 +180,66 @@ public class LavaSyncCoordinator(
         }
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
+    private suspend fun createRootQuilterAndPresenceLocked(rootId: RootId) {
+        val sharedRootId = rootId.value
+        val muxSeam =
+            networkRoomManager.getOrCreateMuxSeam(
+                NetworkRoomManager.rootChannelId(sharedRootId),
+            )
+        val provider =
+            RootSyncEntityProvider(
+                rootId = rootId,
+                documentStore = documentStore,
+                treeStore = treeStore,
+                accessPolicyStore = accessPolicyStore,
+                keyManagementService = keyManagementService,
+                identityStore = identityStore,
+                typeRegistry = typeRegistry,
+            )
+        val deltaFlow =
+            MutableSharedFlow<KeyedDelta<RootSyncKey>>(
+                extraBufferCapacity = 256,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            )
+        rootProviders[sharedRootId] = provider
+        rootLocalDeltaFlows[sharedRootId] = deltaFlow
+        rootKeyedQuilters[sharedRootId] =
+            KeyedQuilter(
+                selfReplicaId = presenceService.localPeerId,
+                muxSeam = muxSeam,
+                keySerializer = RootSyncKey.serializer(),
+                provider = provider,
+                localDeltas = deltaFlow,
+                scope = scope,
+                dispatcher = dispatcher,
+            )
+        rootPresenceReplicators[sharedRootId] =
+            RoomPresenceReplicator(
+                localPeerId = presenceService.localPeerId,
+                presenceSeam = muxSeam.channel(0x01.toByte()),
+                presenceService = presenceService,
+                scope = scope,
+                docFilter = { docId -> docId in treeStore.docIdsForRoot(rootId) },
+            )
+    }
+
     private fun observeTreesAndSharedRoots() {
         scope.launch {
             treeStore.roots.collect { rootList ->
-                val activeRootIds = rootList.map { it.rootId.value }.toSet()
                 val sharedRootIds = rootList.filter { it.isShared }.map { it.rootId.value }.toSet()
-
-                val toStartTree = mutableListOf<TreeReplicationService>()
-                val toStartAccess = mutableListOf<AccessPolicyReplicationService>()
-                val toCloseTree = mutableListOf<TreeReplicationService>()
-                val toCloseAccess = mutableListOf<AccessPolicyReplicationService>()
+                val newProviders = mutableListOf<RootSyncEntityProvider>()
 
                 mutex.withLock {
-                    for (root in rootList) {
-                        if (!treeServices.containsKey(root.rootId.value)) {
-                            val treeService =
-                                TreeReplicationService(
-                                    rootId = root.rootId,
-                                    networkRoomManager = networkRoomManager,
-                                    treeStore = treeStore,
-                                    dispatcher = dispatcher,
-                                )
-                            treeServices[root.rootId.value] = treeService
-                            toStartTree.add(treeService)
-                        }
-                    }
-
                     for (sharedRootId in sharedRootIds) {
-                        if (!accessPolicyServices.containsKey(sharedRootId)) {
-                            val accessService =
-                                AccessPolicyReplicationService(
-                                    rootId = sharedRootId.toRootId(),
-                                    networkRoomManager = networkRoomManager,
-                                    accessPolicyStore = accessPolicyStore,
-                                    keyManagementService = keyManagementService,
-                                    identityStore = identityStore,
-                                    dispatcher = dispatcher,
-                                )
-                            accessPolicyServices[sharedRootId] = accessService
-                            toStartAccess.add(accessService)
-
-                            val rootId = sharedRootId.toRootId()
-                            val muxSeam =
-                                networkRoomManager.getOrCreateMuxSeam(
-                                    NetworkRoomManager.rootChannelId(sharedRootId),
-                                )
-                            val provider =
-                                RootSyncEntityProvider(
-                                    rootId = rootId,
-                                    documentStore = documentStore,
-                                    treeStore = treeStore,
-                                    typeRegistry = typeRegistry,
-                                )
-                            provider.refreshSummaries()
-                            val deltaFlow =
-                                MutableSharedFlow<KeyedDelta<RootSyncKey>>(
-                                    extraBufferCapacity = 256,
-                                    onBufferOverflow = BufferOverflow.DROP_OLDEST,
-                                )
-                            rootProviders[sharedRootId] = provider
-                            rootLocalDeltaFlows[sharedRootId] = deltaFlow
-                            rootKeyedQuilters[sharedRootId] =
-                                KeyedQuilter(
-                                    selfReplicaId = presenceService.localPeerId,
-                                    muxSeam = muxSeam,
-                                    keySerializer = RootSyncKey.serializer(),
-                                    provider = provider,
-                                    localDeltas = deltaFlow,
-                                    scope = scope,
-                                    dispatcher = dispatcher,
-                                )
-                            rootPresenceReplicators[sharedRootId] =
-                                RoomPresenceReplicator(
-                                    localPeerId = presenceService.localPeerId,
-                                    presenceSeam = muxSeam.channel(0x01.toByte()),
-                                    presenceService = presenceService,
-                                    scope = scope,
-                                    docFilter = { docId ->
-                                        docId in treeStore.docIdsForRoot(rootId)
-                                    },
-                                )
+                        if (!rootKeyedQuilters.containsKey(sharedRootId)) {
+                            createRootQuilterAndPresenceLocked(sharedRootId.toRootId())
+                            rootProviders[sharedRootId]?.let { newProviders.add(it) }
                         }
                     }
 
-                    val removedTreeRoots = treeServices.keys - activeRootIds
-                    for (removedId in removedTreeRoots) {
-                        val s = treeServices.remove(removedId)
-                        if (s != null) toCloseTree.add(s)
-                    }
-
-                    val removedSharedRoots = accessPolicyServices.keys - sharedRootIds
+                    val removedSharedRoots = rootKeyedQuilters.keys - sharedRootIds
                     for (removedId in removedSharedRoots) {
-                        val s = accessPolicyServices.remove(removedId)
-                        if (s != null) toCloseAccess.add(s)
                         rootKeyedQuilters.remove(removedId)?.close()
                         rootPresenceReplicators.remove(removedId)?.close()
                         rootProviders.remove(removedId)
@@ -297,11 +247,69 @@ public class LavaSyncCoordinator(
                     }
                 }
 
-                for (s in toStartTree) s.start()
-                for (s in toStartAccess) s.start()
-                for (s in toCloseTree) s.close()
-                for (s in toCloseAccess) s.close()
+                for (p in newProviders) p.refreshSummaries()
+                val uProviders = mutex.withLock { userProviders.values.toList() }
+                for (p in uProviders) p.refreshSummaries()
+
+                val catalog = treeStore.getRootCatalog()
+                val catalogBytes =
+                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                        LWWMap.serializer(String.serializer(), RootManifest.serializer()),
+                        catalog,
+                    )
+                userLocalDeltaFlow.emit(KeyedDelta(UserSyncKey.Catalog, catalogBytes))
+
                 updateSyncState()
+            }
+        }
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun observeUserCatalogAndRegistryEvents() {
+        scope.launch {
+            deviceRegistryStore.devices.collect { devices ->
+                val bytes =
+                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                        LWWMap.serializer(String.serializer(), EnrolledDevice.serializer()),
+                        devices,
+                    )
+                userLocalDeltaFlow.emit(KeyedDelta(UserSyncKey.Devices, bytes))
+                val uProviders = mutex.withLock { userProviders.values.toList() }
+                for (p in uProviders) p.refreshSummaries()
+            }
+        }
+        scope.launch {
+            contactStore.contacts.collect { contacts ->
+                val bytes =
+                    DefaultKeyedQuiltCbor.encodeToByteArray(
+                        LWWMap.serializer(String.serializer(), ContactCard.serializer()),
+                        contacts,
+                    )
+                userLocalDeltaFlow.emit(KeyedDelta(UserSyncKey.Contacts, bytes))
+                val uProviders = mutex.withLock { userProviders.values.toList() }
+                for (p in uProviders) p.refreshSummaries()
+            }
+        }
+    }
+
+    private fun observeTreeEventsForKeyedQuilters() {
+        scope.launch {
+            treeStore.treeEvents.collect { event ->
+                val bytes = treeStore.encodeTreeState(event.rootId) ?: return@collect
+                val root =
+                    treeStore.roots.value.find { it.rootId == event.rootId } ?: return@collect
+                if (root.isShared) {
+                    rootLocalDeltaFlows[event.rootId.value]?.emit(
+                        KeyedDelta(RootSyncKey.Tree, bytes),
+                    )
+                    rootProviders[event.rootId.value]?.refreshSummaries()
+                } else {
+                    userLocalDeltaFlow.emit(
+                        KeyedDelta(UserSyncKey.Root.Tree(event.rootId), bytes),
+                    )
+                    val uProviders = mutex.withLock { userProviders.values.toList() }
+                    for (p in uProviders) p.refreshSummaries()
+                }
             }
         }
     }
@@ -328,27 +336,30 @@ public class LavaSyncCoordinator(
                     for (root in roots) {
                         val docIds = treeStore.docIdsForRoot(root.rootId)
                         if (event.docId in docIds) {
-                            userLocalDeltaFlow.emit(
-                                KeyedDelta(
-                                    key =
-                                        UserSyncKey.Root.Doc(
-                                            rootId = root.rootId,
-                                            docId = event.docId,
-                                            docTypeId = event.docTypeId,
-                                        ),
-                                    bytes = bytes,
-                                ),
-                            )
-                            rootLocalDeltaFlows[root.rootId.value]?.emit(
-                                KeyedDelta(
-                                    key =
-                                        RootSyncKey.Doc(
-                                            docId = event.docId,
-                                            docTypeId = event.docTypeId,
-                                        ),
-                                    bytes = bytes,
-                                ),
-                            )
+                            if (root.isShared) {
+                                rootLocalDeltaFlows[root.rootId.value]?.emit(
+                                    KeyedDelta(
+                                        key =
+                                            RootSyncKey.Doc(
+                                                docId = event.docId,
+                                                docTypeId = event.docTypeId,
+                                            ),
+                                        bytes = bytes,
+                                    ),
+                                )
+                            } else {
+                                userLocalDeltaFlow.emit(
+                                    KeyedDelta(
+                                        key =
+                                            UserSyncKey.Root.Doc(
+                                                rootId = root.rootId,
+                                                docId = event.docId,
+                                                docTypeId = event.docTypeId,
+                                            ),
+                                        bytes = bytes,
+                                    ),
+                                )
+                            }
                         }
                     }
 
@@ -376,20 +387,30 @@ public class LavaSyncCoordinator(
     private fun handleEpochRotation(event: AccessPolicyEvent.EpochRotated) {
         scope.launch {
             val rootId = event.rootId
-            val policyService = mutex.withLock { accessPolicyServices[rootId.value] }
+            val (rootQuilter, deltaFlow, provider) =
+                mutex.withLock {
+                    Triple(
+                        rootKeyedQuilters[rootId.value],
+                        rootLocalDeltaFlows[rootId.value],
+                        rootProviders[rootId.value],
+                    )
+                }
 
             // Broadcast new epoch policy
             val currentPolicy = accessPolicyStore.getAccessPolicy(rootId)
-            if (currentPolicy != null && policyService != null) {
-                policyService.broadcastPolicy(currentPolicy)
+            if (currentPolicy != null && deltaFlow != null) {
+                deltaFlow.emit(
+                    KeyedDelta(RootSyncKey.Policy, RootAccessPolicy.serialize(currentPolicy)),
+                )
+                provider?.refreshSummaries()
             }
 
-            // Drain previous epoch channel/room once acknowledged on universalAckFlow or timed out
-            val ackFlow = policyService?.universalAckFlow
-            if (ackFlow != null) {
+            // Drain previous epoch channel/room once acknowledged on KeyedQuilter<RootSyncKey> or
+            // timed out
+            if (rootQuilter != null) {
                 withTimeoutOrNull(2.seconds) {
                     runSuspendCatching {
-                        ackFlow.first()
+                        rootQuilter.ackFlowForKey(RootSyncKey.Policy).first()
                     }
                 }
             }
@@ -428,81 +449,23 @@ public class LavaSyncCoordinator(
         networkRoomManager.setChannelRoomKey(channelId, roomKey)
         networkRoomManager.closeRoom(channelId)
 
-        mutex.withLock {
-            val oldTree = treeServices.remove(rootId.value)
-            oldTree?.close()
-            val oldAccess = accessPolicyServices.remove(rootId.value)
-            oldAccess?.close()
+        val newProvider = mutex.withLock {
+            rootKeyedQuilters.remove(rootId.value)?.close()
+            rootPresenceReplicators.remove(rootId.value)?.close()
+            rootProviders.remove(rootId.value)
+            rootLocalDeltaFlows.remove(rootId.value)
 
-            val newTree =
-                TreeReplicationService(
-                    rootId = rootId,
-                    networkRoomManager = networkRoomManager,
-                    treeStore = treeStore,
-                    dispatcher = dispatcher,
-                )
-            treeServices[rootId.value] = newTree
-
-            val newAccess =
-                AccessPolicyReplicationService(
-                    rootId = rootId,
-                    networkRoomManager = networkRoomManager,
-                    accessPolicyStore = accessPolicyStore,
-                    keyManagementService = keyManagementService,
-                    identityStore = identityStore,
-                    dispatcher = dispatcher,
-                )
-            accessPolicyServices[rootId.value] = newAccess
-
-            newTree.start()
-            newAccess.start()
+            createRootQuilterAndPresenceLocked(rootId)
             updateSyncState()
+            rootProviders[rootId.value]
         }
+        newProvider?.refreshSummaries()
     }
 
     override fun disconnectSharedRootRoom(rootId: RootId) {
         scope.launch {
             networkRoomManager.closeRoom(NetworkRoomManager.rootChannelId(rootId))
         }
-    }
-
-    override suspend fun connectDocumentReplication(
-        room: Room,
-        docId: DocId,
-        rootId: RootId,
-    ): DocumentReplicator<*> {
-        val peeked = documentStore.peekDocument(docId)
-        val docTypeId =
-            documentStore.peekDocTypeId(docId)
-                ?: documentStore.getDocTypeIdOrNull(docId)
-                ?: DocTypeIds.MarkdownLd
-        val doc =
-            if (peeked != null) {
-                peeked
-            } else {
-                val lease = documentStore.acquireLease(docId)
-                lease.document
-            }
-
-        @Suppress("UNCHECKED_CAST")
-        val handler = typeRegistry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
-        return handler.connectDocumentReplication(room, docId, doc, scope)
-    }
-
-    override fun connectTreeReplication(
-        room: Room,
-        rootId: RootId,
-    ): TreeReplicator<LavaNodeKind, LavaNodeMetadata> {
-        val internalRoot = (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId.value)
-        val tree = internalRoot?.tree ?: error("Root $rootId not found")
-        return TreeReplicator(
-            replicatedTree = tree,
-            room = room,
-            rootId = rootId,
-            kindSerializer = LavaNodeKind.serializer(),
-            metadataSerializer = LavaNodeMetadata.serializer(),
-            scope = scope,
-        )
     }
 
     override fun connectPresenceChannel(room: Room, docId: DocId): PresenceChannel? {
@@ -532,15 +495,6 @@ public class LavaSyncCoordinator(
 
     override fun close() {
         scope.cancel()
-        for ((_, service) in userCatalogServices) {
-            service.close()
-        }
-        for ((_, service) in treeServices) {
-            service.close()
-        }
-        for ((_, service) in accessPolicyServices) {
-            service.close()
-        }
         for ((_, quilter) in userKeyedQuilters) {
             quilter.close()
         }
@@ -553,9 +507,6 @@ public class LavaSyncCoordinator(
         for ((_, replicator) in rootPresenceReplicators) {
             replicator.close()
         }
-        userCatalogServices.clear()
-        treeServices.clear()
-        accessPolicyServices.clear()
         userKeyedQuilters.clear()
         userPresenceReplicators.clear()
         userProviders.clear()

@@ -18,13 +18,10 @@ import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.PersistedDocumentSnapshot
 import io.github.ptitjes.lava.core.storage.loadTextDocument
 import io.github.ptitjes.lava.core.storage.save
-import io.github.ptitjes.lava.core.sync.DocumentReplicator
 import io.github.ptitjes.lava.core.sync.EntityBinding
 import io.github.ptitjes.lava.core.sync.EntitySyncSummary
 import io.github.ptitjes.lava.core.sync.TypedEntityBinding
-import kotlinx.coroutines.CoroutineScope
 import us.tractat.kuilt.crdt.ReplicaId
-import us.tractat.kuilt.session.Room
 
 @SingleIn(AppScope::class)
 @ContributesIntoMap(AppScope::class, binding = binding<DocumentTypeHandler<*>>())
@@ -113,19 +110,6 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
             false
         }
     }
-
-    override suspend fun connectDocumentReplication(
-        room: Room,
-        docId: DocId,
-        document: Text,
-        scope: CoroutineScope,
-    ): DocumentReplicator<*> =
-        DocumentReplicator.forText(
-            docId = docId,
-            document = document,
-            room = room,
-            scope = scope,
-        )
 
     override fun extractProjection(
         docId: DocId,

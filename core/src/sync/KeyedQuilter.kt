@@ -8,10 +8,16 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
@@ -97,6 +103,16 @@ public class KeyedQuilter<K>(
     private val peerDelivered = mutableMapOf<PeerId, MutableMap<K, VersionVector>>()
     private val frontierMax = mutableMapOf<K, VersionVector>()
     private val lastCutFrontier = mutableMapOf<K, CutFrontier>()
+    private val _cutFrontierUpdates =
+        MutableSharedFlow<Pair<K, CutFrontier>>(
+            extraBufferCapacity = 64,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+    public val cutFrontierUpdates: SharedFlow<Pair<K, CutFrontier>> =
+        _cutFrontierUpdates.asSharedFlow()
+
+    public fun ackFlowForKey(key: K): Flow<CutFrontier> =
+        cutFrontierUpdates.filter { it.first == key }.map { it.second }
 
     // Priority-ordered (0 -> 1 -> 2) bounded sync queues
     private data class PrioritizedTask(
@@ -595,6 +611,7 @@ public class KeyedQuilter<K>(
                 if (prevCut == null || newCut != prevCut) {
                     lastCutFrontier[key] = newCut
                     cutsToCompact.add(key to newCut)
+                    _cutFrontierUpdates.tryEmit(key to newCut)
                 }
             }
         }
