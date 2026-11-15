@@ -52,8 +52,8 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 val seqA = Text(replicaId = ReplicaId("peer-a"))
                 val seqB = Text(replicaId = ReplicaId("peer-b"))
 
-                val repA = DocumentReplicator("doc-gc-1", seqA, roomA, scope)
-                val repB = DocumentReplicator("doc-gc-1", seqB, roomB, scope)
+                val repA = DocumentReplicator(DocId("doc-gc-1"), seqA, roomA, scope)
+                val repB = DocumentReplicator(DocId("doc-gc-1"), seqB, roomB, scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
@@ -102,11 +102,11 @@ val CausalTombstoneCompactionGcTest by testSuite {
             val scope = CoroutineScope(Dispatchers.Default + testJob)
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val rtA = RichText<MdLdPayload>(replicaId = "peer-a")
-                val rtB = RichText<MdLdPayload>(replicaId = "peer-b")
+                val rtA = RichText<MdLdPayload>(replicaId = ReplicaId("peer-a"))
+                val rtB = RichText<MdLdPayload>(replicaId = ReplicaId("peer-b"))
 
-                val repA = DocumentReplicator("doc-rt-gc", rtA, roomA, MdLdPayload.serializer(), scope)
-                val repB = DocumentReplicator("doc-rt-gc", rtB, roomB, MdLdPayload.serializer(), scope)
+                val repA = DocumentReplicator(DocId("doc-rt-gc"), rtA, roomA, MdLdPayload.serializer(), scope)
+                val repB = DocumentReplicator(DocId("doc-rt-gc"), rtB, roomB, MdLdPayload.serializer(), scope)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
@@ -177,12 +177,12 @@ val CausalTombstoneCompactionGcTest by testSuite {
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-a",
+                    replicaId = ReplicaId("peer-a"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
                 val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-b",
+                    replicaId = ReplicaId("peer-b"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
@@ -331,17 +331,17 @@ val CausalTombstoneCompactionGcTest by testSuite {
             seq.compact(cut.stableCut, cut.frontierMax, delivered)
 
             // Save compacted sequence to DurableStore
-            seq.save(store, "doc-compact-1")
+            seq.save(store, DocId("doc-compact-1"))
 
             // Load back from DurableStore
-            val loaded = loadTextDocument(store, "doc-compact-1", "peer-b")
+            val loaded = loadTextDocument(store, DocId("doc-compact-1"), ReplicaId("peer-b"))
             assertNotNull(loaded)
             assertEquals("XXXXXXXXXX", loaded.currentView.text())
             assertEquals(10, loaded.currentView.length)
 
             // Save tree with multiple superseded moves
             val tree = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )
@@ -369,7 +369,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
             val loadedTree = ReplicatedTree.load(
                 store = store,
                 keyPrefix = "root-compact-1",
-                replicaId = "peer-b",
+                replicaId = ReplicaId("peer-b"),
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )
@@ -394,8 +394,8 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 val seqA = Text(replicaId = ReplicaId("peer-a"))
                 val seqB = Text(replicaId = ReplicaId("peer-b"))
 
-                val repA = DocumentReplicator("doc-depart-1", seqA, roomA, scope, config)
-                val repB = DocumentReplicator("doc-depart-1", seqB, roomB, scope, config)
+                val repA = DocumentReplicator(DocId("doc-depart-1"), seqA, roomA, scope, config)
+                val repB = DocumentReplicator(DocId("doc-depart-1"), seqB, roomB, scope, config)
 
                 wireFakeRooms(roomA, roomB, repA.channelId, scope)
 
@@ -443,7 +443,7 @@ val CausalTombstoneCompactionGcTest by testSuite {
                 val seqs = peers.map { Text(replicaId = ReplicaId(it)) }
                 val trees = peers.map {
                     ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                        replicaId = it,
+                        replicaId = ReplicaId(it),
                         kindSerializer = LavaNodeKind.serializer(),
                         metadataSerializer = LavaNodeMetadata.serializer(),
                     )

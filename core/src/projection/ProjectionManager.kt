@@ -43,8 +43,8 @@ public data class ProjectedDocMeta(
 public class ProjectionManager(
     public val store: DurableStore,
     public val driver: SqlDriver,
-    public val userId: String = "peer-default",
-    public val peerId: String = userId,
+    public val peerId: ReplicaId = ReplicaId("peer-default"),
+    public val userId: String = peerId.value,
     private val sqliteDispatcher: CoroutineDispatcher = defaultSqliteDispatcher,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -134,10 +134,10 @@ public class ProjectionManager(
 
         for (docId in allDocIds) {
             val mdldDoc =
-                loadMdLdDocument(store, docId.value, ReplicaId(peerId))
-                    ?: loadTextDocument(store, docId.value, peerId)?.let { textDoc ->
+                loadMdLdDocument(store, docId, peerId)
+                    ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
                         MDLDCodec.parse(
-                            replicaId = ReplicaId(peerId),
+                            replicaId = peerId,
                             mdldText = textDoc.currentView.text(),
                         )
                     }
@@ -246,10 +246,10 @@ public class ProjectionManager(
 
         for (docId in allDocIds) {
             val mdldDoc =
-                loadMdLdDocument(store, docId.value, ReplicaId(peerId))
-                    ?: loadTextDocument(store, docId.value, peerId)?.let { textDoc ->
+                loadMdLdDocument(store, docId, peerId)
+                    ?: loadTextDocument(store, docId, peerId)?.let { textDoc ->
                         MDLDCodec.parse(
-                            replicaId = ReplicaId(peerId),
+                            replicaId = peerId,
                             mdldText = textDoc.currentView.text(),
                         )
                     }

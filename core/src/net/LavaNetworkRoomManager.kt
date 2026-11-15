@@ -47,11 +47,9 @@ import us.tractat.kuilt.session.SeamRoomFactory
 @Inject
 public class LavaNetworkRoomManager(
     public val loom: Loom,
-    peerId: String = "peer-default",
+    public val peerId: ReplicaId = ReplicaId("peer-default"),
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : NetworkRoomManager, AutoCloseable {
-
-    public val peerId: ReplicaId = ReplicaId(peerId)
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutex = Mutex()

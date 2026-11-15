@@ -17,7 +17,7 @@ val LavaRendezvousTest by testSuite {
     testSuite("Root Invite URI formatting and parsing") {
         test("encodes and parses transport-agnostic id, name, and key with backward-compatible fallback for addr and peer") {
             val uri = LavaRendezvous.formatRootInviteUri(
-                rootId = "root-shared-1",
+                rootId = RootId("root-shared-1"),
                 rootName = "Team Engineering Vault",
                 roomKey = "deadbeef0123456789",
             )
@@ -46,7 +46,7 @@ val LavaRendezvousTest by testSuite {
         test("createExistingRendezvous creates LavaTag for transport-agnostic invites and WebSocketAdvertisement for legacy addr") {
             val invite = LavaRendezvous.parseRootInviteUri(
                 LavaRendezvous.formatRootInviteUri(
-                    rootId = "root-ws-test",
+                    rootId = RootId("root-ws-test"),
                     rootName = "WS Test",
                     roomKey = "room-secret-xyz",
                 )

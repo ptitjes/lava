@@ -12,6 +12,7 @@ import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -28,9 +29,9 @@ val SharedRootPolicyEpochRotationTest by testSuite {
         val storeAlice = InMemoryDurableStore()
         val storeBob = InMemoryDurableStore()
 
-        val wsOwner = TestLavaWorkspace(store = storeOwner, peerId = "peer-apollo-owner", loom = loomOwner)
-        val wsAlice = TestLavaWorkspace(store = storeAlice, peerId = "peer-apollo-alice", loom = loomAlice)
-        val wsBob = TestLavaWorkspace(store = storeBob, peerId = "peer-apollo-bob", loom = loomBob)
+        val wsOwner = TestLavaWorkspace(store = storeOwner, peerId = ReplicaId("peer-apollo-owner"), loom = loomOwner)
+        val wsAlice = TestLavaWorkspace(store = storeAlice, peerId = ReplicaId("peer-apollo-alice"), loom = loomAlice)
+        val wsBob = TestLavaWorkspace(store = storeBob, peerId = ReplicaId("peer-apollo-bob"), loom = loomBob)
 
         val idOwner = wsOwner.identityStore
         val idAlice = wsAlice.identityStore
@@ -55,19 +56,19 @@ val SharedRootPolicyEpochRotationTest by testSuite {
         try {
             // 1. Owner creates root and shares it
             treeOwner.createRoot("Project Apollo", rootId = RootId("root-apollo"))
-            val inviteUri = syncOwner.hostSharedRoot("root-apollo")
+            val inviteUri = syncOwner.hostSharedRoot(RootId("root-apollo"))
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
 
             // 2. Alice and Bob join via invite URI
             syncAlice.joinSharedRoot(parsedInvite)
             syncBob.joinSharedRoot(parsedInvite)
 
-            val treeFlowAlice = treeAlice.observeTree("root-apollo")
-            val treeFlowBob = treeBob.observeTree("root-apollo")
+            val treeFlowAlice = treeAlice.observeTree(RootId("root-apollo"))
+            val treeFlowBob = treeBob.observeTree(RootId("root-apollo"))
 
             // 3. Owner grants Editor role to Alice and Bob in access policy
-            accessOwner.grantAccess("root-apollo", identAlice.userId, AccessRole.Editor)
-            accessOwner.grantAccess("root-apollo", identBob.userId, AccessRole.Editor)
+            accessOwner.grantAccess(RootId("root-apollo"), identAlice.userId, AccessRole.Editor)
+            accessOwner.grantAccess(RootId("root-apollo"), identBob.userId, AccessRole.Editor)
 
             // Owner creates initial document
             treeOwner.createDocRef(RootId("root-apollo"), docId = DocId("doc-mission-1"), name = "MissionPlan.md")
@@ -76,19 +77,19 @@ val SharedRootPolicyEpochRotationTest by testSuite {
             withClue("Bob sees MissionPlan.md") { until(10.seconds) { treeFlowBob.value.any { it.name == "MissionPlan.md" } } }
 
             // 4. Owner revokes Bob -> increments key epoch to 2 and rotates roomKey
-            val ratchet = accessOwner.revokeAccess("root-apollo", identBob.userId)
+            val ratchet = accessOwner.revokeAccess(RootId("root-apollo"), identBob.userId)
             assertNotNull(ratchet)
             assertEquals(2L, ratchet.newEpoch)
             assertEquals(1L, ratchet.previousEpoch)
             assertEquals(identBob.userId, ratchet.revokedUserId)
 
-            val policyAfter = accessOwner.observePolicy("root-apollo").value
+            val policyAfter = accessOwner.observePolicy(RootId("root-apollo")).value
             assertEquals(2L, policyAfter.epoch)
 
             // Alice rotates epoch to 2 using the ratcheted key
-            val contentKeyEpoch2 = wsOwner.keyManagementService.getOrCreateRootContentKey("root-apollo", 2L)
-            val roomKeyEpoch2 = LavaRendezvous.deriveSharedRootRoomKey("root-apollo", contentKeyEpoch2, 2L)
-            syncAlice.rotateSharedRootEpoch("root-apollo", roomKeyEpoch2)
+            val contentKeyEpoch2 = wsOwner.keyManagementService.getOrCreateRootContentKey(RootId("root-apollo"), 2L)
+            val roomKeyEpoch2 = LavaRendezvous.deriveSharedRootRoomKey(RootId("root-apollo"), contentKeyEpoch2, 2L)
+            syncAlice.rotateSharedRootEpoch(RootId("root-apollo"), roomKeyEpoch2)
 
             withClue("Owner and Alice connected in epoch 2") {
                 until(10.seconds) {
@@ -106,15 +107,12 @@ val SharedRootPolicyEpochRotationTest by testSuite {
                 }
             }
 
-            // Bob must not see SecretLaunchCodes.md
+            // Bob does not receive SecretLaunchCodes.md because he is not in the new room
             assertFalse(treeFlowBob.value.any { it.name == "SecretLaunchCodes.md" })
         } finally {
-            syncBob.disconnectSharedRootRoom("root-apollo")
-            syncAlice.disconnectSharedRootRoom("root-apollo")
-            syncOwner.disconnectSharedRootRoom("root-apollo")
-            wsBob.close()
-            wsAlice.close()
             wsOwner.close()
+            wsAlice.close()
+            wsBob.close()
         }
     }
 }

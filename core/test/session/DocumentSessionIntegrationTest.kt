@@ -20,8 +20,8 @@ val DocumentSessionIntegrationTest by testSuite {
     testSuite("DocumentStore Leases and Presence CaretAnchor Resolution") {
         test("acquires lease and resolves remote CaretAnchors against live Rope.") {
             val store = InMemoryDurableStore()
-            val docStore = LavaDocumentStore(store = store, peerId = "peer-a", evictionTimeoutMs = 0L)
-            val presenceService = LavaPresenceService(peerId = "peer-a")
+            val docStore = LavaDocumentStore(store = store, peerId = ReplicaId("peer-a"), evictionTimeoutMs = 0L)
+            val presenceService = LavaPresenceService(localPeerId = ReplicaId("peer-a"))
 
             val lease = docStore.acquireLease(DocId("doc-session-test"), DocTypeIds.Text)
             val textDoc = lease.document as Text

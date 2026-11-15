@@ -1,144 +1,109 @@
 package io.github.ptitjes.lava.core
 
 import de.infix.testBalloon.framework.core.testSuite
+import io.github.ptitjes.lava.core.coalescing.framePaced
+import io.github.ptitjes.lava.core.editor.model.CaretAnchor
 import io.github.ptitjes.lava.core.presence.CollaboratorPalette
-import io.github.ptitjes.lava.core.presence.PresenceBadgeState
-import io.github.ptitjes.lava.core.presence.PresenceCaretMotion
-import io.github.ptitjes.lava.core.presence.PresenceLifecycleCalculator
-import io.github.ptitjes.lava.core.presence.PresenceLifecycleState
+import io.github.ptitjes.lava.core.presence.LavaPresenceService
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.sync.CursorPosition
+import io.github.ptitjes.lava.core.sync.PeerPresence
+import io.kotest.assertions.nondeterministic.until
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import us.tractat.kuilt.crdt.FugueId
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 val RemotePresenceLifecycleAndMotionTest by testSuite {
 
-    testSuite("Deterministic 12-Slot Perceptual Palette") {
-        test("maps peer ID hash deterministically to a slot between 0 and 11.") {
-            val peerA = "peer-alice-01"
-            val peerB = "peer-bob-02"
+    testSuite("CollaboratorPalette slot stability") {
+        test("maps peerIds deterministically to 0..11 slots.") {
+            val peerA = ReplicaId("peer-alpha")
+            val peerB = ReplicaId("peer-beta")
             val slotA1 = CollaboratorPalette.slotForPeer(peerA)
             val slotA2 = CollaboratorPalette.slotForPeer(peerA)
             val slotB = CollaboratorPalette.slotForPeer(peerB)
 
-            assertEquals(slotA1, slotA2)
-            assertTrue(slotA1 in 0..11)
-            assertTrue(slotB in 0..11)
-            assertEquals(12, CollaboratorPalette.SLOT_COUNT)
+            assertEquals(slotA1, slotA2, "Slot mapping must be strictly deterministic")
+            assertTrue(slotA1 in 0 until CollaboratorPalette.SLOT_COUNT)
+            assertTrue(slotB in 0 until CollaboratorPalette.SLOT_COUNT)
+
+            val hexA = CollaboratorPalette.hexColorForSlot(slotA1, isDark = true)
+            val hexB = CollaboratorPalette.hexColorForSlot(slotB, isDark = true)
+            assertTrue(hexA.startsWith("#"))
+            assertTrue(hexB.startsWith("#"))
         }
+    }
 
-        test("provides distinct dark and light theme colors for all 12 slots.") {
-            assertEquals(12, CollaboratorPalette.darkThemeHexColors.size)
-            assertEquals(12, CollaboratorPalette.lightThemeHexColors.size)
+    testSuite("Presence Frame Pacing (16ms throttle)") {
+        test("framePaced flow coalesces rapid high-frequency presence updates.") {
+            val upstream = MutableStateFlow<Map<ReplicaId, PeerPresence>>(emptyMap())
+            val pacedFlow = upstream.framePaced(frameDurationMs = 16L)
 
-            for (i in 0 until 12) {
-                val darkHex = CollaboratorPalette.hexColorForSlot(i, isDark = true)
-                val lightHex = CollaboratorPalette.hexColorForSlot(i, isDark = false)
-                assertTrue(darkHex.startsWith("#"))
-                assertTrue(lightHex.startsWith("#"))
+            val emitted = mutableListOf<Map<ReplicaId, PeerPresence>>()
+            val job = launch {
+                pacedFlow.collect { emitted.add(it) }
             }
+
+            // Emit 20 rapid presence updates within 10ms
+            for (i in 1..20) {
+                val p = PeerPresence(
+                    peerId = ReplicaId("peer-active"),
+                    cursor = CursorPosition(index = i),
+                    updatedAt = i.toLong(),
+                )
+                upstream.value = mapOf(ReplicaId("peer-active") to p)
+                delay(1.milliseconds)
+            }
+
+            until(2.seconds) { emitted.isNotEmpty() }
+            assertTrue(emitted.isNotEmpty())
+            assertTrue(emitted.size < 20, "Frame pacing must throttle 20 rapid emissions down to <20 frames")
+            assertEquals(20, emitted.last()[ReplicaId("peer-active")]?.cursor?.index)
+
+            job.cancel()
         }
     }
 
-    testSuite("Four-State Presence Lifecycle Machine") {
-        test("transitions through Active, Idle, Away, and Disconnected based on elapsed time.") {
-            val baseTime = 100_000L
+    testSuite("Presence Lifecycle in LavaPresenceService") {
+        test("tracks local carets and merges remote collaborator carets with CaretAnchors.") {
+            val service = LavaPresenceService(localPeerId = ReplicaId("peer-local"))
+            val docId = DocId("doc-motion-1")
+            val presenceFlow = service.observePresence(docId)
 
-            // Within 10s -> Active
-            val activeState = PresenceLifecycleCalculator.computeState(
-                lastActiveTimestamp = baseTime,
-                currentTimestamp = baseTime + 5_000L,
+            val localAnchor = CaretAnchor(entityId = FugueId(10L, ReplicaId("peer-local"), 1L))
+            service.updateLocalCaret(docId, offset = 10, anchor = localAnchor)
+
+            val localEntry = presenceFlow.value[ReplicaId("peer-local")]
+            assertNotNull(localEntry)
+            assertEquals(10, localEntry.cursor.index)
+            assertEquals(localAnchor, localEntry.cursor.anchor)
+
+            // Add remote presence
+            val remoteAnchor = CaretAnchor(entityId = FugueId(20L, ReplicaId("peer-remote"), 1L))
+            val remoteP = PeerPresence(
+                peerId = ReplicaId("peer-remote"),
+                cursor = CursorPosition(index = 20, anchor = remoteAnchor),
+                updatedAt = 500L,
             )
-            assertEquals(PresenceLifecycleState.Active, activeState)
-            assertEquals(1.0f, activeState.opacity)
+            service.updateRemotePresence(docId, remoteP)
 
-            // Exactly 10s -> Active
-            val boundaryActive = PresenceLifecycleCalculator.computeState(
-                lastActiveTimestamp = baseTime,
-                currentTimestamp = baseTime + 10_000L,
-            )
-            assertEquals(PresenceLifecycleState.Active, boundaryActive)
+            assertEquals(2, presenceFlow.value.size)
+            assertEquals(20, presenceFlow.value[ReplicaId("peer-remote")]?.cursor?.index)
 
-            // Between 10s and 60s -> Idle
-            val idleState = PresenceLifecycleCalculator.computeState(
-                lastActiveTimestamp = baseTime,
-                currentTimestamp = baseTime + 25_000L,
-            )
-            assertEquals(PresenceLifecycleState.Idle, idleState)
-            assertEquals(0.40f, idleState.opacity)
+            // Remove remote presence on peer departure
+            service.removePeerPresence(docId, ReplicaId("peer-remote"))
+            assertEquals(1, presenceFlow.value.size)
+            assertFalse(presenceFlow.value.containsKey(ReplicaId("peer-remote")))
 
-            // Greater than 60s -> Away
-            val awayState = PresenceLifecycleCalculator.computeState(
-                lastActiveTimestamp = baseTime,
-                currentTimestamp = baseTime + 65_000L,
-            )
-            assertEquals(PresenceLifecycleState.Away, awayState)
-            assertEquals(0.15f, awayState.opacity)
-
-            // Explicit departure -> Disconnected
-            val explicitLeave = PresenceLifecycleCalculator.computeState(
-                lastActiveTimestamp = baseTime,
-                currentTimestamp = baseTime + 1_000L,
-                isDeparted = true,
-            )
-            assertEquals(PresenceLifecycleState.Disconnected, explicitLeave)
-            assertEquals(0.0f, explicitLeave.opacity)
-        }
-    }
-
-    testSuite("Auto-Collapsing Name Badges") {
-        test("badge collapses after 2.5s of inactivity and re-expands on motion or hover.") {
-            val lastMovedTime = 10_000L
-
-            // Immediately after movement (1.0s) -> Expanded
-            val expanded = PresenceBadgeState.computeBadgeExpanded(
-                lastMotionTimestamp = lastMovedTime,
-                currentTimestamp = lastMovedTime + 1_000L,
-                isHovered = false,
-            )
-            assertTrue(expanded)
-
-            // After 2.5s (2500ms) -> Collapsed
-            val collapsed = PresenceBadgeState.computeBadgeExpanded(
-                lastMotionTimestamp = lastMovedTime,
-                currentTimestamp = lastMovedTime + 2_501L,
-                isHovered = false,
-            )
-            assertFalse(collapsed)
-
-            // Hovering forces expansion even after inactivity timeout
-            val hoveredExpanded = PresenceBadgeState.computeBadgeExpanded(
-                lastMotionTimestamp = lastMovedTime,
-                currentTimestamp = lastMovedTime + 5_000L,
-                isHovered = true,
-            )
-            assertTrue(hoveredExpanded)
-        }
-    }
-
-    testSuite("Spring Motion Interpolation & Coordinate Jump Cross-Fading") {
-        test("detects long coordinate jumps (> 500dp) for cross-fading vs smooth spring glide.") {
-            val startX = 50f
-            val startY = 100f
-
-            // Small movement (delta = 100) -> Glide mode
-            val smallMoveMode = PresenceCaretMotion.determineTransitionMode(
-                startX = startX,
-                startY = startY,
-                targetX = 150f,
-                targetY = 100f,
-            )
-            assertEquals(PresenceCaretMotion.TransitionMode.SpringGlide, smallMoveMode)
-
-            // Large coordinate jump (delta = 600 > 500 threshold) -> CrossFade mode
-            val largeJumpMode = PresenceCaretMotion.determineTransitionMode(
-                startX = startX,
-                startY = startY,
-                targetX = 650f,
-                targetY = 200f,
-            )
-            assertEquals(PresenceCaretMotion.TransitionMode.CrossFade, largeJumpMode)
-            assertEquals(500f, PresenceCaretMotion.JUMP_CROSS_FADE_THRESHOLD_DP)
-            assertEquals(150L, PresenceCaretMotion.CROSS_FADE_DURATION_MS)
+            service.close()
         }
     }
 }

@@ -14,6 +14,8 @@ import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.DocTypeId
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.ReplicaId
@@ -27,7 +29,7 @@ public data class PersistedDocumentSnapshot(
 
 /** Save [Text] document state, rendered text, and causal frontier to [DurableStore]. */
 @OptIn(ExperimentalSerializationApi::class)
-public suspend fun Text.save(store: DurableStore, docId: String): PersistedDocumentSnapshot {
+public suspend fun Text.save(store: DurableStore, docId: DocId): PersistedDocumentSnapshot {
     val contentKey = DurableStoreKeys.docContent(docId)
     val textKey = DurableStoreKeys.docText(docId)
     val frontierKey = DurableStoreKeys.docFrontier(docId)
@@ -47,7 +49,7 @@ public suspend fun Text.save(store: DurableStore, docId: String): PersistedDocum
 /** Load a [Text] document from [DurableStore], or return null if no content exists. */
 public suspend fun loadTextDocument(
     store: DurableStore,
-    docId: String,
+    docId: DocId,
     replicaId: ReplicaId,
 ): Text? {
     val contentKey = DurableStoreKeys.docContent(docId)
@@ -68,26 +70,14 @@ public suspend fun loadTextDocument(
     return null
 }
 
-public suspend fun loadTextDocument(
-    store: DurableStore,
-    docId: String,
-    replicaId: String,
-): Text? = loadTextDocument(store, docId, ReplicaId(replicaId))
-
 /** Load or create a [Text] document from [DurableStore]. */
 public suspend fun getOrLoadTextDocument(
     store: DurableStore,
-    docId: String,
+    docId: DocId,
     replicaId: ReplicaId,
 ): Text {
     return loadTextDocument(store, docId, replicaId) ?: Text(replicaId = replicaId)
 }
-
-public suspend fun getOrLoadTextDocument(
-    store: DurableStore,
-    docId: String,
-    replicaId: String,
-): Text = getOrLoadTextDocument(store, docId, ReplicaId(replicaId))
 
 /**
  * Save a Stage 2 [MdRichText] document's CRDT state (`content.crdt`), serialized Markdown
@@ -95,7 +85,7 @@ public suspend fun getOrLoadTextDocument(
  */
 public suspend fun MdRichText.saveMd(
     store: DurableStore,
-    docId: String,
+    docId: DocId,
 ): PersistedDocumentSnapshot {
     val bytes = RichTextCrdt.encode(currentState, MdBlock.serializer(), MdSpan.serializer())
     val mdText = MarkdownCodec.serialize(currentView)
@@ -112,7 +102,7 @@ public suspend fun MdRichText.saveMd(
  */
 public suspend fun loadMdDocument(
     store: DurableStore,
-    docId: String,
+    docId: DocId,
     replicaId: ReplicaId,
 ): MdRichText? {
     val bytes = store.read(DurableStoreKeys.docContent(docId))
@@ -151,15 +141,9 @@ public suspend fun loadMdDocument(
 
 public suspend fun getOrLoadMdDocument(
     store: DurableStore,
-    docId: String,
+    docId: DocId,
     replicaId: ReplicaId,
 ): MdRichText = loadMdDocument(store, docId, replicaId) ?: MdRichText(replicaId = replicaId)
-
-public suspend fun getOrLoadMdDocument(
-    store: DurableStore,
-    docId: String,
-    replicaId: String,
-): MdRichText = getOrLoadMdDocument(store, docId, ReplicaId(replicaId))
 
 /**
  * Save a Stage 3 [MdLdRichText] document's CRDT state (`content.crdt`), serialized MD-LD
@@ -167,7 +151,7 @@ public suspend fun getOrLoadMdDocument(
  */
 public suspend fun MdLdRichText.saveMdLd(
     store: DurableStore,
-    docId: String,
+    docId: DocId,
 ): PersistedDocumentSnapshot {
     val bytes = RichTextCrdt.encode(currentState, MdLdBlock.serializer(), MdLdSpan.serializer())
     val mdldText = MDLDCodec.serialize(currentView)
@@ -187,7 +171,7 @@ public suspend fun MdLdRichText.saveMdLd(
  */
 public suspend fun loadMdLdDocument(
     store: DurableStore,
-    docId: String,
+    docId: DocId,
     replicaId: ReplicaId,
 ): MdLdRichText? {
     val bytes = store.read(DurableStoreKeys.docContent(docId))
@@ -226,15 +210,9 @@ public suspend fun loadMdLdDocument(
 
 public suspend fun getOrLoadMdLdDocument(
     store: DurableStore,
-    docId: String,
+    docId: DocId,
     replicaId: ReplicaId,
 ): MdLdRichText = loadMdLdDocument(store, docId, replicaId) ?: MdLdRichText(replicaId = replicaId)
-
-public suspend fun getOrLoadMdLdDocument(
-    store: DurableStore,
-    docId: String,
-    replicaId: String,
-): MdLdRichText = getOrLoadMdLdDocument(store, docId, ReplicaId(replicaId))
 
 /**
  * Load any document from [store] according to its [docTypeId] (`lava:type:text`,
@@ -242,32 +220,32 @@ public suspend fun getOrLoadMdLdDocument(
  */
 public suspend fun loadDocumentByType(
     store: DurableStore,
-    docId: String,
-    docTypeId: String,
-    replicaId: String,
+    docId: DocId,
+    docTypeId: DocTypeId,
+    replicaId: ReplicaId,
     registry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
 ): Document<*, *, *>? =
     registry
         .handlerFor(docTypeId)
         .loadDocument(
             store,
-            io.github.ptitjes.lava.core.repository.DocId(docId),
-            ReplicaId(replicaId),
+            docId,
+            replicaId,
         )
 
 /** Save any prose [Document] to [store] according to its [docTypeId]. */
 @Suppress("UNCHECKED_CAST")
 public suspend fun saveDocumentByType(
     document: Document<*, *, *>,
-    docTypeId: String,
+    docTypeId: DocTypeId,
     store: DurableStore,
-    docId: String,
+    docId: DocId,
     registry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
 ): PersistedDocumentSnapshot {
     val handler = registry.handlerFor(docTypeId) as DocumentTypeHandler<Document<*, *, *>>
     return handler.saveDocument(
         store,
-        io.github.ptitjes.lava.core.repository.DocId(docId),
+        docId,
         document,
     )
 }

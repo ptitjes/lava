@@ -322,8 +322,7 @@ public class LavaSyncCoordinator(
                 }
             }
 
-            val contentKey =
-                keyManagementService.getOrCreateRootContentKey(rootId.value, event.newEpoch)
+            val contentKey = keyManagementService.getOrCreateRootContentKey(rootId, event.newEpoch)
             val newRoomKey =
                 LavaRendezvous.deriveSharedRootRoomKey(rootId, contentKey, event.newEpoch)
             rotateSharedRootEpoch(rootId, newRoomKey)
@@ -331,7 +330,7 @@ public class LavaSyncCoordinator(
     }
 
     override suspend fun hostSharedRoot(rootId: RootId, wsEndpoint: String): String {
-        val key = keyManagementService.getOrCreateRootContentKey(rootId.value, 1L)
+        val key = keyManagementService.getOrCreateRootContentKey(rootId, 1L)
         val roomKey = LavaRendezvous.deriveSharedRootRoomKey(rootId, key, 1L)
         rotateSharedRootEpoch(rootId, roomKey)
         treeStore.setRootShared(rootId, true)

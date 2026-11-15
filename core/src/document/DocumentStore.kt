@@ -13,11 +13,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.repository.DocumentState
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toDocTypeId
-import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.storage.DurableStore
-import kotlin.jvm.JvmName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -109,19 +105,22 @@ public interface DocumentStore : AutoCloseable {
      */
     public suspend fun flush(docId: DocId? = null) {}
 
-    /** Merge a remote binary state into [docId]. */
+    /**
+     * Merge remote binary CRDT patch or snapshot bytes into the canonical in-memory document and
+     * persist.
+     */
     public suspend fun mergeRemoteDocumentState(docId: DocId, remoteBytes: ByteArray): Boolean
 
-    /** Compact [docId]'s underlying CRDT state. */
+    /** Force a full causal compaction pass over [docId]. */
     public suspend fun compactDocument(docId: DocId, maxOpsThreshold: Int = 100): Boolean
 
-    /** Observe the high-level [DocumentState] for [docId]. */
+    /** Observe reactive [DocumentState] emissions for [docId]. */
     public fun observeDocument(docId: DocId, rootId: RootId? = null): Flow<DocumentState>
 
-    /** Insert text at [offset] into [docId]. */
+    /** Insert [text] at [offset] in [docId]. */
     public suspend fun insertText(docId: DocId, offset: Int, text: String, rootId: RootId? = null)
 
-    /** Delete [length] characters starting from [offset] in [docId]. */
+    /** Delete [length] characters starting at [offset] in [docId]. */
     public suspend fun deleteText(docId: DocId, offset: Int, length: Int, rootId: RootId? = null)
 
     /** Replace [length] characters at [offset] with [replacement] in [docId]. */
@@ -150,7 +149,7 @@ public interface DocumentStore : AutoCloseable {
 @ContributesBinding(AppScope::class, binding = binding<DocumentStore>())
 public class LavaDocumentStore(
     public val store: DurableStore,
-    public val peerId: String = "peer-default",
+    public val peerId: ReplicaId = ReplicaId("peer-default"),
     public val evictionTimeoutMs: Long = DEFAULT_EVICTION_TIMEOUT_MS,
     public val debounceTimeoutMs: Long = DEFAULT_DEBOUNCE_TIMEOUT_MS,
     private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
@@ -169,7 +168,7 @@ public class LavaDocumentStore(
     @Inject
     public constructor(
         store: DurableStore,
-        peerId: String,
+        peerId: ReplicaId,
         typeRegistry: DocumentTypeRegistry,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
@@ -183,7 +182,7 @@ public class LavaDocumentStore(
 
     public constructor(
         store: DurableStore,
-        peerId: String,
+        peerId: ReplicaId,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
@@ -283,7 +282,7 @@ public class LavaDocumentStore(
         val lease = acquireLease(docId)
         return try {
             val doc = lease.document
-            val cut = VersionVector(mapOf(ReplicaId(peerId) to doc.lamportClock))
+            val cut = VersionVector(mapOf(peerId to doc.lamportClock))
             val compacted = doc.compact(cut, cut, cut)
             if (compacted) {
                 persister.flush(docId, force = true)
@@ -407,230 +406,4 @@ public class LavaDocumentStore(
         leaseManager.close()
         persister.close()
     }
-
-    @JvmName("getOrCreateDocumentByStringMember")
-    public fun getOrCreateDocument(
-        docId: String,
-        docTypeId: String,
-    ): Document<*, *, *>? = getOrCreateDocument(docId.toDocId(), docTypeId.toDocTypeId())
-
-    @JvmName("acquireLeaseByStringMember")
-    public suspend fun acquireLease(
-        docId: String,
-        docTypeId: String? = null,
-    ): DocumentLease = acquireLease(docId.toDocId(), docTypeId?.toDocTypeId())
-
-    @JvmName("peekDocumentByStringMember")
-    public fun peekDocument(docId: String): Document<*, *, *>? = peekDocument(docId.toDocId())
-
-    @JvmName("peekDocTypeIdByStringMember")
-    public fun peekDocTypeId(docId: String): String? = peekDocTypeId(docId.toDocId())?.value
-
-    @JvmName("leaseCountByStringMember")
-    public fun leaseCount(docId: String): Int = leaseCount(docId.toDocId())
-
-    @JvmName("readDocumentTextByStringMember")
-    public suspend fun readDocumentText(docId: String): String = readDocumentText(docId.toDocId())
-
-    @JvmName("getDocTypeIdOrNullByStringMember")
-    public suspend fun getDocTypeIdOrNull(docId: String): String? =
-        getDocTypeIdOrNull(docId.toDocId())?.value
-
-    @JvmName("getDocTypeIdByStringMember")
-    public suspend fun getDocTypeId(docId: String): String = getDocTypeId(docId.toDocId()).value
-
-    @JvmName("setDocTypeIdByStringMember")
-    public suspend fun setDocTypeId(docId: String, docTypeId: String): Unit =
-        setDocTypeId(docId.toDocId(), docTypeId.toDocTypeId())
-
-    @JvmName("saveDocumentByStringMember")
-    public suspend fun saveDocument(docId: String): Unit = saveDocument(docId.toDocId())
-
-    @JvmName("flushStringMember")
-    public suspend fun flush(docId: String?): Unit = flush(docId?.toDocId())
-
-    @JvmName("mergeRemoteDocumentStateByStringMember")
-    public suspend fun mergeRemoteDocumentState(
-        docId: String,
-        remoteBytes: ByteArray,
-    ): Boolean = mergeRemoteDocumentState(docId.toDocId(), remoteBytes)
-
-    @JvmName("compactDocumentByStringMember")
-    public suspend fun compactDocument(
-        docId: String,
-        maxOpsThreshold: Int = 100,
-    ): Boolean = compactDocument(docId.toDocId(), maxOpsThreshold)
-
-    @JvmName("observeDocumentByStringMember")
-    public fun observeDocument(
-        docId: String,
-        rootId: String = "",
-    ): Flow<DocumentState> =
-        observeDocument(docId.toDocId(), if (rootId.isEmpty()) null else rootId.toRootId())
-
-    @JvmName("insertTextByStringMember")
-    public suspend fun insertText(
-        docId: String,
-        offset: Int,
-        text: String,
-        rootId: String = "",
-    ): Unit =
-        insertText(docId.toDocId(), offset, text, if (rootId.isEmpty()) null else rootId.toRootId())
-
-    @JvmName("deleteTextByStringMember")
-    public suspend fun deleteText(
-        docId: String,
-        offset: Int,
-        length: Int,
-        rootId: String = "",
-    ): Unit =
-        deleteText(
-            docId.toDocId(),
-            offset,
-            length,
-            if (rootId.isEmpty()) null else rootId.toRootId(),
-        )
-
-    @JvmName("replaceRangeByStringMember")
-    public suspend fun replaceRange(
-        docId: String,
-        offset: Int,
-        length: Int,
-        replacement: String,
-        rootId: String = "",
-    ): Unit =
-        replaceRange(
-            docId.toDocId(),
-            offset,
-            length,
-            replacement,
-            if (rootId.isEmpty()) null else rootId.toRootId(),
-        )
-
-    @JvmName("replaceTextByStringMember")
-    public suspend fun replaceText(
-        docId: String,
-        newText: String,
-        rootId: String = "",
-    ): Unit =
-        replaceText(docId.toDocId(), newText, if (rootId.isEmpty()) null else rootId.toRootId())
-
-    @JvmName("undoByStringMember")
-    public suspend fun undo(docId: String): Boolean = undo(docId.toDocId())
-
-    @JvmName("redoByStringMember")
-    public suspend fun redo(docId: String): Boolean = redo(docId.toDocId())
 }
-
-// --- DocumentStore String Bridges ---
-
-@JvmName("getOrCreateDocumentString")
-public fun DocumentStore.getOrCreateDocument(
-    docId: String,
-    docTypeId: String,
-): Document<*, *, *>? = getOrCreateDocument(docId.toDocId(), docTypeId.toDocTypeId())
-
-@JvmName("acquireLeaseString")
-public suspend fun DocumentStore.acquireLease(
-    docId: String,
-    docTypeId: String? = null,
-): DocumentLease = acquireLease(docId.toDocId(), docTypeId?.toDocTypeId())
-
-@JvmName("peekDocumentString")
-public fun DocumentStore.peekDocument(docId: String): Document<*, *, *>? =
-    peekDocument(docId.toDocId())
-
-@JvmName("peekDocTypeIdString")
-public fun DocumentStore.peekDocTypeId(docId: String): String? =
-    peekDocTypeId(docId.toDocId())?.value
-
-@JvmName("leaseCountString")
-public fun DocumentStore.leaseCount(docId: String): Int = leaseCount(docId.toDocId())
-
-@JvmName("readDocumentTextString")
-public suspend fun DocumentStore.readDocumentText(docId: String): String =
-    readDocumentText(docId.toDocId())
-
-@JvmName("getDocTypeIdOrNullString")
-public suspend fun DocumentStore.getDocTypeIdOrNull(docId: String): String? =
-    getDocTypeIdOrNull(docId.toDocId())?.value
-
-@JvmName("getDocTypeIdString")
-public suspend fun DocumentStore.getDocTypeId(docId: String): String =
-    getDocTypeId(docId.toDocId()).value
-
-@JvmName("setDocTypeIdString")
-public suspend fun DocumentStore.setDocTypeId(docId: String, docTypeId: String): Unit =
-    setDocTypeId(docId.toDocId(), docTypeId.toDocTypeId())
-
-@JvmName("saveDocumentString")
-public suspend fun DocumentStore.saveDocument(docId: String): Unit = saveDocument(docId.toDocId())
-
-@JvmName("flushString")
-public suspend fun DocumentStore.flush(docId: String?): Unit = flush(docId?.toDocId())
-
-@JvmName("mergeRemoteDocumentStateString")
-public suspend fun DocumentStore.mergeRemoteDocumentState(
-    docId: String,
-    remoteBytes: ByteArray,
-): Boolean = mergeRemoteDocumentState(docId.toDocId(), remoteBytes)
-
-@JvmName("compactDocumentString")
-public suspend fun DocumentStore.compactDocument(
-    docId: String,
-    maxOpsThreshold: Int = 100,
-): Boolean = compactDocument(docId.toDocId(), maxOpsThreshold)
-
-@JvmName("observeDocumentString")
-public fun DocumentStore.observeDocument(
-    docId: String,
-    rootId: String = "",
-): Flow<DocumentState> =
-    observeDocument(docId.toDocId(), if (rootId.isEmpty()) null else rootId.toRootId())
-
-@JvmName("insertTextString")
-public suspend fun DocumentStore.insertText(
-    docId: String,
-    offset: Int,
-    text: String,
-    rootId: String = "",
-): Unit =
-    insertText(docId.toDocId(), offset, text, if (rootId.isEmpty()) null else rootId.toRootId())
-
-@JvmName("deleteTextString")
-public suspend fun DocumentStore.deleteText(
-    docId: String,
-    offset: Int,
-    length: Int,
-    rootId: String = "",
-): Unit =
-    deleteText(docId.toDocId(), offset, length, if (rootId.isEmpty()) null else rootId.toRootId())
-
-@JvmName("replaceRangeString")
-public suspend fun DocumentStore.replaceRange(
-    docId: String,
-    offset: Int,
-    length: Int,
-    replacement: String,
-    rootId: String = "",
-): Unit =
-    replaceRange(
-        docId.toDocId(),
-        offset,
-        length,
-        replacement,
-        if (rootId.isEmpty()) null else rootId.toRootId(),
-    )
-
-@JvmName("replaceTextString")
-public suspend fun DocumentStore.replaceText(
-    docId: String,
-    newText: String,
-    rootId: String = "",
-): Unit = replaceText(docId.toDocId(), newText, if (rootId.isEmpty()) null else rootId.toRootId())
-
-@JvmName("undoString")
-public suspend fun DocumentStore.undo(docId: String): Boolean = undo(docId.toDocId())
-
-@JvmName("redoString")
-public suspend fun DocumentStore.redo(docId: String): Boolean = redo(docId.toDocId())

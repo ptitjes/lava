@@ -14,6 +14,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.tree.LavaNodeKind
 import io.github.ptitjes.lava.core.tree.LavaNodeMetadata
 import io.github.ptitjes.lava.core.tree.ReplicatedTree
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -23,17 +24,17 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
         test("concurrent mutations across tree hierarchy, metadata, and rich text spans converge without data loss.") {
             // Peers A, B, and C
             val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )
             val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                replicaId = "peer-b",
+                replicaId = ReplicaId("peer-b"),
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )
             val treeC = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                replicaId = "peer-c",
+                replicaId = ReplicaId("peer-c"),
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )
@@ -76,15 +77,15 @@ val MultiPeerQuiltedConvergenceTest by testSuite {
 
             // 3. Concurrent rich text document operations on doc-1:
             val richTextA = RichText<MdBlock, MdLdPayload>(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 defaultBlockAttributes = MdBlock.DEFAULT,
             )
             val richTextB = RichText<MdBlock, MdLdPayload>(
-                replicaId = "peer-b",
+                replicaId = ReplicaId("peer-b"),
                 defaultBlockAttributes = MdBlock.DEFAULT,
             )
             val richTextC = RichText<MdBlock, MdLdPayload>(
-                replicaId = "peer-c",
+                replicaId = ReplicaId("peer-c"),
                 defaultBlockAttributes = MdBlock.DEFAULT,
             )
 

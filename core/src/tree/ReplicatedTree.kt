@@ -19,14 +19,14 @@ import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.crdt.VersionVector
 
 public class ReplicatedTree<K, M>(
-    public val replicaId: String,
+    public val replicaId: ReplicaId,
     private val kindSerializer: KSerializer<K>,
     private val metadataSerializer: KSerializer<M>,
     initialState: TreeState<K, M> = TreeState.empty(),
     initialLamportClock: Long = 0L,
 ) {
     public constructor(
-        replicaId: String,
+        replicaId: ReplicaId,
         kindSerializer: KSerializer<K>,
         metadataSerializer: KSerializer<M>,
         initialTree: MovableTree<K>,
@@ -82,15 +82,13 @@ public class ReplicatedTree<K, M>(
     public var lamportClock: Long = initialLamportClock
         private set
 
-    private val kuiltReplicaId: ReplicaId = ReplicaId(replicaId)
-
     public fun addNode(
         parent: String = ROOT_ID,
         kind: K,
         metadata: M,
     ): String {
         lamportClock++
-        val result = state.addNode(kuiltReplicaId, lamportClock, parent, kind, metadata)
+        val result = state.addNode(replicaId, lamportClock, parent, kind, metadata)
         _stateFlow.value = result.state
         _patches.tryEmit(result.patch)
         _mutations.tryEmit(result.state)
@@ -102,7 +100,7 @@ public class ReplicatedTree<K, M>(
         newParent: String,
     ): Boolean {
         lamportClock++
-        val result = state.move(kuiltReplicaId, lamportClock, nodeId, newParent)
+        val result = state.move(replicaId, lamportClock, nodeId, newParent)
         if (result.value) {
             _stateFlow.value = result.state
             _patches.tryEmit(result.patch)
@@ -111,17 +109,23 @@ public class ReplicatedTree<K, M>(
         return result.value
     }
 
-    public fun updateMetadata(nodeId: String, metadata: M) {
+    public fun updateMetadata(
+        nodeId: String,
+        metadata: M,
+    ) {
         lamportClock++
-        val result = state.updateMetadata(kuiltReplicaId, lamportClock, nodeId, metadata)
+        val result = state.updateMetadata(replicaId, lamportClock, nodeId, metadata)
         _stateFlow.value = result.state
         _patches.tryEmit(result.patch)
         _mutations.tryEmit(result.state)
     }
 
-    public fun updateKind(nodeId: String, kind: K) {
+    public fun updateKind(
+        nodeId: String,
+        kind: K,
+    ) {
         lamportClock++
-        val result = state.updateKind(kuiltReplicaId, lamportClock, nodeId, kind)
+        val result = state.updateKind(replicaId, lamportClock, nodeId, kind)
         _stateFlow.value = result.state
         _patches.tryEmit(result.patch)
         _mutations.tryEmit(result.state)
@@ -129,7 +133,7 @@ public class ReplicatedTree<K, M>(
 
     public fun deleteNode(nodeId: String): Boolean {
         lamportClock++
-        val result = state.deleteNode(kuiltReplicaId, lamportClock, nodeId)
+        val result = state.deleteNode(replicaId, lamportClock, nodeId)
         if (result.value) {
             _stateFlow.value = result.state
             _patches.tryEmit(result.patch)
@@ -150,25 +154,36 @@ public class ReplicatedTree<K, M>(
 
     public fun allNodes(): Set<String> = state.allNodes()
 
-    /** Merge remote delta patch into this instance using semilattice composition. */
-    public fun applyPatch(patch: Patch<TreeState<K, M>>): Boolean {
-        return piece(patch.delta)
+    /**
+     * Apply a single delta [Patch] produced by a local mutation or received from a remote peer.
+     *
+     * @param patch the delta patch to apply
+     * @return true if the patch changed the state, false otherwise
+     */
+    public fun piece(patch: Patch<TreeState<K, M>>): Boolean {
+        val result = state.piece(patch.delta)
+        if (result != state) {
+            _stateFlow.value = result
+            _mutations.tryEmit(result)
+            return true
+        }
+        return false
     }
 
     /**
-     * Merge remote [TreeState] into this instance using semilattice composition.
+     * Merge remote [TreeState] into this instance.
      *
-     * @param other the remote composite tree state
+     * @param remoteState the remote tree state to merge
      * @return true if any changes were applied
      */
-    public fun piece(other: TreeState<K, M>): Boolean {
-        val merged = state.piece(other)
-        val changed = merged != state
-        if (changed) {
-            _stateFlow.value = merged
-            _mutations.tryEmit(merged)
+    public fun piece(remoteState: TreeState<K, M>): Boolean {
+        val result = state.piece(remoteState)
+        if (result != state) {
+            _stateFlow.value = result
+            _mutations.tryEmit(result)
+            return true
         }
-        return changed
+        return false
     }
 
     /**
@@ -243,7 +258,7 @@ public class ReplicatedTree<K, M>(
         public suspend fun <K, M> load(
             store: DurableStore,
             keyPrefix: String,
-            replicaId: String,
+            replicaId: ReplicaId,
             kindSerializer: KSerializer<K>,
             metadataSerializer: KSerializer<M>,
         ): ReplicatedTree<K, M>? {

@@ -51,11 +51,11 @@ val PlatformCompositeLoomTest by testSuite {
         val rootKeyA = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
         val rootKeyB = byteArrayOf(16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1)
 
-        val rootRoomKey1 = LavaRendezvous.deriveSharedRootRoomKey("root-1", rootKeyA, 1L)
-        val rootRoomKey1Again = LavaRendezvous.deriveSharedRootRoomKey("root-1", rootKeyA, 1L)
-        val rootRoomKeyEpoch2 = LavaRendezvous.deriveSharedRootRoomKey("root-1", rootKeyA, 2L)
-        val rootRoomKeyOtherRoot = LavaRendezvous.deriveSharedRootRoomKey("root-2", rootKeyA, 1L)
-        val rootRoomKeyOtherKey = LavaRendezvous.deriveSharedRootRoomKey("root-1", rootKeyB, 1L)
+        val rootRoomKey1 = LavaRendezvous.deriveSharedRootRoomKey(RootId("root-1"), rootKeyA, 1L)
+        val rootRoomKey1Again = LavaRendezvous.deriveSharedRootRoomKey(RootId("root-1"), rootKeyA, 1L)
+        val rootRoomKeyEpoch2 = LavaRendezvous.deriveSharedRootRoomKey(RootId("root-1"), rootKeyA, 2L)
+        val rootRoomKeyOtherRoot = LavaRendezvous.deriveSharedRootRoomKey(RootId("root-2"), rootKeyA, 1L)
+        val rootRoomKeyOtherKey = LavaRendezvous.deriveSharedRootRoomKey(RootId("root-1"), rootKeyB, 1L)
 
         assertEquals(rootRoomKey1, rootRoomKey1Again)
         assertNotEquals(rootRoomKey1, rootRoomKeyEpoch2, "Advancing key epoch must rotate roomKey bearer secret")
@@ -66,8 +66,8 @@ val PlatformCompositeLoomTest by testSuite {
         val pairingTag = LavaRendezvous.createPairingTag("PairSession", "peer-joiner", token1)
         assertEquals(pairingPattern.roomKey, pairingTag.roomKey, "Pairing pattern and tag must carry matching roomKey")
 
-        val sharedPattern = LavaRendezvous.createSharedRootPattern("SyncSession", "root-1", rootKeyA, 1L)
-        val sharedTag = LavaRendezvous.createSharedRootTag("SyncSession", "peer-joiner", "root-1", rootKeyA, 1L)
+        val sharedPattern = LavaRendezvous.createSharedRootPattern("SyncSession", RootId("root-1"), rootKeyA, 1L)
+        val sharedTag = LavaRendezvous.createSharedRootTag("SyncSession", "peer-joiner", RootId("root-1"), rootKeyA, 1L)
         assertEquals(sharedPattern.roomKey, sharedTag.roomKey, "Shared root pattern and tag must carry matching roomKey")
     }
 
@@ -439,7 +439,7 @@ val PlatformCompositeLoomTest by testSuite {
             )
 
             // 2. Host shares the Root via SyncCoordinator.hostSharedRoot
-            val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId.value)
+            val inviteUri = graphHost.syncCoordinator.hostSharedRoot(hostRoot.rootId)
             val parsedInvite = requireNotNull(LavaRendezvous.parseRootInviteUri(inviteUri))
             assertEquals(RootId("root-team-e2e"), parsedInvite.rootId)
             assertTrue(parsedInvite.roomKey.isNotBlank())
@@ -465,8 +465,8 @@ val PlatformCompositeLoomTest by testSuite {
             val joinerDocJob = graphJoiner.projectionPipeline.scope.launch {
                 graphJoiner.documentStore.observeDocument(DocId("doc-collab-1"), hostRoot.rootId).collect { joinerDocStateFlow.value = it }
             }
-            val hostPresenceFlow = graphHost.presenceService.observePresenceState("doc-collab-1")
-            val joinerPresenceFlow = graphJoiner.presenceService.observePresenceState("doc-collab-1")
+            val hostPresenceFlow = graphHost.presenceService.observePresenceState(DocId("doc-collab-1"))
+            val joinerPresenceFlow = graphJoiner.presenceService.observePresenceState(DocId("doc-collab-1"))
 
             withClue("Step 5 Joiner text == Hello") {
                 until(15.seconds) {
@@ -482,7 +482,7 @@ val PlatformCompositeLoomTest by testSuite {
                 rootId = hostRoot.rootId,
             )
             graphJoiner.presenceService.updateLocalCaret(
-                docId = "doc-collab-1",
+                docId = DocId("doc-collab-1"),
                 offset = 11,
                 selectionStart = 6,
                 selectionEnd = 11,
@@ -518,7 +518,7 @@ val PlatformCompositeLoomTest by testSuite {
 
             // 7. Host updates its local caret; Joiner observes Host's remote caret
             graphHost.presenceService.updateLocalCaret(
-                docId = "doc-collab-1",
+                docId = DocId("doc-collab-1"),
                 offset = 5,
             )
             withClue("Step 7 Joiner observes Host caret") {

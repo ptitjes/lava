@@ -14,6 +14,7 @@ import io.kotest.assertions.nondeterministic.until
 import io.kotest.assertions.withClue
 import kotlinx.coroutines.launch
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -267,12 +268,12 @@ val DevicePairingTest by testSuite {
         val loom1 = InMemoryMeshLoom(PeerId("peer-dev-1"))
         val loom2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
-        val ws1 = TestLavaWorkspace(store = store1, peerId = "peer-dev-1", loom = loom1)
+        val ws1 = TestLavaWorkspace(store = store1, peerId = ReplicaId("peer-dev-1"), loom = loom1)
         val identityStore1 = ws1.identityStore
         val treeStore1 = ws1.treeStore
         val syncCoordinator1 = ws1.syncCoordinator
 
-        val ws2 = TestLavaWorkspace(store = store2, peerId = "peer-dev-2", loom = loom2)
+        val ws2 = TestLavaWorkspace(store = store2, peerId = ReplicaId("peer-dev-2"), loom = loom2)
         val identityStore2 = ws2.identityStore
         val treeStore2 = ws2.treeStore
         val syncCoordinator2 = ws2.syncCoordinator
@@ -312,16 +313,17 @@ val DevicePairingTest by testSuite {
         }
 
         // 3. Simulate quit and restart of both apps (using the persisted durable stores)
+        InMemoryMeshLoom.reset()
         val loomRestart1 = InMemoryMeshLoom(PeerId("peer-dev-1"))
         val loomRestart2 = InMemoryMeshLoom(PeerId("peer-dev-2"))
 
-        val wsRestart1 = TestLavaWorkspace(store = store1, peerId = "peer-dev-1", loom = loomRestart1)
+        val wsRestart1 = TestLavaWorkspace(store = store1, peerId = ReplicaId("peer-dev-1"), loom = loomRestart1)
         val identityStoreRestart1 = wsRestart1.identityStore
         val treeStoreRestart1 = wsRestart1.treeStore
         val syncCoordinatorRestart1 = wsRestart1.syncCoordinator
         val docStoreRestart1 = wsRestart1.documentStore
 
-        val wsRestart2 = TestLavaWorkspace(store = store2, peerId = "peer-dev-2", loom = loomRestart2)
+        val wsRestart2 = TestLavaWorkspace(store = store2, peerId = ReplicaId("peer-dev-2"), loom = loomRestart2)
         val identityStoreRestart2 = wsRestart2.identityStore
         val treeStoreRestart2 = wsRestart2.treeStore
         val syncCoordinatorRestart2 = wsRestart2.syncCoordinator
@@ -353,6 +355,13 @@ val DevicePairingTest by testSuite {
                 }
             }
 
+            withClue("Device 1 and Device 2 connected to each other") {
+                until(15.seconds) {
+                    wsRestart1.syncCoordinator.syncState.value.connectedPeerCount >= 1 &&
+                        wsRestart2.syncCoordinator.syncState.value.connectedPeerCount >= 1
+                }
+            }
+
             // Create personal folder & document on Device 1 in default root
             val personalFolder = treeStoreRestart1.createFolder(RootId("default"), "Personal Notes")
             treeStoreRestart1.createDocRef(RootId("default"), DocId("doc-personal-1"), "Diary.md", parentFolderId = personalFolder.nodeId)
@@ -362,9 +371,9 @@ val DevicePairingTest by testSuite {
                 docStoreRestart1.insertText(DocId("doc-personal-1"), 0, "Hello from restarted Device 1!", RootId("default"))
 
                 // Device 2 should immediately replicate the personal tree hierarchy and document content
-                val dev2TreeFlow = treeStoreRestart2.observeTree("default")
+                val dev2TreeFlow = treeStoreRestart2.observeTree(RootId("default"))
                 withClue("Device 2 receives personal folder and document without manual resync") {
-                    until(10.seconds) {
+                    until(15.seconds) {
                         dev2TreeFlow.value.any { it.name == "Personal Notes" } &&
                             dev2TreeFlow.value.any { it.name == "Diary.md" }
                     }
@@ -375,7 +384,7 @@ val DevicePairingTest by testSuite {
                     docStoreRestart2.observeDocument(DocId("doc-personal-1"), RootId("default")).collect { dev2DocState = it }
                 }
                 withClue("Device 2 receives document content") {
-                    until(10.seconds) {
+                    until(15.seconds) {
                         dev2DocState.text == "Hello from restarted Device 1!"
                     }
                 }

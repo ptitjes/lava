@@ -6,12 +6,9 @@ import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.repository.RootId
-import io.github.ptitjes.lava.core.repository.toDocId
-import io.github.ptitjes.lava.core.repository.toDocTypeId
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.DurableStoreKeys
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.jvm.JvmName
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -145,22 +142,6 @@ internal constructor(
         }
     }
 
-    @JvmName("createDocRefByString")
-    public suspend fun createDocRef(
-        name: String,
-        docId: String,
-        docTypeId: String = DocTypeIds.MARKDOWN_LD,
-        parentFolderId: String? = null,
-        sortOrder: Double = 0.0,
-    ): LavaTreeNode.DocRefNode =
-        createDocRef(
-            name = name,
-            docId = docId.toDocId(),
-            docTypeId = docTypeId.toDocTypeId(),
-            parentFolderId = parentFolderId,
-            sortOrder = sortOrder,
-        )
-
     public suspend fun createDocAlias(
         name: String,
         docId: DocId,
@@ -184,22 +165,6 @@ internal constructor(
             )
         }
     }
-
-    @JvmName("createDocAliasByString")
-    public suspend fun createDocAlias(
-        name: String,
-        docId: String,
-        docTypeId: String = DocTypeIds.MARKDOWN_LD,
-        parentFolderId: String? = null,
-        sortOrder: Double = 0.0,
-    ): LavaTreeNode.DocAliasNode =
-        createDocAlias(
-            name = name,
-            docId = docId.toDocId(),
-            docTypeId = docTypeId.toDocTypeId(),
-            parentFolderId = parentFolderId,
-            sortOrder = sortOrder,
-        )
 
     public suspend fun moveNode(
         nodeId: String,
@@ -276,10 +241,6 @@ internal constructor(
         return false
     }
 
-    @JvmName("renameDocumentByString")
-    public suspend fun renameDocument(docId: String, newTitle: String): Boolean =
-        renameDocument(docId.toDocId(), newTitle)
-
     public suspend fun relinkAlias(
         nodeId: String,
         newDocId: DocId,
@@ -300,20 +261,6 @@ internal constructor(
             return true
         }
     }
-
-    @JvmName("relinkAliasByString")
-    public suspend fun relinkAlias(
-        nodeId: String,
-        newDocId: String,
-        newDocTypeId: String = DocTypeIds.MARKDOWN_LD,
-        newName: String? = null,
-    ): Boolean =
-        relinkAlias(
-            nodeId = nodeId,
-            newDocId = newDocId.toDocId(),
-            newDocTypeId = newDocTypeId.toDocTypeId(),
-            newName = newName,
-        )
 
     public suspend fun deleteNode(nodeId: String): Boolean {
         mutationMutex.withLock {
@@ -392,9 +339,6 @@ internal constructor(
         return null
     }
 
-    @JvmName("findDocNodeByString")
-    public fun findDocNode(docId: String): LavaTreeNode? = findDocNode(docId.toDocId())
-
     public fun docIds(): Set<DocId> {
         val result = mutableSetOf<DocId>()
         for (nodeId in tree.allNodes()) {
@@ -427,10 +371,6 @@ internal constructor(
         }
         return null
     }
-
-    @JvmName("resolveCanonicalUrlByString")
-    public fun resolveCanonicalUrl(docId: String): CanonicalUrlResolution? =
-        resolveCanonicalUrl(docId.toDocId())
 
     public fun resolvePathAlias(pathSegments: List<String>): PathAliasResolution? {
         if (pathSegments.isEmpty()) return null
@@ -519,7 +459,7 @@ internal constructor(
         tree.save(store, "roots/${rootId.value}")
         val manifestJson = json.encodeToString(RootManifest.serializer(), manifest)
         store.writeAtomically(
-            DurableStoreKeys.rootManifest(rootId.value),
+            DurableStoreKeys.rootManifest(rootId),
             manifestJson.encodeToByteArray(),
         )
     }

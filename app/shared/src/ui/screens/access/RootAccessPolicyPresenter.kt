@@ -72,14 +72,14 @@ public class RootAccessPolicyPresenter(
 
         val policy by
             accessPolicyStore
-                .observePolicy(screen.rootId)
+                .observePolicy(screen.rootId.toRootId())
                 .collectAsRetainedState(
                     RootAccessPolicyState(rootId = screen.rootId.toRootId()),
                 )
 
         LaunchedEffect(screen.rootId, policy.epoch) {
             val uri =
-                accessPolicyStore.getRootInviteUri(screen.rootId)
+                accessPolicyStore.getRootInviteUri(screen.rootId.toRootId())
                     ?: "lava:root?id=${screen.rootId}&name=SharedRoot&addr=ws://127.0.0.1:8080&key=defaultKey"
             inviteUri = uri
         }
@@ -121,7 +121,11 @@ public class RootAccessPolicyPresenter(
                 when (event) {
                     is RootAccessPolicyScreen.Event.GrantRole -> {
                         scope.launch {
-                            accessPolicyStore.grantAccess(screen.rootId, event.userId, event.role)
+                            accessPolicyStore.grantAccess(
+                                screen.rootId.toRootId(),
+                                event.userId,
+                                event.role,
+                            )
                         }
                         if (activeDialog is RootAccessPolicyScreen.Dialog.AddMember) {
                             activeDialog = null
@@ -129,7 +133,11 @@ public class RootAccessPolicyPresenter(
                     }
                     is RootAccessPolicyScreen.Event.AddMember -> {
                         scope.launch {
-                            accessPolicyStore.grantAccess(screen.rootId, event.userId, event.role)
+                            accessPolicyStore.grantAccess(
+                                screen.rootId.toRootId(),
+                                event.userId,
+                                event.role,
+                            )
                         }
                         if (activeDialog is RootAccessPolicyScreen.Dialog.AddMember) {
                             activeDialog = null
@@ -180,7 +188,10 @@ public class RootAccessPolicyPresenter(
                         scope.launch {
                             try {
                                 val ratchet =
-                                    accessPolicyStore.revokeAccess(screen.rootId, event.userId)
+                                    accessPolicyStore.revokeAccess(
+                                        screen.rootId.toRootId(),
+                                        event.userId,
+                                    )
                                 if (ratchet != null) {
                                     rotationFeedback =
                                         RootAccessPolicyScreen.EpochRotationFeedback(ratchet)

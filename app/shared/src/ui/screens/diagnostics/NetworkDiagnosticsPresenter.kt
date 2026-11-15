@@ -14,6 +14,7 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import io.github.ptitjes.lava.core.repository.NetworkSyncState
 import io.github.ptitjes.lava.core.repository.ProjectionPipeline
+import io.github.ptitjes.lava.core.repository.toRootId
 import io.github.ptitjes.lava.core.sync.NetworkDiagnosticsService
 import io.github.ptitjes.lava.core.util.runSuspendCatching
 import io.github.ptitjes.lava.ui.utils.rememberStableCoroutineScope
@@ -91,7 +92,7 @@ public class NetworkDiagnosticsPresenter(
                             inFlightStatus = NetworkDiagnosticsScreen.MaintenanceStatus.Resyncing,
                             failurePrefix = "Resync failed",
                         ) {
-                            diagnosticsService.forceResync(event.rootId)
+                            diagnosticsService.forceResync(event.rootId.toRootId())
                             "Anti-entropy resync completed successfully for ${event.rootId}"
                         }
                     }

@@ -47,7 +47,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         store: DurableStore,
         docId: DocId,
         replicaId: ReplicaId,
-    ): MdLdRichText? = loadMdLdDocument(store, docId.value, replicaId)
+    ): MdLdRichText? = loadMdLdDocument(store, docId, replicaId)
 
     override fun mergeLoadedState(target: MdLdRichText, source: MdLdRichText) {
         target.piece(source.currentState)
@@ -57,7 +57,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         store: DurableStore,
         docId: DocId,
         document: MdLdRichText,
-    ): PersistedDocumentSnapshot = document.saveMdLd(store, docId.value)
+    ): PersistedDocumentSnapshot = document.saveMdLd(store, docId)
 
     override fun serializeToText(document: MdLdRichText): String =
         MDLDCodec.serialize(document.currentView)
@@ -130,7 +130,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         scope: CoroutineScope,
     ): DocumentReplicator<*> =
         DocumentReplicator.forRichText(
-            docId = docId.value,
+            docId = docId,
             richText = document,
             room = room,
             blockSerializer = MdLdBlock.serializer(),
@@ -155,7 +155,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         docId: DocId,
         text: String,
         eventQuads: List<Quad>,
-        peerId: String,
+        peerId: ReplicaId?,
     ): DocumentProjectionData {
         if (eventQuads.isNotEmpty()) {
             val firstSubj = eventQuads.firstOrNull()?.subject
@@ -167,7 +167,7 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
                 primaryType = firstType,
             )
         } else {
-            val parsed = MDLDCodec.parse(peerId.ifBlank { "peer-default" }, text)
+            val parsed = MDLDCodec.parse(peerId ?: ReplicaId("peer-default"), text)
             val rope = parsed.currentView
             val qs = QuadExtractor.extractQuads(rope, docId.value)
             val meta = extractPrimaryMetadataFromRope(rope)

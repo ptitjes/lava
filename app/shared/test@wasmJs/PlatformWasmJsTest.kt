@@ -65,8 +65,8 @@ val PlatformWasmJsTest by testSuite {
             val joinerDocJob = graphJoiner.projectionPipeline.scope.launch {
                 graphJoiner.documentStore.observeDocument(DocId("doc-collab-1"), hostRoot.rootId).collect { joinerDocState = it }
             }
-            val hostPresenceFlow = graphHost.presenceService.observePresenceState("doc-collab-1")
-            val joinerPresenceFlow = graphJoiner.presenceService.observePresenceState("doc-collab-1")
+            val hostPresenceFlow = graphHost.presenceService.observePresenceState(DocId("doc-collab-1"))
+            val joinerPresenceFlow = graphJoiner.presenceService.observePresenceState(DocId("doc-collab-1"))
 
             withClue("Step 5 Joiner text == Hello") {
                 until(15.seconds) {
@@ -82,7 +82,7 @@ val PlatformWasmJsTest by testSuite {
                 rootId = hostRoot.rootId,
             )
             graphJoiner.presenceService.updateLocalCaret(
-                docId = "doc-collab-1",
+                docId = DocId("doc-collab-1"),
                 offset = 11,
                 selectionStart = 6,
                 selectionEnd = 11,
@@ -118,7 +118,7 @@ val PlatformWasmJsTest by testSuite {
 
             // 7. Host updates its local caret; Joiner observes Host's remote caret
             graphHost.presenceService.updateLocalCaret(
-                docId = "doc-collab-1",
+                docId = DocId("doc-collab-1"),
                 offset = 5,
             )
             withClue("Step 7 Joiner observes Host caret") {

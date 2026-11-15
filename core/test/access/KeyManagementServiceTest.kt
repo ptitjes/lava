@@ -3,6 +3,7 @@ package io.github.ptitjes.lava.core.access
 import de.infix.testBalloon.framework.core.testSuite
 import io.github.ptitjes.lava.core.identity.DeviceKeyPair
 import io.github.ptitjes.lava.core.identity.LavaIdentityStore
+import io.github.ptitjes.lava.core.repository.RootId
 import io.github.ptitjes.lava.core.storage.InMemoryDurableStore
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.assertEquals
@@ -16,7 +17,7 @@ val KeyManagementServiceTest by testSuite {
             val identityStore = LavaIdentityStore(store, Dispatchers.Default)
             val kms = LavaKeyManagementService(store, identityStore, Dispatchers.Default)
 
-            val rootId = "root-test-kms"
+            val rootId = RootId("root-test-kms")
             val keyEpoch1 = kms.generateAndStoreRootContentKey(rootId, epoch = 1L)
             assertEquals(32, keyEpoch1.size)
 

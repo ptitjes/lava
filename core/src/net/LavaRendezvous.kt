@@ -50,12 +50,6 @@ public object LavaRendezvous {
         return sha256(input).toHexString()
     }
 
-    public suspend fun deriveSharedRootRoomKey(
-        rootId: String,
-        contentKey: ByteArray,
-        keyEpoch: Long,
-    ): String = deriveSharedRootRoomKey(rootId.toRootId(), contentKey, keyEpoch)
-
     public suspend fun createPairingPattern(
         sessionName: String,
         rendezvousToken: String,
@@ -94,15 +88,6 @@ public object LavaRendezvous {
         )
     }
 
-    public suspend fun createSharedRootPattern(
-        sessionName: String,
-        rootId: String,
-        contentKey: ByteArray,
-        keyEpoch: Long,
-        maxPeers: Int = 8,
-    ): Pattern =
-        createSharedRootPattern(sessionName, rootId.toRootId(), contentKey, keyEpoch, maxPeers)
-
     public suspend fun createSharedRootTag(
         sessionName: String,
         peerKey: String,
@@ -116,14 +101,6 @@ public object LavaRendezvous {
             roomKey = deriveSharedRootRoomKey(rootId, contentKey, keyEpoch),
         )
     }
-
-    public suspend fun createSharedRootTag(
-        sessionName: String,
-        peerKey: String,
-        rootId: String,
-        contentKey: ByteArray,
-        keyEpoch: Long,
-    ): Tag = createSharedRootTag(sessionName, peerKey, rootId.toRootId(), contentKey, keyEpoch)
 
     public fun formatPairingUri(
         rendezvousToken: String,
@@ -183,12 +160,6 @@ public object LavaRendezvous {
             roomKey = roomKey,
         )
 
-    public fun generateRootInviteUri(
-        rootId: String,
-        name: String,
-        roomKey: String,
-    ): String = generateRootInviteUri(rootId.toRootId(), name, roomKey)
-
     public fun formatRootInviteUri(
         rootId: RootId,
         rootName: String,
@@ -200,13 +171,6 @@ public object LavaRendezvous {
         return if (!wsEndpoint.isNullOrBlank()) "$base&addr=${wsEndpoint.replace(" ", "%20")}"
         else base
     }
-
-    public fun formatRootInviteUri(
-        rootId: String,
-        rootName: String,
-        roomKey: String,
-        wsEndpoint: String? = null,
-    ): String = formatRootInviteUri(rootId.toRootId(), rootName, roomKey, wsEndpoint)
 
     public fun parseRootInviteUri(uriOrText: String): RootInviteState? {
         val trimmed = uriOrText.trim()
@@ -270,19 +234,6 @@ public object LavaRendezvous {
             )
         }
     }
-
-    public fun createExistingRendezvous(
-        rootId: String,
-        wsEndpoint: String?,
-        roomKey: String,
-        hostPeerId: String? = null,
-    ): Rendezvous.Existing =
-        createExistingRendezvous(
-            rootId = rootId.toRootId(),
-            wsEndpoint = wsEndpoint,
-            roomKey = roomKey,
-            hostPeerId = hostPeerId?.let { ReplicaId(it) },
-        )
 
     /** Create a [Rendezvous.Existing] directly from a parsed [RootInviteState]. */
     public fun createExistingRendezvous(invite: RootInviteState): Rendezvous.Existing =

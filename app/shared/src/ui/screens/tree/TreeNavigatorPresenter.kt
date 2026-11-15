@@ -105,7 +105,7 @@ public class TreeNavigatorPresenter(
         LaunchedEffect(roots) {
             val updatedExpanded = expandedNodeIds.toMutableSet()
             for (r in roots) {
-                val persisted = treeViewStateStore.getExpandedNodes(r.rootId.value)
+                val persisted = treeViewStateStore.getExpandedNodes(r.rootId)
                 updatedExpanded.add(r.rootId.value)
                 if (persisted.isNotEmpty()) {
                     updatedExpanded.addAll(persisted)
@@ -211,7 +211,7 @@ public class TreeNavigatorPresenter(
                         if (row != null) {
                             scope.launch {
                                 treeViewStateStore.setNodeExpanded(
-                                    row.rootId,
+                                    row.rootId.toRootId(),
                                     event.nodeId,
                                     isNowExpanded,
                                 )
@@ -241,7 +241,7 @@ public class TreeNavigatorPresenter(
                         selectionState.navigateRight(linearizedItems) { rootId, nodeId ->
                             expandedNodeIds = expandedNodeIds + nodeId
                             scope.launch {
-                                treeViewStateStore.setNodeExpanded(rootId, nodeId, true)
+                                treeViewStateStore.setNodeExpanded(rootId.toRootId(), nodeId, true)
                             }
                         }
                     }
@@ -249,7 +249,7 @@ public class TreeNavigatorPresenter(
                         selectionState.navigateLeft(linearizedItems) { rootId, nodeId ->
                             expandedNodeIds = expandedNodeIds - nodeId
                             scope.launch {
-                                treeViewStateStore.setNodeExpanded(rootId, nodeId, false)
+                                treeViewStateStore.setNodeExpanded(rootId.toRootId(), nodeId, false)
                             }
                         }
                     }
@@ -292,7 +292,7 @@ public class TreeNavigatorPresenter(
                                     else expandedNodeIds - row.id
                                 scope.launch {
                                     treeViewStateStore.setNodeExpanded(
-                                        row.rootId,
+                                        row.rootId.toRootId(),
                                         row.id,
                                         isNowExpanded,
                                     )
@@ -305,7 +305,7 @@ public class TreeNavigatorPresenter(
                                     else expandedNodeIds - row.id
                                 scope.launch {
                                     treeViewStateStore.setNodeExpanded(
-                                        row.rootId,
+                                        row.rootId.toRootId(),
                                         row.id,
                                         isNowExpanded,
                                     )

@@ -1,5 +1,7 @@
 package io.github.ptitjes.lava.core.storage
 
+import io.github.ptitjes.lava.core.repository.DocId
+import io.github.ptitjes.lava.core.repository.RootId
 import kotlin.jvm.JvmInline
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -19,30 +21,32 @@ public value class StoreKey(public val path: String) {
 public object DurableStoreKeys {
     public const val ROOT_SYNC_METADATA_PREFIX: String = "sync/roots/"
 
-    public fun rootManifest(rootId: String): StoreKey = StoreKey("roots/$rootId/manifest.json")
+    public fun rootManifest(rootId: RootId): StoreKey =
+        StoreKey("roots/${rootId.value}/manifest.json")
 
-    public fun rootTree(rootId: String): StoreKey = StoreKey("roots/$rootId/tree.crdt")
+    public fun rootTree(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/tree.crdt")
 
-    public fun rootNodeMeta(rootId: String): StoreKey = StoreKey("roots/$rootId/node-meta.crdt")
+    public fun rootNodeMeta(rootId: RootId): StoreKey =
+        StoreKey("roots/${rootId.value}/node-meta.crdt")
 
-    public fun rootKinds(rootId: String): StoreKey = StoreKey("roots/$rootId/kinds.json")
+    public fun rootKinds(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/kinds.json")
 
-    public fun rootClock(rootId: String): StoreKey = StoreKey("roots/$rootId/clock.meta")
+    public fun rootClock(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/clock.meta")
 
-    public fun rootPolicy(rootId: String): StoreKey = StoreKey("roots/$rootId/policy.crdt")
+    public fun rootPolicy(rootId: RootId): StoreKey = StoreKey("roots/${rootId.value}/policy.crdt")
 
-    public fun rootSyncMetadata(rootId: String): StoreKey =
-        StoreKey("${ROOT_SYNC_METADATA_PREFIX}$rootId.json")
+    public fun rootSyncMetadata(rootId: RootId): StoreKey =
+        StoreKey("${ROOT_SYNC_METADATA_PREFIX}${rootId.value}.json")
 
-    public fun rootContentKey(rootId: String): StoreKey = StoreKey("keys/roots/$rootId.bin")
+    public fun rootContentKey(rootId: RootId): StoreKey = StoreKey("keys/roots/${rootId.value}.bin")
 
-    public fun docContent(docId: String): StoreKey = StoreKey("docs/$docId/content.crdt")
+    public fun docContent(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/content.crdt")
 
-    public fun docText(docId: String): StoreKey = StoreKey("docs/$docId/content.txt")
+    public fun docText(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/content.txt")
 
-    public fun docFrontier(docId: String): StoreKey = StoreKey("docs/$docId/frontier.clock")
+    public fun docFrontier(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/frontier.clock")
 
-    public fun docMeta(docId: String): StoreKey = StoreKey("docs/$docId/meta.json")
+    public fun docMeta(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/meta.json")
 
     public fun identityDeviceKey(): StoreKey = StoreKey("identity/device-key.enc")
 

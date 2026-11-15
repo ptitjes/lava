@@ -42,6 +42,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import us.tractat.kuilt.crdt.ReplicaId
 
 /**
  * Reactive unified projection pipeline that processes [TreeChangeEvent] and [DocumentChangeEvent]
@@ -56,8 +57,8 @@ public class ProjectionPipeline(
     public val treeStore: TreeStore,
     public val documentStore: DocumentStore,
     public val projectionDriver: SqlDriver? = null,
-    public val peerId: String = "peer-default",
-    public val userId: String = peerId,
+    public val peerId: ReplicaId = ReplicaId("peer-default"),
+    public val userId: String = peerId.value,
     private val typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry =
         DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -71,7 +72,7 @@ public class ProjectionPipeline(
         treeStore: TreeStore,
         documentStore: DocumentStore,
         projectionDriver: SqlDriver?,
-        peerId: String,
+        peerId: ReplicaId,
         typeRegistry: io.github.ptitjes.lava.core.document.DocumentTypeRegistry,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
@@ -80,7 +81,7 @@ public class ProjectionPipeline(
         documentStore = documentStore,
         projectionDriver = projectionDriver,
         peerId = peerId,
-        userId = peerId,
+        userId = peerId.value,
         typeRegistry = typeRegistry,
         dispatcher = dispatcher,
         sqliteDispatcher = defaultSqliteDispatcher,
@@ -91,7 +92,7 @@ public class ProjectionPipeline(
         treeStore: TreeStore,
         documentStore: DocumentStore,
         projectionDriver: SqlDriver?,
-        peerId: String,
+        peerId: ReplicaId,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : this(
         store = store,
@@ -99,7 +100,7 @@ public class ProjectionPipeline(
         documentStore = documentStore,
         projectionDriver = projectionDriver,
         peerId = peerId,
-        userId = peerId,
+        userId = peerId.value,
         typeRegistry = DocumentTypeRegistry.INSTANCE,
         dispatcher = dispatcher,
         sqliteDispatcher = defaultSqliteDispatcher,
@@ -875,7 +876,7 @@ public class ProjectionPipeline(
             for (root in roots) {
                 val rootId = root.rootId
                 val tree =
-                    (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId)?.tree
+                    (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId.value)?.tree
                         ?: ReplicatedTree.load(
                             store = store,
                             keyPrefix = "roots/${rootId.value}",
@@ -907,7 +908,7 @@ public class ProjectionPipeline(
                 val rootId = meta?.rootId ?: RootId("")
                 val title = meta?.title ?: docId.value
                 val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
-                val loadedDoc = loadDocumentByType(store, docId.value, docTypeId.value, peerId)
+                val loadedDoc = loadDocumentByType(store, docId, docTypeId, peerId)
                 val lamport = loadedDoc?.lamportClock ?: 0L
 
                 val liveDoc = documentStore.peekDocument(docId)
@@ -929,7 +930,7 @@ public class ProjectionPipeline(
                         handler.extractProjection(docId, loadedDoc)
                     } else {
                         val rawText =
-                            store.read(DurableStoreKeys.docText(docId.value))?.decodeToString()
+                            store.read(DurableStoreKeys.docText(docId))?.decodeToString()
                                 ?: documentStore.readDocumentText(docId)
                         handler.extractProjectionFromText(docId, rawText, emptyList(), peerId)
                     }
@@ -1038,7 +1039,7 @@ public class ProjectionPipeline(
             for (root in roots) {
                 val rootId = root.rootId
                 val tree =
-                    (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId)?.tree
+                    (treeStore as? LavaTreeStore)?.getInternalRootForTesting(rootId.value)?.tree
                         ?: ReplicatedTree.load(
                             store = store,
                             keyPrefix = "roots/${rootId.value}",
@@ -1074,8 +1075,7 @@ public class ProjectionPipeline(
                 val rootId = meta?.rootId ?: RootId("")
                 val title = meta?.title ?: docId.value
                 val docTypeId = meta?.docTypeId ?: DocTypeIds.MarkdownLd
-                val doc =
-                    loadDocumentByType(store, docId.value, docTypeId.value, peerId) ?: continue
+                val doc = loadDocumentByType(store, docId, docTypeId, peerId) ?: continue
 
                 if (driver != null) {
                     val treeProj =

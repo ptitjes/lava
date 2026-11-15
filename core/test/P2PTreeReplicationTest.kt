@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
 import us.tractat.kuilt.quilter.QuiltMessage
 import us.tractat.kuilt.quilter.QuilterConfig
 import us.tractat.kuilt.session.test.FakeRoom
@@ -48,7 +49,7 @@ val P2PTreeReplicationTest by testSuite {
             try {
                 val (roomA, _) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-a",
+                    replicaId = ReplicaId("peer-a"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
@@ -63,7 +64,6 @@ val P2PTreeReplicationTest by testSuite {
 
                 assertEquals("lava:root:sample-root:tree", replicator.channelId)
                 assertNotNull(replicator.quilter)
-                replicator.close()
             } finally {
                 testJob.cancel()
             }
@@ -77,12 +77,12 @@ val P2PTreeReplicationTest by testSuite {
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-a",
+                    replicaId = ReplicaId("peer-a"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
                 val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-b",
+                    replicaId = ReplicaId("peer-b"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
@@ -174,12 +174,12 @@ val P2PTreeReplicationTest by testSuite {
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-a",
+                    replicaId = ReplicaId("peer-a"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
                 val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-b",
+                    replicaId = ReplicaId("peer-b"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
@@ -296,12 +296,12 @@ val P2PTreeReplicationTest by testSuite {
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-a",
+                    replicaId = ReplicaId("peer-a"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
                 val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-b",
+                    replicaId = ReplicaId("peer-b"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
@@ -372,12 +372,12 @@ val P2PTreeReplicationTest by testSuite {
             try {
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
                 val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-a",
+                    replicaId = ReplicaId("peer-a"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
                 val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                    replicaId = "peer-b",
+                    replicaId = ReplicaId("peer-b"),
                     kindSerializer = LavaNodeKind.serializer(),
                     metadataSerializer = LavaNodeMetadata.serializer(),
                 )
@@ -476,8 +476,8 @@ val P2PTreeReplicationTest by testSuite {
             try {
                 val storeA = InMemoryDurableStore()
                 val storeB = InMemoryDurableStore()
-                val wsA = TestLavaWorkspace(store = storeA, peerId = "peer-a")
-                val wsB = TestLavaWorkspace(store = storeB, peerId = "peer-b")
+                val wsA = TestLavaWorkspace(store = storeA, peerId = ReplicaId("peer-a"))
+                val wsB = TestLavaWorkspace(store = storeB, peerId = ReplicaId("peer-b"))
 
                 wsA.treeStore.createRoot("Team Workspace", rootId = RootId("team-root"))
                 wsB.treeStore.createRoot("Team Workspace", rootId = RootId("team-root"))
@@ -485,8 +485,8 @@ val P2PTreeReplicationTest by testSuite {
                 val rootB = requireNotNull(wsB.treeStore.getInternalRootForTesting("team-root"))
 
                 val (roomA, roomB) = fakeRoomPair(PeerId("peer-a"), PeerId("peer-b"))
-                val replicatorA = wsA.syncCoordinator.connectTreeReplication(roomA, "team-root")
-                val replicatorB = wsB.syncCoordinator.connectTreeReplication(roomB, "team-root")
+                val replicatorA = wsA.syncCoordinator.connectTreeReplication(roomA, RootId("team-root"))
+                val replicatorB = wsB.syncCoordinator.connectTreeReplication(roomB, RootId("team-root"))
                 assertNotNull(replicatorA)
                 assertNotNull(replicatorB)
 
@@ -518,12 +518,12 @@ val P2PTreeReplicationTest by testSuite {
     testSuite("CRDT merge unit tests") {
         test("two independent trees converge after merging.") {
             val treeA = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )
             val treeB = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                replicaId = "peer-b",
+                replicaId = ReplicaId("peer-b"),
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )
@@ -559,7 +559,7 @@ val P2PTreeReplicationTest by testSuite {
     testSuite("Serialization round-trip") {
         test("tree state serializes and deserializes correctly via TreeState.serializer.") {
             val tree = ReplicatedTree<LavaNodeKind, LavaNodeMetadata>(
-                replicaId = "peer-a",
+                replicaId = ReplicaId("peer-a"),
                 kindSerializer = LavaNodeKind.serializer(),
                 metadataSerializer = LavaNodeMetadata.serializer(),
             )

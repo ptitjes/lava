@@ -40,7 +40,7 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         store: DurableStore,
         docId: DocId,
         replicaId: ReplicaId,
-    ): Text? = loadTextDocument(store, docId.value, replicaId)
+    ): Text? = loadTextDocument(store, docId, replicaId)
 
     override fun mergeLoadedState(target: Text, source: Text) {
         target.piece(source.currentState)
@@ -50,7 +50,7 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         store: DurableStore,
         docId: DocId,
         document: Text,
-    ): PersistedDocumentSnapshot = document.save(store, docId.value)
+    ): PersistedDocumentSnapshot = document.save(store, docId)
 
     override fun serializeToText(document: Text): String = document.currentView.text()
 
@@ -102,7 +102,7 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         scope: CoroutineScope,
     ): DocumentReplicator<*> =
         DocumentReplicator.forText(
-            docId = docId.value,
+            docId = docId,
             document = document,
             room = room,
             scope = scope,
@@ -122,7 +122,7 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         docId: DocId,
         text: String,
         eventQuads: List<Quad>,
-        peerId: String,
+        peerId: ReplicaId?,
     ): DocumentProjectionData =
         DocumentProjectionData(
             ftsContent = text,

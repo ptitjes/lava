@@ -64,7 +64,7 @@ val DocumentEditorCircuitTest by testSuite {
     testSuite("Multi-type AnyDocumentSession and DocumentEditorPresenter stage dispatch") {
 
         test("dispatches Text, MdRichText, and MdLdRichText by DocTypeId and feeds FTS5 + QuadStore projections directly from rope.") {
-            val ws = TestLavaWorkspace(peerId = "peer-a")
+            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-a"))
             try {
                 val root = ws.treeStore.createRoot("WorkspaceRoot", rootId = RootId("root-1"))
                 ws.treeStore.createDocRef(
@@ -162,7 +162,7 @@ val DocumentEditorCircuitTest by testSuite {
         }
 
         test("emits initial loaded state and processes edit intents with undo/redo.") {
-            val ws = TestLavaWorkspace(peerId = "peer-a")
+            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-a"))
             try {
                 val root = ws.treeStore.createRoot("TestRoot", rootId = RootId("root-1"))
                 ws.treeStore.createDocRef(
@@ -236,8 +236,8 @@ val DocumentEditorCircuitTest by testSuite {
         }
 
         test("propagates remote DocumentReplicator edits and late-connected PresenceChannel carets to mounted DocumentEditorPresenter.") {
-            val wsA = TestLavaWorkspace(peerId = "peer-editor-a")
-            val wsB = TestLavaWorkspace(peerId = "peer-editor-b")
+            val wsA = TestLavaWorkspace(peerId = ReplicaId("peer-editor-a"))
+            val wsB = TestLavaWorkspace(peerId = ReplicaId("peer-editor-b"))
             try {
                 val rootA = wsA.treeStore.createRoot("SharedRoot", rootId = RootId("root-shared"))
                 wsA.treeStore.createDocRef(
@@ -373,7 +373,7 @@ val DocumentEditorCircuitTest by testSuite {
 
     testSuite("CollaboratorPresenceStateProducer output, density filtering, and follow tracking") {
         test("computes collaborator roster and scrollbar markers over Rope blocks and supports density filtering and incognito toggling") {
-            val ws = TestLavaWorkspace(peerId = "peer-local")
+            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-local"))
             try {
                 val producer = CollaboratorPresenceStateProducer(ws.presenceService)
                 val textDoc = Text("peer-local").apply {
@@ -493,7 +493,7 @@ val DocumentEditorCircuitTest by testSuite {
 
     testSuite("DocumentEditorPresenter rich-text and plain-text editing, Table of Contents, and fragment navigation") {
         test("edits plain-text and rich-text with undo/redo, updates TOC, resolves initial fragments and generates URLs") {
-            val ws = TestLavaWorkspace(peerId = "peer-editor")
+            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-editor"))
             try {
                 val root = ws.treeStore.createRoot("DocsRoot", rootId = RootId("root-docs"))
 

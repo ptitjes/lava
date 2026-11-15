@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import us.tractat.kuilt.core.Loom
 import us.tractat.kuilt.core.PeerId
+import us.tractat.kuilt.crdt.ReplicaId
 
 /**
  * Lightweight composition helper that wires the deep Domain Stores, Services, and Coordinators over
@@ -33,10 +34,10 @@ import us.tractat.kuilt.core.PeerId
  */
 public class TestLavaWorkspace(
     public val store: DurableStore = InMemoryDurableStore(),
-    public val peerId: String = "peer-default",
-    public val userId: String = peerId,
+    public val peerId: ReplicaId = ReplicaId("peer-default"),
+    public val userId: String = peerId.value,
     public val projectionDriver: SqlDriver? = null,
-    public val loom: Loom = InMemoryMeshLoom(PeerId(peerId)),
+    public val loom: Loom = InMemoryMeshLoom(PeerId(peerId.value)),
     public val evictionTimeoutMs: Long = 0L,
     public val debounceTimeoutMs: Long = 0L,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -102,7 +103,7 @@ public class TestLavaWorkspace(
 
     public val presenceService: LavaPresenceService =
         LavaPresenceService(
-            peerId = peerId,
+            localPeerId = peerId,
             dispatcher = dispatcher,
         )
 

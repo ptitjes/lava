@@ -1,6 +1,5 @@
 package io.github.ptitjes.lava.core.presence
 
-import kotlin.jvm.JvmName
 import kotlin.math.hypot
 import kotlinx.serialization.Serializable
 import us.tractat.kuilt.crdt.ReplicaId
@@ -52,9 +51,6 @@ public object CollaboratorPalette {
         val hash = peerId.value.hashCode() and 0x7FFFFFFF
         return hash % SLOT_COUNT
     }
-
-    @JvmName("slotForPeerString")
-    public fun slotForPeer(peerId: String): Int = slotForPeer(ReplicaId(peerId))
 
     public fun hexColorForSlot(slot: Int, isDark: Boolean = true): String {
         val normalizedSlot = ((slot % SLOT_COUNT) + SLOT_COUNT) % SLOT_COUNT

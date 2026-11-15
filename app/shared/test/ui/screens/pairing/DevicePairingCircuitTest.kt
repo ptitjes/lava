@@ -17,6 +17,7 @@ import io.github.ptitjes.lava.core.repository.EnrolledDeviceState
 import io.github.ptitjes.lava.core.repository.PairingPayloadState
 import io.github.ptitjes.lava.core.repository.UserIdentityState
 import io.github.ptitjes.lava.ui.theme.LavaTheme
+import us.tractat.kuilt.crdt.ReplicaId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -154,7 +155,7 @@ val DevicePairingCircuitTest by testSuite {
 
     testSuite("Circuit presenter reactive state flow") {
         test("generates host payload with ephemeral key, 180s countdown, and QR metadata.") {
-            val ws = TestLavaWorkspace(peerId = "peer-test-1")
+            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-test-1"))
             val identityStore = ws.identityStore
             val deviceRegistryStore = ws.deviceRegistryStore
             val coordinator = ws.devicePairingCoordinator
@@ -218,14 +219,14 @@ val DevicePairingCircuitTest by testSuite {
         }
 
         test("completes scanner authorization via scanned QR payload.") {
-            val wsHost = TestLavaWorkspace(peerId = "peer-host-test2")
+            val wsHost = TestLavaWorkspace(peerId = ReplicaId("peer-host-test2"))
             val identityStoreHost = wsHost.identityStore
             val coordinatorHost = wsHost.devicePairingCoordinator
             identityStoreHost.getOrCreateIdentity()
             val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
             val hostHandle = coordinatorHost.startPairingHostSession(hostPayload)
 
-            val wsJoiner = TestLavaWorkspace(peerId = "peer-joiner-test2")
+            val wsJoiner = TestLavaWorkspace(peerId = ReplicaId("peer-joiner-test2"))
             val identityStoreJoiner = wsJoiner.identityStore
             val deviceRegistryStoreJoiner = wsJoiner.deviceRegistryStore
             val coordinatorJoiner = wsJoiner.devicePairingCoordinator
@@ -280,7 +281,7 @@ val DevicePairingCircuitTest by testSuite {
         }
 
         test("manages device revocation through repository updates.") {
-            val ws = TestLavaWorkspace(peerId = "peer-test-3")
+            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-test-3"))
             val identityStore = ws.identityStore
             val deviceRegistryStore = ws.deviceRegistryStore
             val coordinator = ws.devicePairingCoordinator
@@ -318,7 +319,7 @@ val DevicePairingCircuitTest by testSuite {
         }
 
         test("handles expiration countdown and payload refresh.") {
-            val ws = TestLavaWorkspace(peerId = "peer-countdown-test")
+            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-countdown-test"))
             val identityStore = ws.identityStore
             val deviceRegistryStore = ws.deviceRegistryStore
             val coordinator = ws.devicePairingCoordinator
@@ -364,14 +365,14 @@ val DevicePairingCircuitTest by testSuite {
         }
 
         test("recovers from scanner authorization error on subsequent valid QR scan.") {
-            val wsHost = TestLavaWorkspace(peerId = "peer-host-err-test")
+            val wsHost = TestLavaWorkspace(peerId = ReplicaId("peer-host-err-test"))
             val identityStoreHost = wsHost.identityStore
             val coordinatorHost = wsHost.devicePairingCoordinator
             identityStoreHost.getOrCreateIdentity()
             val hostPayload = coordinatorHost.generatePairingPayload(ttlSeconds = 180)
             val hostHandle = coordinatorHost.startPairingHostSession(hostPayload)
 
-            val wsJoiner = TestLavaWorkspace(peerId = "peer-joiner-err-test")
+            val wsJoiner = TestLavaWorkspace(peerId = ReplicaId("peer-joiner-err-test"))
             val identityStoreJoiner = wsJoiner.identityStore
             val deviceRegistryStoreJoiner = wsJoiner.deviceRegistryStore
             val coordinatorJoiner = wsJoiner.devicePairingCoordinator
@@ -419,7 +420,7 @@ val DevicePairingCircuitTest by testSuite {
         }
 
         test("verifies Short Authentication Code input matching in scanner mode.") {
-            val ws = TestLavaWorkspace(peerId = "peer-sas-match-test")
+            val ws = TestLavaWorkspace(peerId = ReplicaId("peer-sas-match-test"))
             val identityStore = ws.identityStore
             val deviceRegistryStore = ws.deviceRegistryStore
             val coordinator = ws.devicePairingCoordinator
@@ -476,13 +477,13 @@ val DevicePairingCircuitTest by testSuite {
 
     testSuite("Live multi-instance device pairing handshake over Loom") {
         test("two presenter instances complete live pairing handshake and certificate delegation.") {
-            val wsAuthorizing = TestLavaWorkspace(peerId = "authorizing-peer")
+            val wsAuthorizing = TestLavaWorkspace(peerId = ReplicaId("authorizing-peer"))
             val identityAuthorizing = wsAuthorizing.identityStore
             val registryAuthorizing = wsAuthorizing.deviceRegistryStore
             val coordinatorAuthorizing = wsAuthorizing.devicePairingCoordinator
             identityAuthorizing.getOrCreateIdentity()
 
-            val wsEnrolling = TestLavaWorkspace(peerId = "enrolling-peer")
+            val wsEnrolling = TestLavaWorkspace(peerId = ReplicaId("enrolling-peer"))
             val identityEnrolling = wsEnrolling.identityStore
             val registryEnrolling = wsEnrolling.deviceRegistryStore
             val coordinatorEnrolling = wsEnrolling.devicePairingCoordinator
@@ -568,13 +569,13 @@ val DevicePairingCircuitTest by testSuite {
         }
 
         test("two presenter instances complete zero-prompt pairing using autonomously advertised device name.") {
-            val wsAuthorizing = TestLavaWorkspace(peerId = "authorizing-peer-zp")
+            val wsAuthorizing = TestLavaWorkspace(peerId = ReplicaId("authorizing-peer-zp"))
             val identityAuthorizing = wsAuthorizing.identityStore
             val registryAuthorizing = wsAuthorizing.deviceRegistryStore
             val coordinatorAuthorizing = wsAuthorizing.devicePairingCoordinator
             identityAuthorizing.getOrCreateIdentity()
 
-            val wsEnrolling = TestLavaWorkspace(peerId = "enrolling-peer-zp")
+            val wsEnrolling = TestLavaWorkspace(peerId = ReplicaId("enrolling-peer-zp"))
             val identityEnrolling = wsEnrolling.identityStore
             val registryEnrolling = wsEnrolling.deviceRegistryStore
             val coordinatorEnrolling = wsEnrolling.devicePairingCoordinator
