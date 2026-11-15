@@ -5,9 +5,11 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocTypeKey
 import io.github.ptitjes.lava.core.document.DocumentProjectionData
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
+import io.github.ptitjes.lava.core.document.util.crdt.fnv1a64
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
@@ -51,6 +53,15 @@ public class TextDocumentTypeHandler : DocumentTypeHandler<Text> {
         docId: DocId,
         document: Text,
     ): PersistedDocumentSnapshot = document.save(store, docId)
+
+    override fun computeSyncSummary(document: Text): DocSyncSummary {
+        val contentBytes = TextCrdt.encode(document.currentState)
+        return DocSyncSummary(
+            docTypeId = docTypeId,
+            watermark = document.currentState.causalWatermark(),
+            stateRoot = fnv1a64(contentBytes),
+        )
+    }
 
     override fun serializeToText(document: Text): String = document.currentView.text()
 

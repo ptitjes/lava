@@ -34,6 +34,8 @@ public interface DocumentTypeHandler<D : Document<*, *, *>> {
         document: D,
     ): PersistedDocumentSnapshot
 
+    public fun computeSyncSummary(document: D): DocSyncSummary
+
     // 2. Text Codec & Mutations
     public fun serializeToText(document: D): String
 

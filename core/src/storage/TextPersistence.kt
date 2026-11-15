@@ -1,5 +1,6 @@
 package io.github.ptitjes.lava.core.storage
 
+import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.Document
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.DocumentTypeRegistry
@@ -12,10 +13,12 @@ import io.github.ptitjes.lava.core.document.text.md.MdBlock
 import io.github.ptitjes.lava.core.document.text.md.MdSpan
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.document.util.crdt.fnv1a64
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.repository.DocId
 import io.github.ptitjes.lava.core.repository.DocTypeId
+import io.github.ptitjes.lava.core.repository.DocTypeIds
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.Cbor
 import us.tractat.kuilt.crdt.ReplicaId
@@ -25,6 +28,7 @@ import us.tractat.kuilt.crdt.VersionVector
 public data class PersistedDocumentSnapshot(
     public val plainText: String,
     public val formattedText: String,
+    public val syncSummary: DocSyncSummary,
 )
 
 /** Save [Text] document state, rendered text, and causal frontier to [DurableStore]. */
@@ -43,7 +47,17 @@ public suspend fun Text.save(store: DurableStore, docId: DocId): PersistedDocume
     store.writeAtomically(contentKey, contentBytes)
     store.writeAtomically(textKey, textBytes)
     store.writeAtomically(frontierKey, frontierBytes)
-    return PersistedDocumentSnapshot(plainText = txt, formattedText = txt)
+    val syncSummary =
+        DocSyncSummary(
+            docTypeId = DocTypeIds.Text,
+            watermark = currentState.causalWatermark(),
+            stateRoot = fnv1a64(contentBytes),
+        )
+    return PersistedDocumentSnapshot(
+        plainText = txt,
+        formattedText = txt,
+        syncSummary = syncSummary,
+    )
 }
 
 /** Load a [Text] document from [DurableStore], or return null if no content exists. */
@@ -93,7 +107,17 @@ public suspend fun MdRichText.saveMd(
     store.write(DurableStoreKeys.docContent(docId), bytes)
     store.write(DurableStoreKeys.docText(docId), mdText.encodeToByteArray())
     store.write(DurableStoreKeys.docFrontier(docId), lamportClock.toString().encodeToByteArray())
-    return PersistedDocumentSnapshot(plainText = plainText, formattedText = mdText)
+    val syncSummary =
+        DocSyncSummary(
+            docTypeId = DocTypeIds.Markdown,
+            watermark = currentState.causalWatermark(),
+            stateRoot = fnv1a64(bytes),
+        )
+    return PersistedDocumentSnapshot(
+        plainText = plainText,
+        formattedText = mdText,
+        syncSummary = syncSummary,
+    )
 }
 
 /**
@@ -162,7 +186,17 @@ public suspend fun MdLdRichText.saveMdLd(
         DurableStoreKeys.docFrontier(docId),
         lamportClock.toString().encodeToByteArray(),
     )
-    return PersistedDocumentSnapshot(plainText = plainText, formattedText = mdldText)
+    val syncSummary =
+        DocSyncSummary(
+            docTypeId = DocTypeIds.MarkdownLd,
+            watermark = currentState.causalWatermark(),
+            stateRoot = fnv1a64(bytes),
+        )
+    return PersistedDocumentSnapshot(
+        plainText = plainText,
+        formattedText = mdldText,
+        syncSummary = syncSummary,
+    )
 }
 
 /**

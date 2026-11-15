@@ -5,11 +5,13 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocTypeKey
 import io.github.ptitjes.lava.core.document.DocumentProjectionData
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.text.md.MdBlock
 import io.github.ptitjes.lava.core.document.text.md.MdSpan
+import io.github.ptitjes.lava.core.document.util.crdt.fnv1a64
 import io.github.ptitjes.lava.core.format.markdown.MarkdownCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.repository.DocId
@@ -55,6 +57,16 @@ public class MdDocumentTypeHandler : DocumentTypeHandler<MdRichText> {
         docId: DocId,
         document: MdRichText,
     ): PersistedDocumentSnapshot = document.saveMd(store, docId)
+
+    override fun computeSyncSummary(document: MdRichText): DocSyncSummary {
+        val contentBytes =
+            RichTextCrdt.encode(document.currentState, MdBlock.serializer(), MdSpan.serializer())
+        return DocSyncSummary(
+            docTypeId = docTypeId,
+            watermark = document.currentState.causalWatermark(),
+            stateRoot = fnv1a64(contentBytes),
+        )
+    }
 
     override fun serializeToText(document: MdRichText): String =
         MarkdownCodec.serialize(document.currentView)

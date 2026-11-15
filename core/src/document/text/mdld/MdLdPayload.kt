@@ -1,6 +1,10 @@
 package io.github.ptitjes.lava.core.document.text.mdld
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import us.tractat.kuilt.crdt.Dot
 import us.tractat.kuilt.crdt.Quilted
 import us.tractat.kuilt.crdt.VersionVector
@@ -13,7 +17,7 @@ import us.tractat.kuilt.crdt.VersionVector
  * `label`, and `comment`) and implements [us.tractat.kuilt.crdt.Quilted] with commutative,
  * associative, idempotent join-semilattice composition.
  */
-@Serializable
+@Serializable(with = MdLdPayloadSerializer::class)
 public data class MdLdPayload(
     public val iri: String = "",
     public val subjectKind: MdLdSubjectDeclarationKind? = null,
@@ -119,4 +123,51 @@ public data class MdLdPayload(
     override fun causalDots(): Set<Dot> = emptySet()
 
     override fun causalFloor(): VersionVector = VersionVector()
+}
+
+@Serializable
+private data class MdLdPayloadSurrogate(
+    val iri: String = "",
+    val subjectKind: MdLdSubjectDeclarationKind? = null,
+    val predicates: List<MdLdPredicateSpec> = emptyList(),
+    val typeSpecs: Set<MdLdClassSpec> = emptySet(),
+    val datatype: String = "",
+    val lang: String = "",
+    val label: String = "",
+    val comment: String = "",
+)
+
+internal object MdLdPayloadSerializer : KSerializer<MdLdPayload> {
+    private val delegate = MdLdPayloadSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun serialize(encoder: Encoder, value: MdLdPayload) {
+        delegate.serialize(
+            encoder,
+            MdLdPayloadSurrogate(
+                iri = value.iri,
+                subjectKind = value.subjectKind,
+                predicates = value.predicates.sorted(),
+                typeSpecs = value.typeSpecs.sorted().toSet(),
+                datatype = value.datatype,
+                lang = value.lang,
+                label = value.label,
+                comment = value.comment,
+            ),
+        )
+    }
+
+    override fun deserialize(decoder: Decoder): MdLdPayload {
+        val s = delegate.deserialize(decoder)
+        return MdLdPayload(
+            iri = s.iri,
+            subjectKind = s.subjectKind,
+            predicates = s.predicates,
+            typeSpecs = s.typeSpecs,
+            datatype = s.datatype,
+            lang = s.lang,
+            label = s.label,
+            comment = s.comment,
+        )
+    }
 }

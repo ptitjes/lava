@@ -5,12 +5,14 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.github.ptitjes.lava.core.document.DocSyncSummary
 import io.github.ptitjes.lava.core.document.DocTypeKey
 import io.github.ptitjes.lava.core.document.DocumentProjectionData
 import io.github.ptitjes.lava.core.document.DocumentTypeHandler
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdBlock
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdPayload
 import io.github.ptitjes.lava.core.document.text.mdld.MdLdSpan
+import io.github.ptitjes.lava.core.document.util.crdt.fnv1a64
 import io.github.ptitjes.lava.core.format.mdld.MDLDCodec
 import io.github.ptitjes.lava.core.format.mdld.Quad
 import io.github.ptitjes.lava.core.format.mdld.QuadExtractor
@@ -58,6 +60,20 @@ public class MdLdDocumentTypeHandler : DocumentTypeHandler<MdLdRichText> {
         docId: DocId,
         document: MdLdRichText,
     ): PersistedDocumentSnapshot = document.saveMdLd(store, docId)
+
+    override fun computeSyncSummary(document: MdLdRichText): DocSyncSummary {
+        val contentBytes =
+            RichTextCrdt.encode(
+                document.currentState,
+                MdLdBlock.serializer(),
+                MdLdSpan.serializer(),
+            )
+        return DocSyncSummary(
+            docTypeId = docTypeId,
+            watermark = document.currentState.causalWatermark(),
+            stateRoot = fnv1a64(contentBytes),
+        )
+    }
 
     override fun serializeToText(document: MdLdRichText): String =
         MDLDCodec.serialize(document.currentView)

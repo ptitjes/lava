@@ -48,6 +48,9 @@ public object DurableStoreKeys {
 
     public fun docMeta(docId: DocId): StoreKey = StoreKey("docs/${docId.value}/meta.json")
 
+    public fun docSyncSummary(docId: DocId): StoreKey =
+        StoreKey("docs/${docId.value}/sync-summary.cbor")
+
     public fun identityDeviceKey(): StoreKey = StoreKey("identity/device-key.enc")
 
     public fun keyringContacts(): StoreKey = StoreKey("keyring/contacts.crdt")
