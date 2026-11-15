@@ -5,8 +5,8 @@ import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocumentChangeEvent
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.storage.saveDocumentByType
-import io.github.ptitjes.lava.core.util.runBlockingPlatform
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Internal helper encapsulating debounced persistence scheduling, sequence-gated flushing,
@@ -37,7 +39,9 @@ internal class DocumentPersister(
     private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
     private val debounceTimeoutMs: Long = LavaDocumentStore.DEFAULT_DEBOUNCE_TIMEOUT_MS,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-) : AutoCloseable {
+) {
+
+    private val closed = AtomicBoolean(false)
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
@@ -272,17 +276,19 @@ internal class DocumentPersister(
         }
     }
 
-    override fun close() {
-        val contexts = trackedDocuments.load().values
-        for (context in contexts) {
-            context.debounceJob?.cancel()
-            val _ = runCatching {
-                runBlockingPlatform(dispatcher) {
+    suspend fun close(): Unit =
+        withContext(NonCancellable) {
+            if (!closed.compareAndSet(false, true)) {
+                return@withContext
+            }
+            val contexts = trackedDocuments.load().values
+            for (context in contexts) {
+                context.debounceJob?.cancel()
+                val _ = runSuspendCatching {
                     flushContext(context, force = true)
                 }
             }
+            scope.cancel()
+            trackedDocuments.store(emptyMap())
         }
-        scope.cancel()
-        trackedDocuments.store(emptyMap())
-    }
 }

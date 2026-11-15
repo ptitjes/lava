@@ -73,6 +73,22 @@ public interface AppGraph : AutoCloseable {
         val _ = runCatching { projectionPipeline.close() }
         val _ = runCatching { searchQueryService.close() }
         val _ = runCatching { presenceService.close() }
+        val _ = runCatching { (documentStore as? AutoCloseable)?.close() }
+        val _ = runCatching { accessPolicyStore.close() }
+        val _ = runCatching { treeStore.close() }
+        val _ = runCatching { treeViewStateStore.close() }
+        val _ = runCatching { (loom as? AutoCloseable)?.close() }
+        val _ = runCatching { store.close() }
+    }
+
+    public suspend fun closeGraph() {
+        val _ = runCatching { networkDiagnosticsService.close() }
+        val _ = runCatching { devicePairingCoordinator.close() }
+        val _ = runCatching { syncCoordinator.close() }
+        val _ = runCatching { networkRoomManager.close() }
+        val _ = runCatching { projectionPipeline.close() }
+        val _ = runCatching { searchQueryService.close() }
+        val _ = runCatching { presenceService.close() }
         val _ = runCatching { documentStore.close() }
         val _ = runCatching { accessPolicyStore.close() }
         val _ = runCatching { treeStore.close() }

@@ -5,6 +5,7 @@ import io.github.ptitjes.lava.core.repository.DocTypeId
 import io.github.ptitjes.lava.core.repository.DocTypeIds
 import io.github.ptitjes.lava.core.storage.DurableStore
 import io.github.ptitjes.lava.core.util.runSuspendCatching
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.update
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import us.tractat.kuilt.crdt.ReplicaId
 
 /**
@@ -39,7 +42,9 @@ internal class DocumentLeaseManager(
     private val evictionTimeoutMs: Long = LavaDocumentStore.DEFAULT_EVICTION_TIMEOUT_MS,
     private val typeRegistry: DocumentTypeRegistry = DocumentTypeRegistry.INSTANCE,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-) : AutoCloseable {
+) {
+
+    private val closed = AtomicBoolean(false)
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutex = Mutex()
@@ -257,11 +262,21 @@ internal class DocumentLeaseManager(
         }
     }
 
-    override fun close() {
-        scope.cancel()
-        managedDocuments.store(emptyMap())
-        updateActiveLeases()
-    }
+    suspend fun close(): Unit =
+        withContext(NonCancellable) {
+            if (!closed.compareAndSet(false, true)) {
+                return@withContext
+            }
+            val docs = managedDocuments.load().values
+            for (managed in docs) {
+                managed.observationJob?.cancel()
+                managed.evictionJob?.cancel()
+                managed.document.close()
+            }
+            scope.cancel()
+            managedDocuments.store(emptyMap())
+            updateActiveLeases()
+        }
 
     private inner class LeaseImpl(
         private val managed: ManagedDocument,
